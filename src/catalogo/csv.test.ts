@@ -1,5 +1,5 @@
 import type { Cabo } from '../nucleo/tipos';
-import { gerarCsv, lerCsv } from './csv';
+import { decodificarCsv, gerarCsv, lerCsv } from './csv';
 
 const CABECALHO = 'nome;origem;material;isolacao;arranjo;secao_mm2;r_ohm_km;temp_ref_c;x_ohm_km;fonte';
 const LINHA = 'Cabo A;Fabricante X;cobre;PVC;trifólio;2,5;8,5;70;0,1;EXEMPLO FICTÍCIO';
@@ -144,4 +144,43 @@ test('lerCsv(gerarCsv(x)) preserva os dados', () => {
     { ...CABO, id: '2', nome: "'aspas simples", origem: 'Z', secao: 1e-7, r: 0.1 + 0.2 },
   ];
   expect(semId(lidos(gerarCsv(cabos)))).toEqual(semId(cabos));
+});
+
+// Um byte por caractere: em Windows-1252, os acentos do português têm o mesmo código do Unicode.
+const bytes1252 = (texto: string) => Uint8Array.from(texto, (c) => c.charCodeAt(0));
+
+test('o CSV comum do Excel, em Windows-1252, é lido com os acentos', () => {
+  const bytes = bytes1252([CABECALHO, LINHA.replace('cobre', 'alumínio'), ''].join('\r\n'));
+  const [c] = lidos(decodificarCsv(bytes));
+  expect(c).toMatchObject({ material: 'aluminio', arranjo: 'trifólio', fonte: 'EXEMPLO FICTÍCIO' });
+  expect(lidos(decodificarCsv(bytes.buffer))).toHaveLength(1);
+});
+
+test('decodificarCsv usa a tabela Windows-1252, não Latin-1', () => {
+  expect(decodificarCsv(Uint8Array.of(0x96, 0x80))).toBe('–€');
+});
+
+test('decodificarCsv lê UTF-8 e descarta o BOM', () => {
+  const texto = decodificarCsv(new TextEncoder().encode('\uFEFF' + csv(LINHA)));
+  expect(texto).toBe(csv(LINHA));
+  expect(lidos(texto)[0].arranjo).toBe('trifólio');
+});
+
+test('recusa registros com caractere corrompido, apontando cada linha', () => {
+  const lista = erros(csv(LINHA, LINHA.replace('trifólio', 'trif\uFFFDlio'), LINHA.replace('Cabo A', '\uFFFD')));
+  expect(lista.map((e) => e.linha)).toEqual([3, 4]);
+  expect(lista[0].mensagem).toContain('CSV UTF-8');
+});
+
+test('recusa cabeçalho com caractere corrompido', () => {
+  const [erro, ...resto] = erros(csv(LINHA).replace('fonte', 'fonte;observa\uFFFDão'));
+  expect(resto).toEqual([]);
+  expect(erro.linha).toBe(1);
+  expect(erro.mensagem).toContain('CSV UTF-8');
+});
+
+test.each(["'=x", "''=x", "'+1", "'''@y", "'-"])('ida e volta preserva o texto %s', (nome) => {
+  const texto = gerarCsv([{ ...CABO, nome }]);
+  expect(texto).toContain(`\r\n'${nome};`);
+  expect(lidos(texto)[0].nome).toBe(nome);
 });

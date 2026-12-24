@@ -8,7 +8,7 @@ export const banco = new Dexie('ferramentas-eng') as Dexie & {
 };
 
 banco.version(1).stores({
-  cabos: 'id, [origem+arranjo+secao]',
+  cabos: 'id',
   estudos: 'id',
   config: 'chave',
 });

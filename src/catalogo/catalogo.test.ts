@@ -26,6 +26,36 @@ test('salva, altera e exclui um cabo', async () => {
   expect(await listarCabos()).toEqual([]);
 });
 
+test('salvarCabo apara os textos', async () => {
+  const c = cabo();
+  await salvarCabo({
+    ...c, nome: ' Cabo A ', origem: 'Fabricante X\t', isolacao: ' PVC', arranjo: 'plano ', fonte: ' EXEMPLO FICTÍCIO ',
+  });
+  expect(await listarCabos()).toEqual([c]);
+});
+
+test('salvarCabo recusa outro cabo com a mesma chave e não grava', async () => {
+  const original = cabo();
+  await salvarCabo(original);
+  await expect(salvarCabo(cabo({ origem: ' FABRICANTE X ', isolacao: 'pvc', r: 7 })))
+    .rejects.toThrow('Já existe outro cabo');
+  expect(await listarCabos()).toEqual([original]);
+});
+
+test('salvarCabo recusa a alteração que colide com outro cabo', async () => {
+  const [a, b] = [cabo(), cabo({ secao: 4 })];
+  await salvarCabo(a);
+  await salvarCabo(b);
+  await expect(salvarCabo({ ...b, secao: 2.5 })).rejects.toThrow('Já existe outro cabo');
+  expect(await listarCabos()).toEqual([a, b]);
+});
+
+test('duas gravações simultâneas da mesma chave deixam um só cabo', async () => {
+  const res = await Promise.allSettled([salvarCabo(cabo()), salvarCabo(cabo())]);
+  expect(res.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+  expect(await listarCabos()).toHaveLength(1);
+});
+
 test('lista por origem, arranjo e seção, com ordenação em português', async () => {
   await importarCabos([
     cabo({ origem: 'Zeta' }),

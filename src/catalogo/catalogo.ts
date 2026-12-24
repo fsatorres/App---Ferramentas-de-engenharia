@@ -12,7 +12,25 @@ export async function listarCabos(): Promise<Cabo[]> {
 }
 
 export async function salvarCabo(cabo: Cabo): Promise<void> {
-  await banco.cabos.put(cabo);
+  const aparado: Cabo = {
+    ...cabo,
+    nome: cabo.nome.trim(),
+    origem: cabo.origem.trim(),
+    isolacao: cabo.isolacao.trim(),
+    arranjo: cabo.arranjo.trim(),
+    fonte: cabo.fonte.trim(),
+  };
+  const chave = chaveCabo(aparado);
+  // Conferência e gravação na mesma transação: duas gravações simultâneas não duplicam.
+  await banco.transaction('rw', banco.cabos, async () => {
+    const outro = await banco.cabos.filter((c) => c.id !== aparado.id && chaveCabo(c) === chave).first();
+    if (outro) {
+      throw new Error(
+        `Já existe outro cabo ("${outro.nome}") com a mesma origem, material, isolação, arranjo e seção.`,
+      );
+    }
+    await banco.cabos.put(aparado);
+  });
 }
 
 export async function excluirCabo(id: string): Promise<void> {

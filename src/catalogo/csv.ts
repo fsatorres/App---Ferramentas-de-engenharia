@@ -93,9 +93,22 @@ function lerLinha(valor: (coluna: Coluna) => string, recusar: (mensagem: string)
 
 const falha = (linha: number, mensagem: string): ResultadoCsv => ({ ok: false, erros: [{ linha, mensagem }] });
 
+// O Excel em português grava o CSV comum em Windows-1252; o "CSV UTF-8" é a outra opção.
+export function decodificarCsv(bytes: ArrayBuffer | Uint8Array): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
+const corrompido = (r: Registro) => r.campos.some((c) => c.includes('\uFFFD'));
+const AVISO_CORROMPIDO = 'há caracteres corrompidos; salve o arquivo como "CSV UTF-8" e importe de novo';
+
 export function lerCsv(texto: string): ResultadoCsv {
   const [cabecalho, ...linhas] = separar(texto.replace(/^\uFEFF/, ''));
   if (!cabecalho) return falha(1, 'arquivo vazio');
+  if (corrompido(cabecalho)) return falha(cabecalho.linha, AVISO_CORROMPIDO);
   if (cabecalho.erro) return falha(cabecalho.linha, cabecalho.erro);
 
   const nomes = cabecalho.campos.map((n) => n.trim().toLowerCase());
@@ -113,9 +126,14 @@ export function lerCsv(texto: string): ResultadoCsv {
   const cabos: Cabo[] = [];
   const erros: ErroCsv[] = [];
   const vistos = new Map<string, number>();
-  for (const { linha, campos, erro } of linhas) {
+  for (const registro of linhas) {
+    const { linha, campos, erro } = registro;
     const antes = erros.length;
     const recusar = (mensagem: string) => erros.push({ linha, mensagem });
+    if (corrompido(registro)) {
+      recusar(AVISO_CORROMPIDO);
+      continue;
+    }
     if (erro) {
       recusar(erro);
       continue;
@@ -127,7 +145,7 @@ export function lerCsv(texto: string): ResultadoCsv {
 
     const cabo = lerLinha((coluna) => {
       const t = (campos[nomes.indexOf(coluna)] ?? '').trim();
-      return t.replace(/^'(?=[=+\-@])/, ''); // desfaz a proteção de gerarCsv
+      return t.replace(/^'(?='*[=+\-@])/, ''); // desfaz a proteção de gerarCsv
     }, recusar);
     if (erros.length > antes) continue;
 
@@ -145,7 +163,7 @@ export function lerCsv(texto: string): ResultadoCsv {
 
 function escrever(texto: string): string {
   // O apóstrofo impede que a planilha execute o texto como fórmula.
-  const seguro = /^[=+\-@]/.test(texto) ? `'${texto}` : texto;
+  const seguro = /^'*[=+\-@]/.test(texto) ? `'${texto}` : texto;
   return /[;"\r\n]/.test(seguro) ? `"${seguro.replaceAll('"', '""')}"` : seguro;
 }
 
