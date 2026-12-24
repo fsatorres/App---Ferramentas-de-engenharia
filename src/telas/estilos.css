@@ -141,11 +141,13 @@ main { display: flex; flex-direction: column; gap: 10px; padding: 12px; min-widt
 .veredito { margin-left: auto; font-weight: 800; font-size: 1rem; white-space: nowrap; }
 .atende .veredito { color: var(--ok); }
 .nao-atende .veredito { color: var(--ruim); }
-.criterios { list-style: none; margin: 4px 0 0; padding: 0; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
-.criterios li { display: flex; flex-wrap: wrap; gap: 0 8px; }
-.criterios strong { margin-left: auto; white-space: nowrap; }
-.criterios .sim { color: var(--ok); }
-.criterios .nao { color: var(--ruim); }
+.geral { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-bottom: 2px; }
+.geral .rotulo { font-weight: 700; }
+.criterio { margin-left: auto; font-weight: 700; font-size: 0.86rem; white-space: nowrap; }
+/* Estreito demais para uma linha: a situação fica junto do nome do critério, e os valores embaixo */
+@media (max-width: 599px) { .leitura .valores { order: 1; flex-basis: 100%; font-size: 0.86rem; } }
+.criterio.sim { color: var(--ok); }
+.criterio.nao { color: var(--ruim); }
 .sem-resultado { color: var(--suave); }
 .situacao { font-size: 0.82rem; color: var(--suave); }
 

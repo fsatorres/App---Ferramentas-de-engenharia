@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { curva, menorSecaoDaFamilia, secaoMinima, type Entrada, type Resultado, type SecaoMinima } from '../modulos/queda-tensao/calculo';
 import type { Estudo } from '../estudos/tipos';
 import { detalharDivergencias, type Divergencia } from '../estudos/estudos';
@@ -20,13 +21,25 @@ export function Destaque({ avaliacao, situacao, aoSalvar, aoEnviar, aoIrParaORel
     <section className={classe} aria-label="Resultado">
       {r ? (
         <div role="status">
+          {r.ampacidade && (
+            <div className="geral">
+              <span className="rotulo">Situação geral</span>{' '}
+              <span className="veredito">{formato.situacao(r)}</span>
+            </div>
+          )}
           <div className="leitura">
-            <span className="rotulo">{elevacao ? 'Elevação' : 'Queda'}</span>
-            <strong>{formato.quedaDe(r.quedaPct, avaliacao.entrada.limitePct)}</strong>
-            <span>{formato.volts(Math.abs(r.quedaV))}</span>
-            <span className="veredito">{formato.situacao(r)}</span>
+            <span className="rotulo">{elevacao ? 'Elevação' : 'Queda'}</span>{' '}
+            <strong>{formato.quedaDe(r.quedaPct, avaliacao.entrada.limitePct)}</strong>{' '}
+            <span>{formato.volts(Math.abs(r.quedaV))}</span>{' '}
+            {r.ampacidade ? <Veredito atende={r.atendeQueda} /> : <span className="veredito">{formato.situacao(r)}</span>}
           </div>
-          <Criterios resultado={r} />
+          {r.ampacidade && (
+            <div className="leitura">
+              <span className="rotulo">Ampacidade</span>{' '}
+              <span className="valores">{formato.correnteECapacidade(r.corrente, r.ampacidade.iz)}</span>{' '}
+              <Veredito atende={r.ampacidade.atende} />
+            </div>
+          )}
         </div>
       ) : (
         <p className="sem-resultado">Sem resultado: complete as entradas.</p>
@@ -41,22 +54,10 @@ export function Destaque({ avaliacao, situacao, aoSalvar, aoEnviar, aoIrParaORel
   );
 }
 
-// Com a ampacidade verificada, a situação de cada critério: a do alto é a geral.
-function Criterios({ resultado: { corrente, atendeQueda, ampacidade } }: { resultado: Resultado }) {
-  if (!ampacidade) return null;
-  const veredito = (atende: boolean) => (
-    <strong className={atende ? 'sim' : 'nao'}>{formato.veredito(atende)}</strong>
-  );
-  return (
-    <ul className="criterios" aria-label="Situação por critério">
-      <li><span>Queda de tensão</span> {veredito(atendeQueda)}</li>
-      <li>
-        <span>Ampacidade</span> <span>{formato.correnteECapacidade(corrente, ampacidade.iz)}</span>{' '}
-        {veredito(ampacidade.atende)}
-      </li>
-    </ul>
-  );
-}
+// A situação de um critério; a geral vem acima, com o seu nome.
+const Veredito = ({ atende }: { atende: boolean }) => (
+  <span className={atende ? 'criterio sim' : 'criterio nao'}>{formato.veredito(atende)}</span>
+);
 
 const DEFINIDA = { queda: 'definida pela queda de tensão', ampacidade: 'definida pela ampacidade', ambos: 'definida pelos dois critérios' };
 const SEM_FAMILIA = 'Menor seção: não há família de cabos no catálogo para comparar com este cabo.';
@@ -70,7 +71,7 @@ function porQueNenhuma({ porQueda, porAmpacidade }: SecaoMinima): string {
 function SecaoPelosDois({ entrada, resultado, catalogo, aoUsar }: {
   entrada: Entrada; resultado: Resultado; catalogo: Cabo[]; aoUsar: (cabo: Cabo) => void;
 }) {
-  const minima = secaoMinima(entrada, catalogo);
+  const minima = useMemo(() => secaoMinima(entrada, catalogo), [entrada, catalogo]);
   if (!minima) return <p className="ajuda">{SEM_FAMILIA}</p>;
   const { cabo, porQueda, porAmpacidade, criterio } = minima;
   const secao = (c: Cabo | null) => (c ? `${paraCampo(c.secao)} mm²` : 'nenhuma');
@@ -136,7 +137,10 @@ function textoDaDivergencia({ resultado, limite, situacao }: Divergencia, cenari
 
 // Detalhes do cenário aberto: números complementares, gráfico e memória de cálculo.
 export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar, aoMudar }: Props) {
-  const avaliacao = avaliar(campos[cenarioId], catalogo.length > 0);
+  const aberto = campos[cenarioId];
+  const temCatalogo = catalogo.length > 0;
+  // A mesma entrada enquanto nada muda: a seção mínima percorre o catálogo todo.
+  const avaliacao = useMemo(() => avaliar(aberto, temCatalogo), [aberto, temCatalogo]);
   const emissao = estudo.emissoes.at(-1);
   const avisos = detalharDivergencias(estudo).map((d) => {
     const indice = estudo.cenarios.findIndex((c) => c.id === d.cenarioId);
@@ -148,8 +152,8 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar, 
     );
   });
 
-  const daInstalacao = avisosDaInstalacao(campos[cenarioId]).map((campo) => (
-    <p className="aviso" key={campo}>{avisoDe(campo, campos[cenarioId])}</p>
+  const daInstalacao = avisosDaInstalacao(aberto).map((campo) => (
+    <p className="aviso" key={campo}>{avisoDe(campo, aberto)}</p>
   ));
 
   if (!avaliacao.resultado) {

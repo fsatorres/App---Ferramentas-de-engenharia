@@ -29,6 +29,7 @@ export function Cenarios(props: Props) {
   const [excluindo, definirExcluindo] = useState(false);
   const aberto = estudo.cenarios.find((c) => c.id === cenarioId)!;
   const varios = estudo.cenarios.length > 1;
+  const comAmpacidade = estudo.cenarios.some((c) => avaliar(campos[c.id]).resultado?.ampacidade);
 
   return (
     <section className="cenarios" aria-label="Cenários">
@@ -44,7 +45,7 @@ export function Cenarios(props: Props) {
       {varios && (
         <table aria-label="Comparação de cenários">
           <thead>
-            <tr><th>Cenário</th><th>Seção</th><th>Comp.</th><th>Queda</th><th>Situação</th></tr>
+            <tr><th>Cenário</th><th>Seção</th><th>Comp.</th><th>Queda</th><th>{comAmpacidade ? 'Situação geral' : 'Situação'}</th></tr>
           </thead>
           <tbody>
             {estudo.cenarios.map((c, i) => {

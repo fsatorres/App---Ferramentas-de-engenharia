@@ -113,7 +113,7 @@ function admitidos(campo: CampoInst, c: Campos): string[] {
   }
 }
 
-const rotuloDe = (campo: CampoInst, valor: string) => ROTULOS[campo]?.[valor] ?? valor;
+export const rotuloDe = (campo: CampoInst, valor: string) => ROTULOS[campo]?.[valor] ?? valor;
 
 // As opções de uma lista. O valor atual aparece sempre, mesmo que não valha: a tela não mostra outro no lugar dele.
 export function opcoesInst(campo: CampoInst, c: Campos): [string, string][] {
@@ -178,19 +178,23 @@ export function instalacaoDosCampos(c: Campos): Instalacao | undefined {
   };
 }
 
-// A instalação gravada não diz o que foi escolha: é do usuário o que não coincide com a sugestão.
+// A instalação gravada não diz o que foi escolha: é do usuário o que não coincide com a sugestão. Também não traz os
+// números que estavam ocultos ao salvar: se reaparecerem, pede-se para conferir (`…Ausente`).
 export function comInstalacaoGravada(c: Campos, i: Instalacao | undefined): Campos {
-  if (!i) return c;
+  if (!i) return { ...c, [ausente('instCircuitos')]: 'sim' };
   const gravados: Partial<Record<CampoInst, string>> = {
     instTipoCabo: i.tipoCabo, instClasse: String(i.classe), instCarregados: String(i.condutoresCarregados),
     instAgrupamento: i.agrupamento, instDisposicao: i.disposicao, instDistancia: i.distancia,
-    instCircuitos: paraCampo(i.circuitos), instResistividade: i.resistividadeSolo && paraCampo(i.resistividadeSolo) || undefined,
+    instCircuitos: paraCampo(i.circuitos),
   };
   let novo: Campos = { ...c, instMetodo: i.metodo, instReaberta: 'sim' };
   gravados[temperaturaDe(novo)] = paraCampo(i.temperatura);
+  // No solo, sem a resistividade gravada o campo fica vazio, com o erro: a sugestão não vale pelo que falta.
+  if (noSolo(novo)) gravados.instResistividade = i.resistividadeSolo ? paraCampo(i.resistividadeSolo) : '';
   for (const campo of CAMPOS_INST) {
     const valor = gravados[campo];
     if (valor !== undefined && valor !== sugestao(campo, novo)) novo = escolher(novo, campo, valor);
+    if (valor === undefined && ehNumerico(campo)) novo = { ...novo, [ausente(campo)]: 'sim' };
   }
   return novo;
 }
@@ -198,19 +202,43 @@ export function comInstalacaoGravada(c: Campos, i: Instalacao | undefined): Camp
 const escolher = (c: Campos, campo: CampoInst, valor: string): Campos =>
   ({ ...c, [campo]: valor, instEscolhas: [...escolhas(c).add(campo)].join(' ') });
 
-const chaveDoAviso = (campo: CampoInst) => `${campo}Aviso`;
+// O aviso guarda só o valor de antes e o motivo; o de agora é lido na hora, para nunca dizer um que o cálculo não usa.
+const trocado = (campo: CampoInst) => `${campo}Trocado`;
+const motivoDaTroca = (campo: CampoInst) => `${campo}Motivo`;
+const ausente = (campo: CampoInst) => `${campo}Ausente`;
 
-export const dispensarAviso = (campo: CampoInst): Campos => ({ [chaveDoAviso(campo)]: '' });
-export const temTroca = (campo: CampoInst, c: Campos) => Boolean(c[chaveDoAviso(campo)]);
+export const dispensarAviso = (campo: CampoInst): Campos =>
+  ({ [trocado(campo)]: '', [motivoDaTroca(campo)]: '', [ausente(campo)]: '' });
 
-// O que o app trocou no campo ou, no tipo de cabo, a escolha que não é a sugerida pelo cabo.
+// De volta ao valor de antes, não há troca a avisar.
+const temTroca = (campo: CampoInst, c: Campos) =>
+  Boolean(c[motivoDaTroca(campo)]) && c[trocado(campo)] !== valorInst(campo, c);
+
+// Os avisos que saem com “Conferi”; os outros só saem quando o campo muda.
+export const podeConferir = (campo: CampoInst, c: Campos) => temTroca(campo, c) || Boolean(c[ausente(campo)]);
+
+// O que o app trocou no campo, o que não estava no arquivo ou a escolha que não é a sugerida.
 export function avisoDe(campo: CampoInst, c: Campos): string {
-  if (!visivel(campo, c) && campo !== 'instClasse') return '';
-  const troca = metodoEscolhido(c) ? c[chaveDoAviso(campo)] : '';
-  if (troca || campo !== 'instTipoCabo') return troca ?? '';
+  if (!metodoEscolhido(c) || (!visivel(campo, c) && campo !== 'instClasse')) return '';
+  const nome = NOMES[campo];
+  const valor = rotuloDe(campo, valorInst(campo, c));
+  if (temTroca(campo, c)) {
+    const antes = rotuloDe(campo, c[trocado(campo)]) || 'o campo vazio';
+    const troca = valor ? `o app trocou ${antes} por ${valor}` : `o app desfez a escolha ${antes}`;
+    return `${nome}: ${troca}. ${c[motivoDaTroca(campo)]} Confira antes de usar o resultado.`;
+  }
+  if (c[ausente(campo)]) {
+    return campo === 'instCircuitos'
+      ? `${nome}: está em ${valor}. A instalação não está no arquivo deste estudo. Confira também os condutores `
+        + 'carregados, o agrupamento e a temperatura.'
+      : `${nome}: está em ${valor}. O valor anterior, se havia, não está no arquivo. Confira antes de usar o resultado.`;
+  }
   const sugerido = sugestao(campo, c);
-  return sugerido && sugerido !== valorInst(campo, c)
-    ? `Confira o tipo de cabo: a sugestão para o cabo escolhido é “${rotuloDe(campo, sugerido)}”.` : '';
+  if (campo === 'instCarregados' && c.instReaberta && Number(valorInst(campo, c)) > Number(sugerido)) {
+    return `${nome}: está em ${valor}. A sugestão para o sistema escolhido é ${sugerido}, menor. Confira.`;
+  }
+  return campo === 'instTipoCabo' && sugerido && sugerido !== valorInst(campo, c)
+    ? `${nome}: está em ${valor}. A sugestão para o cabo escolhido é “${rotuloDe(campo, sugerido)}”. Confira.` : '';
 }
 
 // Um número digitado que o app trocou: a sugestão pode ser menos segura que o dado real, e não há resultado até o
@@ -222,11 +250,12 @@ export const avisosDaInstalacao = (c: Campos): CampoInst[] => CAMPOS_INST.filter
 
 // Volta à sugestão, com o aviso do que mudou e por quê.
 function voltar(c: Campos, campo: CampoInst, motivo: string): Campos {
-  const antes = rotuloDe(campo, valorInst(campo, c));
-  const semEscolha: Campos = { ...c, instEscolhas: [...escolhas(c)].filter((e) => e !== campo).join(' ') };
-  const depois = rotuloDe(campo, valorInst(campo, semEscolha));
-  const troca = depois ? `o app trocou ${antes} por ${depois}` : `o app desfez a escolha ${antes}`;
-  return { ...semEscolha, [chaveDoAviso(campo)]: `${NOMES[campo]}: ${troca}. ${motivo} Confira antes de usar o resultado.` };
+  return {
+    ...c,
+    instEscolhas: [...escolhas(c)].filter((e) => e !== campo).join(' '),
+    [trocado(campo)]: valorInst(campo, c),
+    [motivoDaTroca(campo)]: motivo,
+  };
 }
 
 const NAO_VALE = 'A opção anterior não vale para o método e o tipo de cabo escolhidos.';
@@ -240,6 +269,11 @@ export function comMudancaNaInstalacao(
   let c: Campos = { ...antes, ...mudanca };
   const mexidos = CAMPOS_INST.filter((campo) => campo in mudanca);
   for (const campo of mexidos) c = { ...escolher(c, campo, mudanca[campo]), ...dispensarAviso(campo) };
+  // Reaberto, não se sabe se os carregados eram escolha ou sugestão. Diminuir aumentaria a capacidade: só o usuário o faz.
+  const eram = valorInst('instCarregados', antes);
+  if (c.instReaberta && !mexidos.includes('instCarregados') && Number(valorInst('instCarregados', c)) < Number(eram)) {
+    c = { ...escolher(c, 'instCarregados', eram), ...dispensarAviso('instCarregados') };
+  }
   if (!metodoEscolhido(c)) return c;
 
   const recusado = (estado: Campos) => {
@@ -252,23 +286,16 @@ export function comMudancaNaInstalacao(
     };
   };
   const jaRecusado = metodoEscolhido(antes) ? recusado(antes) : () => '';
+  const diminuiria = (campo: CampoInst, estado: Campos) => campo === 'instCarregados' && Boolean(estado.instReaberta)
+    && Number(sugestao(campo, estado)) < Number(valorInst(campo, estado));
   const podeVoltar = CAMPOS_INST.filter((campo) => !mexidos.includes(campo) && !jaRecusado(campo));
   // Um de cada vez: desfazer uma escolha pode resolver ou criar a recusa de outra.
   for (;;) {
     const motivo = recusado(c);
-    const campo = podeVoltar.find((k) => escolhas(c).has(k) && valorInst(k, c) !== sugestao(k, c) && motivo(k));
+    const campo = podeVoltar.find((k) => escolhas(c).has(k) && valorInst(k, c) !== sugestao(k, c)
+      && !diminuiria(k, c) && motivo(k));
     if (!campo) break;
     c = voltar(c, campo, motivo(campo));
-  }
-
-  // Reaberto, não se sabe se os carregados eram escolha ou sugestão: diminuir aumenta a capacidade e é avisado.
-  const [eram, sao] = [antes, c].map((estado) => valorInst('instCarregados', estado));
-  if (c.instReaberta && metodoEscolhido(antes) && !mexidos.includes('instCarregados') && Number(sao) < Number(eram)) {
-    c = {
-      ...c,
-      [chaveDoAviso('instCarregados')]: `${NOMES.instCarregados}: o app trocou ${eram} por ${sao}, a sugestão para `
-        + 'o sistema escolhido. Confira antes de usar o resultado.',
-    };
   }
   return c;
 }

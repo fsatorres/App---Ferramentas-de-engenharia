@@ -15,6 +15,8 @@ export function lerMetodosCsv(
   const nomes = cabecalho.campos.map((n) => n.trim().toLowerCase());
   const ausente = COLUNAS.find((coluna) => !nomes.includes(coluna));
   if (ausente) return falha(cabecalho.linha, `coluna obrigatória ausente: ${ausente} (o separador é ";")`);
+  const repetida = COLUNAS.find((coluna) => nomes.indexOf(coluna) !== nomes.lastIndexOf(coluna));
+  if (repetida) return falha(cabecalho.linha, `coluna repetida no cabeçalho: ${repetida}`);
   if (!linhas.length) return falha(cabecalho.linha, 'o arquivo só tem o cabeçalho, sem nenhuma descrição');
 
   const lidas = new Map<string, { linha: number; descricao: string }>();

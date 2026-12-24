@@ -24,7 +24,7 @@ test('celular: calcula o caso de 15 circuitos, usa a seção mínima e não most
   await preencherQuinzeCircuitos(page);
   const resultado = page.getByRole('region', { name: 'Resultado' });
   await expect(resultado.getByText('Corrente 19,76 A / Capacidade 10,80 A')).toBeInViewport();
-  await expect(resultado.locator('.leitura .veredito')).toHaveText('NÃO ATENDE');
+  await expect(resultado.locator('.geral')).toHaveText('Situação geral NÃO ATENDE');
   await expect(page.getByText('Seção mínima: 10 mm², definida pela ampacidade')).toBeVisible();
   await semRolagemHorizontal(page);
   const baixos = await page.locator('button:visible, select:visible, input[type="text"]:visible, summary:visible')
@@ -33,7 +33,7 @@ test('celular: calcula o caso de 15 circuitos, usa a seção mínima e não most
 
   await page.getByRole('button', { name: 'Usar 10 mm²' }).click();
   await expect(resultado.getByText('Corrente 19,76 A / Capacidade 25,65 A')).toBeVisible();
-  await expect(resultado.locator('.leitura .veredito')).toHaveText('ATENDE');
+  await expect(resultado.locator('.geral')).toHaveText('Situação geral ATENDE');
   await expect(page.getByText('Salvo', { exact: true })).toBeVisible();
 
   // Reaberto, a parte vem recolhida, com o resumo, e o resultado é o mesmo.

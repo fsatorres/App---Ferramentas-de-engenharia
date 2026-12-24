@@ -5,11 +5,12 @@ import { cabo, comInstalacao, entrada, estudo, instalacao } from '../testes/dado
 import {
   avaliar, camposDoCabo, camposDoCenario, cenarioComCampos, comMudanca, escolhaDoCabo, PADROES, trocaDeSistema, type Campos,
 } from './campos';
-import { avisoDe, avisosDaInstalacao, dispensarAviso, valorInst } from './camposInstalacao';
+import { avisoDe, avisosDaInstalacao, CAMPOS_INST, dispensarAviso, instalacaoDosCampos, rotuloDe, valorInst, type CampoInst } from './camposInstalacao';
 import { exportarEstudo } from '../estudos/arquivo';
 
 const cenario = (e: Entrada) => ({ id: 'c1', nome: 'C', entrada: e, rascunho: null });
 const abrir = (e: Entrada) => camposDoCenario(cenario(e));
+const reabrir = (c: Campos) => camposDoCenario(cenarioComCampos({ id: 'c1', nome: 'C', entrada: null, rascunho: null }, c));
 const BWF = 'Corfio BWF Flexível 750 V';
 const pvc = cabo({ id: 'pvc', origem: BWF, isolacao: 'PVC' });
 const hepr = cabo({ id: 'hepr', origem: 'Corfio HEPR Flexível 0,6/1 kV unipolar', isolacao: 'HEPR' });
@@ -158,10 +159,115 @@ describe('sugestões', () => {
       ['agrupamento', 'circuitos', 'classe', 'condutoresCarregados', 'metodo', 'temperatura', 'tipoCabo']);
   });
 
-  test('num estudo reaberto, a queda de 3 para 2 condutores carregados é avisada', () => {
-    const c = comMudanca(abrir(comInstalacao({ sistema: 'tri', instalacao: instalacao({ condutoresCarregados: 3 }) })), { sistema: 'bi' });
+  test('num estudo reaberto, os condutores carregados não diminuem sozinhos, por mais vezes que se reabra', () => {
+    let c = novo({ ...escolhaDoCabo({ ...pvc, secao: 2.5 }), corrente: '22', instMetodo: '7' });
+    c = comMudanca(comMudanca(c, { instCarregados: '3' }), { sistema: 'tri' });
+    c = comMudanca(reabrir(c), { sistema: 'bi' });
+    expect(avisoDe('instCarregados', c)).toMatch(/está em 3.*sugestão para o sistema escolhido é 2/);
+    for (let i = 0; i < 3; i++) {
+      expect(inst(c)!.condutoresCarregados).toBe(3);
+      expect(avaliar(c).resultado).toMatchObject({ atende: false });
+      expect(avaliar(c).resultado!.ampacidade!.iz).toBeCloseTo(21);
+      c = reabrir(comMudanca(comMudanca(reabrir(c), { sistema: 'tri' }), { sistema: 'mono' }));
+    }
+    // Nem passando por "Não verificar". De volta ao trifásico, a nota perde o sentido.
+    c = ([{ sistema: 'tri' }, { instMetodo: '' }, { sistema: 'bi' }, { instMetodo: '7' }] as Campos[]).reduce(comMudanca, c);
+    expect(inst(c)!.condutoresCarregados).toBe(3);
+    expect(avisoDe('instCarregados', comMudanca(c, { sistema: 'tri' }))).toBe('');
+    expect(inst(comMudanca(c, { instCarregados: '2' }))!.condutoresCarregados).toBe(2);
+  });
+
+  test('o aviso de troca acompanha o valor que vale, ou sai', () => {
+    const semClasse = cabo({ id: 's', origem: BWF, isolacao: 'XPTO' });
+    let c = novo({ ...escolhaDoCabo(semClasse), instMetodo: '7', instClasse: '90' });
+    c = comMudanca(c, escolhaDoCabo(pvc));
+    expect(avisoDe('instClasse', c)).toMatch(/trocou 90 °C por 70 °C/);
+    c = comMudanca(c, escolhaDoCabo(hepr));
+    expect(inst(c)!.classe).toBe(90);
+    expect(avisoDe('instClasse', c)).toBe('');
+
+    c = ([{ instCarregados: '4' }, { instCarregados: '2' }, { sistema: 'tri' }, { sistema: 'bi' }] as Campos[]).reduce(comMudanca, novo({ instMetodo: '7' }));
     expect(inst(c)!.condutoresCarregados).toBe(2);
-    expect(avisoDe('instCarregados', c)).toMatch(/trocou 3 por 2/);
+    expect(avisoDe('instCarregados', c)).toBe('');
+
+    c = novo({ ...escolhaDoCabo(hepr), instMetodo: '13' });
+    c = ([{ instAgrupamento: 'bandeja-perfurada' }, { instMetodo: '12' }, { instMetodo: '63' }] as Campos[]).reduce(comMudanca, c);
+    expect(avisoDe('instAgrupamento', c)).toMatch(/trocou Camada única em bandeja perfurada por Diretamente enterrados/);
+  });
+
+  test('campo que não estava no arquivo pede conferência ao reaparecer', () => {
+    let c = novo({ ...escolhaDoCabo(hepr), instMetodo: '3', instTemperaturaAr: '50' });
+    c = comMudanca(reabrir(comMudanca(c, { instMetodo: '61A' })), { instMetodo: '3' });
+    expect(avisoDe('instTemperaturaAr', c)).toMatch(/está em 30.*não está no arquivo/);
+    expect(avaliar(c).resultado).not.toBeNull();
+    expect(avisoDe('instTemperaturaAr', comMudanca(c, dispensarAviso('instTemperaturaAr')))).toBe('');
+
+    c = ([{ instMetodo: '7' }, { instCircuitos: '15' }, { instMetodo: '' }] as Campos[]).reduce(comMudanca, novo());
+    expect(avisosDaInstalacao(comMudanca(c, { instMetodo: '7' }))).toEqual([]); // na mesma sessão nada se perdeu
+    c = reabrir(c);
+    expect(avisosDaInstalacao(c)).toEqual([]);
+    c = comMudanca(c, { instMetodo: '7' });
+    expect(avisoDe('instCircuitos', c)).toMatch(/está em 1\..*não está no arquivo.*condutores carregados/);
+    expect(avisosDaInstalacao(comMudanca(c, { instCircuitos: '15' }))).not.toContain('instCircuitos');
+  });
+
+  test.each([undefined, 0])('resistividade gravada como %s no solo abre vazia, com o erro', (resistividadeSolo) => {
+    const i = instalacao({ metodo: '61A', tipoCabo: 'unipolar', circuitos: 1, temperatura: 20, ...(resistividadeSolo === 0 && { resistividadeSolo }) });
+    const c = abrir(comInstalacao({ instalacao: i }));
+    expect(valorInst('instResistividade', c)).toBe('');
+    expect(avaliar(c).erros).toHaveProperty('instResistividade');
+  });
+
+  test('sequências ao acaso: todo aviso que diz um valor diz o do cálculo, e reaberto os carregados não diminuem', () => {
+    let semente = 7;
+    const sorteio = (n: number) => { semente = (semente * 48271) % 2147483647; return semente % n; };
+    const um = <T,>(lista: T[]) => lista[sorteio(lista.length)];
+    const xpto = cabo({ id: 's', origem: BWF, isolacao: 'XPTO' });
+    const cabos = [pvc, hepr, tripolar, xpto].map(escolhaDoCabo);
+    const valores: Record<CampoInst, string[]> = {
+      instTipoCabo: ['isolado', 'unipolar', 'multipolar'], instClasse: ['70', '90'], instCarregados: ['2', '3', '4'],
+      instAgrupamento: ['feixe', 'bandeja-perfurada', 'leito', 'eletrodutos-enterrados'],
+      instDisposicao: ['trifolio', 'plano', 'horizontal', 'vertical'], instDistancia: ['nula', '0,5', '1,0'],
+      instCircuitos: ['1', '3', '25', ''], instTemperaturaAr: ['30', '50', '70'], instTemperaturaSolo: ['20', '35'],
+      instResistividade: ['1', '2,5', '3'],
+    };
+    const doCalculo = (campo: CampoInst, c: Campos): string => {
+      const i = instalacaoDosCampos(c)!;
+      return String({
+        instTipoCabo: i.tipoCabo, instClasse: i.classe || '', instCarregados: i.condutoresCarregados,
+        instAgrupamento: i.agrupamento, instDisposicao: i.disposicao ?? '', instDistancia: i.distancia ?? '',
+        instCircuitos: i.circuitos, instTemperaturaAr: i.temperatura, instTemperaturaSolo: i.temperatura,
+        instResistividade: String(i.resistividadeSolo).replace('.', ','),
+      }[campo]);
+    };
+    let vistos = 0;
+    for (let rodada = 0; rodada < 150; rodada++) {
+      let c = novo(um(cabos));
+      let reaberto = false;
+      for (let passo = 0; passo < 14; passo++) {
+        const antes = c;
+        const campo = um([...CAMPOS_INST]);
+        const mudanca: Campos = um([
+          { sistema: um(['tri', 'bi', 'mono', 'cc']) }, um(cabos), { instMetodo: um(['', '7', '8', '12', '13', '18', '61', '61A', '63']) },
+          { [campo]: um(valores[campo]) }, { [campo]: um(valores[campo]) },
+        ] as Campos[]);
+        if (sorteio(8) === 0) {
+          c = reabrir(c);
+          reaberto ||= Boolean(c.instReaberta);
+        } else c = comMudanca(c, mudanca);
+        if (reaberto && !('instCarregados' in mudanca)) {
+          expect(Number(valorInst('instCarregados', c))).toBeGreaterThanOrEqual(Number(valorInst('instCarregados', antes)));
+        }
+        reaberto &&= Boolean(c.instMetodo);
+        for (const k of avisosDaInstalacao(c)) {
+          const dito = /(?:trocou .+? por|está em) (.+?)\. /.exec(avisoDe(k, c))?.[1];
+          if (dito === undefined) expect(avisoDe(k, c)).toMatch(/desfez/);
+          expect(dito ?? '').toBe(rotuloDe(k, doCalculo(k, c)));
+          vistos++;
+        }
+      }
+    }
+    expect(vistos).toBeGreaterThan(500);
   });
 
   test('cabo trocado por um tipo que o método não prevê: erro, sem calcular com outra tabela', () => {

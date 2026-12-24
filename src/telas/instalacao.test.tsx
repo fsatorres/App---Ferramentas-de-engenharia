@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { banco } from '../estudos/banco';
 import { salvarDescricoes } from '../estudos/estudos';
+import * as calculo from '../modulos/queda-tensao/calculo';
 import type { Entrada } from '../modulos/queda-tensao/calculo';
 import type { Estudo } from '../estudos/tipos';
 import { cabo, comInstalacao, entrada, estudo, familia, instalacao } from '../testes/dados';
@@ -20,6 +21,7 @@ const guardar = async (dados: Partial<Entrada> = {}, resto: Partial<Estudo> = {}
 };
 const gravada = async () => (await banco.estudos.toArray())[0].cenarios[0];
 const resultado = () => screen.getByRole('region', { name: 'Resultado' });
+const linha = (rotulo: string) => within(resultado()).getByText(rotulo).parentElement!;
 const opcoes = (rotulo: string) => within(campo(rotulo)).getAllByRole('option').map((o) => o.textContent);
 const METODO = 'Método (Tabela 33)';
 
@@ -30,6 +32,7 @@ test('estudo sem instalação: não verificar, sem campo novo e com o resultado 
   expect(campo(METODO)).toHaveDisplayValue('Não verificar a ampacidade');
   expect(screen.queryByLabelText('Circuitos agrupados')).not.toBeInTheDocument();
   expect(resultado()).not.toHaveTextContent('Capacidade');
+  expect(resultado()).not.toHaveTextContent('Situação geral');
   expect(await screen.findByText(/Menor seção pelo critério de queda/)).toBeInTheDocument();
   expect(screen.getByText('Atende somente ao critério de queda de tensão. Verifique ampacidade e proteção.')).toBeInTheDocument();
 });
@@ -40,8 +43,9 @@ test('caso de 15 circuitos: escolhe o método, vê os dois critérios e usa a se
   await usuario.selectOptions(campo(METODO), '7');
   await escrever(usuario, 'Circuitos agrupados', '15');
   expect(resultado()).toHaveTextContent('Corrente 19,76 A / Capacidade 10,80 A');
-  expect(within(resultado()).getByText('Queda de tensão').parentElement).toHaveTextContent(/^Queda de tensão ATENDE$/);
-  expect(within(resultado()).getByText('Ampacidade').parentElement).toHaveTextContent('NÃO ATENDE');
+  expect(linha('Situação geral')).toHaveTextContent(/^Situação geral NÃO ATENDE$/);
+  expect(linha('Queda')).toHaveTextContent(/^Queda [\d,]+% [\d,]+ V ATENDE$/);
+  expect(linha('Ampacidade')).toHaveTextContent(/ A NÃO ATENDE$/);
   expect(resultado()).toHaveClass('nao-atende');
   const minima = await screen.findByText(/^Seção mínima:/);
   expect(minima).toHaveTextContent('Seção mínima: 10 mm², definida pela ampacidade');
@@ -69,8 +73,9 @@ test('corrente e capacidade quase iguais nunca se imprimem iguais ao lado de NÃ
 test('ampacidade atende e queda não: a situação geral é NÃO ATENDE', async () => {
   await guardar({ comprimento: 500, instalacao: instalacao({ circuitos: 1 }) });
   await abrirApp();
-  expect(resultado().querySelector('.leitura .veredito')).toHaveTextContent('NÃO ATENDE');
-  expect(within(resultado()).getByText('Ampacidade').parentElement).toHaveTextContent(/ A ATENDE$/);
+  expect(linha('Situação geral')).toHaveTextContent('NÃO ATENDE');
+  expect(linha('Queda')).toHaveTextContent(/ V NÃO ATENDE$/);
+  expect(linha('Ampacidade')).toHaveTextContent(/ A ATENDE$/);
 });
 
 test('sem seção que sirva, diz a qual critério', async () => {
@@ -164,7 +169,45 @@ describe('campos', () => {
     expect(screen.getAllByText(/o app trocou 2 por 3/)).toHaveLength(2);
     await usuario.click(screen.getByRole('button', { name: 'Conferi: Condutores carregados' }));
     expect(screen.queryByText(/o app trocou/)).not.toBeInTheDocument();
+    expect(campo('Condutores carregados')).toHaveFocus();
   });
+
+  test('o aviso faz parte da descrição do campo', async () => {
+    await guardar();
+    const { usuario } = await abrirApp();
+    await usuario.selectOptions(campo('Tipo de cabo'), 'unipolar');
+    expect(campo('Tipo de cabo')).toHaveAccessibleDescription(/está em Cabo unipolar.*Condutor isolado/);
+  });
+
+  test('aviso da classe, que não tem campo: o foco vai para a linha que a diz', async () => {
+    const xpto = { ...cabos[1], id: 'x', arranjo: 'outro', isolacao: 'XPTO' };
+    await guardar({ cabo: xpto, instalacao: instalacao({ classe: 90 }) });
+    const { usuario } = await abrirApp();
+    await usuario.selectOptions(campo('Arranjo'), 'trifólio');
+    await usuario.selectOptions(campo('Seção'), 'f-2.5');
+    await usuario.click(screen.getByRole('button', { name: 'Conferi: Classe da isolação' }));
+    expect(screen.getByText('Classe da isolação: 70 °C (PVC).')).toHaveFocus();
+  });
+
+  test('falha ao ler as descrições é dita', async () => {
+    await guardar();
+    const ler = banco.config.get.bind(banco.config);
+    vi.spyOn(banco.config, 'get').mockImplementation(((chave: string) => (chave === 'descricoesMetodos'
+      ? Promise.reject(new Error('Banco fechado.')) : ler(chave))) as never);
+    await abrirApp();
+    expect(await screen.findByText(/descrições da Tabela 33 não puderam ser lidas.*Banco fechado/)).toBeInTheDocument();
+  });
+});
+
+test('a seção mínima não é recalculada quando nada do cálculo muda', async () => {
+  await guardar();
+  const { usuario } = await abrirApp();
+  await screen.findByText(/^Seção mínima:/);
+  const conta = vi.spyOn(calculo, 'secaoMinima');
+  await usuario.type(campo('Cliente'), 'abc');
+  expect(conta).not.toHaveBeenCalled();
+  await usuario.type(campo('Comprimento'), '0');
+  expect(conta).toHaveBeenCalledOnce();
 });
 
 describe('avisos do resultado', () => {
@@ -192,6 +235,7 @@ test('a comparação de cenários diz qual critério não atende', async () => {
   ] }));
   await abrirApp();
   const linhas = within(screen.getByRole('table', { name: 'Comparação de cenários' })).getAllByRole('row');
+  expect(linhas[0]).toHaveTextContent('Situação geral');
   expect(linhas[1]).toHaveTextContent('NÃO ATENDE (ampacidade)');
   expect(linhas[2]).toHaveTextContent(/%ATENDE$/);
 });

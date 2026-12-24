@@ -240,28 +240,33 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
   };
 }
 
-const mesmaFamilia = (a: Cabo, b: Cabo) => familiaDoCabo(a) === familiaDoCabo(b);
-const temFamilia = (e: Entrada, catalogo: Cabo[]) =>
-  e.cabo.origem.trim() !== '' && catalogo.some((c) => mesmaFamilia(c, e.cabo));
-
 // Da menor para a maior seção. Entre cabos da mesma seção a ordem não vem do catálogo: primeiro o do
 // próprio cenário, depois o de maior resistência e reatância (o mais desfavorável).
 function candidatos(e: Entrada, catalogo: Cabo[]): Cabo[] {
+  const familia = familiaDoCabo(e.cabo);
   const outro = (c: Cabo) => (c.id === e.cabo.id ? 0 : 1);
   return catalogo
-    .filter((c) => mesmaFamilia(c, e.cabo))
+    .filter((c) => familiaDoCabo(c) === familia)
     .sort((a, b) => a.secao - b.secao || outro(a) - outro(b) || b.r - a.r || b.x - a.x
       || a.tempRef - b.tempRef || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
+// Sem a origem não há como dizer a família.
+const daFamilia = (e: Entrada, catalogo: Cabo[]) => (e.cabo.origem.trim() === '' ? [] : candidatos(e, catalogo));
+
 // A mesma regra na tela e no relatório; `undefined` quando o catálogo não tem a família do cabo.
 export function menorSecaoDaFamilia(e: Entrada, catalogo: Cabo[]): Cabo | null | undefined {
-  return temFamilia(e, catalogo) ? menorSecao(e, catalogo) : undefined;
+  const familia = daFamilia(e, catalogo);
+  return familia.length ? primeiraPelaQueda(e, familia) : undefined;
 }
 
 // Menor seção que atende somente ao critério de queda de tensão.
 export function menorSecao(e: Entrada, catalogo: Cabo[]): Cabo | null {
-  return candidatos(e, catalogo).find((cabo) => {
+  return primeiraPelaQueda(e, candidatos(e, catalogo));
+}
+
+function primeiraPelaQueda(e: Entrada, emOrdem: Cabo[]): Cabo | null {
+  return emOrdem.find((cabo) => {
     // Sem a instalação: uma seção fora das tabelas de ampacidade ainda tem queda de tensão.
     const saida = calcular({ ...e, cabo, instalacao: undefined });
     return saida.ok && saida.resultado.atendeQueda;
@@ -279,11 +284,12 @@ export type SecaoMinima = {
 // Só faz sentido com uma entrada que `calcular` aceita: com a instalação recusada, nenhuma seção
 // passa pela ampacidade e o critério sai como `ampacidade`.
 export function secaoMinima(e: Entrada, catalogo: Cabo[]): SecaoMinima | undefined {
-  if (!temFamilia(e, catalogo)) return undefined;
-  const porQueda = menorSecao(e, catalogo);
+  const familia = daFamilia(e, catalogo);
+  if (!familia.length) return undefined;
+  const porQueda = primeiraPelaQueda(e, familia);
   if (!e.instalacao) return { cabo: porQueda, porQueda, porAmpacidade: null, criterio: 'queda' };
 
-  const avaliados = candidatos(e, catalogo).map((cabo) => ({ cabo, saida: calcular({ ...e, cabo }) }));
+  const avaliados = familia.map((cabo) => ({ cabo, saida: calcular({ ...e, cabo }) }));
   const primeiro = (teste: (r: Resultado) => boolean) =>
     avaliados.find(({ saida }) => saida.ok && teste(saida.resultado))?.cabo ?? null;
   const cabo = primeiro((r) => r.atende);

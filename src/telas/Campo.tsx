@@ -1,9 +1,26 @@
 import { useId, type InputHTMLAttributes, type ReactNode } from 'react';
 
-type Base = { rotulo: string; unidade?: string; erro?: string; ajuda?: string };
+// `aoConferir` põe o botão que dispensa o aviso.
+export type TextoDoAviso = { texto: string; nome: string; aoConferir?: () => void };
+type Base = { rotulo: string; unidade?: string; erro?: string; ajuda?: string; aviso?: TextoDoAviso };
+
+// O botão some ao ser usado: o foco vai para o elemento `alvo`, de que o aviso fala.
+export function Aviso({ aviso: { texto, nome, aoConferir }, id, alvo }: { aviso: TextoDoAviso; id?: string; alvo: string }) {
+  return (
+    <div className="aviso" role="status">
+      <span id={id}>{texto}</span>
+      {aoConferir && (
+        <button type="button" aria-label={`Conferi: ${nome}`}
+          onClick={() => { aoConferir(); document.getElementById(alvo)?.focus(); }}>
+          Conferi
+        </button>
+      )}
+    </div>
+  );
+}
 
 // Rótulo, unidade ao lado e erro junto ao campo, anunciado pelo leitor de tela.
-function Moldura({ rotulo, unidade, erro, ajuda, id, children }: Base & { id: string; children: ReactNode }) {
+function Moldura({ rotulo, unidade, erro, ajuda, aviso, id, children }: Base & { id: string; children: ReactNode }) {
   return (
     <div className="campo">
       <label htmlFor={id}>{rotulo}</label>
@@ -13,12 +30,13 @@ function Moldura({ rotulo, unidade, erro, ajuda, id, children }: Base & { id: st
       </div>
       {ajuda && <span className="ajuda" id={`${id}-a`}>{ajuda}</span>}
       <span className="erro" id={`${id}-e`} aria-live="polite">{erro}</span>
+      {aviso && <Aviso aviso={aviso} id={`${id}-n`} alvo={id} />}
     </div>
   );
 }
 
-const descricao = (id: string, { unidade, erro, ajuda }: Base) =>
-  [erro && `${id}-e`, unidade && `${id}-u`, ajuda && `${id}-a`].filter(Boolean).join(' ') || undefined;
+const descricao = (id: string, { unidade, erro, ajuda, aviso }: Base) =>
+  [erro && `${id}-e`, aviso && `${id}-n`, unidade && `${id}-u`, ajuda && `${id}-a`].filter(Boolean).join(' ') || undefined;
 
 type Entrada = Base & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
   valor: string;
@@ -26,9 +44,9 @@ type Entrada = Base & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onC
   numerico?: boolean;
 };
 
-export function Campo({ rotulo, unidade, erro, ajuda, valor, aoMudar, numerico, ...resto }: Entrada) {
+export function Campo({ rotulo, unidade, erro, ajuda, aviso, valor, aoMudar, numerico, ...resto }: Entrada) {
   const id = useId();
-  const base = { rotulo, unidade, erro, ajuda };
+  const base = { rotulo, unidade, erro, ajuda, aviso };
   return (
     <Moldura {...base} id={id}>
       <input
@@ -47,9 +65,9 @@ type Lista = Base & {
   disabled?: boolean;
 };
 
-export function Selecao({ rotulo, unidade, erro, ajuda, valor, aoMudar, opcoes, disabled }: Lista) {
+export function Selecao({ rotulo, unidade, erro, ajuda, aviso, valor, aoMudar, opcoes, disabled }: Lista) {
   const id = useId();
-  const base = { rotulo, unidade, erro, ajuda };
+  const base = { rotulo, unidade, erro, ajuda, aviso };
   return (
     <Moldura {...base} id={id}>
       <select

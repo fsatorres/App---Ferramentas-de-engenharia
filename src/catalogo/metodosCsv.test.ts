@@ -29,6 +29,8 @@ test('recusa tudo e aponta as linhas', () => {
 test.each([
   ['', 'arquivo vazio'],
   ['numero;texto\n7;a', 'coluna obrigatória ausente: descricao (o separador é ";")'],
+  ['numero;descricao;Numero\n7;a;8', 'coluna repetida no cabeçalho: numero'],
+  ['numero;descricao;descricao\n7;a;b', 'coluna repetida no cabeçalho: descricao'],
   ['numero;descricao', 'o arquivo só tem o cabeçalho, sem nenhuma descrição'],
   ['numero;descricao\n7;"aberta', 'aspas não fechadas'],
   ['numero;descricao\n7;Inven\uFFFDão', 'há caracteres corrompidos; salve o arquivo como "CSV UTF-8" e importe de novo'],
