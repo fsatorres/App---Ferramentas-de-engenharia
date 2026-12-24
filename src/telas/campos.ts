@@ -213,7 +213,8 @@ export function avaliar(c: Campos, temCatalogo = false): Avaliacao {
 // Toda alteração do formulário passa por aqui: as sugestões da instalação acompanham, as escolhas ficam.
 export const comMudanca = (c: Campos, mudanca: Campos): Campos =>
   comMudancaNaInstalacao(c, mudanca, (estado) => {
-    const saida = calcular(candidata(estado));
+    // Menos circuitos que condutores por fase não é impossível: o número fica, e falta só conferir.
+    const saida = calcular(candidata({ ...estado, instParalelosConferidos: 'sim' }));
     return saida.ok ? {} : errosDosCampos(estado, saida.erros);
   });
 

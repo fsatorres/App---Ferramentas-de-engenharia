@@ -1,5 +1,5 @@
 import {
-  agrupamentosDoMetodo, classeDaIsolacao, sugerirTipo, type Agrupamento, type Instalacao,
+  agrupamentosDoMetodo, avisoDosParalelos, classeDaIsolacao, sugerirTipo, type Agrupamento, type Instalacao,
 } from '../modulos/ampacidade/calculo';
 import { METODOS, type Metodo, type Referencia, type TipoCabo } from '../modulos/ampacidade/metodos';
 import {
@@ -36,6 +36,15 @@ export const metodoEscolhido = (c: Campos): Metodo | undefined => METODOS.find((
 
 const escolhas = (c: Campos) => new Set((c.instEscolhas ?? '').split(' ').filter(Boolean));
 
+const inteiro = (texto: string | undefined) => {
+  const valor = lerNumero(texto ?? '');
+  return valor !== null && Number.isInteger(valor) && valor >= 1 ? valor : undefined;
+};
+
+// Cada conjunto em paralelo conta como um circuito. O método G não admite nem paralelos nem outros circuitos.
+const circuitosDosParalelos = (c: Campos) =>
+  (Object.values(metodoEscolhido(c)?.referencia ?? {}).includes('G') ? 1 : inteiro(c.condutores) ?? 1);
+
 function sugestao(campo: CampoInst, c: Campos): string {
   switch (campo) {
     case 'instTipoCabo':
@@ -45,7 +54,8 @@ function sugestao(campo: CampoInst, c: Campos): string {
     case 'instClasse': return String(classeDaIsolacao(c.isolacao) ?? '');
     case 'instCarregados': return c.sistema === 'tri' ? '3' : '2';
     case 'instAgrupamento': return agrupamentos(c)[0] ?? '';
-    case 'instCircuitos': return '1';
+    // Reaberto, não se sabe se o número era escolha ou sugestão: sozinho, ele não diminui.
+    case 'instCircuitos': return String(Math.max(circuitosDosParalelos(c), inteiro(c.instCircuitosDoArquivo) ?? 1));
     case 'instTemperaturaAr': return '30';
     case 'instTemperaturaSolo': return '20';
     case 'instResistividade': return '2,5';
@@ -132,8 +142,8 @@ export function opcoesDeMetodo(c: Campos): [string, string][] {
 export function visivel(campo: CampoInst, c: Campos): boolean {
   if (!metodoEscolhido(c)) return false;
   switch (campo) {
-    // A classe só é perguntada quando a isolação não a diz, ou quando a que vale não é a dela.
-    case 'instClasse': return sugestao(campo, c) === '' || valorInst(campo, c) !== sugestao(campo, c);
+    // A de um cabo de 70 °C não se escolhe; a de um de 90 pode ter de baixar à do grupo.
+    case 'instClasse': return sugestao(campo, c) !== '70' || valorInst(campo, c) !== '70';
     case 'instDisposicao': return disposicoes(c).length > 0;
     case 'instDistancia': return distancias(c).length > 0;
     case 'instTemperaturaAr': return !noSolo(c);
@@ -142,6 +152,16 @@ export function visivel(campo: CampoInst, c: Campos): boolean {
     default: return true;
   }
 }
+
+// O número de circuitos, quando é menor que o de condutores por fase: pode ser, com os conjuntos separados, mas é o
+// usuário quem diz. `instParalelosConferidos` vale para os números, o método e o agrupamento com que se conferiu.
+function circuitosAMenos(c: Campos): number | undefined {
+  const circuitos = inteiro(valorInst('instCircuitos', c));
+  return metodoEscolhido(c) && circuitos !== undefined && circuitos < circuitosDosParalelos(c) ? circuitos : undefined;
+}
+const faltaConferirParalelos = (c: Campos) => circuitosAMenos(c) !== undefined && !c.instParalelosConferidos;
+const contextoDosParalelos = (c: Campos) =>
+  JSON.stringify([c.instMetodo, inteiro(c.condutores), valorInst('instCircuitos', c), valorInst('instAgrupamento', c)]);
 
 const temperaturaDe = (c: Campos): CampoInst => (noSolo(c) ? 'instTemperaturaSolo' : 'instTemperaturaAr');
 
@@ -161,6 +181,7 @@ export function instalacaoDosCampos(c: Campos): Instalacao | undefined {
     ...(disposicao && { disposicao }),
     agrupamento: valor('instAgrupamento') as Agrupamento,
     circuitos: numero('instCircuitos'),
+    ...(circuitosAMenos(c) !== undefined && c.instParalelosConferidos && { paralelosConferidos: true }),
     ...(distancia && { distancia }),
     temperatura: numero(temperaturaDe(c)),
     ...(noSolo(c) && { resistividadeSolo: numero('instResistividade') }),
@@ -177,7 +198,9 @@ export function comInstalacaoGravada(c: Campos, i: Instalacao | undefined): Camp
     instAgrupamento: i.agrupamento, instDisposicao: i.disposicao, instDistancia: i.distancia,
     instCircuitos: paraCampo(i.circuitos),
   };
-  let novo: Campos = { ...c, instMetodo: i.metodo, instReaberta: 'sim' };
+  let novo: Campos = {
+    ...c, instMetodo: i.metodo, instReaberta: 'sim', ...(i.paralelosConferidos && { instParalelosConferidos: 'sim' }),
+  };
   gravados[temperaturaDe(novo)] = paraCampo(i.temperatura);
   // No solo, sem a resistividade gravada o campo fica vazio, com o erro: a sugestão não vale pelo que falta.
   if (noSolo(novo)) gravados.instResistividade = i.resistividadeSolo ? paraCampo(i.resistividadeSolo) : '';
@@ -186,6 +209,7 @@ export function comInstalacaoGravada(c: Campos, i: Instalacao | undefined): Camp
     if (valor !== undefined && valor !== sugestao(campo, novo)) novo = escolher(novo, campo, valor);
     if (valor === undefined && ehNumerico(campo)) novo = { ...novo, [ausente(campo)]: 'sim' };
   }
+  if (!escolhas(novo).has('instCircuitos') && i.circuitos > 1) novo.instCircuitosDoArquivo = paraCampo(i.circuitos);
   return novo;
 }
 
@@ -203,7 +227,7 @@ const semAviso = (campo: CampoInst): Campos =>
 
 // O “Conferi” de um campo. O aviso da instalação que não estava no arquivo fica no dos circuitos.
 export const dispensarAviso = (campo: CampoInst): Campos =>
-  ({ ...semAviso(campo), ...(campo === 'instCircuitos' && { instNaoGravada: '' }) });
+  ({ ...semAviso(campo), ...(campo === 'instCircuitos' && { instNaoGravada: '', instParalelosConferidos: 'sim' }) });
 
 // De volta ao valor de antes, não há troca a avisar.
 const temTroca = (campo: CampoInst, c: Campos) =>
@@ -213,7 +237,8 @@ const faltaNoArquivo = (campo: CampoInst, c: Campos) =>
   Boolean(c.instNaoGravada ? campo === 'instCircuitos' : c[ausente(campo)]);
 
 // Os avisos que saem com “Conferi”; os outros só saem quando o campo muda.
-export const podeConferir = (campo: CampoInst, c: Campos) => temTroca(campo, c) || faltaNoArquivo(campo, c);
+export const podeConferir = (campo: CampoInst, c: Campos) => temTroca(campo, c) || faltaNoArquivo(campo, c)
+  || (campo === 'instCircuitos' && faltaConferirParalelos(c));
 
 function avisoDoArquivo(campo: CampoInst, c: Campos): string {
   const valor = c[ausente(campo)] ? `${NOMES[campo]}: está em ${rotuloDe(campo, valorInst(campo, c))}. ` : '';
@@ -234,10 +259,20 @@ export function avisoDe(campo: CampoInst, c: Campos): string {
     partes.push(`${nome}: ${troca}.`, c[motivoDaTroca(campo)], 'Confira antes de usar o resultado.');
   }
   if (faltaNoArquivo(campo, c)) partes.push(avisoDoArquivo(campo, c));
+  const aMenos = campo === 'instCircuitos' ? circuitosAMenos(c) : undefined;
+  if (aMenos !== undefined) {
+    // Depois de conferido, o aviso continua à vista, sem o botão.
+    partes.push(avisoDosParalelos(aMenos, inteiro(c.condutores)!),
+      faltaConferirParalelos(c) ? 'Se for assim, escolha “Conferi”; se não, corrija o número.' : '');
+  }
   if (partes.length) return partes.filter(Boolean).join(' ');
   const sugerido = sugestao(campo, c);
   if (campo === 'instCarregados' && c.instReaberta && Number(valorInst(campo, c)) > Number(sugerido)) {
     return `${nome}: está em ${valor}. A sugestão para o sistema escolhido é ${sugerido}, menor. Confira.`;
+  }
+  const dosParalelos = circuitosDosParalelos(c);
+  if (campo === 'instCircuitos' && !escolhas(c).has(campo) && inteiro(c.condutores) && Number(sugerido) > dosParalelos) {
+    return `${nome}: está em ${valor}. É o número do arquivo; a sugestão para os condutores por fase é ${dosParalelos}, menor. Confira.`;
   }
   return campo === 'instTipoCabo' && sugerido && sugerido !== valorInst(campo, c)
     ? `${nome}: está em ${valor}. A sugestão para o cabo escolhido é “${rotuloDe(campo, sugerido)}”. Confira.` : '';
@@ -247,6 +282,9 @@ export function avisoDe(campo: CampoInst, c: Campos): string {
 // resultado até o usuário conferir ou digitar outro. Assim o aviso também não se perde ao reabrir o estudo.
 export const porConferir = (c: Campos): Record<string, string> => Object.fromEntries(
   NUMERICOS.filter((campo) => visivel(campo, c) && podeConferir(campo, c)).map((campo) => {
+    if (campo === 'instCircuitos' && faltaConferirParalelos(c) && !temTroca(campo, c) && !faltaNoArquivo(campo, c)) {
+      return [campo, `${NOMES[campo]}: são menos que os condutores por fase. Confira e escolha “Conferi”, ou digite outro.`];
+    }
     if (temTroca(campo, c)) return [campo, `${NOMES[campo]}: confira o valor trocado pelo app e escolha “Conferi”, ou digite outro.`];
     return [campo, c.instNaoGravada
       ? 'A instalação não está no arquivo deste estudo: confira os campos dela e escolha “Conferi”.'
@@ -275,9 +313,18 @@ const NAO_VALE = 'A opção anterior não vale para o método e o tipo de cabo e
 export function comMudancaNaInstalacao(
   antes: Campos, mudanca: Campos, errosDe: (c: Campos) => Record<string, string>,
 ): Campos {
+  const c = aplicarMudanca(antes, mudanca, errosDe);
+  return c.instParalelosConferidos && contextoDosParalelos(antes) !== contextoDosParalelos(c)
+    ? { ...c, instParalelosConferidos: '' } : c;
+}
+
+function aplicarMudanca(
+  antes: Campos, mudanca: Campos, errosDe: (c: Campos) => Record<string, string>,
+): Campos {
   let c: Campos = { ...antes, ...mudanca };
   const mexidos = CAMPOS_INST.filter((campo) => campo in mudanca);
   for (const campo of mexidos) c = { ...escolher(c, campo, mudanca[campo]), ...semAviso(campo) };
+  if (mexidos.includes('instCircuitos')) c = { ...c, instCircuitosDoArquivo: '' };
   // Conferida a instalação toda, estão conferidos os números à vista; os ocultos, só quando aparecerem.
   if (antes.instNaoGravada && !c.instNaoGravada) {
     for (const campo of NUMERICOS) if (visivel(campo, c)) c = { ...c, [ausente(campo)]: '' };

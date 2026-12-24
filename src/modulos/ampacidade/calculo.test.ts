@@ -4,6 +4,7 @@ import {
   agrupamentosDoMetodo, calcularAmpacidade, classeDaIsolacao, sugerirTipo, type Instalacao,
 } from './calculo';
 import { METODOS, type TipoCabo } from './metodos';
+import { explicarVao } from './rotulos';
 import { TABELA_42 } from './tabelas';
 
 type CaboDaTabela = Parameters<typeof calcularAmpacidade>[1];
@@ -520,4 +521,24 @@ test.each([
   ['Fabricante X', 'trifólio', null],
 ] as const)('tipo sugerido para %s, %s', (origem, arranjo, tipo) => {
   expect(sugerirTipo({ origem, arranjo } as Cabo)).toBe(tipo);
+});
+
+describe('V e De, conforme o método e o tipo de cabo', () => {
+  const de = (id: string, tipo?: TipoCabo) => explicarVao(METODOS.find((m) => m.id === id)!, tipo);
+  test('só os métodos com faixa de V/De, cada um num dos dois grupos', () => {
+    const comFaixa = METODOS.filter((m) => m.condicao);
+    expect([...new Set(comFaixa.map((m) => m.numero))]).toEqual(['21', '22', '24', '26', '41']);
+    for (const m of METODOS) expect(explicarVao(m) !== undefined).toBe(Boolean(m.condicao));
+  });
+  test('o cabo no próprio vão: o diâmetro dele, ou o do conjunto', () => {
+    expect(de('21-1', 'multipolar')).toMatch(/De, o diâmetro externo do cabo\.$/);
+    expect(de('21-2', 'unipolar')).toMatch(/2,2 vezes.*trifólio.*3 vezes.*mesmo plano/);
+    expect(de('26-1', 'isolado')).toMatch(/2,2 vezes.*3 vezes/);
+    expect(de('26-1', 'isolado')).toMatch(/^V é a altura interna do conduto/);
+    expect(de('21-1')).toMatch(/multipolar.*2,2 vezes.*3 vezes/); // tipo por escolher
+  });
+  test.each(['22-1', '24-2', '41-1'])('conduto no vão: o do conduto (%s)', (id) => {
+    expect(de(id, 'isolado')).toMatch(/De, o diâmetro externo do conduto ou, se ele não for circular, a altura/);
+    expect(de(id, 'isolado')).not.toMatch(/2,2/);
+  });
 });

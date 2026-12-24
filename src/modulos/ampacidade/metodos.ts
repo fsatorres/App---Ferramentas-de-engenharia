@@ -7,6 +7,7 @@ export type Metodo = {
   numero: string;
   rotulo: string;
   condicao?: string;
+  vao?: { v: string; de: 'cabo' | 'conduto' }; // só com `condicao`: o que é V e de quem é o diâmetro De
   referencia: Partial<Record<TipoCabo, Referencia>>; // tipo ausente: o método não o prevê
 };
 
@@ -19,17 +20,22 @@ const suportes: Metodo['referencia'] = { unipolar: 'F', multipolar: 'E' };
 function metodo(numero: string, rotulo: string, referencia: Metodo['referencia']): Metodo {
   return { id: numero, numero, rotulo, referencia };
 }
-// As duas faixas de V/De de um método; De é o diâmetro externo do cabo ou do conduto, V a altura do vão.
-function porVao(numero: string, rotulo: string, limite: number, maximo: number | null, referencia: (r: Referencia) => Metodo['referencia']): Metodo[] {
+// As duas faixas de V/De de um método.
+function porVao(
+  numero: string, rotulo: string, vao: Metodo['vao'], limite: number, maximo: number | null,
+  referencia: (r: Referencia) => Metodo['referencia'],
+): Metodo[] {
   return [
-    { id: `${numero}-1`, numero, rotulo, condicao: `1,5 De ≤ V < ${limite} De`, referencia: referencia('B2') },
+    { id: `${numero}-1`, numero, rotulo, vao, condicao: `1,5 De ≤ V < ${limite} De`, referencia: referencia('B2') },
     {
-      id: `${numero}-2`, numero, rotulo,
+      id: `${numero}-2`, numero, rotulo, vao,
       condicao: maximo === null ? `V ≥ ${limite} De` : `${limite} De ≤ V < ${maximo} De`,
       referencia: referencia('B1'),
     },
   ];
 }
+const CABO_NO_VAO = { v: 'altura do vão', de: 'cabo' } as const;
+const CONDUTO_NO_VAO = { v: 'altura do vão', de: 'conduto' } as const;
 const soIsolado = (r: Referencia) => ({ isolado: r });
 
 export const METODOS: Metodo[] = [
@@ -51,12 +57,12 @@ export const METODOS: Metodo[] = [
   metodo('16', 'Leito', suportes),
   metodo('17', 'Suspenso por cabo de sustentação', suportes),
   metodo('18', 'Sobre isoladores', fios('G')),
-  ...porVao('21', 'Cabo em vão de construção', 5, 50, cabos),
-  ...porVao('22', 'Eletroduto em vão de construção, condutor isolado', 20, null, soIsolado),
+  ...porVao('21', 'Cabo em vão de construção', CABO_NO_VAO, 5, 50, cabos),
+  ...porVao('22', 'Eletroduto em vão de construção, condutor isolado', CONDUTO_NO_VAO, 20, null, soIsolado),
   metodo('23', 'Eletroduto em vão de construção, cabo unipolar ou multipolar', cabos('B2')),
-  ...porVao('24', 'Eletrocalha ou conduto não circular em vão de construção, condutor isolado', 20, null, soIsolado),
+  ...porVao('24', 'Eletrocalha ou conduto não circular em vão de construção, condutor isolado', CONDUTO_NO_VAO, 20, null, soIsolado),
   metodo('25', 'Eletrocalha ou conduto não circular em vão de construção, cabo unipolar ou multipolar', cabos('B2')),
-  ...porVao('26', 'Conduto não circular embutido em alvenaria, condutor isolado', 5, 50, soIsolado),
+  ...porVao('26', 'Conduto não circular embutido em alvenaria, condutor isolado', { v: 'altura interna do conduto', de: 'cabo' }, 5, 50, soIsolado),
   metodo('27', 'Conduto não circular embutido em alvenaria, cabo unipolar ou multipolar', cabos('B2')),
   metodo('31', 'Eletrocalha na parede, trecho horizontal', fios('B1')),
   metodo('32', 'Eletrocalha na parede, trecho vertical', fios('B1')),
@@ -66,7 +72,7 @@ export const METODOS: Metodo[] = [
   metodo('34', 'Canaleta fechada no piso, cabo multipolar', multi('B2')),
   metodo('35', 'Eletrocalha ou perfilado suspenso', fios('B1')),
   metodo('36', 'Eletrocalha ou perfilado suspenso, cabo multipolar', multi('B2')),
-  ...porVao('41', 'Eletroduto dentro de canaleta fechada', 20, null, fios),
+  ...porVao('41', 'Eletroduto dentro de canaleta fechada', { v: 'altura interna da canaleta', de: 'conduto' }, 20, null, fios),
   metodo('42', 'Eletroduto em canaleta ventilada no piso', soIsolado('B1')),
   metodo('43', 'Cabo em canaleta ventilada no piso', cabos('B1')),
   metodo('51', 'Direto em parede isolante térmica', multi('A1')),

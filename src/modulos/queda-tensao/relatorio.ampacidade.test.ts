@@ -212,7 +212,7 @@ test('métodos com faixa de V/De: a condição acompanha a descrição, e as let
     { 22: 'Descrição inventada' });
   expect(linha(c.dados[1], 'Método (Tabela 33)')).toEqual(['22']);
   expect(linha(c.dados[1], 'Descrição do método')).toEqual(['Descrição inventada (V ≥ 20 De)']);
-  expect(c.premissas.join('\n')).toMatch(/De é o diâmetro externo/);
+  expect(c.premissas.join('\n')).toMatch(/De, o diâmetro externo do conduto/);
 });
 
 test('corrente e capacidade quase iguais saem com as mesmas casas em todo o documento', () => {
@@ -286,10 +286,78 @@ test('corrente contínua com instalação', () => {
 
 test('o aviso da emissão diz que a ampacidade é verificada e quem não a atende', () => {
   expect(avisoDaAmpacidade(base(entrada()))).toBe('');
+  const INICIO = 'A ampacidade agora é verificada.';
   expect(avisoDaAmpacidade(base(comInstalacao({ cabo: familia[4] }), entrada())))
-    .toBe('A ampacidade agora é verificada. Os cenários com a instalação informada atendem a ela.');
+    .toBe(`${INICIO} O cenário com a instalação informada atende a ela. Sem a instalação, não verificado: cenário “B”.`);
   expect(avisoDaAmpacidade(base(comInstalacao(), entrada(), comInstalacao())))
-    .toBe('A ampacidade agora é verificada. Não atendem a ela: cenário “A” e cenário “C”.');
-  expect(avisoDaAmpacidade(base(comInstalacao())))
-    .toBe('A ampacidade agora é verificada. Não atende a ela: cenário “A”.');
+    .toBe(`${INICIO} Não atendem a ela: cenário “A” e cenário “C”. Sem a instalação, não verificado: cenário “B”.`);
+  expect(avisoDaAmpacidade(base(comInstalacao(), entrada(), entrada())))
+    .toBe(`${INICIO} Não atende a ela: cenário “A”. Sem a instalação, não verificados: cenário “B” e cenário “C”.`);
+  expect(avisoDaAmpacidade(base(comInstalacao({ cabo: familia[4] })))).toBe(`${INICIO} O cenário atende a ela.`);
+  expect(avisoDaAmpacidade(base(comInstalacao({ cabo: familia[4] }), comInstalacao({ cabo: familia[4] }))))
+    .toBe(`${INICIO} Todos os cenários atendem a ela.`);
+});
+
+describe('paralelos com menos circuitos, conferidos', () => {
+  const c = montarConteudo(base(comInstalacao({
+    sistema: 'tri', tensao: 380, carga: { tipo: 'corrente', a: 100 }, condutoresPorFase: 2, cabo: familia[4],
+    instalacao: instalacao({ condutoresCarregados: 3, circuitos: 1, paralelosConferidos: true }),
+  })), [], familia);
+  const NOTA = '1 circuito para 2 condutores por fase';
+
+  test('a nota acompanha a situação da ampacidade onde ela aparece', () => {
+    expect(linha(c.resultados[0], 'Situação da ampacidade')).toEqual([`ATENDE (${NOTA})`]);
+    expect(c.memoria[0].verificacao).toContain(`Situação da ampacidade: ATENDE, com o agrupamento de ${NOTA}.`);
+    expect(c.conclusao).toContain(`atende ao critério de ampacidade, com o agrupamento de ${NOTA}.`);
+    expect(c.premissas.join('\n')).toMatch(/Atenção \(cenário 1\): .*cada conjunto em paralelo conta como um circuito/);
+  });
+
+  test('sem conferir, o relatório não sai', () => {
+    expect(() => montarConteudo(base(comInstalacao({ condutoresPorFase: 2, instalacao: instalacao({ circuitos: 1 }) })), []))
+      .toThrow(/cenário “A” está incompleto.*2 condutores por fase/);
+  });
+});
+
+test('mais de um circuito: a premissa do grupo, uma vez e no lugar da antiga', () => {
+  const premissas = (circuitos: number) =>
+    montarConteudo(base(comInstalacao({ instalacao: instalacao({ circuitos }) })), []).premissas.join('\n');
+  expect(vezes(premissas(2), 'mesma temperatura máxima de serviço')).toBe(1);
+  expect(premissas(2)).toMatch(/três tamanhos padronizados consecutivos/);
+  expect(premissas(2)).not.toContain('seções semelhantes');
+  expect(premissas(1)).not.toMatch(/mesma temperatura máxima|seções semelhantes/);
+  expect(premissas(1)).toContain('Não se consideram harmônicas nem cabos em mais de uma camada.');
+});
+
+test('cabo de 90 °C calculado a 70 °C é dito nas premissas', () => {
+  const premissas = (classe: 70 | 90) => montarConteudo(base(comInstalacao({
+    cabo: cabo({ isolacao: 'HEPR', secao: 10, r: 2 }), instalacao: instalacao({ classe }),
+  })), []).premissas.join('\n');
+  expect(premissas(70)).toMatch(/Cabo de 90 °C calculado na classe de 70 °C.*\(cenário 1\)/);
+  expect(premissas(90)).not.toContain('calculado na classe');
+});
+
+test('De é definido pelo método e pelo tipo de cabo de cada cenário', () => {
+  const com = (metodo: string, tipoCabo: 'isolado' | 'unipolar' | 'multipolar') =>
+    comInstalacao({ instalacao: instalacao({ metodo, tipoCabo, circuitos: 1 }) });
+  const p = montarConteudo(base(com('21-1', 'multipolar'), com('21-1', 'unipolar'), com('22-2', 'isolado'), comInstalacao()), [])
+    .premissas.filter((t) => t.includes('De, '));
+  expect(p).toHaveLength(3);
+  expect(p[0]).toMatch(/o diâmetro externo do cabo \(cenário 1\)$/);
+  expect(p[1]).toMatch(/2,2 vezes.*3 vezes.*\(cenário 2\)$/);
+  expect(p[2]).toMatch(/do conduto.*\(cenário 3\)$/);
+});
+
+test('com elevação de tensão, a seção mínima não fala em queda sozinha', () => {
+  const catalogo = familia.map((c) => ({ ...c, r: 0.1, x: 4 / c.secao }));
+  const e = base(comInstalacao({
+    natureza: 'capacitiva', fp: 0.2, carga: { tipo: 'corrente', a: 10 }, comprimento: 100, limitePct: 1, cabo: catalogo[0],
+    instalacao: instalacao({ circuitos: 1 }),
+  }));
+  const c = montarConteudo(e, [], catalogo);
+  expect(linha(c.resultados[0], 'Seção mínima')![0]).toMatch(/ mm², definida pelo limite de queda ou elevação de tensão$/);
+  expect(c.conclusao).toMatch(/definida pelo limite de queda ou elevação de tensão\./);
+  expect(tudo(c)).not.toContain('definida pela queda de tensão');
+  const nenhuma = montarConteudo({ ...e, cenarios: [{ ...e.cenarios[0], entrada: { ...e.cenarios[0].entrada!, limitePct: 0.001 } }] }, [], catalogo);
+  expect(linha(nenhuma.resultados[0], 'Seção mínima'))
+    .toEqual(['Nenhuma seção desta família atende ao limite de queda ou elevação de tensão.']);
 });

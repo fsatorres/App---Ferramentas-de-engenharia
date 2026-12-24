@@ -1,6 +1,6 @@
 import { gerarWord } from '../../relatorio/modelo';
 import { formatar, numeroDoPasso } from '../../nucleo/numeros';
-import { cabo, entrada, estudo } from '../../testes/dados';
+import { cabo, entrada, estudo, familia } from '../../testes/dados';
 import { abrirDocx } from '../../testes/word';
 import { calcular, type Entrada } from './calculo';
 import * as formato from './formato';
@@ -288,4 +288,14 @@ describe('nomes que confundem: a citação leva a posição e o rótulo', () => 
     expect(c.conclusao).toContain('No cenário Bomba 2, a queda');
     expect(c.memoria.map((m) => m.titulo)).toEqual(['Cenário 1', 'Cenário 2', 'Bomba 2']);
   });
+});
+
+test('sem instalação, a menor seção para condutores em paralelo diz quantos são', () => {
+  const menor = (condutoresPorFase: number) => {
+    const e = entrada({ condutoresPorFase, cabo: familia[4] });
+    const c = montarConteudo(estudo({ cenarios: [{ id: 'c', nome: 'A', entrada: e, rascunho: null }] }), [], familia);
+    return c.resultados[0].linhas.find((l) => l[0] === 'Menor seção (só queda de tensão)')![1];
+  };
+  expect(menor(1)).toMatch(/^[\d,]+ mm²$/);
+  expect(menor(2)).toMatch(/^[\d,]+ mm², com 2 condutores por fase$/);
 });

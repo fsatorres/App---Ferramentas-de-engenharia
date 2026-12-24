@@ -25,3 +25,15 @@ export const DISTANCIAS: Record<NonNullable<Instalacao['distancia']>, string> = 
 
 // A faixa de V/De separa métodos de mesmo número: acompanha o rótulo e também a descrição importada.
 export const comCondicao = (texto: string, { condicao }: Metodo) => (condicao ? `${texto} (${condicao})` : texto);
+
+const DE_MULTIPOLAR = 'o diâmetro externo do cabo';
+const DE_TRES = '2,2 vezes o diâmetro externo de um dos cabos ou condutores, com os três em trifólio, ou 3 vezes, com os três '
+  + 'lado a lado no mesmo plano';
+// O que são V e De no método, para o tipo de cabo; sem o tipo, todas as possibilidades. Vazio sem faixa de V/De.
+export function explicarVao({ vao, referencia }: Metodo, tipo?: TipoCabo): string | undefined {
+  if (!vao) return undefined;
+  const aberto = !tipo && referencia.multipolar;
+  const de = vao.de === 'conduto' ? 'o diâmetro externo do conduto ou, se ele não for circular, a altura (profundidade) dele'
+    : tipo === 'multipolar' ? DE_MULTIPOLAR : aberto ? `num cabo multipolar, ${DE_MULTIPOLAR}; nos demais, ${DE_TRES}` : DE_TRES;
+  return `V é a ${vao.v}; De, ${de}.`;
+}

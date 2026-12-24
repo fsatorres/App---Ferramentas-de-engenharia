@@ -2,7 +2,7 @@ import { calcular } from '../modulos/queda-tensao/calculo';
 import { versaoApp } from '../nucleo/versao';
 import { banco } from './banco';
 import type { DescricoesMetodos, Estudo, Perfil } from './tipos';
-import { conferir, estudo, perfil, problemaNoEstudo, problemaNoPerfil } from './validacao';
+import { conferir, estudo, perfil, problemaNoEstudo, problemaNoPerfil, ValorInvalido } from './validacao';
 
 const PRAZO_BACKUP = 30 * 24 * 60 * 60 * 1000; // ms
 
@@ -17,12 +17,38 @@ export function novoEstudo(): Estudo {
   };
 }
 
+export class EstudoMaisNovo extends Error {
+  constructor(nome: string) {
+    super(`O estudo “${nome}” foi gravado por uma versão mais nova do app e não pode ser aberto nem alterado nesta. `
+      + 'Nada foi gravado: feche todas as janelas do app e abra-o de novo para atualizar.');
+  }
+}
+
+// O mesmo conteúdo, em qualquer ordem de chaves.
+export const canonico = (valor: unknown) => JSON.stringify(valor, (_, v: unknown) =>
+  v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
+
+// Um campo ou uma opção que este app não conhece: regravar o estudo os perderia sem aviso.
+function recusarMaisNovo(guardado: Estudo | undefined): void {
+  if (!guardado) return;
+  try {
+    if (canonico(estudo(guardado, '')) === canonico(guardado)) return;
+  } catch (erro) {
+    if (!(erro instanceof ValorInvalido)) throw erro;
+  }
+  throw new EstudoMaisNovo(guardado.nome);
+}
+
 // Só grava o que poderia voltar de um arquivo: um registro ruim impediria o backup de todos.
 // Nenhuma edição se perde: número por terminar fica em `rascunho`, com `entrada` null.
 export async function salvarEstudo(e: Estudo): Promise<Estudo> {
   const salvo = { ...structuredClone(e), alteradoEm: new Date().toISOString(), versaoApp };
   conferir(estudo, salvo, (caminho) => `Não foi possível salvar. ${problemaNoEstudo(salvo, caminho)}`);
-  await banco.estudos.put(salvo);
+  await banco.transaction('rw', banco.estudos, async () => {
+    // A gravação é pedida já, porque a página pode estar fechando; um erro aqui desfaz a transação.
+    const [guardado] = await Promise.all([banco.estudos.get(salvo.id), banco.estudos.put(salvo)]);
+    recusarMaisNovo(guardado);
+  });
   return salvo;
 }
 
@@ -32,7 +58,9 @@ export async function listarEstudos(): Promise<Estudo[]> {
 }
 
 export async function abrirEstudo(id: string): Promise<Estudo | undefined> {
-  return banco.estudos.get(id);
+  const guardado = await banco.estudos.get(id);
+  recusarMaisNovo(guardado);
+  return guardado;
 }
 
 export async function excluirEstudo(id: string): Promise<void> {

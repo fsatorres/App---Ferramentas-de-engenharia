@@ -5,7 +5,7 @@ import { cabo, comInstalacao, entrada, estudo, instalacao } from '../testes/dado
 import {
   avaliar, camposDoCabo, camposDoCenario, cenarioComCampos, comMudanca, escolhaDoCabo, PADROES, trocaDeSistema, type Campos,
 } from './campos';
-import { avisoDe, avisosDaInstalacao, CAMPOS_INST, dispensarAviso, instalacaoDosCampos, podeConferir, rotuloDe, valorInst, visivel, type CampoInst } from './camposInstalacao';
+import { avisoDe, avisosDaInstalacao, CAMPOS_INST, dispensarAviso, instalacaoDosCampos, opcoesInst, podeConferir, rotuloDe, valorInst, visivel, type CampoInst } from './camposInstalacao';
 import { exportarEstudo } from '../estudos/arquivo';
 
 const cenario = (e: Entrada) => ({ id: 'c1', nome: 'C', entrada: e, rascunho: null });
@@ -296,8 +296,9 @@ describe('sugestões', () => {
     const numero = (texto: string) => Number(texto.replace(',', '.'));
     let vistos = 0;
     let conferidos = 0;
+    let paralelos = 0;
     let resultados = 0;
-    for (let rodada = 0; rodada < 150; rodada++) {
+    for (let rodada = 0; rodada < 220; rodada++) {
       let c = novo(um(cabos));
       let reaberto = false;
       const digitado: Partial<Record<CampoInst, string>> = {}; // o último que o usuário digitou ou confirmou
@@ -306,7 +307,8 @@ describe('sugestões', () => {
         const campo = um([...CAMPOS_INST]);
         const mudanca: Campos = um([
           { sistema: um(['tri', 'bi', 'mono', 'cc']) }, um(cabos), { instMetodo: um(['', '7', '8', '12', '13', '18', '61', '61A', '63']) },
-          { [campo]: um(valores[campo]) }, { [campo]: um(valores[campo]) },
+          { [campo]: um(valores[campo]) }, { [campo]: um(valores[campo]) }, { condutores: um(['1', '2', '4']) },
+          { condutores: '2', instCircuitos: '1' },
         ] as Campos[]);
         if (sorteio(8) === 0) {
           c = reabrir(c);
@@ -320,7 +322,7 @@ describe('sugestões', () => {
           conferidos++;
         } else {
           c = comMudanca(c, mudanca);
-          if (campo in mudanca) digitado[campo] = mudanca[campo];
+          for (const f of CAMPOS_INST) if (f in mudanca) digitado[f] = mudanca[f];
         }
         if (reaberto && !('instCarregados' in mudanca)) {
           expect(Number(valorInst('instCarregados', c))).toBeGreaterThanOrEqual(Number(valorInst('instCarregados', antes)));
@@ -328,7 +330,7 @@ describe('sugestões', () => {
         reaberto &&= Boolean(c.instMetodo);
         for (const k of avisosDaInstalacao(c)) {
           const dito = /(?:trocou .+? por|está em) (.+?)\. /.exec(avisoDe(k, c))?.[1];
-          if (dito === undefined) expect(avisoDe(k, c)).toMatch(/desfez|^A instalação/);
+          if (dito === undefined) expect(avisoDe(k, c)).toMatch(/desfez|^A instalação|condutores por fase/);
           if (dito !== undefined || /desfez/.test(avisoDe(k, c))) expect(dito ?? '').toBe(rotuloDe(k, doCalculo(k, c)));
           vistos++;
         }
@@ -336,11 +338,17 @@ describe('sugestões', () => {
           resultados++;
           const menosSeguros = vigiados.filter((f) => digitado[f] && visivel(f, c) && numero(valorInst(f, c)) < numero(digitado[f]));
           expect(menosSeguros).toEqual([]);
+          const i = inst(c)!;
+          if (i.circuitos < Number(c.condutores)) {
+            expect(i.paralelosConferidos).toBe(true);
+            paralelos++;
+          }
         }
       }
     }
     expect(Math.min(vistos, resultados)).toBeGreaterThan(200);
     expect(conferidos).toBeGreaterThan(50);
+    expect(paralelos).toBeGreaterThan(5);
   });
 
   test('cabo trocado por um tipo que o método não prevê: erro, sem calcular com outra tabela', () => {
@@ -388,4 +396,104 @@ describe('versão do arquivo de um rascunho', () => {
 test('trocar o sistema na tela leva junto a sugestão de carregados', () => {
   const c = novo({ instMetodo: '7' });
   expect(inst(comMudanca(c, trocaDeSistema(c, 'tri', [])))!.condutoresCarregados).toBe(3);
+});
+
+describe('circuitos agrupados e condutores em paralelo', () => {
+  const tri = (mudanca: Campos = {}) => novo({ sistema: 'tri', tensao: '380', corrente: '100', instMetodo: '7', ...mudanca });
+  const passos = (c: Campos, ...mudancas: Campos[]) => mudancas.reduce(comMudanca, c);
+  const circuitos = (c: Campos) => valorInst('instCircuitos', c);
+
+  test('a sugestão acompanha os condutores por fase até se digitar um número', () => {
+    let c = passos(tri(), { condutores: '2' });
+    expect(inst(c)!.circuitos).toBe(2);
+    c = passos(c, { condutores: '' }, { condutores: '3' });
+    expect(inst(c)!.circuitos).toBe(3);
+    c = passos(c, { instCircuitos: '5' }, { condutores: '4' });
+    expect(inst(c)!.circuitos).toBe(5);
+    expect(avisosDaInstalacao(c)).toEqual([]);
+  });
+
+  test('o número menor digitado fica, e só vale depois de “Conferi”', () => {
+    let c = passos(tri(), { condutores: '2' }, { instCircuitos: '1' });
+    expect(circuitos(c)).toBe('1');
+    expect(avisoDe('instCircuitos', c)).toMatch(/2 condutores por fase e 1 circuito.*separados.*Conferi/);
+    expect(avaliar(c)).toMatchObject({ resultado: null, erros: { instCircuitos: expect.stringMatching(/Conferi/) } });
+    c = reabrir(c); // sem conferir, volta igual
+    expect(avaliar(c).resultado).toBeNull();
+    c = comMudanca(c, dispensarAviso('instCircuitos'));
+    expect(podeConferir('instCircuitos', c)).toBe(false);
+    expect(avisoDe('instCircuitos', c)).toMatch(/2 condutores por fase e 1 circuito/); // o aviso continua à vista
+    expect(inst(c)).toMatchObject({ circuitos: 1, paralelosConferidos: true });
+    for (let i = 0; i < 3; i++) {
+      c = comMudanca(reabrir(c), { comprimento: String(11 + i) });
+      expect(inst(c)).toMatchObject({ circuitos: 1, paralelosConferidos: true });
+    }
+  });
+
+  test('digitado antes dos paralelos também fica, sem ser trocado pelo app', () => {
+    const c = passos(tri(), { instCircuitos: '1' }, { condutores: '2' });
+    expect(circuitos(c)).toBe('1');
+    expect(avisoDe('instCircuitos', c)).not.toMatch(/trocou/);
+    expect(avaliar(c).resultado).toBeNull();
+  });
+
+  test.each<[string, Campos]>([
+    ['os condutores', { condutores: '3' }], ['os circuitos', { instCircuitos: '2', condutores: '3' }], ['o método', { instMetodo: '3' }],
+  ])('mudar %s pede para conferir de novo', (_, mudanca) => {
+    const c = passos(tri(), { condutores: '2' }, { instCircuitos: '1' }, dispensarAviso('instCircuitos'));
+    expect(avaliar(c).resultado).not.toBeNull();
+    expect(avaliar(comMudanca(c, mudanca)).resultado).toBeNull();
+    expect(avaliar(comMudanca(c, { comprimento: '12' })).resultado).not.toBeNull();
+  });
+
+  test('com circuitos bastantes, nada a conferir nem marca no arquivo', () => {
+    const c = passos(tri(), { condutores: '2' }, { instCircuitos: '1' }, dispensarAviso('instCircuitos'), { instCircuitos: '2' });
+    expect(inst(c)).not.toHaveProperty('paralelosConferidos');
+    expect(avisosDaInstalacao(c)).toEqual([]);
+  });
+
+  const gravado = (i: Partial<Instalacao>, condutoresPorFase = 2) => abrir(comInstalacao({
+    sistema: 'tri', tensao: 380, carga: { tipo: 'corrente', a: 20 }, condutoresPorFase,
+    instalacao: instalacao({ condutoresCarregados: 3, ...i }),
+  }));
+
+  test('estudo gravado sem a marca: o número não muda e falta conferir', () => {
+    const c = gravado({ circuitos: 1 });
+    expect(circuitos(c)).toBe('1');
+    expect(avaliar(c).erros).toHaveProperty('instCircuitos');
+    expect(circuitos(comMudanca(c, { comprimento: '12' }))).toBe('1');
+    expect(inst(comMudanca(c, dispensarAviso('instCircuitos')))).toMatchObject({ circuitos: 1, paralelosConferidos: true });
+  });
+
+  test('reaberto, diminuir os condutores por fase não diminui os circuitos do arquivo', () => {
+    const c = passos(gravado({ circuitos: 2 }), { condutores: '' }, { condutores: '1' });
+    expect(inst(c)!.circuitos).toBe(2);
+    expect(avisoDe('instCircuitos', c)).toMatch(/está em 2\..*arquivo.*sugestão.*1/);
+    expect(inst(comMudanca(c, { condutores: '3' }))!.circuitos).toBe(3);
+    expect(avisosDaInstalacao(comMudanca(c, { instCircuitos: '1' }))).toEqual([]);
+  });
+
+  test('o método sem agrupamento nem paralelos continua com 1 circuito e a sua recusa', () => {
+    const c = passos(tri({ ...escolhaDoCabo(hepr), instMetodo: '18', instDisposicao: 'horizontal' }), { condutores: '2' });
+    expect(circuitos(c)).toBe('1');
+    expect(Object.keys(avaliar(c).erros!)).toEqual(['condutores']);
+    expect(avisosDaInstalacao(c)).toEqual([]);
+  });
+});
+
+describe('classe da isolação', () => {
+  test('cabo de 90 °C: o campo aparece em 90, pode baixar a 70 e assim fica ao reabrir', () => {
+    let c = novo({ ...escolhaDoCabo(hepr), instMetodo: '7' });
+    expect(visivel('instClasse', c)).toBe(true);
+    expect(opcoesInst('instClasse', c).map(([v]) => v)).toEqual(['70', '90']);
+    expect(inst(c)!.classe).toBe(90);
+    c = reabrir(comMudanca(c, { instClasse: '70' }));
+    expect(inst(c)!.classe).toBe(70);
+  });
+  test('cabo de 70 °C: sem campo, e 90 não vale', () => {
+    const c = novo({ instMetodo: '7' });
+    expect(visivel('instClasse', c)).toBe(false);
+    expect(opcoesInst('instClasse', c).map(([v]) => v)).toEqual(['70']);
+    expect(inst(comMudanca(c, { instClasse: '90' }))).toBeUndefined();
+  });
 });

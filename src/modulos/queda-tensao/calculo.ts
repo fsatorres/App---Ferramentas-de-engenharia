@@ -2,7 +2,7 @@ import { familiaDoCabo } from '../../nucleo/cabos';
 import { calculado, dado, parComparado } from '../../nucleo/numeros';
 import type { Cabo, Erro, Passo } from '../../nucleo/tipos';
 import {
-  calcularAmpacidade, classeDaIsolacao, type Instalacao, type ResultadoAmpacidade,
+  calcularAmpacidade, classeDaIsolacao, paralelosPorFase, type Instalacao, type ResultadoAmpacidade,
 } from '../ampacidade/calculo';
 
 export type Sistema = 'cc' | 'mono' | 'bi' | 'tri';
@@ -125,8 +125,8 @@ function compararComCorrente(passo: Passo, corrente: number): Passo {
   };
 }
 
-// Escolhas que dariam uma capacidade maior que a real. As do lado seguro passam.
-function incoerencias(e: Entrada): Erro[] {
+// Escolhas que dariam uma capacidade maior que a real. As do lado seguro passam. `aceita`: o cálculo não a recusou.
+function incoerencias(e: Entrada, aceita: boolean): Erro[] {
   const i = e.instalacao;
   if (!i) return [];
   const erros: Erro[] = [];
@@ -142,13 +142,20 @@ function incoerencias(e: Entrada): Erro[] {
       mensagem: `A isolação ${e.cabo.isolacao.trim()} é de 70 °C: não use a capacidade da classe de 90 °C.`,
     });
   }
+  if (aceita && i.circuitos < e.condutoresPorFase && !i.paralelosConferidos) {
+    erros.push({
+      campo: 'instalacao.circuitos',
+      mensagem: `Circuitos agrupados: ${paralelosPorFase(i.circuitos, e.condutoresPorFase)}. `
+        + 'Confira e escolha “Conferi”, ou digite outro número.',
+    });
+  }
   return erros;
 }
 
 export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok: false; erros: Erro[] } {
   const erros = validar(e);
   const saida = e.instalacao && calcularAmpacidade(e.instalacao, e.cabo, e.condutoresPorFase);
-  const daInstalacao = [...incoerencias(e), ...(saida && !saida.ok ? errosDaInstalacao(saida.erros, erros) : [])];
+  const daInstalacao = [...incoerencias(e, Boolean(saida?.ok)), ...(saida && !saida.ok ? errosDaInstalacao(saida.erros, erros) : [])];
   if (erros.length > 0 || daInstalacao.length > 0) return { ok: false, erros: [...erros, ...daInstalacao] };
 
   const cc = e.sistema === 'cc';
@@ -241,15 +248,38 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
   };
 }
 
+// O que se deduz de um catálogo fica guardado com a lista dele, que nunca é alterada: outra lista, outra dedução.
+type DoCatalogo = { familias: Map<string, Cabo[]>; achadas: Map<string, SecaoMinima | undefined> };
+const catalogos = new WeakMap<Cabo[], DoCatalogo>();
+
+function doCatalogo(catalogo: Cabo[]): DoCatalogo {
+  const guardado = catalogos.get(catalogo);
+  if (guardado) return guardado;
+  const familias = new Map<string, Cabo[]>();
+  for (const cabo of catalogo) {
+    const chave = familiaDoCabo(cabo);
+    const familia = familias.get(chave);
+    if (familia) familia.push(cabo);
+    else familias.set(chave, [cabo]);
+  }
+  for (const familia of familias.values()) {
+    familia.sort((a, b) => a.secao - b.secao || b.r - a.r || b.x - a.x
+      || a.tempRef - b.tempRef || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+  const novo: DoCatalogo = { familias, achadas: new Map() };
+  catalogos.set(catalogo, novo);
+  return novo;
+}
+
 // Da menor para a maior seção. Entre cabos da mesma seção a ordem não vem do catálogo: primeiro o do
 // próprio cenário, depois o de maior resistência e reatância (o mais desfavorável).
 function candidatos(e: Entrada, catalogo: Cabo[]): Cabo[] {
-  const familia = familiaDoCabo(e.cabo);
-  const outro = (c: Cabo) => (c.id === e.cabo.id ? 0 : 1);
-  return catalogo
-    .filter((c) => familiaDoCabo(c) === familia)
-    .sort((a, b) => a.secao - b.secao || outro(a) - outro(b) || b.r - a.r || b.x - a.x
-      || a.tempRef - b.tempRef || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const familia = doCatalogo(catalogo).familias.get(familiaDoCabo(e.cabo)) ?? [];
+  const proprio = familia.find((c) => c.id === e.cabo.id);
+  if (!proprio) return familia;
+  const outros = familia.filter((c) => c !== proprio);
+  const lugar = outros.findIndex((c) => c.secao >= proprio.secao);
+  return lugar < 0 ? [...outros, proprio] : [...outros.slice(0, lugar), proprio, ...outros.slice(lugar)];
 }
 
 // Sem a origem não há como dizer a família.
@@ -282,9 +312,22 @@ export type SecaoMinima = {
   criterio: 'queda' | 'ampacidade' | 'ambos';
 };
 
+// A tela e o rascunho do relatório perguntam pela mesma entrada, em objetos diferentes; quatro cenários cabem com folga.
+const MAXIMO_GUARDADO = 32;
+
 // Só faz sentido com uma entrada que `calcular` aceita: com a instalação recusada, nenhuma seção
 // passa pela ampacidade e o critério sai como `ampacidade`.
 export function secaoMinima(e: Entrada, catalogo: Cabo[]): SecaoMinima | undefined {
+  const { achadas } = doCatalogo(catalogo);
+  const chave = JSON.stringify(e);
+  if (achadas.has(chave)) return achadas.get(chave);
+  const achada = procurarSecaoMinima(e, catalogo);
+  if (achadas.size >= MAXIMO_GUARDADO) achadas.delete(achadas.keys().next().value!);
+  achadas.set(chave, achada);
+  return achada;
+}
+
+function procurarSecaoMinima(e: Entrada, catalogo: Cabo[]): SecaoMinima | undefined {
   const familia = daFamilia(e, catalogo);
   if (!familia.length) return undefined;
   const porQueda = primeiraPelaQueda(e, familia);

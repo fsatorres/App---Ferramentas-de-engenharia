@@ -11,7 +11,8 @@ async function paginaGuardada(): Promise<boolean> {
 }
 
 // Instala o service worker (só na versão compilada) e diz quando o app ficou disponível sem
-// internet e quando há uma versão nova esperando. Nada aqui recarrega a página sozinho.
+// internet e quando há uma versão nova esperando. A página só recarrega quando se escolhe "Atualizar", aqui ou em
+// outra janela (nesse caso, por src/sw.ts).
 export function useVersao() {
   const [pronto, definirPronto] = useState(false);
   const [nova, definirNova] = useState(false);

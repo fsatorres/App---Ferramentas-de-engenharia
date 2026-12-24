@@ -20,12 +20,20 @@ export function lerNumero(texto: string): number | null {
   return Number.isFinite(valor) ? valor : null;
 }
 
+// Criar o formatador custa muito mais que usá-lo, e a seção mínima formata os passos de cada cabo da família.
+const formatadores = new Map<number, Intl.NumberFormat>();
+
 export function formatar(valor: number, casas: number): string {
-  return new Intl.NumberFormat('pt-BR', {
-    minimumFractionDigits: casas,
-    maximumFractionDigits: casas,
-    signDisplay: 'negative', // evita "-0,00"
-  }).format(valor);
+  let formatador = formatadores.get(casas);
+  if (!formatador) {
+    formatador = new Intl.NumberFormat('pt-BR', {
+      minimumFractionDigits: casas,
+      maximumFractionDigits: casas,
+      signDisplay: 'negative', // evita "-0,00"
+    });
+    formatadores.set(casas, formatador);
+  }
+  return formatador.format(valor);
 }
 
 // Uma casa para baixo por vez não passa do limite; a folga preserva o valor exato (90 não vira 89,9).

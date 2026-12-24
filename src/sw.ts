@@ -57,18 +57,31 @@ self.addEventListener('install', (evento) => evento.waitUntil(instalar()));
 
 // A versão nova só assume quando o usuário toca em "Atualizar" ou, pelo ciclo normal do navegador,
 // quando todas as janelas foram fechadas (sem edição a perder nem mistura de arquivos).
+// Quem pediu recarrega sozinho (useVersao): não é levado de novo.
+const pediram = new Set<string>();
 self.addEventListener('message', (evento) => {
-  if (evento.data === 'aplicar') void self.skipWaiting();
+  if (evento.data !== 'aplicar') return;
+  if (evento.source instanceof Client) pediram.add(evento.source.id);
+  void self.skipWaiting();
 });
+
+// Uma janela da versão antiga desfaria o que a nova gravasse no mesmo estudo: é levada para a nova. Ao sair, a
+// página guarda o que estava por gravar (`pagehide` em useSalvamento). Sem a âncora, com que nada recarregaria.
+function levarParaEstaVersao(janelas: readonly WindowClient[]): void {
+  for (const janela of janelas) {
+    if (!pediram.has(janela.id)) janela.navigate(janela.url.split('#')[0]).catch(() => {}); // fechada no meio do caminho
+  }
+}
 
 self.addEventListener('activate', (evento) => {
   evento.waitUntil((async () => {
-    // Com outra janela aberta, ela ainda roda a versão antiga: os arquivos dela ficam.
+    // Com outra janela aberta, ela ainda roda a versão antiga: os arquivos dela ficam até a próxima troca.
     const janelas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (janelas.length < 2) {
-      await Promise.all((await nossos()).filter((n) => n !== NOME).map((n) => caches.delete(n)));
-    }
+    const anteriores = (await nossos()).filter((n) => n !== NOME);
+    if (janelas.length < 2) await Promise.all(anteriores.map((n) => caches.delete(n)));
     await self.clients.claim();
+    // Na primeira instalação não há versão antiga aberta. Sem esperar: a navegação só anda depois da ativação.
+    if (anteriores.length > 0) levarParaEstaVersao(janelas);
   })());
 });
 

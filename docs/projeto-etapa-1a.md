@@ -35,6 +35,7 @@ Resultado
 ```
 - Os campos do solo (temperatura, resistividade e distância entre dutos ou cabos) só aparecem no método D.
 - No celular, a parte "Instalação" fica recolhida, com um resumo visível.
+- Num cabo de 90 °C, a classe aparece em 90 °C e pode ser baixada para 70 °C, quando houver circuitos de 70 °C no mesmo grupo. Um cabo de 70 °C não passa a 90 °C.
 - **Estudos antigos** abrem sem mudança. Sem método escolhido, vale só a queda de tensão, com o aviso atual.
 
 ## Cálculo
@@ -43,10 +44,12 @@ Iz = Itabela × f temperatura × f agrupamento × f solo × f 4 condutores × co
 - **Tabela de capacidade:** 70 °C para PVC e LSHF/A; 90 °C para EPR, HEPR e XLPE. Isolação não reconhecida: o app pede a classe.
 - **Tipo de cabo:** isolado, unipolar ou multipolar. O app sugere pelo cabo; você pode trocar. Combinações que a tabela não prevê são recusadas, com o motivo.
 - **Condutores carregados:** 2 em CC, monofásico e duas fases sem neutro; 3 em duas fases com neutro e em trifásico (Tabela 46). Pode ser alterado. Com 4, usa a coluna de 3 com fator 0,86.
-- **Circuitos agrupados:** todos os do mesmo eletroduto, incluindo este. Cada conjunto em paralelo conta como um circuito.
+- **Circuitos agrupados:** todos os do mesmo eletroduto, incluindo este. Cada conjunto em paralelo conta como um circuito: a sugestão acompanha os condutores por fase até você digitar um número. Um número menor fica, mas só vale depois de "Conferi", que o arquivo guarda; o aviso sai ao lado da situação da ampacidade no Word.
+- **Mais de um circuito:** a tela e o relatório dizem que se supõe a mesma temperatura máxima no grupo e seções numa faixa de três tamanhos padronizados consecutivos (6.2.5.5.1 e 6.2.5.5.5).
+- **V e De** (métodos 21, 22, 24, 26 e 41): definidos conforme o método e o tipo de cabo. Nos métodos 21 e 26, De é o do cabo multipolar, ou 2,2 vezes (trifólio) ou 3 vezes (mesmo plano) o do cabo ou condutor; nos demais, o do conduto.
 - **Método D:** o app pergunta se os circuitos estão no mesmo eletroduto (Tabela 42), em eletrodutos separados (Tabela 45) ou diretamente enterrados (Tabela 44), porque os fatores são diferentes.
 - **Valores entre linhas da tabela:** usa sempre o lado mais seguro, sem interpolar (P). Fora da faixa da tabela, recusa.
-- **Seção mínima:** a menor da família do cabo que atende aos dois critérios.
+- **Seção mínima:** a menor da família do cabo que atende aos dois critérios. Com elevação de tensão, o critério é dito "limite de queda ou elevação".
 - **Temperatura do condutor na queda:** continua como está, informada por você.
 
 Limites desta entrega, avisados na tela e no relatório: não verifica proteção, curto-circuito nem seção mínima por tipo de circuito; não calcula grupos de seções muito diferentes nem harmônicas; agrupamento em mais de uma camada fica fora (P).
@@ -72,6 +75,10 @@ Limites desta entrega, avisados na tela e no relatório: não verifica proteçã
 - O app abre com os cabos da Corfio e da Prysmian (P). **Um estudo novo começa com Corfio BWF Flexível 750 V.**
 - Entram uma única vez, também em quem já usa o app. Não alteram nem duplicam cabos que você importou ou editou.
 - Se você excluir um cabo, ele não volta sozinho. Em "Cabos" haverá "Restaurar cabos de fábrica".
+
+## Atualização do app
+- Ao atualizar numa janela, as outras também passam para a versão nova, com o que se digitou já guardado. Um formulário de cabo começado e não salvo em outra janela se perde.
+- Um estudo gravado por uma versão mais nova, com dados que esta não conhece, não é aberto nem regravado.
 
 ## Botão "Gerar Word"
 - No notebook, o relatório aparece em qualquer largura de janela.

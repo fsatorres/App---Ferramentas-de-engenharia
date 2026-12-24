@@ -208,34 +208,49 @@ test('se não conseguir salvar, "Atualizar" não recarrega e mostra o erro', asy
   }
 });
 
-test('atualizar numa aba não recarrega a outra, que segue funcionando', async ({ page, context }) => {
+// A versão antiga não pode seguir aberta: ela desfaria o que a nova gravasse no mesmo estudo.
+test('atualizar numa aba leva a outra para a versão nova, sem perder o digitado e sem recarregar duas vezes', async ({ page, context }) => {
   const { sitio, publicarB } = await comDuasVersoes(page);
   try {
     const outra = await context.newPage();
     await outra.setViewportSize(NOTEBOOK);
-    await outra.goto(sitio.url);
+    await outra.goto(`${sitio.url}#x`); // com âncora, navegar para o mesmo endereço não recarregaria
     await expect(campo(outra, 'Comprimento')).toHaveValue('60');
     await publicarB();
     await expect(aviso(outra, NOVA)).toBeVisible();
-    await marcar(outra);
+    const cargas = { page: 0, outra: 0 };
+    page.on('load', () => { cargas.page += 1; });
+    outra.on('load', () => { cargas.outra += 1; });
+
     await campo(outra, 'Comprimento').fill('72,5');
-
-    await page.bringToFront();
-    await atualizar(page).click();
+    // Logo em seguida, antes dos 500 ms do salvamento automático.
+    await atualizar(page).evaluate((botao: HTMLButtonElement) => botao.click());
     await expect.poll(() => scriptCarregado(page)).toContain(scriptDe(versaoB));
-    await instalado(page);
-
-    expect(await marcada(outra)).toBe(true);
-    await expect(campo(outra, 'Comprimento')).toHaveValue('72,5');
-    await expect(aviso(outra, NOVA)).toBeVisible();
-    await sitio.fechar(); // o que a aba antiga precisa está guardado
-    await outra.bringToFront();
-    await baixarWord(outra);
-    expect(await marcada(outra)).toBe(true);
-
-    await atualizar(outra).click();
     await expect.poll(() => scriptCarregado(outra)).toContain(scriptDe(versaoB));
     await expect(campo(outra, 'Comprimento')).toHaveValue('72,5');
+    await page.waitForTimeout(1500);
+    expect(cargas).toEqual({ page: 1, outra: 1 });
+    await expect(aviso(outra, NOVA)).toHaveCount(0);
+
+    await sitio.fechar();
+    await outra.bringToFront();
+    await baixarWord(outra);
+  } finally {
+    await sitio.fechar();
+  }
+});
+
+test('a primeira instalação não recarrega nenhuma janela', async ({ page, context }) => {
+  const sitio = await hospedar(versaoA);
+  try {
+    const outra = await context.newPage();
+    const cargas = { page: 0, outra: 0 };
+    page.on('load', () => { cargas.page += 1; });
+    outra.on('load', () => { cargas.outra += 1; });
+    await Promise.all([page.goto(sitio.url), outra.goto(sitio.url)]);
+    await Promise.all([instalado(page), instalado(outra)]);
+    await page.waitForTimeout(1000);
+    expect(cargas).toEqual({ page: 1, outra: 1 });
   } finally {
     await sitio.fechar();
   }

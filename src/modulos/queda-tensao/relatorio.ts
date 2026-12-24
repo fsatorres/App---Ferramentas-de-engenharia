@@ -3,10 +3,10 @@ import { dado, formatar, paraCampo } from '../../nucleo/numeros';
 import { semIlegais } from '../../nucleo/nomes';
 import type { Cabo } from '../../nucleo/tipos';
 import type { ConteudoRelatorio, Tabela } from '../../relatorio/modelo';
-import { citar, doGuia, NORMA, numeroDaTabela, type Instalacao } from '../ampacidade/calculo';
+import { citar, classeDaIsolacao, doGuia, NORMA, numeroDaTabela, type Instalacao } from '../ampacidade/calculo';
 import { METODOS } from '../ampacidade/metodos';
 import {
-  AGRUPAMENTOS, CARREGADOS, CLASSES, comCondicao, DISPOSICOES, DISTANCIAS, TIPOS_CABO,
+  AGRUPAMENTOS, CARREGADOS, CLASSES, comCondicao, DISPOSICOES, DISTANCIAS, explicarVao, TIPOS_CABO,
 } from '../ampacidade/rotulos';
 import {
   ALFA, calcular, menorSecaoDaFamilia, secaoMinima, type Entrada, type Resultado, type Sistema,
@@ -65,23 +65,19 @@ export function calcularCenarios(e: Estudo): Calculado[] {
 
 const comAmpacidade = (calculos: Calculado[]) => calculos.some((c) => c.resultado.ampacidade);
 
-// A busca percorre o catálogo, e a tela refaz o rascunho a cada tecla: só se repete quando a entrada ou os cabos mudam.
-const secoes = new WeakMap<Entrada, { catalogo: Cabo[]; achada: ReturnType<typeof secaoMinima> }>();
-function secaoGuardada(entrada: Entrada, catalogo: Cabo[]) {
-  const guardada = secoes.get(entrada);
-  if (guardada?.catalogo === catalogo) return guardada.achada;
+// Seção mínima e o critério que a define; vazio quando o catálogo não tem a família do cabo.
+function minima({ entrada, resultado }: Calculado, catalogo: Cabo[]): { secao: string; criterio: string } | { nenhuma: string } | null {
   const achada = secaoMinima(entrada, catalogo);
-  secoes.set(entrada, { catalogo, achada });
-  return achada;
+  if (!achada) return null;
+  const elevacao = formato.temElevacao(resultado);
+  if (!achada.cabo) return { nenhuma: formato.nenhumaSecao(achada, elevacao) };
+  return { secao: formato.secaoIndicada(achada.cabo.secao, entrada.condutoresPorFase), criterio: formato.definida(achada, elevacao) };
 }
 
-// Seção mínima e o critério que a define; vazio quando o catálogo não tem a família do cabo.
-function minima({ entrada }: Calculado, catalogo: Cabo[]): { secao: string; criterio: string } | { nenhuma: string } | null {
-  const achada = secaoGuardada(entrada, catalogo);
-  if (!achada) return null;
-  if (!achada.cabo) return { nenhuma: formato.nenhumaSecao(achada) };
-  return { secao: formato.secaoIndicada(achada.cabo.secao, entrada.condutoresPorFase), criterio: formato.DEFINIDA[achada.criterio] };
-}
+const comNota = ({ entrada }: Calculado) => {
+  const nota = formato.notaDosParalelos(entrada);
+  return nota && `, com o agrupamento de ${nota}`;
+};
 
 // Uma frase por critério e a seção mínima; com `verificaAmpacidade`, algum cenário a verifica, e os outros dizem que não.
 function conclusaoDe(c: Calculado, catalogo: Cabo[], verificaAmpacidade: boolean): string {
@@ -92,7 +88,7 @@ function conclusaoDe(c: Calculado, catalogo: Cabo[], verificaAmpacidade: boolean
   return [
     frase(c),
     `A corrente de projeto, de ${par.corrente}, é ${ampacidade.atende ? 'inferior ou igual' : 'superior'} à capacidade de `
-      + `condução corrigida, de ${par.capacidade}: ${ampacidade.atende ? 'atende' : 'não atende'} ao critério de ampacidade.`,
+      + `condução corrigida, de ${par.capacidade}: ${ampacidade.atende ? 'atende' : 'não atende'} ao critério de ampacidade${comNota(c)}.`,
     ...(!m ? [] : ['nenhuma' in m ? m.nenhuma : `A seção mínima pelos dois critérios é de ${m.secao}, ${m.criterio}.`]),
   ].join(' ');
 }
@@ -123,12 +119,19 @@ export function conclusaoSugerida(e: Estudo, catalogo: Cabo[] = []): string {
 // Para quem escreveu a conclusão antes de informar a instalação; vazio sem ampacidade ou com cenário incompleto.
 export function avisoDaAmpacidade(e: Estudo): string {
   try {
-    const verificados = calcularCenarios(e).filter((c) => c.resultado.ampacidade);
-    if (verificados.length === 0) return '';
-    const falham = verificados.filter((c) => !c.resultado.ampacidade!.atende).map((c) => formato.citarCenario(c.citado));
-    const situacao = falham.length === 0 ? 'Os cenários com a instalação informada atendem a ela.'
-      : `${falham.length > 1 ? 'Não atendem' : 'Não atende'} a ela: ${enumerar(falham)}.`;
-    return `A ampacidade agora é verificada. ${situacao}`;
+    const calculos = calcularCenarios(e);
+    const citados = (teste: (c: Calculado) => boolean) => calculos.filter(teste).map((c) => formato.citarCenario(c.citado));
+    const semInstalacao = citados((c) => !c.resultado.ampacidade);
+    const verificados = calculos.length - semInstalacao.length;
+    if (verificados === 0) return '';
+    const falham = citados((c) => c.resultado.ampacidade?.atende === false);
+    const daInstalacao = semInstalacao.length > 0 ? ' com a instalação informada' : '';
+    const situacao = falham.length > 0 ? `${falham.length > 1 ? 'Não atendem' : 'Não atende'} a ela: ${enumerar(falham)}.`
+      : verificados === 1 ? `O cenário${daInstalacao} atende a ela.`
+        : `${daInstalacao ? 'Os' : 'Todos os'} cenários${daInstalacao} atendem a ela.`;
+    const resto = semInstalacao.length === 0 ? ''
+      : ` Sem a instalação, ${semInstalacao.length > 1 ? 'não verificados' : 'não verificado'}: ${enumerar(semInstalacao)}.`;
+    return `A ampacidade agora é verificada. ${situacao}${resto}`;
   } catch {
     return '';
   }
@@ -214,11 +217,17 @@ function premissasDaAmpacidade(calculos: Calculado[]): string[] {
       calculos.some((c) => c.entrada.instalacao && c.entrada.condutoresPorFase > 1) ? ' e pelo número de condutores por fase' : ''
     }. Entre duas linhas de uma tabela, `
       + 'usa-se a mais desfavorável, sem interpolar.',
-    'O agrupamento supõe circuitos de seções semelhantes. Não se consideram harmônicas nem cabos em mais de uma camada.',
+    `${instalacoes.some((i) => i.circuitos > 1) ? `${formato.PREMISSA_DO_GRUPO} ` : ''}`
+      + 'Não se consideram harmônicas nem cabos em mais de uma camada.',
+    ...daInstalacao((i, c) => (i.classe === 70 && classeDaIsolacao(c.entrada.cabo.isolacao) === 90
+      ? 'Cabo de 90 °C calculado na classe de 70 °C' : [])),
     ...(instalacoes.some((i) => i.condutoresCarregados === 4)
       ? ['Com 4 condutores carregados, usa-se a capacidade de 3 condutores com o fator 0,86.'] : []),
-    ...(instalacoes.some((i) => metodoDe(i).condicao)
-      ? ['Na descrição do método, V é a altura do vão e De é o diâmetro externo do cabo ou do conduto.'] : []),
+    ...daInstalacao((i) => {
+      const metodo = metodoDe(i);
+      const texto = explicarVao(metodo, i.tipoCabo);
+      return texto ? `Método ${metodo.numero}: ${texto.replace(/\.$/, '')}` : [];
+    }),
     ...porCenario(calculos, ({ entrada, resultado }) => formato.avisosDoCalculo(entrada, resultado),
       (aviso, cenarios) => `Atenção (${cenarios}): ${aviso}`),
   ];
@@ -309,7 +318,7 @@ function instalacao(calculos: Calculado[], descricoes: DescricoesMetodos): Tabel
 function menorSecao(entrada: Entrada, catalogo: Cabo[]): string {
   const menor = menorSecaoDaFamilia(entrada, catalogo);
   if (menor === undefined) return 'não avaliada';
-  return menor ? `${paraCampo(menor.secao)} mm²` : 'nenhuma da família atende';
+  return menor ? formato.secaoIndicada(menor.secao, entrada.condutoresPorFase) : 'nenhuma da família atende';
 }
 
 // Cada critério com a sua situação, e a geral com o nome dela.
@@ -331,8 +340,11 @@ function resultadosComAmpacidade(calculos: Calculado[], catalogo: Cabo[]): Tabel
     ['Comprimento máximo (só queda de tensão)', ({ resultado }) =>
       (resultado.comprimentoMax === null ? 'não se aplica' : formato.metros(resultado.comprimentoMax))],
     ['Situação da queda de tensão', ({ resultado }) => formato.veredito(resultado.atendeQueda)],
-    ['Situação da ampacidade', ({ resultado: { ampacidade } }) =>
-      (ampacidade ? formato.veredito(ampacidade.atende) : 'não verificada')],
+    ['Situação da ampacidade', ({ entrada, resultado: { ampacidade } }) => {
+      if (!ampacidade) return 'não verificada';
+      const nota = formato.notaDosParalelos(entrada);
+      return `${formato.veredito(ampacidade.atende)}${nota && ` (${nota})`}`;
+    }],
     ['Situação geral', ({ resultado }) =>
       `${formato.situacaoComMotivo(resultado)}${resultado.ampacidade ? '' : ' (só a queda foi verificada)'}`],
     // Sem a família de nenhum cabo no catálogo, não há o que dizer da seção mínima.
@@ -385,7 +397,7 @@ function verificacao(calculo: Calculado, verificaAmpacidade: boolean): string {
     fatores(calculo),
     daQueda,
     `Verificação da ampacidade: corrente de projeto de ${par.corrente}; capacidade de condução corrigida (Iz) de `
-      + `${par.capacidade}. Situação da ampacidade: ${formato.veredito(ampacidade.atende)}.`,
+      + `${par.capacidade}. Situação da ampacidade: ${formato.veredito(ampacidade.atende)}${comNota(calculo)}.`,
     `Situação geral: ${formato.situacaoComMotivo(resultado)}.`,
   ].join('\n');
 }

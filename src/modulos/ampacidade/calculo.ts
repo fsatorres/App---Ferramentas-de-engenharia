@@ -17,6 +17,7 @@ export type Instalacao = {
   disposicao?: 'trifolio' | 'plano' | 'horizontal' | 'vertical'; // só nos métodos F (3 condutores) e G
   agrupamento: Agrupamento;
   circuitos: number;
+  paralelosConferidos?: boolean; // o usuário confirmou menos circuitos que condutores por fase
   distancia?: 'nula' | 'diametro' | '0,125' | '0,25' | '0,5' | '1,0'; // só nos dois agrupamentos enterrados
   temperatura: number; // do ar ou, no método D, do solo
   resistividadeSolo?: number; // só no método D
@@ -178,6 +179,14 @@ function fatorAgrupamento(i: Instalacao): Fator | Erro {
   };
 }
 
+// Cada conjunto em paralelo conta como um circuito; ter menos só vale com os conjuntos separados.
+export const paralelosPorFase = (circuitos: number, condutoresPorFase: number) =>
+  `${circuitos} ${circuitos === 1 ? 'circuito' : 'circuitos'} para ${condutoresPorFase} condutores por fase`;
+export const avisoDosParalelos = (circuitos: number, condutoresPorFase: number) =>
+  `Há ${condutoresPorFase} condutores por fase e ${circuitos} ${circuitos === 1 ? 'circuito informado' : 'circuitos informados'}: `
+  + 'no mesmo grupo, cada conjunto em paralelo conta como um circuito, e a capacidade é menor. '
+  + 'O cálculo supõe que há conjuntos fora do grupo, separados.';
+
 export function calcularAmpacidade(
   i: Instalacao, cabo: CaboDaTabela, condutoresPorFase: number,
 ): { ok: true; resultado: ResultadoAmpacidade } | { ok: false; erros: Erro[] } {
@@ -262,9 +271,7 @@ export function calcularAmpacidade(
   const n = condutoresPorFase;
   const iz = aplicados.reduce((total, f) => total * f.valor, iTabela) * n;
   const avisos = aplicados.flatMap((f) => f.aviso ?? []);
-  if (i.circuitos < n) {
-    avisos.push(`Há ${n} condutores por fase e ${i.circuitos} ${i.circuitos === 1 ? 'circuito informado' : 'circuitos informados'}: cada conjunto em paralelo conta como um circuito, e o agrupamento informado pode estar abaixo do real.`);
-  }
+  if (i.circuitos < n) avisos.push(avisoDosParalelos(i.circuitos, n));
   if (referencia === 'G' && i.condutoresCarregados === 2) {
     avisos.push('No método G, a norma só traz a coluna de 3 condutores carregados: usada também para 2.');
   }

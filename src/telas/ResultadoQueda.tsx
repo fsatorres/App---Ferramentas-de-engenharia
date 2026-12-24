@@ -67,14 +67,18 @@ function SecaoPelosDois({ entrada, resultado, catalogo, aoUsar }: {
 }) {
   const minima = useMemo(() => secaoMinima(entrada, catalogo), [entrada, catalogo]);
   if (!minima) return <p className="ajuda">{SEM_FAMILIA}</p>;
-  const { cabo, porQueda, porAmpacidade, criterio } = minima;
+  const { cabo, porQueda, porAmpacidade } = minima;
+  const elevacao = formato.temElevacao(resultado);
   const secao = (c: Cabo | null) => (c ? formato.secaoIndicada(c.secao, entrada.condutoresPorFase) : 'nenhuma');
   return (
     <div className="menor-secao">
       {cabo
-        ? <p>Seção mínima: <strong>{secao(cabo)}</strong>, {formato.DEFINIDA[criterio]}</p>
-        : <p className="aviso">{formato.nenhumaSecao(minima)}</p>}
-      <p className="ajuda">Pela queda de tensão: {secao(porQueda)}. Pela ampacidade: {secao(porAmpacidade)}.</p>
+        ? <p>Seção mínima: <strong>{secao(cabo)}</strong>, {formato.definida(minima, elevacao)}</p>
+        : <p className="aviso">{formato.nenhumaSecao(minima, elevacao)}</p>}
+      <p className="ajuda">
+        {elevacao ? 'Pela queda ou elevação de tensão' : 'Pela queda de tensão'}: {secao(porQueda)}. Pela
+        ampacidade: {secao(porAmpacidade)}.
+      </p>
       {cabo && (cabo.secao !== entrada.cabo.secao || !resultado.atende) && (
         <button type="button" onClick={() => aoUsar(cabo)}>Usar {paraCampo(cabo.secao)} mm²</button>
       )}
@@ -94,7 +98,7 @@ function MenorSecao({ avaliacao, catalogo }: { avaliacao: Extract<Avaliacao, { e
     <div className="menor-secao">
       <p>
         <span>Menor seção pelo critério de queda: </span>
-        <strong>{paraCampo(menor.secao)} mm²</strong>
+        <strong>{formato.secaoIndicada(menor.secao, avaliacao.entrada.condutoresPorFase)}</strong>
       </p>
       <p className="aviso">{formato.AVISO_CRITERIO}</p>
     </div>
@@ -134,9 +138,8 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar, 
     );
   });
 
-  const daInstalacao = avisosDaInstalacao(aberto).map((campo) => (
-    <p className="aviso" key={campo}>{avisoDe(campo, aberto)}</p>
-  ));
+  const textosDaInstalacao = avisosDaInstalacao(aberto).map((campo) => avisoDe(campo, aberto));
+  const daInstalacao = textosDaInstalacao.map((texto) => <p className="aviso" key={texto}>{texto}</p>);
 
   if (!avaliacao.resultado) {
     return (
@@ -181,7 +184,9 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar, 
         <SecaoPelosDois entrada={entrada} resultado={r} catalogo={catalogo} aoUsar={(cabo) => aoMudar(escolhaDoCabo(cabo))} />
       ) : <MenorSecao avaliacao={avaliacao} catalogo={catalogo} />}
       {[...formato.avisosDoCalculo(entrada, r), ...(r.ampacidade ? [formato.AVISO_INSTALACAO] : [])]
+        .filter((texto) => !textosDaInstalacao.includes(texto))
         .map((texto) => <p className="aviso" key={texto}>{texto}</p>)}
+      {(entrada.instalacao?.circuitos ?? 1) > 1 && <p className="ajuda">{formato.PREMISSA_DO_GRUPO}</p>}
 
       <h3>Gráfico</h3>
       <GraficoQueda series={series} limitePct={entrada.limitePct} />

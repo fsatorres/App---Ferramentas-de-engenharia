@@ -1,5 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { lerDescricoes } from '../estudos/estudos';
+import { explicarVao } from '../modulos/ampacidade/rotulos';
+import type { TipoCabo } from '../modulos/ampacidade/metodos';
 import { Aviso, Campo, Selecao, type TextoDoAviso } from './Campo';
 import type { Campos } from './campos';
 import {
@@ -19,6 +21,8 @@ const UM_POR_ELETRODUTO = 'O fator supõe um cabo multipolar, ou um condutor, po
   + 'mesmo eletroduto, escolha “Mesmo eletroduto ou feixe”.';
 const CONTAGEM = 'Conte este circuito e cada conjunto em paralelo. Circuitos com corrente até 30% da capacidade podem '
   + 'ficar fora da conta (NBR 5410, 6.2.5.5.2).';
+const CLASSE_DO_GRUPO = 'Use 70 °C se houver circuitos de 70 °C no mesmo grupo: a capacidade de todos é limitada pelo de menor '
+  + 'temperatura (NBR 5410, 6.2.5.5.1).';
 
 // A descrição importada ou, sem ela, o rótulo; e sempre a referência.
 function ajudaDoMetodo(campos: Campos, descricoes: Record<string, string>): string | undefined {
@@ -28,7 +32,7 @@ function ajudaDoMetodo(campos: Campos, descricoes: Record<string, string>): stri
   const refs = referencias(campos);
   return [
     `${descricao.replace(/\.$/, '')}.`,
-    metodo.condicao && 'V é a altura do vão; De, o diâmetro externo do cabo ou do conduto.',
+    explicarVao(metodo, (valorInst('instTipoCabo', campos) || undefined) as TipoCabo | undefined),
     `Referência: ${refs.join(' ou ') || 'não há para este tipo de cabo'}.`,
   ].filter(Boolean).join(' ');
 }
@@ -72,7 +76,7 @@ function Conteudo({ campos, erros, aoMudar, descricoes }: Omit<Props, 'largo'> &
     <>
       {lista('instTipoCabo')}
       {metodo}
-      {visivel('instClasse', campos) ? lista('instClasse') : (
+      {visivel('instClasse', campos) ? lista('instClasse', undefined, CLASSE_DO_GRUPO) : (
         <>
           <p className="ajuda" id={idDaClasse} tabIndex={-1}>Classe da isolação: {classe} °C ({campos.isolacao.trim()}).</p>
           {avisoDaClasse && <Aviso aviso={avisoDaClasse} alvo={idDaClasse} />}

@@ -4,7 +4,7 @@ import { salvarCabo } from '../catalogo/catalogo';
 import { cabo, comInstalacao, entrada, estudo, familia, instalacao } from '../testes/dados';
 import { banco } from './banco';
 import {
-  abrirEstudo, backupPendente, detalharDivergencias, divergencias, excluirEstudo, lerPerfil, listarEstudos, novoEstudo,
+  abrirEstudo, backupPendente, detalharDivergencias, divergencias, EstudoMaisNovo, excluirEstudo, lerPerfil, listarEstudos, novoEstudo,
   registrarBackup, salvarEstudo, salvarPerfil,
 } from './estudos';
 import type { Cenario, Emissao } from './tipos';
@@ -278,4 +278,29 @@ test('abrir e listar um estudo antigo não o regrava', async () => {
   await abrirEstudo('estudo-1');
   detalharDivergencias((await listarEstudos())[0]);
   expect(await banco.estudos.toArray()).toEqual([estudo()]);
+});
+
+describe('estudo gravado por uma versão mais nova', () => {
+  const guardar = (mudar: (e: Record<string, any>) => void) => {
+    const e = structuredClone(estudo({ cenarios: [{ id: 'c1', nome: 'A', entrada: comInstalacao(), rascunho: null }] }));
+    mudar(e);
+    return banco.estudos.put(e);
+  };
+  test.each<[string, (e: Record<string, any>) => void]>([
+    ['campo novo na entrada', (e) => { e.cenarios[0].entrada.protecao = { in: 20 }; }],
+    ['campo novo no estudo', (e) => { e.quadros = []; }],
+    ['opção nova', (e) => { e.cenarios[0].entrada.instalacao.metodo = '99'; }],
+  ])('%s: não abre nem é regravado', async (_, mudar) => {
+    await guardar(mudar);
+    const antes = await banco.estudos.get('estudo-1');
+    await expect(abrirEstudo('estudo-1')).rejects.toThrow(/versão mais nova do app/);
+    await expect(salvarEstudo(estudo())).rejects.toThrow(EstudoMaisNovo);
+    expect(await banco.estudos.get('estudo-1')).toEqual(antes);
+  });
+  test('o que este app grava, com ou sem instalação, abre e é regravado', async () => {
+    for (const e of [estudo(), estudo({ cenarios: [{ id: 'c', nome: '', entrada: comInstalacao(), rascunho: null }] })]) {
+      await salvarEstudo(e);
+      await expect(salvarEstudo((await abrirEstudo(e.id))!)).resolves.toBeTruthy();
+    }
+  });
 });

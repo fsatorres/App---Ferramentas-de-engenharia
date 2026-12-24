@@ -214,22 +214,31 @@ describe('campos', () => {
   });
 });
 
-test('a seção mínima não é recalculada quando nada do cálculo muda', async () => {
+test('a seção mínima não é recalculada quando nada do cálculo muda, e a tela e o rascunho dividem a busca', async () => {
   await guardar();
   const { usuario } = await abrirApp();
   await screen.findByText(/^Seção mínima:/);
   const conta = vi.spyOn(calculo, 'secaoMinima');
   await usuario.type(campo('Cliente'), 'abc');
-  expect(conta).not.toHaveBeenCalled();
+  // O rascunho consulta a cada tecla, sem refazer a busca: a resposta é a mesma.
+  const respostas = () => new Set(conta.mock.results.map((r) => r.value));
   await usuario.type(campo('Comprimento'), '0');
-  expect(conta).toHaveBeenCalledTimes(2); // uma pela tela e uma pelo rascunho do relatório
+  expect(respostas().size).toBeLessThanOrEqual(2);
+  expect(screen.getByText(/^Seção mínima:/)).toHaveTextContent('10 mm²');
 });
 
 describe('avisos do resultado', () => {
   test('mais condutores por fase que circuitos', async () => {
     await guardar({ condutoresPorFase: 2, instalacao: instalacao({ circuitos: 1 }) });
-    await abrirApp();
-    expect(screen.getByText(/cada conjunto em paralelo conta como um circuito, e o agrupamento/)).toBeInTheDocument();
+    const { usuario } = await abrirApp();
+    expect(resultado()).toHaveTextContent('Sem resultado');
+    expect(campo('Circuitos agrupados').value).toBe('1');
+    expect(campo('Circuitos agrupados')).toHaveAccessibleDescription(/2 condutores por fase e 1 circuito/);
+    await usuario.click(screen.getByRole('button', { name: 'Conferi: Circuitos agrupados' }));
+    expect(linha('Ampacidade')).toBeInTheDocument();
+    expect(campo('Circuitos agrupados')).toHaveAccessibleDescription(/2 condutores por fase e 1 circuito/);
+    expect(screen.getAllByText(/cada conjunto em paralelo conta como um circuito/)).toHaveLength(2); // no campo e no resultado
+    await waitFor(async () => expect((await gravada()).entrada?.instalacao).toMatchObject({ circuitos: 1, paralelosConferidos: true }));
   });
 
   test('classe 90 com o condutor a 70 °C', async () => {
@@ -324,4 +333,46 @@ test('com condutores em paralelo, a seção mínima diz quantos são, e o passo 
   expect(screen.getByText(/^Pela queda de tensão:/)).toHaveTextContent('Pela ampacidade: 16 mm², com 2 condutores por fase.');
   expect(screen.getByText(/maior que a capacidade Iz: não atende\.$/)).toBeInTheDocument();
   expect(screen.getByText(/^Referência: ABNT NBR 5410:2004: Tabela 33/)).toBeInTheDocument();
+});
+
+test('com mais de um circuito, o resultado diz o que se supõe do grupo', async () => {
+  await guardar();
+  const { usuario } = await abrirApp();
+  expect(screen.getByText(/mesma temperatura máxima de serviço.*três tamanhos padronizados consecutivos/)).toBeInTheDocument();
+  await escrever(usuario, 'Circuitos agrupados', '1');
+  expect(screen.queryByText(/mesma temperatura máxima de serviço/)).not.toBeInTheDocument();
+});
+
+test('cabo de 90 °C: a classe pode ser baixada para a do grupo', async () => {
+  await guardar({ cabo: cabo({ isolacao: 'HEPR', secao: 35, r: 0.6 }), instalacao: instalacao({ tipoCabo: 'unipolar', classe: 90, circuitos: 3 }) });
+  const { usuario } = await abrirApp();
+  expect(campo('Classe da isolação').value).toBe('90');
+  expect(campo('Classe da isolação')).toHaveAccessibleDescription(/70 °C.*mesmo grupo/);
+  await usuario.selectOptions(campo('Classe da isolação'), '70');
+  expect(linha('Ampacidade')).toHaveTextContent('87,50 A'); // 125 × 0,70
+});
+
+test('a ajuda do método define De conforme o tipo de cabo', async () => {
+  await guardar({ instalacao: instalacao({ metodo: '21-1', tipoCabo: 'multipolar', circuitos: 1 }) });
+  const { usuario } = await abrirApp();
+  expect(campo(METODO)).toHaveAccessibleDescription(/De, o diâmetro externo do cabo\. Referência/);
+  await usuario.selectOptions(campo('Tipo de cabo'), 'unipolar');
+  expect(campo(METODO)).toHaveAccessibleDescription(/2,2 vezes.*3 vezes/);
+});
+
+test('sem instalação, a menor seção para condutores em paralelo diz quantos são', async () => {
+  await guardar({ instalacao: undefined, condutoresPorFase: 2 });
+  await abrirApp();
+  expect((await screen.findByText(/Menor seção pelo critério de queda/)).parentElement).toHaveTextContent('mm², com 2 condutores por fase');
+});
+
+test('com elevação de tensão, a seção mínima cita o limite de queda ou elevação', async () => {
+  await guardar({
+    natureza: 'capacitiva', fp: 0.2, carga: { tipo: 'corrente', a: 10 }, comprimento: 100, limitePct: 1,
+    cabo: { ...cabos[0], r: 0.1, x: 4 }, instalacao: instalacao({ circuitos: 1 }),
+  });
+  await banco.cabos.bulkPut(cabos.map((c) => ({ ...c, r: 0.1, x: 4 / c.secao })));
+  await abrirApp();
+  expect(await screen.findByText(/^Seção mínima:/)).toHaveTextContent('definida pelo limite de queda ou elevação de tensão');
+  expect(screen.getByText(/^Pela queda ou elevação de tensão:/)).toBeInTheDocument();
 });

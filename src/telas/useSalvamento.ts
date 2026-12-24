@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { abrirEstudo, salvarEstudo } from '../estudos/estudos';
+import { abrirEstudo, EstudoMaisNovo, salvarEstudo } from '../estudos/estudos';
 import type { Estudo } from '../estudos/tipos';
 import { mensagemDe } from './arquivos';
 import { anotarPendente, esquecerPendente, lerPendentes } from './pendentes';
@@ -43,7 +43,13 @@ export function useSalvamento() {
       if (!pendente.current) definirSituacao('Salvo');
     } catch (erro) {
       if (!vigente()) return;
-      naoGravados.current.set(estudo.id, estudo);
+      if (erro instanceof EstudoMaisNovo) {
+        // Guardar esta edição para depois passaria por cima do estudo mais novo, já com o app atualizado.
+        naoGravados.current.delete(estudo.id);
+        esquecerPendente(estudo.id);
+      } else {
+        naoGravados.current.set(estudo.id, estudo);
+      }
       definirFalhas((lista) => [...semFalha(lista), { id: estudo.id, nome: estudo.nome, mensagem: mensagemDe(erro) }]);
       definirSituacao('Não salvo');
     }
@@ -123,9 +129,14 @@ export function useSalvamento() {
   // Na abertura: grava o que ficou por gravar da vez anterior, sem passar por cima de algo mais novo.
   const recuperar = useCallback(async () => {
     for (const { quando, estudo } of lerPendentes()) {
-      const guardado = await abrirEstudo(estudo.id);
-      if (guardado && guardado.alteradoEm > quando) esquecerPendente(estudo.id);
-      else await gravar(estudo);
+      try {
+        const guardado = await abrirEstudo(estudo.id);
+        if (guardado && guardado.alteradoEm > quando) esquecerPendente(estudo.id);
+        else await gravar(estudo);
+      } catch (erro) {
+        if (!(erro instanceof EstudoMaisNovo)) throw erro;
+        esquecerPendente(estudo.id);
+      }
     }
   }, [gravar]);
 

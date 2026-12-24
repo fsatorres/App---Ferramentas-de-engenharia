@@ -1,5 +1,7 @@
 import { numeroDoPasso } from '../../nucleo/numeros';
 import { cabo, comInstalacao, entrada, familia, instalacao } from '../../testes/dados';
+import type { Cabo } from '../../nucleo/tipos';
+import type { Instalacao } from '../ampacidade/calculo';
 import { calcular, menorSecao, menorSecaoDaFamilia, secaoMinima, type Entrada } from './calculo';
 
 function resultado(e: Entrada) {
@@ -220,4 +222,77 @@ describe('secaoMinima', () => {
     expect(secaoMinima({ ...e, cabo: familia[4] }, [pior, ...familia])!.cabo).toEqual(familia[4]);
     expect(secaoMinima({ ...e, cabo: pior }, [pior, ...familia])!.cabo).toEqual(pior);
   });
+});
+
+describe('menos circuitos agrupados que condutores por fase', () => {
+  const paralelos = (dados: Partial<Instalacao> = {}, condutoresPorFase = 2) => comInstalacao({
+    sistema: 'tri', tensao: 380, carga: { tipo: 'corrente', a: 250 }, condutoresPorFase,
+    cabo: cabo({ secao: 50, r: 0.4 }), instalacao: instalacao({ condutoresCarregados: 3, circuitos: 1, ...dados }),
+  });
+
+  test('sem conferir não há resultado; conferido, calcula com o número informado', () => {
+    expect(erros(paralelos())).toEqual([
+      { campo: 'instalacao.circuitos', mensagem: expect.stringMatching(/1 circuito para 2 condutores por fase.*Conferi/) },
+    ]);
+    expect(resultado(paralelos({ paralelosConferidos: true })).ampacidade).toMatchObject({ atende: true, iz: expect.closeTo(268, 9) });
+    expect(resultado(paralelos({ circuitos: 2 })).ampacidade).toMatchObject({ atende: false, iz: expect.closeTo(214.4, 9) });
+  });
+
+  test('o método que não admite paralelos mantém só a sua recusa', () => {
+    expect(erros(paralelos({ metodo: '18', disposicao: 'horizontal' })).map((x) => x.campo)).toEqual(['condutoresPorFase']);
+  });
+});
+
+test('seção mínima: igual à busca direta no catálogo, em qualquer entrada', () => {
+  let semente = 11;
+  const sorteio = (n: number) => { semente = (semente * 48271) % 2147483647; return semente % n; };
+  const secoes = [1.5, 2.5, 4, 6, 10, 12, 16, 25, 35];
+  const sorteado = (i: number) => cabo({
+    id: `c${i}`, origem: ['X', ' x ', 'Y', ''][sorteio(4)], isolacao: ['PVC', 'HEPR'][sorteio(2)],
+    secao: secoes[sorteio(secoes.length)], r: 0.5 + sorteio(40) / 4, x: 0.08 + sorteio(3) / 100,
+  });
+  // A regra escrita sem índice nem memória.
+  const familiaDe = (c: Cabo) => [c.origem, c.material, c.isolacao, c.arranjo].map((t) => t.trim().toLowerCase()).join('|');
+  const direta = (e: Entrada, catalogo: Cabo[]) => {
+    if (!e.cabo.origem.trim()) return undefined;
+    const outro = (c: Cabo) => (c.id === e.cabo.id ? 0 : 1);
+    const emOrdem = catalogo.filter((c) => familiaDe(c) === familiaDe(e.cabo))
+      .sort((a, b) => a.secao - b.secao || outro(a) - outro(b) || b.r - a.r || b.x - a.x || (a.id < b.id ? -1 : 1));
+    if (!emOrdem.length) return undefined;
+    const primeiro = (teste: (c: Cabo) => boolean) => emOrdem.find(teste) ?? null;
+    const r = (c: Cabo) => { const s = calcular({ ...e, cabo: c }); return s.ok ? s.resultado : null; };
+    const porQueda = primeiro((c) => {
+      const s = calcular({ ...e, cabo: c, instalacao: undefined });
+      return s.ok && s.resultado.atendeQueda;
+    });
+    return e.instalacao
+      ? { cabo: primeiro((c) => r(c)?.atende === true), porQueda, porAmpacidade: primeiro((c) => r(c)?.ampacidade?.atende === true) }
+      : { cabo: porQueda, porQueda, porAmpacidade: null };
+  };
+  let comFamilia = 0;
+  for (let rodada = 0; rodada < 8; rodada++) {
+    const catalogo = Array.from({ length: 60 }, (_, i) => sorteado(i));
+    for (let i = 0; i < 15; i++) {
+      const e = comInstalacao({
+        cabo: sorteio(3) ? catalogo[sorteio(60)] : sorteado(sorteio(60)), comprimento: 1 + sorteio(300),
+        carga: { tipo: 'corrente', a: 1 + sorteio(90) }, natureza: sorteio(3) ? 'indutiva' : 'capacitiva', fp: sorteio(2) ? 0.92 : 0.2,
+        instalacao: sorteio(4) ? instalacao({ circuitos: 1 + sorteio(9) }) : undefined,
+      });
+      const esperada = direta(e, catalogo);
+      const { criterio, ...achada } = secaoMinima(e, catalogo) ?? { criterio: undefined };
+      expect(criterio ? achada : undefined).toEqual(esperada);
+      expect(menorSecaoDaFamilia(e, catalogo)).toEqual(esperada?.porQueda);
+      if (esperada) comFamilia++;
+    }
+  }
+  expect(comFamilia).toBeGreaterThan(60);
+});
+
+test('a tela e o rascunho, com a mesma entrada e o mesmo catálogo, dividem uma só busca', () => {
+  const e = comInstalacao({ comprimento: 33 });
+  const catalogo = [...familia];
+  const achada = secaoMinima(e, catalogo);
+  expect(secaoMinima(structuredClone(e), catalogo)).toBe(achada);
+  expect(secaoMinima({ ...e, comprimento: 34 }, catalogo)).not.toBe(achada);
+  expect(secaoMinima(e, [...familia])).not.toBe(achada);
 });

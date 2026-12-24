@@ -1,5 +1,6 @@
 import { formatar, formatarAbaixo, formatarContraLimite, paraCampo, parComparado } from '../../nucleo/numeros';
 import { semCaixa, semIlegais } from '../../nucleo/nomes';
+import { paralelosPorFase } from '../ampacidade/calculo';
 import { TOLERANCIA, type Entrada, type Resultado, type SecaoMinima } from './calculo';
 
 // Como os resultados aparecem, na tela e no relatório.
@@ -32,21 +33,33 @@ export function situacaoComMotivo(r: Resultado): string {
   return `${situacao(r)} (${motivos.join(' e ')})`;
 }
 
-export const DEFINIDA: Record<SecaoMinima['criterio'], string> = {
-  queda: 'definida pela queda de tensão', ampacidade: 'definida pela ampacidade', ambos: 'definida pelos dois critérios',
-};
+// Com elevação e ampacidade verificada, o critério da tensão é dito pelos dois nomes.
+export const temElevacao = (r: Resultado) => r.quedaV < 0 && r.ampacidade !== undefined;
+export function definida({ criterio }: SecaoMinima, elevacao: boolean): string {
+  if (criterio === 'ambos') return 'definida pelos dois critérios';
+  if (criterio === 'ampacidade') return 'definida pela ampacidade';
+  return elevacao ? 'definida pelo limite de queda ou elevação de tensão' : 'definida pela queda de tensão';
+}
 // A seção indicada para condutores em paralelo só vale com o número deles.
 export const secaoIndicada = (secao: number, condutoresPorFase: number) =>
   `${paraCampo(secao)} mm²${condutoresPorFase > 1 ? `, com ${condutoresPorFase} condutores por fase` : ''}`;
 // Quando não há seção mínima: o critério a que nenhuma seção atende.
-export function nenhumaSecao({ porQueda, porAmpacidade, criterio }: SecaoMinima): string {
+export function nenhumaSecao({ porQueda, porAmpacidade, criterio }: SecaoMinima, elevacao: boolean): string {
   const nenhuma = 'Nenhuma seção desta família atende';
   if (porQueda && porAmpacidade) return `${nenhuma} aos dois critérios.`;
   if (porQueda) return `${nenhuma} ao critério de ampacidade.`;
   // Sem instalação, o único critério é a queda.
   const tambem = !porAmpacidade && criterio === 'ampacidade' ? ' nem ao de ampacidade' : '';
-  return `${nenhuma} ao critério de queda de tensão${tambem}.`;
+  return `${nenhuma} ao ${elevacao ? 'limite de queda ou elevação' : 'critério de queda'} de tensão${tambem}.`;
 }
+
+// Menos circuitos agrupados que condutores por fase, já conferido: acompanha a situação da ampacidade.
+export const notaDosParalelos = ({ instalacao, condutoresPorFase }: Entrada) =>
+  (instalacao && instalacao.circuitos < condutoresPorFase ? paralelosPorFase(instalacao.circuitos, condutoresPorFase) : '');
+
+// NBR 5410, 6.2.5.5.1 e 6.2.5.5.5.
+export const PREMISSA_DO_GRUPO = 'Com mais de um circuito agrupado, supõe-se que os condutores do grupo tenham a mesma temperatura '
+  + 'máxima de serviço, a da classe adotada, e seções numa faixa de três tamanhos padronizados consecutivos.';
 
 // O que o cálculo da ampacidade pede para conferir, sem o aviso do que nunca é verificado.
 export function avisosDoCalculo({ instalacao, tempCondutor }: Entrada, { ampacidade }: Resultado): string[] {

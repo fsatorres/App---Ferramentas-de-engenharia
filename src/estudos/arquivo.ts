@@ -2,7 +2,7 @@ import { chaveCabo } from '../catalogo/csv';
 import type { Cabo } from '../nucleo/tipos';
 import { banco } from './banco';
 import { juntarEmissoes } from './emissao';
-import { lerDescricoes, lerPerfil } from './estudos';
+import { canonico, lerDescricoes, lerPerfil } from './estudos';
 import type { ArquivoBackup, Conteudo, DescricoesMetodos, Estudo, Perfil, UltimoLimite } from './tipos';
 import {
   cabo, comIdsUnicos, data, estudo, lista, objeto, opcional, perfil, problemaNoEstudo, ultimoLimite, um,
@@ -130,10 +130,6 @@ async function lerLimiteGravado(): Promise<UltimoLimite | undefined> {
 // --- Importação ---
 
 export type Conflito = 'substituir' | 'manter-ambos';
-
-// O mesmo conteúdo, em qualquer ordem de chaves.
-const canonico = (valor: unknown) => JSON.stringify(valor, (_, v: unknown) =>
-  v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
 
 // Devolve quantos não entraram por já estarem no aparelho, idênticos.
 async function gravarEstudos(estudos: Estudo[], conflito: Conflito): Promise<number> {

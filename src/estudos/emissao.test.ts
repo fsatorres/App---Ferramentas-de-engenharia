@@ -1,3 +1,4 @@
+import pacote from '../../package.json';
 import { cabo, comInstalacao, entrada, estudo } from '../testes/dados';
 import { calcular } from '../modulos/queda-tensao/calculo';
 import { nomeArquivo } from '../relatorio/modelo';
@@ -7,7 +8,7 @@ test('a emissão guarda o resultado de cada cenário, a data local e a versão',
   const e = estudo({ cenarios: [{ id: 'c1', nome: 'A', entrada: entrada({ cabo: cabo() }), rascunho: null }] });
   const saida = calcular(e.cenarios[0].entrada!);
   expect(novaEmissao(e, ' Inicial ', new Date(2026, 0, 5, 23, 30))).toEqual({
-    revisao: '01', data: '2026-01-05', descricao: 'Inicial', versaoApp: '0.1.0',
+    revisao: '01', data: '2026-01-05', descricao: 'Inicial', versaoApp: pacote.version,
     resultados: [{
       cenarioId: 'c1', quedaPct: saida.ok && saida.resultado.quedaPct, limitePct: 4, atende: true,
     }],

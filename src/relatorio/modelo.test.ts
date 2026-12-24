@@ -1,3 +1,4 @@
+import pacote from '../../package.json';
 import { estudo } from '../testes/dados';
 import { abrirDocx } from '../testes/word';
 import { gerarWord, nomeArquivo, type ConteudoRelatorio } from './modelo';
@@ -60,7 +61,7 @@ test('rodapé com título, revisão, versão do app e página X de Y', async () 
   const { rodape } = await gerar();
   expect(rodape).toContain('Alimentador QGBT');
   expect(rodape).toContain('Revisão 01');
-  expect(rodape).toContain('0.1.0');
+  expect(rodape).toContain(pacote.version);
   expect(rodape).toMatch(/>\s*PAGE\s*</);
   expect(rodape).toMatch(/>\s*NUMPAGES\s*</);
 });

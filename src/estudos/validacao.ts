@@ -93,6 +93,7 @@ const instalacao = objeto<Instalacao>({
     'eletrodutos-enterrados', 'diretamente-enterrados',
   ),
   circuitos: numero,
+  paralelosConferidos: opcional(booleano),
   distancia: opcional(um<NonNullable<Instalacao['distancia']>>('nula', 'diametro', '0,125', '0,25', '0,5', '1,0')),
   temperatura: numero,
   resistividadeSolo: opcional(numero),

@@ -145,6 +145,7 @@ test('pagehide grava o que está pendente', async () => {
   await escrever(usuario, 'Comprimento', '12');
   const grava = vi.spyOn(banco.estudos, 'put');
   window.dispatchEvent(new Event('pagehide'));
+  await Promise.resolve(); // na mesma tarefa: a página ainda não saiu
   expect(grava).toHaveBeenCalledTimes(1);
 });
 
