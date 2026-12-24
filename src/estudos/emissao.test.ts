@@ -1,6 +1,7 @@
 import { cabo, entrada, estudo } from '../testes/dados';
 import { calcular } from '../modulos/queda-tensao/calculo';
-import { comEmissao, novaEmissao, proximaRevisao } from './emissao';
+import { nomeArquivo } from '../relatorio/modelo';
+import { comEmissao, emissaoDaRevisao, novaEmissao, normalizarRevisao, proximaRevisao } from './emissao';
 
 test('a emissão guarda o resultado de cada cenário, a data local e a versão', () => {
   const e = estudo({ cenarios: [{ id: 'c1', nome: 'A', entrada: entrada({ cabo: cabo() }), rascunho: null }] });
@@ -24,3 +25,19 @@ test.each([['00', '01'], ['9', '10'], ['09', '10'], ['A', 'B'], ['b', 'c'], ['Z'
   'depois da revisão %j vem %j', (atual, proxima) => {
     expect(proximaRevisao(atual)).toBe(proxima);
   });
+
+test.each([['00', '00'], [' 00 ', '00'], ['R00', '00'], ['r 01', '01'], ['  A   1 ', 'A 1'], ['R', 'R'], ['Rev', 'Rev']])(
+  'a revisão %j vale como %j', (escrita, vale) => {
+    expect(normalizarRevisao(escrita)).toBe(vale);
+  });
+
+test('grafias da mesma revisão são uma só, inclusive contra registros antigos', () => {
+  const antigo = { revisao: 'R00 ', descricao: 'a', data: '2026-01-01', versaoApp: '1', resultados: [] };
+  const e = estudo({ revisao: ' r00', emissoes: [antigo] });
+  expect(emissaoDaRevisao(e)).toBe(antigo);
+  const nova = novaEmissao(e, 'b', new Date(2026, 0, 2));
+  expect(nova.revisao).toBe('00');
+  expect(comEmissao(e, nova).emissoes).toEqual([nova]);
+  expect(proximaRevisao('R01 ')).toBe('02');
+  expect(nomeArquivo(e)).toBe(nomeArquivo(estudo({ revisao: '00' })));
+});

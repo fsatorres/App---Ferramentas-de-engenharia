@@ -44,6 +44,8 @@ export function useEstudoAberto() {
   // Sempre a versão mais nova, mesmo entre duas renderizações.
   const atual = useRef<Aberto>(undefined);
   const pedido = useRef(0);
+  // Com que resultados a conclusão foi escrita, por estudo. Só nesta sessão: não vai para o arquivo.
+  const conclusaoEscrita = useRef(new Map<string, { texto: string; resumo: string }>());
   const [erroAbertura, definirErroAbertura] = useState('');
 
   const mostrar = useCallback((a: Aberto) => {
@@ -207,7 +209,7 @@ export function useEstudoAberto() {
 
   return {
     ...aberto, erroAbertura, salvamento, mudarCampos, mudarMeta, mudarTextos, gravarEmissao, escolherCenario,
-    renomearCenario,
+    renomearCenario, conclusaoEscrita,
     adicionarCenario, excluirCenario, abrir, novo, excluir, recarregar, salvar, atualizarPerfil,
   };
 }

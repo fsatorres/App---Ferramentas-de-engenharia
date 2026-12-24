@@ -1,15 +1,25 @@
-import { formatar, paraCampo } from '../../nucleo/numeros';
+import { formatar, formatarAbaixo, formatarContraLimite, paraCampo } from '../../nucleo/numeros';
+import { semIlegais } from '../../nucleo/nomes';
 import type { Resultado } from './calculo';
 
 // Como os resultados aparecem, na tela e no relatório.
-export const pct = (valor: number) => `${formatar(Math.abs(valor), 2)}%`;
 export const volts = (valor: number) => `${formatar(valor, 2)} V`;
 export const amperes = (valor: number) => `${formatar(valor, 2)} A`;
-export const metros = (valor: number) => `${formatar(valor, 1)} m`;
+export const watts = (valor: number) => `${formatar(valor, paraCampo(valor).split(',')[1]?.length ?? 0)} W`;
+export const metros = (valor: number) => `${formatarAbaixo(valor, 1)} m`;
 export const limite = (valor: number) => `${paraCampo(valor)}%`;
 
-export const quedaPct = (r: Resultado) => `${r.quedaV < 0 ? 'Elevação ' : ''}${pct(r.quedaPct)}`;
+// Queda ou elevação em módulo, sempre lida contra o limite do cenário.
+export const quedaDe = (pct: number, limitePct: number) => `${formatarContraLimite(Math.abs(pct), limitePct)}%`;
+export const quedaPct = (r: Resultado, limitePct: number) =>
+  `${r.quedaV < 0 ? 'Elevação ' : ''}${quedaDe(r.quedaPct, limitePct)}`;
 export const quedaV = (r: Resultado) => `${r.quedaV < 0 ? 'Elevação ' : ''}${volts(Math.abs(r.quedaV))}`;
 export const situacao = (r: Resultado) => (r.atende ? 'ATENDE' : 'NÃO ATENDE');
 
+// Um cenário sem nome é chamado pela posição.
+export const nomeDoCenario = ({ nome }: { nome: string }, indice: number) =>
+  semIlegais(nome).trim() || `Cenário ${indice + 1}`;
+
 export const AVISO_CRITERIO = 'Atende somente ao critério de queda de tensão. Verifique ampacidade e proteção.';
+// Na conclusão do relatório o texto não pode afirmar que atende: há cenários que não atendem.
+export const AVISO_CONCLUSAO = 'Verificação restrita ao critério de queda de tensão. Verifique ampacidade e proteção.';

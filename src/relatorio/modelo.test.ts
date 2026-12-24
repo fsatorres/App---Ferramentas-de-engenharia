@@ -78,7 +78,7 @@ test('a tabela de revisões lista as emissões com data brasileira', async () =>
 test('campos vazios saem como [preencher] com realce amarelo', async () => {
   const d = await gerar(estudo({ art: ' ', cliente: '', local: '', responsavel: '', registro: '', emissoes: [] }), conteudo(),
     { ...PERFIL, responsavel: '' });
-  for (const rotulo of ['Cliente', 'Local', 'ART', 'Responsável técnico', 'Registro profissional']) {
+  for (const rotulo of ['Cliente', 'Local', 'ART', 'Nome', 'Registro profissional']) {
     expect(d.corrido).toContain(`${rotulo}: [preencher]`);
   }
   const realcados = [...d.documento.getElementsByTagName('w:highlight')]
@@ -152,4 +152,30 @@ test.each([
 ])('logotipo %s cortado é recusado em vez de estragar o documento', async (tipo, bytes) => {
   await expect(gerar(estudo(), conteudo(), { ...PERFIL, logotipo: dataUrl(tipo, bytes) }))
     .rejects.toThrow('Não foi possível ler uma imagem');
+});
+
+test('a revisão sai normalizada na capa, na tabela e no rodapé, também em registros antigos', async () => {
+  const d = await gerar(estudo({ revisao: ' R01', emissoes: [
+    { revisao: 'r00', data: '2026-01-10', descricao: 'a', versaoApp: '1', resultados: [] },
+    { revisao: '01 ', data: '2026-02-10', descricao: 'b', versaoApp: '1', resultados: [] },
+  ] }));
+  expect(d.tabelas[0].slice(1).map((l) => l[0])).toEqual(['00', '01']);
+  expect(d.corrido).toContain('Revisão: 01');
+  expect(d.corrido).toContain('10/02/2026');
+  expect(d.rodape).toContain('Revisão 01 ');
+});
+
+test('percentual sem espaço na equação, "Nome:" no responsável e colunas pedidas pelo módulo', async () => {
+  const d = await gerar(estudo(), conteudo({
+    memoria: [{ titulo: 'A', verificacao: 'v', passos: [
+      { titulo: 'P', formula: 'q = a', substituicao: 'q = 1', valor: 1.5, unidade: '%' }] }],
+    anexos: [{ titulo: 'X', colunas: ['Item', 'Um dado bem mais comprido que o nome da coluna'], linhas: [], proporcoes: [1, 1] }],
+  }));
+  expect(d.equacoes).toContain('q = 1,50%');
+  expect(d.corrido).toContain('Nome: Responsável');
+  expect(d.corrido).not.toContain('Responsável técnico: ');
+  const grades = [...d.documento.getElementsByTagName('w:tblGrid')]
+    .map((g) => [...g.children].map((c) => Number(c.getAttribute('w:w'))));
+  const [a, b] = grades.at(-1)!;
+  expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
 });

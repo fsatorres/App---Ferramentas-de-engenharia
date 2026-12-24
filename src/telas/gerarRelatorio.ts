@@ -1,3 +1,4 @@
+import { listarCabos } from '../catalogo/catalogo';
 import { comEmissao, novaEmissao } from '../estudos/emissao';
 import { lerPerfil } from '../estudos/estudos';
 import type { Estudo } from '../estudos/tipos';
@@ -16,13 +17,15 @@ export async function gerarRelatorio(estudo: Estudo, descricao: string) {
   const [primeiro, ...outros] = calcularCenarios(estudo);
   const calculos = [primeiro, ...outros];
   const svg = graficoSvg({
-    series: calculos.map(({ cenario, entrada }) => ({ nome: cenario.nome, pontos: curva(entrada) })),
+    series: calculos.map(({ nome, entrada }) => ({ nome, pontos: curva(entrada) })),
     limitePct: primeiro.entrada.limitePct,
     outrosLimites: outros.map((c) => c.entrada.limitePct),
   });
   const eleva = calculos.some((c) => c.resultado.quedaV < 0);
   const legenda = `Queda de tensão em função da distância${eleva ? ' (valores negativos indicam elevação)' : ''}`;
-  const conteudo = montarConteudo(estudo, [{ legenda, png: await svgParaPng(svg, LARGURA_PNG) }]);
+  // Sem conseguir ler o catálogo, como na tela, a menor seção fica sem avaliação.
+  const catalogo = await listarCabos().catch(() => []);
+  const conteudo = montarConteudo(estudo, [{ legenda, png: await svgParaPng(svg, LARGURA_PNG) }], catalogo);
   const emissao = novaEmissao(estudo, descricao, new Date());
   const blob = await gerarWord(conteudo, comEmissao(estudo, emissao), await lerPerfil());
   return { blob, emissao, nome: nomeArquivo(estudo) };

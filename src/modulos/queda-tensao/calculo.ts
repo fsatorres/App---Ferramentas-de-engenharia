@@ -159,6 +159,7 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
       substituicao: `ΔV% = ${calculado(quedaV, 2)} / ${dado(e.tensao, 2)} · 100`,
       valor: quedaPct,
       unidade: '%',
+      limite: e.limitePct,
       referencia,
     },
     {
@@ -176,6 +177,7 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
       substituicao: `Lmax = ${dado(e.comprimento, 2)} · ${dado(e.limitePct, 2)} / ${calculado(quedaPct, 4)}`,
       valor: comprimentoMax,
       unidade: 'm',
+      paraBaixo: true,
       referencia,
     });
   }
@@ -186,11 +188,19 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
   };
 }
 
+const mesmaFamilia = (a: Cabo, b: Cabo) => a.origem === b.origem && a.material === b.material
+  && a.isolacao === b.isolacao && a.arranjo === b.arranjo;
+
+// A mesma regra na tela e no relatório; `undefined` quando o catálogo não tem a família do cabo.
+export function menorSecaoDaFamilia(e: Entrada, catalogo: Cabo[]): Cabo | null | undefined {
+  if (e.cabo.origem === '' || !catalogo.some((c) => mesmaFamilia(c, e.cabo))) return undefined;
+  return menorSecao(e, catalogo);
+}
+
 // Menor seção que atende somente ao critério de queda de tensão.
 export function menorSecao(e: Entrada, catalogo: Cabo[]): Cabo | null {
   const candidatos = catalogo
-    .filter((c) => c.origem === e.cabo.origem && c.material === e.cabo.material
-      && c.isolacao === e.cabo.isolacao && c.arranjo === e.cabo.arranjo)
+    .filter((c) => mesmaFamilia(c, e.cabo))
     .sort((a, b) => a.secao - b.secao);
   return candidatos.find((cabo) => {
     const saida = calcular({ ...e, cabo });

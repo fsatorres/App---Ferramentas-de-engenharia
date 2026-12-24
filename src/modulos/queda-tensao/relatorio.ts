@@ -1,7 +1,9 @@
 import type { Cenario, Estudo } from '../../estudos/tipos';
 import { formatar, paraCampo } from '../../nucleo/numeros';
+import { semIlegais } from '../../nucleo/nomes';
+import type { Cabo } from '../../nucleo/tipos';
 import type { ConteudoRelatorio, Tabela } from '../../relatorio/modelo';
-import { ALFA, calcular, type Entrada, type Resultado, type Sistema } from './calculo';
+import { ALFA, calcular, menorSecaoDaFamilia, type Entrada, type Resultado, type Sistema } from './calculo';
 import * as formato from './formato';
 
 // Miolo do relatório de queda de tensão. Nenhuma conta é feita aqui: tudo vem de `calcular`.
@@ -15,26 +17,32 @@ const MATERIAIS = { cobre: 'Cobre', aluminio: 'Alumínio' };
 export const OBJETIVO_SUGERIDO =
   'Verificar a queda de tensão em baixa tensão dos circuitos descritos neste relatório e compará-la com os limites adotados.';
 
-type Calculado = { cenario: Cenario; entrada: Entrada; resultado: Resultado };
+type Calculado = {
+  cenario: Cenario; nome: string; numero: number; entrada: Entrada; resultado: Resultado;
+};
 
 // Um cenário incompleto bloqueia a emissão, e a mensagem o nomeia.
 export function calcularCenarios(e: Estudo): Calculado[] {
-  return e.cenarios.map((cenario) => {
+  return e.cenarios.map((cenario, i) => {
     const { entrada } = cenario;
+    const nome = formato.nomeDoCenario(cenario, i);
     const saida = entrada ? calcular(entrada) : null;
     if (!entrada || !saida?.ok) {
       const motivo = saida && !saida.ok ? ` ${saida.erros[0].mensagem}` : '';
-      throw new Error(`O cenário “${cenario.nome}” está incompleto e impede o relatório.${motivo}`);
+      throw new Error(`O cenário “${nome}” está incompleto e impede o relatório.${motivo}`);
     }
-    return { cenario, entrada, resultado: saida.resultado };
+    return { cenario, nome, numero: i + 1, entrada, resultado: saida.resultado };
   });
 }
 
-function frase({ cenario, entrada, resultado }: Calculado): string {
+function frase({ nome, entrada, resultado }: Calculado): string {
   const grandeza = resultado.quedaV < 0 ? 'elevação' : 'queda';
-  const acima = Math.abs(resultado.quedaPct) > entrada.limitePct * (1 + 1e-9);
-  return `No cenário ${cenario.nome}, a ${grandeza} de tensão calculada é de ${formato.pct(resultado.quedaPct)}, `
-    + `${acima ? 'superior' : 'inferior ou igual'} ao limite adotado de ${formato.limite(entrada.limitePct)}.`;
+  const inicio = `No cenário ${nome}, a ${grandeza} de tensão calculada é de `
+    + formato.quedaDe(resultado.quedaPct, entrada.limitePct);
+  // Com o limite em 100% ou mais, "dentro do limite" e "não atende" se contradiriam.
+  if (resultado.tensaoCarga <= 0) return `${inicio}, e a tensão na carga é nula ou negativa.`;
+  return `${inicio}, ${resultado.atende ? 'inferior ou igual' : 'superior'} ao limite adotado de `
+    + `${formato.limite(entrada.limitePct)}.`;
 }
 
 // Vazio enquanto houver cenário incompleto.
@@ -46,15 +54,33 @@ export function conclusaoSugerida(e: Estudo): string {
   }
 }
 
-// Valores distintos, cada um com os cenários em que aparece.
+// O que um texto sobre o estudo pode citar: se mudar, o texto precisa ser conferido.
+export function resumoDosResultados(e: Estudo): string {
+  try {
+    return JSON.stringify(calcularCenarios(e).map(({ nome, entrada, resultado: { passos: _, ...valores } }) =>
+      [nome, entrada.limitePct, valores]));
+  } catch {
+    return '';
+  }
+}
+
+const enumerar = (itens: (string | number)[]) =>
+  (itens.length > 1 ? `${itens.slice(0, -1).join(', ')} e ${itens.at(-1)}` : String(itens[0]));
+
+// Valores distintos, cada um com os números dos cenários em que aparece.
 function porCenario(calculos: Calculado[], texto: (c: Calculado) => string): string[] {
-  const grupos = new Map<string, string[]>();
+  const grupos = new Map<string, number[]>();
   for (const c of calculos) {
     const chave = texto(c);
-    grupos.set(chave, [...(grupos.get(chave) ?? []), c.cenario.nome]);
+    grupos.set(chave, [...(grupos.get(chave) ?? []), c.numero]);
   }
-  return [...grupos].map(([chave, nomes]) => `${chave} (${nomes.length > 1 ? 'cenários' : 'cenário'} ${nomes.join(', ')})`);
+  return [...grupos].map(([chave, numeros]) =>
+    `${chave} (${numeros.length > 1 ? 'cenários' : 'cenário'} ${enumerar(numeros)})`);
 }
+
+// Nos títulos de tabela o número acompanha o nome; quem não tem nome já se chama pelo número.
+const numerado = ({ cenario, nome, numero }: Calculado) =>
+  (semIlegais(cenario.nome).trim() ? `${numero} – ${nome}` : nome);
 
 const normas = (calculos: Calculado[]) => [
   ...porCenario(calculos, ({ entrada }) =>
@@ -90,7 +116,7 @@ function comparativa(titulo: string, primeira: string, calculos: Calculado[],
   linhas: [string, (c: Calculado) => string][]): Tabela {
   return {
     titulo,
-    colunas: [primeira, ...calculos.map((c) => c.cenario.nome)],
+    colunas: [primeira, ...calculos.map(numerado)],
     linhas: linhas.map(([nome, valor]) => [nome, ...calculos.map(valor)]),
   };
 }
@@ -99,9 +125,10 @@ const dados = (calculos: Calculado[]) => comparativa('Dados de entrada', 'Dado',
   ['Sistema', ({ entrada }) => SISTEMAS[entrada.sistema]],
   ['Tensão', ({ entrada }) => `${paraCampo(entrada.tensao)} V`],
   ['Carga', ({ entrada: { carga } }) =>
-    (carga.tipo === 'corrente' ? `${paraCampo(carga.a)} A` : `${paraCampo(carga.w)} W`)],
+    (carga.tipo === 'corrente' ? `${paraCampo(carga.a)} A` : formato.watts(carga.w))],
   ['Rendimento', ({ entrada: { carga } }) => (carga.tipo === 'potencia' ? paraCampo(carga.rendimento) : '—')],
-  ['Fator de potência', ({ entrada }) => (entrada.sistema === 'cc' ? '—' : `${paraCampo(entrada.fp)} ${entrada.natureza}`)],
+  ['Fator de potência', ({ entrada }) =>
+    (entrada.sistema === 'cc' ? '—' : `${paraCampo(entrada.fp)} (carga ${entrada.natureza})`)],
   ['Comprimento', ({ entrada }) => `${paraCampo(entrada.comprimento)} m`],
   ['Cabo', ({ entrada }) => entrada.cabo.nome],
   ['Seção', ({ entrada }) => `${paraCampo(entrada.cabo.secao)} mm²`],
@@ -110,31 +137,41 @@ const dados = (calculos: Calculado[]) => comparativa('Dados de entrada', 'Dado',
   ['Limite de queda', ({ entrada }) => formato.limite(entrada.limitePct)],
 ]);
 
-const resultados = (calculos: Calculado[]) => comparativa('Comparação dos cenários', 'Resultado', calculos, [
-  ['Corrente', ({ resultado }) => formato.amperes(resultado.corrente)],
-  ['Queda de tensão (V)', ({ resultado }) => formato.quedaV(resultado)],
-  ['Queda de tensão (%)', ({ resultado }) => formato.quedaPct(resultado)],
-  ['Tensão na carga', ({ resultado }) => formato.volts(resultado.tensaoCarga)],
-  ['Comprimento máximo', ({ resultado }) =>
-    (resultado.comprimentoMax === null ? 'não se aplica' : formato.metros(resultado.comprimentoMax))],
-  ['Limite adotado', ({ entrada }) => formato.limite(entrada.limitePct)],
-  ['Situação', ({ resultado }) => formato.situacao(resultado)],
-]);
+function menorSecao(entrada: Entrada, catalogo: Cabo[]): string {
+  const menor = menorSecaoDaFamilia(entrada, catalogo);
+  if (menor === undefined) return 'não avaliada';
+  return menor ? `${paraCampo(menor.secao)} mm²` : 'nenhuma da família atende';
+}
+
+const resultados = (calculos: Calculado[], catalogo: Cabo[]) =>
+  comparativa('Comparação dos cenários', 'Resultado', calculos, [
+    ['Corrente', ({ resultado }) => formato.amperes(resultado.corrente)],
+    ['Queda de tensão (V)', ({ resultado }) => formato.quedaV(resultado)],
+    ['Queda de tensão (%)', ({ entrada, resultado }) => formato.quedaPct(resultado, entrada.limitePct)],
+    ['Tensão na carga', ({ resultado }) => formato.volts(resultado.tensaoCarga)],
+    ['Comprimento máximo', ({ resultado }) =>
+      (resultado.comprimentoMax === null ? 'não se aplica' : formato.metros(resultado.comprimentoMax))],
+    ['Limite adotado', ({ entrada }) => formato.limite(entrada.limitePct)],
+    ['Situação', ({ resultado }) => formato.situacao(resultado)],
+    ['Menor seção (só queda de tensão)', ({ entrada }) => menorSecao(entrada, catalogo)],
+  ]);
 
 function verificacao({ entrada, resultado }: Calculado): string {
   const grandeza = resultado.quedaV < 0 ? 'elevação' : 'queda';
-  return `Verificação: ${grandeza} calculada de ${formato.pct(resultado.quedaPct)}; limite adotado de `
+  return `Verificação: ${grandeza} calculada de ${formato.quedaDe(resultado.quedaPct, entrada.limitePct)}; limite adotado de `
     + `${formato.limite(entrada.limitePct)} (${entrada.limiteReferencia.trim() || VAZIO}). `
     + `Situação: ${formato.situacao(resultado)}.`;
 }
 
-function anexo({ cenario, entrada }: Calculado): Tabela {
+function anexo(calculo: Calculado): Tabela {
+  const { entrada } = calculo;
   const { cabo } = entrada;
   // Em CC, o X não digitado num cabo manual foi gravado como zero.
   const semX = entrada.sistema === 'cc' && cabo.id === 'manual' && cabo.x === 0;
   return {
-    titulo: `Cabo do cenário ${cenario.nome}`,
+    titulo: semIlegais(calculo.cenario.nome).trim() ? `Cabo do cenário ${numerado(calculo)}` : `Cabo do ${calculo.nome}`,
     colunas: ['Item', 'Dado'],
+    proporcoes: [1, 1],
     linhas: [
       ['Cabo', cabo.nome],
       ['Origem', cabo.origem || 'não informada'],
@@ -150,7 +187,10 @@ function anexo({ cenario, entrada }: Calculado): Tabela {
   };
 }
 
-export function montarConteudo(e: Estudo, graficos: ConteudoRelatorio['graficos']): ConteudoRelatorio {
+// `catalogo` só serve para a menor seção; sem ele, ela sai como não avaliada.
+export function montarConteudo(
+  e: Estudo, graficos: ConteudoRelatorio['graficos'], catalogo: Cabo[] = [],
+): ConteudoRelatorio {
   const calculos = calcularCenarios(e);
   const escrito = e.textos.conclusao.trim();
   const conclusao = escrito || calculos.map(frase).join('\n');
@@ -160,13 +200,11 @@ export function montarConteudo(e: Estudo, graficos: ConteudoRelatorio['graficos'
     normas: normas(calculos),
     premissas: premissas(calculos),
     dados: [dados(calculos)],
-    memoria: calculos.map((c) => ({
-      titulo: c.cenario.nome, passos: c.resultado.passos, verificacao: verificacao(c),
-    })),
-    resultados: [resultados(calculos)],
+    memoria: calculos.map((c) => ({ titulo: c.nome, passos: c.resultado.passos, verificacao: verificacao(c) })),
+    resultados: [resultados(calculos, catalogo)],
     graficos,
     // O aviso acompanha a conclusão, escrita ou sugerida.
-    conclusao: conclusao.includes(formato.AVISO_CRITERIO) ? conclusao : `${conclusao}\n${formato.AVISO_CRITERIO}`,
+    conclusao: conclusao.includes(formato.AVISO_CONCLUSAO) ? conclusao : `${conclusao}\n${formato.AVISO_CONCLUSAO}`,
     anexos: calculos.map(anexo),
   };
 }

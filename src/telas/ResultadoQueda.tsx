@@ -1,7 +1,8 @@
-import { curva, menorSecao } from '../modulos/queda-tensao/calculo';
+import { curva, menorSecaoDaFamilia } from '../modulos/queda-tensao/calculo';
 import type { Estudo } from '../estudos/tipos';
 import { divergencias } from '../estudos/estudos';
-import { numeroDoPasso, paraCampo } from '../nucleo/numeros';
+import { normalizarRevisao } from '../nucleo/nomes';
+import { numeroDoPasso, paraCampo, sufixoDaUnidade } from '../nucleo/numeros';
 import * as formato from '../modulos/queda-tensao/formato';
 import type { Cabo } from '../nucleo/tipos';
 import { avaliar, type Avaliacao, type Campos } from './campos';
@@ -19,7 +20,7 @@ export function Destaque({ avaliacao, situacao, aoSalvar, aoEnviar }: {
       {r ? (
         <div className="leitura" role="status">
           <span className="rotulo">{elevacao ? 'Elevação' : 'Queda'}</span>
-          <strong>{formato.pct(r.quedaPct)}</strong>
+          <strong>{formato.quedaDe(r.quedaPct, avaliacao.entrada.limitePct)}</strong>
           <span>{formato.volts(Math.abs(r.quedaV))}</span>
           <span className="veredito">{formato.situacao(r)}</span>
         </div>
@@ -36,13 +37,10 @@ export function Destaque({ avaliacao, situacao, aoSalvar, aoEnviar }: {
 }
 
 function MenorSecao({ avaliacao, catalogo }: { avaliacao: Extract<Avaliacao, { erros: null }>; catalogo: Cabo[] }) {
-  const { cabo } = avaliacao.entrada;
-  const familia = cabo.origem !== '' && catalogo.some((c) => c.origem === cabo.origem
-    && c.material === cabo.material && c.isolacao === cabo.isolacao && c.arranjo === cabo.arranjo);
-  if (!familia) {
+  const menor = menorSecaoDaFamilia(avaliacao.entrada, catalogo);
+  if (menor === undefined) {
     return <p className="ajuda">Menor seção: não há família de cabos no catálogo para comparar com este cabo.</p>;
   }
-  const menor = menorSecao(avaliacao.entrada, catalogo);
   if (!menor) {
     return <p className="aviso">Nenhuma seção desta família atende ao critério de queda de tensão.</p>;
   }
@@ -69,7 +67,8 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar }
   const emissao = estudo.emissoes.at(-1);
   const avisos = estudo.cenarios.filter((c) => divergentes.includes(c.id)).map((c) => (
     <p className="aviso" role="status" key={c.id}>
-      O resultado do cenário “{c.nome}” difere do emitido na revisão {emissao!.revisao}.
+      O resultado do cenário “{formato.nomeDoCenario(c, estudo.cenarios.indexOf(c))}” difere do emitido na revisão{' '}
+      {normalizarRevisao(emissao!.revisao)}.
     </p>
   ));
 
@@ -89,7 +88,7 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar }
   const noGrafico = estudo.cenarios.filter((c) => comparar || c.id === cenarioId);
   const series = noGrafico.flatMap((c) => {
     const e = avaliar(campos[c.id]).entrada;
-    return e ? [{ nome: c.nome, pontos: curva(e) }] : [];
+    return e ? [{ nome: formato.nomeDoCenario(c, estudo.cenarios.indexOf(c)), pontos: curva(e) }] : [];
   });
   const limitesDiferentes = noGrafico.some((c) => {
     const e = avaliar(campos[c.id]).entrada;
@@ -125,7 +124,7 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar }
             <h4>{p.titulo}</h4>
             <code>{p.formula}</code>
             <code>{p.substituicao}</code>
-            <code className="valor">= {numeroDoPasso(p)} {p.unidade}</code>
+            <code className="valor">= {numeroDoPasso(p)}{sufixoDaUnidade(p.unidade)}</code>
             {p.referencia && <span className="ajuda">Referência: {p.referencia}</span>}
           </li>
         ))}

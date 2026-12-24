@@ -4,15 +4,16 @@ import {
   type FileChild, type MathComponent,
 } from 'docx';
 import type { Emissao, Estudo, Perfil } from '../estudos/tipos';
-import { nomeSeguro } from '../nucleo/nomes';
-import { numeroDoPasso } from '../nucleo/numeros';
+import { nomeSeguro, normalizarRevisao, semIlegais } from '../nucleo/nomes';
+import { numeroDoPasso, sufixoDaUnidade } from '../nucleo/numeros';
 import type { Passo } from '../nucleo/tipos';
 import { versaoApp } from '../nucleo/versao';
 import { equacao } from './equacao';
 
 // Modelo Word comum a todos os módulos: aqui não se sabe o que foi calculado.
 
-export type Tabela = { titulo: string; colunas: string[]; linhas: string[][] };
+// `proporcoes` fixa as larguras relativas; sem ela, seguem o texto.
+export type Tabela = { titulo: string; colunas: string[]; linhas: string[][]; proporcoes?: number[] };
 export type ConteudoRelatorio = {
   titulo: string; objetivo: string; normas: string[]; premissas: string[]; dados: Tabela[];
   memoria: { titulo: string; passos: Passo[]; verificacao: string }[];
@@ -30,15 +31,11 @@ const LARGURA = PAGINA.width - 2 * MARGEM;
 const LARGURA_PX = Math.floor(LARGURA / 15);
 
 export function nomeArquivo(e: Estudo): string {
-  const revisao = nomeSeguro(e.revisao.trim().replace(/^r(?=\d)/i, ''), 20);
+  const revisao = nomeSeguro(normalizarRevisao(e.revisao), 20);
   return `${nomeSeguro(e.nome) || 'estudo'}_R${revisao}.docx`;
 }
 
 // --- Texto ---
-
-// Remove o que o XML não aceita; um só caractere destes impede o Word de abrir o arquivo.
-const ILEGAIS = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
-export const semIlegais = (texto: string) => texto.replace(ILEGAIS, '');
 
 function limpar<T>(valor: T): T {
   if (typeof valor === 'string') return semIlegais(valor).replace(/\r\n?/g, '\n') as T;
@@ -122,7 +119,13 @@ const deDataUrl = (url: string) => Uint8Array.from(atob(url.slice(url.indexOf(',
 const POR_LETRA = 110; // twips por letra no corpo das tabelas
 const FOLGA = 220; // margens da célula
 
-function larguras({ colunas, linhas }: Tabela): number[] {
+function larguras({ colunas, linhas, proporcoes }: Tabela): number[] {
+  if (proporcoes) {
+    const soma = proporcoes.reduce((a, b) => a + b, 0);
+    const fixas = proporcoes.map((p) => Math.floor((LARGURA * p) / soma));
+    fixas[fixas.length - 1] += LARGURA - fixas.reduce((a, b) => a + b, 0);
+    return fixas;
+  }
   const textos = colunas.map((c, i) => [c, ...linhas.map((l) => l[i] ?? '')]);
   const minimos = textos.map((coluna) => FOLGA + POR_LETRA
     * Math.min(14, Math.max(...coluna.flatMap((t) => t.split(/\s+/)).map((p) => p.length))));
@@ -211,7 +214,7 @@ function passo(p: Passo, ultimo: boolean): Paragraph[] {
   const simbolo = p.formula.split('=')[0].trim();
   const resultado = [
     ...equacao(simbolo), new MathRun('='), new MathRun(numeroDoPasso(p)),
-    new MathRun({ text: ` ${p.unidade}`, normalText: true }),
+    new MathRun({ text: sufixoDaUnidade(p.unidade), normalText: true }),
   ];
   return [
     subtitulo(p.titulo),
@@ -227,7 +230,7 @@ function responsavel(e: Estudo, perfil: Perfil): FileChild[] {
   const campo = (rotulo: string, valor: string) => paragrafo(`${rotulo}: ${ou(valor)}`, { keepNext: true });
   return [
     titulo('Responsável técnico'),
-    campo('Responsável técnico', e.responsavel || perfil.responsavel),
+    campo('Nome', e.responsavel || perfil.responsavel),
     campo('Registro profissional', e.registro || perfil.registro),
     campo('ART', e.art),
     paragrafo('_______________________________________', { keepNext: true, spacing: { before: 1000, after: 0 } }),
@@ -266,9 +269,15 @@ const ESTILOS = (() => {
 
 export async function gerarWord(conteudo: ConteudoRelatorio, estudo: Estudo, dono: Perfil): Promise<Blob> {
   const c = limpar(conteudo);
-  const e = limpar(estudo);
+  const limpo = limpar(estudo);
+  // A revisão aparece numa grafia só, inclusive nos registros antigos.
+  const e = {
+    ...limpo,
+    revisao: normalizarRevisao(limpo.revisao),
+    emissoes: limpo.emissoes.map((x) => ({ ...x, revisao: normalizarRevisao(x.revisao) })),
+  };
   const perfil = limpar(dono);
-  const emissao = e.emissoes.find((x) => x.revisao === e.revisao);
+  const emissao = e.emissoes.findLast((x) => x.revisao === e.revisao);
 
   let tabelas = 0;
   const numeradas = (lista: Tabela[]) => lista.flatMap((t) => tabela(t, ++tabelas));

@@ -5,6 +5,8 @@ export type Passo = {
   valor: number;
   unidade: string;
   referencia?: string;
+  limite?: number; // limite com que o valor é comparado, na mesma unidade
+  paraBaixo?: boolean; // máximo admissível: uma casa, nunca arredondado para cima
 };
 
 export type Erro = { campo: string; mensagem: string };

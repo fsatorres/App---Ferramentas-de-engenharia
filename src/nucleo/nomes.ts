@@ -7,3 +7,11 @@ export function nomeSeguro(texto: string, maximo = 80): string {
     .replace(/^[\s.]+|[\s.]+$/g, '');
   return RESERVADOS.test(limpo) ? `_${limpo}` : limpo;
 }
+
+// Remove o que o XML não aceita; um só caractere destes impede o Word de abrir o arquivo.
+const ILEGAIS = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
+export const semIlegais = (texto: string) => texto.replace(ILEGAIS, '');
+
+// "00", "00 " e "R00" são a mesma revisão: vale esta grafia para comparar, gravar e mostrar.
+export const normalizarRevisao = (revisao: string) =>
+  revisao.trim().replace(/\s+/g, ' ').replace(/^r ?(?=\d)/i, '');

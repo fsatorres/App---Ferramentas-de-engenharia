@@ -28,9 +28,32 @@ export function formatar(valor: number, casas: number): string {
   }).format(valor);
 }
 
+// Uma casa para baixo por vez não passa do limite; a folga preserva o valor exato (90 não vira 89,9).
+export function formatarAbaixo(valor: number, casas: number): string {
+  const escala = 10 ** casas;
+  return formatar(Math.floor(valor * escala * (1 + 1e-9)) / escala, casas);
+}
+
+// Duas casas, ou mais quando o arredondamento esconderia de que lado do limite o valor está.
+export function formatarContraLimite(valor: number, limite: number): string {
+  const acima = Math.abs(valor) > limite * (1 + 1e-9);
+  let texto = formatar(valor, 2);
+  for (let casas = 3; casas <= 12; casas++) {
+    if ((Math.abs(Number(texto.replaceAll('.', '').replace(',', '.'))) > limite) === acima) break;
+    texto = formatar(valor, casas);
+  }
+  return texto;
+}
+
 // Resultado de um passo da memória, igual na tela e no relatório.
-export const numeroDoPasso = ({ valor, unidade }: Pick<Passo, 'valor' | 'unidade'>) =>
-  formatar(valor, unidade === 'Ω/km' ? 4 : 2);
+export function numeroDoPasso({ valor, unidade, limite, paraBaixo }: Passo): string {
+  if (paraBaixo) return formatarAbaixo(valor, 1);
+  if (limite !== undefined) return formatarContraLimite(valor, limite);
+  return formatar(valor, unidade === 'Ω/km' ? 4 : 2);
+}
+
+// A unidade como se escreve depois do número: o "%" vai junto.
+export const sufixoDaUnidade = (unidade: string) => (unidade === '%' ? unidade : ` ${unidade}`);
 
 // Texto sem perda para campos e CSV: vírgula decimal, sem milhar nem notação científica.
 export function paraCampo(valor: number): string {

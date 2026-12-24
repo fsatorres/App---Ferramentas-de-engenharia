@@ -28,3 +28,25 @@ test('caractere de controle no nome do cenário não impede o desenho', () => {
   expect(new DOMParser().parseFromString(svg, 'image/svg+xml').querySelector('parsererror')).toBeNull();
   expect(textos(svg)).toContain('AB C');
 });
+
+const legenda = (svg: string) => [...new DOMParser().parseFromString(svg, 'image/svg+xml')
+  .querySelectorAll('svg > g > text')].filter((t) => t.getAttribute('x') === '112').map((t) => t.textContent!);
+
+test('legenda com maiúsculas largas, até sem espaços, quebra sem passar da borda', () => {
+  const sem = 'W'.repeat(70);
+  const com = 'ALIMENTADOR GERAL DO QUADRO DE DISTRIBUIÇÃO DA CASA DE MÁQUINAS NÚMERO DOIS';
+  const linhas = legenda(graficoSvg({ series: [serie(sem, 2), serie(com, 3)], limitePct: 4 }));
+  // 284 unidades livres a 11 px: cabem no máximo 27 letras "W" e cerca de 40 maiúsculas comuns.
+  expect(Math.max(...linhas.filter((l) => l.startsWith('W')).map((l) => l.length))).toBeLessThanOrEqual(27);
+  expect(Math.max(...linhas.map((l) => l.length))).toBeLessThanOrEqual(40);
+  expect(linhas.join('').replace(/ /g, '')).toBe((sem + com).replace(/ /g, ''));
+});
+
+test('o rótulo do limite mostra os mesmos algarismos das tabelas', () => {
+  const svg = graficoSvg({ series: [serie('A', 2)], limitePct: 4.125 });
+  expect(textos(svg)).toContain('Limite 4,125%');
+});
+
+test('o rótulo do limite tem contorno branco, para a grade não o riscar', () => {
+  expect(graficoSvg({ series: [serie('A', 2)], limitePct: 4 })).toContain('paint-order: stroke');
+});

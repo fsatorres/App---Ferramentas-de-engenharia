@@ -1,11 +1,12 @@
 import { gerarWord } from '../../relatorio/modelo';
-import { formatar } from '../../nucleo/numeros';
+import { formatar, numeroDoPasso } from '../../nucleo/numeros';
 import { cabo, entrada, estudo } from '../../testes/dados';
 import { abrirDocx } from '../../testes/word';
 import { calcular, type Entrada } from './calculo';
+import * as formato from './formato';
 import { conclusaoSugerida, montarConteudo, OBJETIVO_SUGERIDO } from './relatorio';
 
-const AVISO = 'Atende somente ao critério de queda de tensão. Verifique ampacidade e proteção.';
+const AVISO = 'Verificação restrita ao critério de queda de tensão. Verifique ampacidade e proteção.';
 
 const cenario = (id: string, nome: string, dados: Partial<Entrada> = {}) =>
   ({ id, nome, entrada: entrada(dados), rascunho: null });
@@ -61,9 +62,9 @@ test('os passos e os resultados são os de calcular, com o arredondamento da tel
   const linha = (nome: string) => c.resultados[0].linhas.find((l) => l[0] === nome)!.slice(1);
   expect(linha('Queda de tensão (%)')).toEqual(['1,85%', `Elevação ${formatar(-calculado(capacitivo).quedaPct, 2)}%`]);
   expect(linha('Queda de tensão (V)')[0]).toBe('7,02 V');
-  expect(linha('Comprimento máximo')).toEqual([`${formatar(calculado().comprimentoMax!, 1)} m`, 'não se aplica']);
+  expect(linha('Comprimento máximo')).toEqual([formato.metros(calculado().comprimentoMax!), 'não se aplica']);
   expect(linha('Situação')).toEqual(['ATENDE', 'ATENDE']);
-  expect(c.resultados[0].colunas).toEqual(['Resultado', 'A', 'B']);
+  expect(c.resultados[0].colunas).toEqual(['Resultado', '1 – A', '2 – B']);
 });
 
 test('normas e premissas citam só o que o estudo tem', () => {
@@ -105,9 +106,86 @@ test('no Word, a queda é a de calcular, o cliente aparece íntegro e a ART vazi
     { responsavel: '', registro: '', logotipo: null }));
   const pct = `${formatar(calculado().quedaPct, 2)}%`;
   expect(d.corrido).toContain(pct);
-  expect(d.equacoes).toContain(`ΔV% = ${formatar(calculado().quedaPct, 2)} %`);
+  expect(d.equacoes).toContain(`ΔV% = ${formatar(calculado().quedaPct, 2)}%`);
   expect(d.equacoes).toContain(calculado().passos[1].substituicao);
   expect(d.corrido).toContain('Açúcar & Cia <MS>');
   expect(d.corrido).toContain('ART: [preencher]');
   expect(d.corrido).toContain(AVISO);
+});
+
+const tabelaDe = (t: { colunas: string[]; linhas: string[][] }, nome: string) =>
+  t.linhas.find((l) => l[0] === nome)!.slice(1);
+
+test('a menor seção usa a família do catálogo, com a regra da tela', () => {
+  const e = base([
+    cenario('c1', 'Atendida'),
+    cenario('c2', 'Nenhuma', { comprimento: 100000 }),
+    cenario('c3', 'Sem origem', { cabo: cabo({ origem: '' }) }),
+    cenario('c4', 'Outra família', { cabo: cabo({ arranjo: 'outro' }) }),
+  ]);
+  const catalogo = [cabo({ id: 'p', secao: 6, r: 3 }), cabo({ id: 'm', secao: 16, r: 1.4 }), cabo({ id: 'g', secao: 35, r: 0.65 })];
+  const linha = (c: ReturnType<typeof montarConteudo>) => tabelaDe(c.resultados[0], 'Menor seção (só queda de tensão)');
+  expect(linha(montarConteudo(e, [], catalogo)))
+    .toEqual(['16 mm²', 'nenhuma da família atende', 'não avaliada', 'não avaliada']);
+  expect(linha(montarConteudo(e, []))).toEqual(Array(4).fill('não avaliada'));
+});
+
+test('o comprimento máximo é um só em todo lugar, com uma casa e para baixo', () => {
+  expect(formato.metros(127.66)).toBe('127,6 m');
+  expect(formato.metros(89.99999999999999)).toBe('90,0 m');
+  expect(formato.metros(90)).toBe('90,0 m');
+  const r = calculado();
+  const passo = r.passos.find((p) => p.titulo === 'Comprimento máximo')!;
+  expect(`${numeroDoPasso(passo)} m`).toBe(formato.metros(r.comprimentoMax!));
+  expect(Number(numeroDoPasso(passo).replace(',', '.'))).toBeLessThanOrEqual(r.comprimentoMax!);
+});
+
+// Corrente escolhida para a queda ficar em 4,004% com limite de 4%.
+const quase = (alvo: number): Partial<Entrada> => ({ carga: { tipo: 'corrente', a: 80 * alvo / calculado().quedaPct } });
+
+test('quando o arredondamento esconderia a comparação com o limite, a queda ganha casas', () => {
+  expect(formato.quedaDe(4.004, 4)).toBe('4,004%');
+  expect(formato.quedaDe(-4.00001, 4)).toBe('4,00001%');
+  expect(formato.quedaDe(4, 4)).toBe('4,00%');
+  expect(formato.quedaDe(3.996, 4)).toBe('4,00%');
+  expect(formato.quedaDe(3.9955, 3.996)).toBe('3,996%');
+  const e = base([cenario('c1', 'A', quase(4.004))]);
+  expect(conclusaoSugerida(e)).toContain('é de 4,004%, superior ao limite adotado de 4%');
+  const c = montarConteudo(e, []);
+  expect(tabelaDe(c.resultados[0], 'Queda de tensão (%)')).toEqual(['4,004%']);
+  expect(c.memoria[0].verificacao).toContain('4,004%');
+  const passo = c.memoria[0].passos.find((p) => p.titulo === 'Queda percentual')!;
+  expect(numeroDoPasso(passo)).toBe('4,004');
+});
+
+test('com tensão na carga nula ou negativa, a frase não diz que está dentro do limite', () => {
+  const e = base([cenario('c1', 'A', { comprimento: 5000, limitePct: 500 })]);
+  expect(conclusaoSugerida(e)).toContain('a tensão na carga é nula ou negativa');
+  expect(conclusaoSugerida(e)).not.toMatch(/inferior ou igual|superior/);
+});
+
+test('cenário sem nome é chamado pelo número, em toda parte', () => {
+  const e = base([cenario('c1', 'A'), cenario('c2', '  \u0001 ')]);
+  const c = montarConteudo(e, []);
+  expect(c.conclusao).toContain('No cenário Cenário 2, a queda');
+  expect(c.memoria[1].titulo).toBe('Cenário 2');
+  expect(c.resultados[0].colunas).toEqual(['Resultado', '1 – A', 'Cenário 2']);
+  expect(c.dados[0].colunas).toEqual(['Dado', '1 – A', 'Cenário 2']);
+  expect(c.anexos[1].titulo).toBe('Cabo do Cenário 2');
+  const incompleto = base([cenario('c1', 'A'), { id: 'c2', nome: ' ', entrada: null as unknown as Entrada, rascunho: null }]);
+  expect(() => montarConteudo(incompleto, [])).toThrow('O cenário “Cenário 2”');
+});
+
+test('premissas citam os cenários pelo número, e a entrada mostra potência e fator de potência', () => {
+  const nomes = ['Primeiro', 'Segundo', 'Terceiro'];
+  const e = base(nomes.map((n, i) => cenario(`c${i}`, n, i === 1
+    ? { natureza: 'capacitiva', fp: 0.92, carga: { tipo: 'potencia', w: 18500, rendimento: 0.9 } } : { fp: 0.92 })));
+  const c = montarConteudo(e, []);
+  expect(c.normas.join('\n')).toContain('(cenários 1, 2 e 3)');
+  expect(c.premissas.join('\n')).toContain('70 °C (cenários 1, 2 e 3)');
+  expect(c.normas.join('\n') + c.premissas.join('\n')).not.toMatch(/Primeiro|Segundo/);
+  expect(c.anexos[0].titulo).toBe('Cabo do cenário 1 – Primeiro');
+  expect(c.anexos.map((a) => a.proporcoes)).toEqual([[1, 1], [1, 1], [1, 1]]);
+  expect(tabelaDe(c.dados[0], 'Carga')[1]).toBe('18.500 W');
+  expect(tabelaDe(c.dados[0], 'Fator de potência').slice(0, 2)).toEqual(['0,92 (carga indutiva)', '0,92 (carga capacitiva)']);
 });

@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 
-type Acao = { texto: string; aoEscolher: () => void; perigo?: boolean };
+type Acao = { texto: string; aoEscolher: () => void; perigo?: boolean; desativada?: boolean };
 
-export function Dialogo({ titulo, children, acoes, aoCancelar }: {
-  titulo: string; children: ReactNode; acoes: Acao[]; aoCancelar: () => void;
+export function Dialogo({ titulo, children, acoes, aoCancelar, larga }: {
+  titulo: string; children: ReactNode; acoes: Acao[]; aoCancelar: () => void; larga?: boolean;
 }) {
   const id = useId();
   const caixa = useRef<HTMLDivElement>(null);
@@ -13,7 +13,7 @@ export function Dialogo({ titulo, children, acoes, aoCancelar }: {
   // No documento, para valer mesmo depois de um clique fora.
   useEffect(() => {
     const antes = document.activeElement as HTMLElement | null;
-    const botoes = () => [...caixa.current!.querySelectorAll<HTMLElement>('input, button')];
+    const botoes = () => [...caixa.current!.querySelectorAll<HTMLElement>('input, button:not(:disabled)')];
     const teclar = (e: KeyboardEvent) => {
       if (e.key === 'Escape') cancelar.current();
       if (e.key !== 'Tab') return;
@@ -32,13 +32,14 @@ export function Dialogo({ titulo, children, acoes, aoCancelar }: {
   }, []);
   return (
     <div className="fundo">
-      <div className="dialogo" role="dialog" aria-modal="true" aria-labelledby={id} ref={caixa}>
+      <div className={larga ? 'dialogo larga' : 'dialogo'} role="dialog" aria-modal="true" aria-labelledby={id} ref={caixa}>
         <h2 id={id}>{titulo}</h2>
         {children}
         <div className="botoes">
           <button type="button" onClick={aoCancelar}>Cancelar</button>
           {acoes.map((a) => (
-            <button key={a.texto} type="button" className={a.perigo ? 'perigo' : 'principal'} onClick={a.aoEscolher}>
+            <button key={a.texto} type="button" className={a.perigo ? 'perigo' : 'principal'}
+              onClick={a.aoEscolher} disabled={a.desativada}>
               {a.texto}
             </button>
           ))}

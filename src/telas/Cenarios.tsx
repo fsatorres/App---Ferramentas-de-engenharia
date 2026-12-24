@@ -19,7 +19,7 @@ type Props = {
 export function SeletorCenario({ estudo, cenarioId, aoEscolher }: Pick<Props, 'estudo' | 'cenarioId' | 'aoEscolher'>) {
   return (
     <Selecao rotulo="Cenário aberto" valor={cenarioId} aoMudar={aoEscolher}
-      opcoes={estudo.cenarios.map((c): [string, string] => [c.id, c.nome])} />
+      opcoes={estudo.cenarios.map((c, i): [string, string] => [c.id, formato.nomeDoCenario(c, i)])} />
   );
 }
 
@@ -47,14 +47,16 @@ export function Cenarios(props: Props) {
             <tr><th>Cenário</th><th>Seção</th><th>Comp.</th><th>Queda</th><th>Situação</th></tr>
           </thead>
           <tbody>
-            {estudo.cenarios.map((c) => {
+            {estudo.cenarios.map((c, i) => {
               const { entrada, resultado } = avaliar(campos[c.id]);
               return (
                 <tr key={c.id} className={c.id === cenarioId ? 'atual' : undefined}>
-                  <th scope="row"><button type="button" className="elo" onClick={() => aoEscolher(c.id)}>{c.nome}</button></th>
+                  <th scope="row"><button type="button" className="elo" onClick={() => aoEscolher(c.id)}>
+                    {formato.nomeDoCenario(c, i)}
+                  </button></th>
                   <td>{entrada ? `${paraCampo(entrada.cabo.secao)} mm²` : '—'}</td>
                   <td>{entrada ? `${paraCampo(entrada.comprimento)} m` : '—'}</td>
-                  <td>{resultado ? formato.quedaPct(resultado) : '—'}</td>
+                  <td>{resultado ? formato.quedaPct(resultado, entrada.limitePct) : '—'}</td>
                   <td>{resultado ? formato.situacao(resultado) : 'Incompleto'}</td>
                 </tr>
               );
@@ -65,7 +67,7 @@ export function Cenarios(props: Props) {
       {excluindo && (
         <Dialogo titulo="Excluir cenário" aoCancelar={() => definirExcluindo(false)}
           acoes={[{ texto: 'Excluir', perigo: true, aoEscolher: () => { definirExcluindo(false); aoExcluir(); } }]}>
-          <p>Excluir o cenário “{aberto.nome}”? Não há como desfazer.</p>
+          <p>Excluir o cenário “{formato.nomeDoCenario(aberto, estudo.cenarios.indexOf(aberto))}”? Não há como desfazer.</p>
         </Dialogo>
       )}
     </section>
