@@ -1,6 +1,6 @@
 # Projeto da etapa 1, entrega 1: ampacidade, cabos carregados e botão do Word
 
-Situação: **aguardando aprovação** (24/12/2026). Itens marcados com (P) são propostas minhas.
+Situação: **aprovado em 24/12/2026**. Itens marcados com (P) são propostas minhas.
 
 ## Objetivo
 O cálculo atual só verifica a queda de tensão, então a seção que ele indica pode ser insuficiente para a corrente. Esta entrega faz o app verificar os dois critérios e mostrar qual deles definiu a seção.

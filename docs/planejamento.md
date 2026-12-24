@@ -43,7 +43,7 @@ Modelo único e editável: capa, objetivo, normas e premissas, dados de entrada,
 ## Normas
 - NBR 5410 (em revisão), 14039, 5419:2026, 7117, 15749, 15751, 16527.
 - Energia incidente: a definir (candidatas: NBR 17227 e IEEE 1584).
-- Fatores de demanda: Energisa, NDU 001, versão 7.0, novembro/2024, seção 9 e Tabelas 5 a 14. A aba "Parâmetros" da planilha não coincide em todos os valores; vale a NDU.
+- Fatores de demanda: Energisa, NDU 001, versão 7.0, novembro/2024, seção 9 e Tabelas 5 a 14. A aba "Parâmetros" da planilha não coincide em todos os valores; vale a NDU. No módulo de quadros, o app carrega o fator da tabela e o usuário pode alterá-lo, porque ele depende da utilização informada (pedido de 24/12/2026).
 - As tabelas devem vir das cópias das normas do Fernando e ser fáceis de atualizar.
 
 ## Pendências
