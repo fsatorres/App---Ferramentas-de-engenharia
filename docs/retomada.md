@@ -12,10 +12,10 @@ Execução: um agente faz e outro revisa cada tarefa (superpowers:subagent-drive
 | 5 Telas | Aprovada (até 9ead5fb) |
 | 6 Relatório Word | Aprovada (até 066e1cd); layout depende do usuário |
 | 7 Offline | Aprovada (até b1afc3e); falta testar em celular real |
-| Revisão final do conjunto | Feita em 2fe1299; correções finais em andamento |
+| Revisão final do conjunto | Aprovada em c89e76c, com 478 testes e 21 no Chrome |
 | 8 Validação | Depende do usuário |
 
-Ao retomar: conferir `git log` e `git status`; se a tarefa 7 tiver commit, revisá-la contra o commit que atualizou este arquivo; se não, refazê-la pelo plano.
+Ao retomar: a construção terminou. Falta a tarefa 8 e a autorização do usuário para juntar `etapa-0` ao `main`.
 
 ## Decisões que não estão no plano
 - TypeScript 6, porque o 7 falha em caminhos longos do Windows.
@@ -28,12 +28,29 @@ Ao retomar: conferir `git log` e `git status`; se a tarefa 7 tiver commit, revis
 - Limites da NBR 5410:2004: 4% no circuito terminal; 5% ou 7% no total, conforme a origem.
 - Trechos em série na etapa 1.
 
-## Pendências menores para a revisão final
-- `lerNumero` recusa "1250.125".
-- Entradas absurdas podem gerar infinito; limite de 100% ou mais pode contradizer o comprimento máximo.
-- Carga capacitiva com termos quase iguais: os dígitos impressos podem não reproduzir ΔV em 1e-4.
-- CSV: erro de pilha acima de cerca de 6 MB malformados; linha repetida que tenha outro erro só aparece depois; arquivo UTF-8 com um byte inválido é lido como Windows-1252; o teste de falha da importação não garante a transação explícita.
+## Decisões tomadas na ausência do usuário, para ele conferir
+- Aviso no fim da conclusão do Word: "Verificação restrita ao critério de queda de tensão. Verifique ampacidade e proteção."
+- Comprimento máximo com uma casa decimal, sempre arredondado para baixo.
+- "Substituir" mantém as revisões já emitidas no aparelho; na mesma revisão, vale o registro local.
+- "Manter ambos" não duplica estudos idênticos.
+- Um perfil vazio no arquivo nunca apaga o perfil do aparelho.
+- Versão nova do app pode entrar sozinha depois que todas as janelas forem fechadas.
+- A menor seção do catálogo entra na tabela de resultados do relatório.
+
+## Pendências menores, sem erro de cálculo
+- O mesmo estudo aberto em duas abas: vale a última gravação.
+- A mesma revisão emitida em dois notebooks: "Substituir" descarta sem aviso o registro do arquivo.
+- O aviso de troca só cita cenários quando o aparelho tem mais cenários que o arquivo.
+- No celular, o aviso de arquivo baixado cobre o topo até ser fechado; "Exportar CSV" não avisa quando baixa.
+- L = 127,65 m pode aparecer como ATENDE ao lado de máximo 127,6 m, pelo arredondamento para baixo.
+- Carga capacitiva com termos quase iguais: os dígitos impressos podem não reproduzir ΔV na última casa.
+- Entradas absurdas e limite de 100% ou mais não têm tratamento próprio.
+- CSV com um único byte inválido é lido como Windows-1252 e mostra acentos errados.
+- Hospedagem que reescreva o HTML sem aspas impede o uso sem internet, com aviso.
+- Quatro alertas moderados do npm audit, só em ferramentas de compilação.
+- Início da etapa 1: criar um registro por módulo (validação, cálculo, resumo e relatório), hoje misturado às camadas comuns.
 
 ## Falta do usuário
 - Conferir o exemplo: Superastic Flex, FP 0,92. Trifásico 380 V, 60 A, 40 m, 16 mm², trifólio: 5,69 V (1,50%). Monofásico 220 V, 20 A, 25 m, 4 mm², justapostos: 5,49 V (2,50%).
 - Logotipo, dados profissionais e, se houver, um relatório Word de referência.
+- Avaliar o layout do relatório de exemplo, testar em celular real e escolher a hospedagem HTTPS.
