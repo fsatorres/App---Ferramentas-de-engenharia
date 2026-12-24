@@ -9,13 +9,21 @@ const TIPOS: Record<string, string> = {
 
 // Uma hospedagem de arquivos parados, na raiz ou numa subpasta. Publicar de novo troca a pasta
 // inteira, como numa hospedagem de verdade; fechar é ficar sem internet.
-export async function hospedar(pasta: string, prefixo = '/') {
+export async function hospedar(pasta: string, prefixo = '/', opcoes: {
+  semIndice?: boolean; // "endereços limpos": /index.html responde 308 para a pasta
+  aoPedir?: (arquivo: string) => string | undefined; // pode publicar outra pasta antes de responder
+} = {}) {
   let atual = pasta;
   const servidor = createServer(async (pedido, resposta) => {
     const caminho = new URL(pedido.url!, 'http://x').pathname;
     const arquivo = caminho.startsWith(prefixo) ? caminho.slice(prefixo.length) || 'index.html' : null;
     try {
       if (arquivo === null) throw new Error('fora da pasta publicada');
+      if (opcoes.semIndice && caminho.endsWith('/index.html')) {
+        resposta.writeHead(308, { Location: './' }).end();
+        return;
+      }
+      atual = opcoes.aoPedir?.(arquivo) ?? atual;
       const conteudo = await readFile(join(atual, normalize(`/${arquivo}`)));
       resposta.writeHead(200, {
         'Content-Type': TIPOS[extname(arquivo)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache',

@@ -4,6 +4,7 @@ import { lerNumero, paraCampo } from '../nucleo/numeros';
 import type { Cabo } from '../nucleo/tipos';
 import { mensagemDe } from './arquivos';
 import { Campo, Selecao } from './Campo';
+import { useRascunho } from './pendencias';
 import { pedirPersistencia } from './preferencias';
 
 const TEXTOS = [['nome', 'Nome'], ['origem', 'Origem'], ['isolacao', 'Isolação'], ['arranjo', 'Arranjo'], ['fonte', 'Fonte']] as const;
@@ -17,11 +18,13 @@ const NUMEROS: Regra[] = [
 
 export function FormularioCabo({ cabo, aoFechar }: { cabo: Cabo | null; aoFechar: (salvo?: Cabo) => void }) {
   const [id] = useState(() => cabo?.id ?? crypto.randomUUID());
-  const [campos, definir] = useState<Record<string, string>>(() => ({
+  const [inicial] = useState<Record<string, string>>(() => ({
     nome: cabo?.nome ?? '', origem: cabo?.origem ?? '', isolacao: cabo?.isolacao ?? '', arranjo: cabo?.arranjo ?? '',
     fonte: cabo?.fonte ?? '', material: cabo?.material ?? 'cobre',
     ...Object.fromEntries(NUMEROS.map(([nome]) => [nome, cabo ? paraCampo(cabo[nome]) : ''])),
   }));
+  const [campos, definir] = useState(inicial);
+  useRascunho(Object.keys(inicial).some((nome) => campos[nome] !== inicial[nome]));
   const [erros, definirErros] = useState<Record<string, string>>({});
   const [falha, definirFalha] = useState('');
 

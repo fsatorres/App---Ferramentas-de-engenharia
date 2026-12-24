@@ -7,6 +7,7 @@ import type { Conteudo } from '../estudos/tipos';
 import { mensagemDe } from './arquivos';
 import { Arquivo } from './Campo';
 import { Dialogo } from './Dialogo';
+import { esquecerPerfilPendente } from './perfilPendente';
 import type { EstudoAberto } from './useEstudoAberto';
 
 type Conflito = 'substituir' | 'manter-ambos';
@@ -49,6 +50,7 @@ export function Importacao({ aberto, aoImportar, aoGravar }: Props) {
       definirErro(`A importação falhou e nada foi alterado. ${mensagemDe(e)}`);
       return;
     }
+    if (c.tipo === 'backup' && conflito === 'substituir') esquecerPerfilPendente();
     aoGravar();
     try {
       // Uma versão local que não pôde ser gravada não vale mais que a que acabou de entrar.

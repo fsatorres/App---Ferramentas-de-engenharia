@@ -79,3 +79,40 @@ test('falha ao exportar o CSV é mostrada', async () => {
   await usuario.click(screen.getByRole('button', { name: 'Exportar CSV' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Sem permissão.');
 });
+
+const dialogo = (nome: string) => screen.getByRole('dialog', { name: nome });
+
+test('mudar de tela com um cabo começado pergunta antes de descartar', async () => {
+  const { usuario } = await abrirCatalogo();
+  await usuario.click(screen.getByRole('button', { name: 'Novo cabo' }));
+  await escrever(usuario, 'Nome', 'Pela metade');
+  await usuario.click(screen.getByRole('button', { name: 'Configurações' }));
+  const pergunta = dialogo('Descartar o cabo em edição e mudar de tela?');
+  await usuario.click(within(pergunta).getByRole('button', { name: 'Cancelar' }));
+  expect(campo('Nome').value).toBe('Pela metade');
+  await usuario.click(screen.getByRole('button', { name: 'Configurações' }));
+  await usuario.click(within(dialogo('Descartar o cabo em edição e mudar de tela?')).getByRole('button', { name: 'Descartar' }));
+  expect(await screen.findByLabelText('Escolher imagem')).toBeInTheDocument();
+  await usuario.click(screen.getByRole('button', { name: 'Cabos' }));
+  expect(screen.queryByRole('button', { name: 'Salvar cabo' })).not.toBeInTheDocument();
+});
+
+test('"Editar" outro cabo, ou "Novo cabo", com um começado pergunta antes', async () => {
+  await banco.cabos.bulkPut([cabo({ id: 'a', nome: 'Cabo um', secao: 10 }), cabo({ id: 'b', nome: 'Cabo dois', secao: 16 })]);
+  const { usuario } = await abrirCatalogo();
+  await usuario.selectOptions(campo('Filtrar por origem'), 'Fabricante X');
+  await usuario.selectOptions(campo('Filtrar por arranjo'), 'trifólio');
+  const editar = (nome: RegExp) => usuario.click(screen.getByRole('button', { name: nome }));
+  await editar(/^Editar Cabo um/);
+  await editar(/^Editar Cabo dois/); // sem alteração, troca direto
+  expect(campo('Nome').value).toBe('Cabo dois');
+  await escrever(usuario, 'Nome', 'Alterado');
+  await editar(/^Editar Cabo dois/); // o mesmo cabo: não há o que perguntar
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  await editar(/^Editar Cabo um/);
+  await usuario.click(within(dialogo('Descartar o cabo em edição e editar outro?')).getByRole('button', { name: 'Cancelar' }));
+  expect(campo('Nome').value).toBe('Alterado');
+  await usuario.click(screen.getByRole('button', { name: 'Novo cabo' }));
+  await usuario.click(within(dialogo('Descartar o cabo em edição e editar outro?')).getByRole('button', { name: 'Descartar' }));
+  expect(campo('Nome').value).toBe('');
+});

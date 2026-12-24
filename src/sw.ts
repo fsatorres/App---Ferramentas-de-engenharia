@@ -19,12 +19,44 @@ function resumo(texto: string): string {
 
 const nossos = async () => (await caches.keys()).filter((n) => n.startsWith(PREFIXO));
 
-self.addEventListener('install', (evento) => {
-  evento.waitUntil(caches.open(NOME)
-    .then((cache) => cache.addAll(arquivos.map((url) => new Request(url, { cache: 'reload' })))));
-});
+async function baixar(url: string): Promise<[string, Response]> {
+  const resposta = await fetch(url, { cache: 'reload' });
+  if (!resposta.ok) throw new Error(`${url}: ${resposta.status}`);
+  if (!resposta.redirected) return [url, resposta];
+  // Hospedagens de "endereços limpos" redirecionam /index.html, e o navegador recusa abrir uma página
+  // com resposta redirecionada: guarda-se uma cópia sem essa marca.
+  const { status, statusText, headers } = resposta;
+  return [url, new Response(await resposta.blob(), { status, statusText, headers })];
+}
 
-// A versão nova só assume quando o usuário toca em "Atualizar".
+// Publicação pela metade: um index.html que não é o desta compilação.
+function conferirPagina(html: string): void {
+  const pasta = new URL('assets/', escopo).href;
+  const usados = [...html.matchAll(/(?:src|href)="([^"]+)"/g)]
+    .map(([, endereco]) => new URL(endereco, escopo).href).filter((url) => url.startsWith(pasta));
+  if (usados.length === 0 || usados.some((url) => !arquivos.includes(url))) {
+    throw new Error('index.html de outra compilação');
+  }
+}
+
+// Tudo ou nada: falhando, o navegador tenta instalar de novo numa próxima abertura.
+async function instalar(): Promise<void> {
+  const baixados = await Promise.all(arquivos.map(baixar));
+  conferirPagina(await baixados.find(([url]) => url === indice)![1].clone().text());
+  const existia = await caches.has(NOME);
+  try {
+    const cache = await caches.open(NOME);
+    await Promise.all(baixados.map(([url, resposta]) => cache.put(url, resposta)));
+  } catch (erro) {
+    if (!existia) await caches.delete(NOME);
+    throw erro;
+  }
+}
+
+self.addEventListener('install', (evento) => evento.waitUntil(instalar()));
+
+// A versão nova só assume quando o usuário toca em "Atualizar" ou, pelo ciclo normal do navegador,
+// quando todas as janelas foram fechadas (sem edição a perder nem mistura de arquivos).
 self.addEventListener('message', (evento) => {
   if (evento.data === 'aplicar') void self.skipWaiting();
 });

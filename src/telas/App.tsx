@@ -8,8 +8,10 @@ import { avaliar } from './campos';
 import { Catalogo } from './Catalogo';
 import { Cenarios, SeletorCenario } from './Cenarios';
 import { Configuracoes } from './Configuracoes';
+import { DescartarCabo } from './DescartarCabo';
 import { FormularioQueda } from './FormularioQueda';
 import { ListaEstudos } from './ListaEstudos';
+import { gravarPendencias, haRascunho } from './pendencias';
 import { Relatorio } from './Relatorio';
 import { Destaque, ResultadoQueda } from './ResultadoQueda';
 import { useConsulta } from './useConsulta';
@@ -37,13 +39,26 @@ export function App() {
   const [importacoes, definirImportacoes] = useState(0);
   const [telaEscolhida, definirTela] = useState<Tela>('estudo');
   const [erro, definirErro] = useState('');
+  const [destino, definirDestino] = useState<Tela>();
   // No notebook a lista de estudos fica sempre ao lado.
   const tela = largo && telaEscolhida === 'estudos' ? 'estudo' : telaEscolhida;
 
+  // Sair de uma tela com um formulário começado pede confirmação.
   function ir(destino: Tela) {
+    if (destino !== tela && haRascunho()) definirDestino(destino);
+    else mudarDeTela(destino);
+  }
+
+  function mudarDeTela(destino: Tela) {
     void salvamento.descarregar();
     definirTela(destino);
     if (destino === 'estudo') aberto.atualizarPerfil().catch((e) => definirErro(mensagemDe(e)));
+  }
+
+  async function gravarAntesDeAtualizar() {
+    const [estudos, telaPendente] = await Promise.all([salvamento.gravarTudo(), gravarPendencias()]);
+    if (telaPendente) ir(telaPendente); // o erro está lá
+    return estudos && !telaPendente;
   }
 
   async function fazerBackup() {
@@ -139,7 +154,14 @@ export function App() {
         {largo && lista}
       </header>
       <main>
-        <AvisoAtualizacao gravarTudo={salvamento.gravarTudo} />
+        <AvisoAtualizacao gravarTudo={gravarAntesDeAtualizar} />
+        {destino && (
+          <DescartarCabo acao="mudar de tela" aoCancelar={() => definirDestino(undefined)}
+            aoDescartar={() => {
+              definirDestino(undefined);
+              mudarDeTela(destino);
+            }} />
+        )}
         {salvamento.falhas.map((f) => (
           <div className="alerta" role="alert" key={f.id}>
             Não salvo: “{f.nome}”. {f.mensagem}

@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { DescartarCabo } from './DescartarCabo';
+import { haRascunho } from './pendencias';
 import { useVersao } from './useVersao';
 
 const Fechar = ({ aoFechar }: { aoFechar: () => void }) => (
@@ -6,11 +9,15 @@ const Fechar = ({ aoFechar }: { aoFechar: () => void }) => (
 
 // Avisos discretos, no fluxo da página: não cobrem o resultado nem os botões.
 export function AvisoAtualizacao({ gravarTudo }: { gravarTudo: () => Promise<boolean> }) {
-  const { pronto, nova, aplicar, fecharPronto, fecharNova } = useVersao();
+  const { pronto, nova, falhou, aplicar, fecharPronto, fecharNova, fecharFalhou } = useVersao();
+  const [etapa, definirEtapa] = useState<'' | 'gravando' | 'perguntando'>('');
 
-  // Se não der para gravar, fica onde está: o aviso de "Não salvo" já diz o motivo.
-  async function atualizar() {
-    if (await gravarTudo()) aplicar();
+  // Primeiro grava: se não der, fica onde está, com o erro à vista, e nada é descartado.
+  async function atualizar(descartar = false) {
+    definirEtapa('gravando');
+    if (!(await gravarTudo())) definirEtapa('');
+    else if (!descartar && haRascunho()) definirEtapa('perguntando');
+    else aplicar(); // a página recarrega
   }
 
   return (
@@ -18,7 +25,9 @@ export function AvisoAtualizacao({ gravarTudo }: { gravarTudo: () => Promise<boo
       {nova && (
         <div className="nota" role="status">
           <span>Nova versão disponível.</span>
-          <button type="button" onClick={() => void atualizar()}>Atualizar</button>
+          <button type="button" disabled={etapa === 'gravando'} onClick={() => void atualizar()}>
+            {etapa === 'gravando' ? 'Atualizando…' : 'Atualizar'}
+          </button>
           <Fechar aoFechar={fecharNova} />
         </div>
       )}
@@ -27,6 +36,16 @@ export function AvisoAtualizacao({ gravarTudo }: { gravarTudo: () => Promise<boo
           <span>Pronto para usar sem internet.</span>
           <Fechar aoFechar={fecharPronto} />
         </div>
+      )}
+      {falhou && (
+        <div className="nota" role="status">
+          <span>Não foi possível preparar o uso sem internet. O app funciona normalmente com internet.</span>
+          <Fechar aoFechar={fecharFalhou} />
+        </div>
+      )}
+      {etapa === 'perguntando' && (
+        <DescartarCabo acao="atualizar" aoCancelar={() => definirEtapa('')}
+          aoDescartar={() => void atualizar(true)} />
       )}
     </>
   );

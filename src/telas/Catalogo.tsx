@@ -5,8 +5,10 @@ import { formatar, paraCampo } from '../nucleo/numeros';
 import type { Cabo } from '../nucleo/tipos';
 import { entregarArquivo, mensagemDe } from './arquivos';
 import { Arquivo, Selecao } from './Campo';
+import { DescartarCabo } from './DescartarCabo';
 import { Dialogo } from './Dialogo';
 import { FormularioCabo } from './FormularioCabo';
+import { haRascunho } from './pendencias';
 import { pedirPersistencia } from './preferencias';
 import { nomeMaterial } from './SeletorCabo';
 
@@ -17,6 +19,7 @@ export function Catalogo({ cabos }: { cabos: Cabo[] }) {
   const [arranjo, definirArranjo] = useState('');
   const [editando, definirEditando] = useState<Cabo | null>();
   const [excluindo, definirExcluindo] = useState<Cabo>();
+  const [trocarPara, definirTrocarPara] = useState<{ cabo: Cabo | null }>();
   const [erros, definirErros] = useState<ErroCsv[]>([]);
   const [falha, definirFalha] = useState('');
   const [feito, definirFeito] = useState('');
@@ -25,6 +28,13 @@ export function Catalogo({ cabos }: { cabos: Cabo[] }) {
   const filtrados = daOrigem.filter((c) => c.arranjo === arranjo);
   const opcoes = (valores: string[]): [string, string][] =>
     [['', 'Escolha…'], ...[...new Set(valores)].map((v): [string, string] => [v, v])];
+
+  // Abrir outro formulário desmonta o que está aberto: com algo digitado, pergunta antes.
+  function editar(cabo: Cabo | null) {
+    const mesmo = editando !== undefined && editando?.id === cabo?.id;
+    if (!mesmo && haRascunho()) definirTrocarPara({ cabo });
+    else definirEditando(cabo);
+  }
 
   async function importarCsv(arquivo: File) {
     definirErros([]);
@@ -59,7 +69,7 @@ export function Catalogo({ cabos }: { cabos: Cabo[] }) {
         decimal; cabos com a mesma origem, material, isolação, arranjo e seção são atualizados.
       </p>
       <div className="botoes">
-        <button type="button" className="principal" onClick={() => definirEditando(null)}>Novo cabo</button>
+        <button type="button" className="principal" onClick={() => editar(null)}>Novo cabo</button>
         <Arquivo rotulo="Importar CSV" aceita=".csv,text/csv,text/comma-separated-values" aoEscolher={importarCsv} />
         <button type="button" onClick={() => void exportarCsv()}>
           Exportar CSV
@@ -114,7 +124,7 @@ export function Catalogo({ cabos }: { cabos: Cabo[] }) {
                   <td data-rotulo="Fonte">{c.fonte}</td>
                   <td className="acoes">
                     <button type="button" aria-label={`Editar ${c.nome} ${paraCampo(c.secao)} mm²`}
-                      onClick={() => definirEditando(c)}>Editar</button>
+                      onClick={() => editar(c)}>Editar</button>
                     <button type="button" aria-label={`Excluir ${c.nome} ${paraCampo(c.secao)} mm²`}
                       onClick={() => definirExcluindo(c)}>Excluir</button>
                   </td>
@@ -126,6 +136,13 @@ export function Catalogo({ cabos }: { cabos: Cabo[] }) {
       )}
       {filtrados.length > MAXIMO && (
         <p className="ajuda">Mostrando {MAXIMO} de {filtrados.length} cabos, em ordem de seção.</p>
+      )}
+      {trocarPara && (
+        <DescartarCabo acao="editar outro" aoCancelar={() => definirTrocarPara(undefined)}
+          aoDescartar={() => {
+            definirEditando(trocarPara.cabo);
+            definirTrocarPara(undefined);
+          }} />
       )}
       {excluindo && (
         <Dialogo titulo="Excluir cabo" aoCancelar={() => definirExcluindo(undefined)}

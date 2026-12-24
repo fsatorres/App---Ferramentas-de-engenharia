@@ -201,12 +201,51 @@ test('rótulo que já começa com "Cenário" não repete a palavra, em qualquer 
 test('o rótulo de um cenário sem nome não repete o de outro cenário do estudo', () => {
   const e = base([cenario('c1', 'cenário 2'), cenario('c2', ' '), cenario('c3', ''), cenario('c4', 'Cenário 4')]);
   const c = montarConteudo(e, []);
-  expect(c.memoria.map((m) => m.titulo)).toEqual(['cenário 2', 'Cenário 3', 'Cenário 5', 'Cenário 4']);
-  expect(c.anexos[1].titulo).toBe('Cabo do Cenário 3');
+  // Com os números trocados, a posição acompanha o rótulo nos títulos.
+  expect(c.memoria.map((m) => m.titulo))
+    .toEqual(['1 – cenário 2', '2 – Cenário 3', '3 – Cenário 5', '4 – Cenário 4']);
+  expect(c.anexos[1].titulo).toBe('Cabo: 2 – Cenário 3');
   expect(formato.nomeDoCenario(e.cenarios, 2)).toBe('Cenário 5');
 });
 
 test('a citação do cenário entre aspas não repete a palavra', () => {
   expect(formato.citarCenario('Bomba')).toBe('cenário “Bomba”');
   expect(formato.citarCenario('Cenário 3')).toBe('“Cenário 3”');
+});
+
+test('"cenario" sem acento, em qualquer caixa, também não se repete', () => {
+  const c = montarConteudo(base([cenario('c1', 'cenario 1'), cenario('c2', 'CENARIO 2'), cenario('c3', ' ')]), []);
+  expect(c.conclusao).toContain('No cenario 1, a queda');
+  expect(c.conclusao).toContain('No CENARIO 2, a queda');
+  expect(c.anexos[0].titulo).toBe('Cabo do cenario 1');
+  expect(formato.citarCenario('Cenario 3')).toBe('“Cenario 3”');
+  expect(formato.nomesDosCenarios([{ nome: 'cenario 2' }, { nome: '' }])).toEqual(['cenario 2', 'Cenário 3']);
+});
+
+test('com um rótulo "Cenário N" fora da posição N, nada no relatório cita cenário por número solto', () => {
+  const e = base([
+    cenario('c1', 'Cenário 2'), cenario('c2', ' ', { limitePct: 3 }), cenario('c3', 'Bomba', { tempCondutor: 90 }),
+  ]);
+  const c = montarConteudo(e, []);
+  const colunas = ['1 – Cenário 2', '2 – Cenário 3', '3 – Bomba'];
+  expect(c.dados[0].colunas).toEqual(['Dado', ...colunas]);
+  expect(c.resultados[0].colunas).toEqual(['Resultado', ...colunas]);
+  expect(c.memoria.map((m) => m.titulo)).toEqual(colunas);
+  expect(c.anexos.map((a) => a.titulo)).toEqual(colunas.map((n) => `Cabo: ${n}`));
+  expect(c.premissas).toContain('Temperatura do condutor: 70 °C (“Cenário 2” e “Cenário 3”)');
+  expect(c.premissas).toContain('Temperatura do condutor: 90 °C (cenário “Bomba”)');
+  expect(c.normas).toContain('Limite de queda de tensão adotado: 4% — EXEMPLO FICTÍCIO, item 1 (cenários “Cenário 2” e “Bomba”)');
+  expect(c.normas).toContain('Limite de queda de tensão adotado: 3% — EXEMPLO FICTÍCIO, item 1 (“Cenário 3”)');
+  expect(c.normas.join('\n') + c.premissas.join('\n')).not.toMatch(/\(cenários? \d/);
+  expect(c.conclusao).toContain('No Cenário 2, a queda');
+  expect(c.conclusao).toContain('No Cenário 3, a queda');
+  expect(c.conclusao).toContain('No cenário Bomba, a queda');
+});
+
+test('com rótulos "Cenário N" na própria posição, o relatório fica como antes', () => {
+  const c = montarConteudo(base([cenario('c1', 'Cenário 1'), cenario('c2', ''), cenario('c3', 'Bomba')]), []);
+  expect(c.resultados[0].colunas).toEqual(['Resultado', '1 – Cenário 1', 'Cenário 2', '3 – Bomba']);
+  expect(c.memoria.map((m) => m.titulo)).toEqual(['Cenário 1', 'Cenário 2', 'Bomba']);
+  expect(c.anexos.map((a) => a.titulo)).toEqual(['Cabo do Cenário 1', 'Cabo do Cenário 2', 'Cabo do cenário 3 – Bomba']);
+  expect(c.premissas).toContain('Temperatura do condutor: 70 °C (cenários 1, 2 e 3)');
 });

@@ -21,6 +21,10 @@ type Calculado = {
   cenario: Cenario; nome: string; numero: number; entrada: Entrada; resultado: Resultado;
 };
 
+// Há um rótulo "Cenário N" fora da posição N: um número solto apontaria para o cenário errado.
+const numerosTrocados = (calculos: Calculado[]) => calculos.some(({ nome, numero }) =>
+  (formato.numeroNoRotulo(nome) ?? numero) !== numero);
+
 // Um cenário incompleto bloqueia a emissão, e a mensagem o nomeia.
 export function calcularCenarios(e: Estudo): Calculado[] {
   const nomes = formato.nomesDosCenarios(e.cenarios);
@@ -68,20 +72,27 @@ export function resumoDosResultados(e: Estudo): string {
 const enumerar = (itens: (string | number)[]) =>
   (itens.length > 1 ? `${itens.slice(0, -1).join(', ')} e ${itens.at(-1)}` : String(itens[0]));
 
-// Valores distintos, cada um com os números dos cenários em que aparece.
+// Valores distintos, cada um com os cenários em que aparece: pelo número ou, se ele confunde, pelo rótulo.
 function porCenario(calculos: Calculado[], texto: (c: Calculado) => string): string[] {
-  const grupos = new Map<string, number[]>();
+  const grupos = new Map<string, Calculado[]>();
   for (const c of calculos) {
     const chave = texto(c);
-    grupos.set(chave, [...(grupos.get(chave) ?? []), c.numero]);
+    grupos.set(chave, [...(grupos.get(chave) ?? []), c]);
   }
-  return [...grupos].map(([chave, numeros]) =>
-    `${chave} (${numeros.length > 1 ? 'cenários' : 'cenário'} ${enumerar(numeros)})`);
+  const trocados = numerosTrocados(calculos);
+  const palavra = (quantos: number) => (quantos > 1 ? 'cenários' : 'cenário');
+  return [...grupos].map(([chave, grupo]) => {
+    if (!trocados) return `${chave} (${palavra(grupo.length)} ${enumerar(grupo.map((c) => c.numero))})`;
+    const rotulos = enumerar(grupo.map((c) => `“${c.nome}”`));
+    const todosDizem = grupo.every((c) => formato.jaDizCenario(c.nome));
+    return `${chave} (${todosDizem ? '' : `${palavra(grupo.length)} `}${rotulos})`;
+  });
 }
 
-// Nos títulos de tabela o número acompanha o nome; quem não tem nome já se chama pelo número.
-const numerado = ({ cenario, nome, numero }: Calculado) =>
-  (semIlegais(cenario.nome).trim() ? `${numero} – ${nome}` : nome);
+// Nos títulos de tabela o número acompanha o nome; quem não tem nome já se chama pelo número,
+// a não ser que os números estejam trocados.
+const numerado = ({ cenario, nome, numero }: Calculado, trocados: boolean) =>
+  (trocados || semIlegais(cenario.nome).trim() ? `${numero} – ${nome}` : nome);
 
 const normas = (calculos: Calculado[]) => [
   ...porCenario(calculos, ({ entrada }) =>
@@ -117,7 +128,7 @@ function comparativa(titulo: string, primeira: string, calculos: Calculado[],
   linhas: [string, (c: Calculado) => string][]): Tabela {
   return {
     titulo,
-    colunas: [primeira, ...calculos.map(numerado)],
+    colunas: [primeira, ...calculos.map((c) => numerado(c, numerosTrocados(calculos)))],
     linhas: linhas.map(([nome, valor]) => [nome, ...calculos.map(valor)]),
   };
 }
@@ -164,13 +175,14 @@ function verificacao({ entrada, resultado }: Calculado): string {
     + `Situação: ${formato.situacao(resultado)}.`;
 }
 
-function anexo(calculo: Calculado): Tabela {
+function anexo(calculo: Calculado, trocados: boolean): Tabela {
   const { entrada } = calculo;
   const { cabo } = entrada;
   // Em CC, o X não digitado num cabo manual foi gravado como zero.
   const semX = entrada.sistema === 'cc' && cabo.id === 'manual' && cabo.x === 0;
   return {
-    titulo: formato.jaDizCenario(calculo.nome) ? `Cabo do ${calculo.nome}` : `Cabo do cenário ${numerado(calculo)}`,
+    titulo: trocados ? `Cabo: ${numerado(calculo, trocados)}`
+      : formato.jaDizCenario(calculo.nome) ? `Cabo do ${calculo.nome}` : `Cabo do cenário ${numerado(calculo, trocados)}`,
     colunas: ['Item', 'Dado'],
     proporcoes: [1, 1],
     linhas: [
@@ -193,6 +205,7 @@ export function montarConteudo(
   e: Estudo, graficos: ConteudoRelatorio['graficos'], catalogo: Cabo[] = [],
 ): ConteudoRelatorio {
   const calculos = calcularCenarios(e);
+  const trocados = numerosTrocados(calculos);
   const escrito = e.textos.conclusao.trim();
   const conclusao = escrito || calculos.map(frase).join('\n');
   return {
@@ -201,11 +214,11 @@ export function montarConteudo(
     normas: normas(calculos),
     premissas: premissas(calculos),
     dados: [dados(calculos)],
-    memoria: calculos.map((c) => ({ titulo: c.nome, passos: c.resultado.passos, verificacao: verificacao(c) })),
+    memoria: calculos.map((c) => ({ titulo: trocados ? numerado(c, trocados) : c.nome, passos: c.resultado.passos, verificacao: verificacao(c) })),
     resultados: [resultados(calculos, catalogo)],
     graficos,
     // O aviso acompanha a conclusão, escrita ou sugerida.
     conclusao: conclusao.includes(formato.AVISO_CONCLUSAO) ? conclusao : `${conclusao}\n${formato.AVISO_CONCLUSAO}`,
-    anexos: calculos.map(anexo),
+    anexos: calculos.map((c) => anexo(c, trocados)),
   };
 }

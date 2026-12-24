@@ -2,9 +2,11 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { banco } from '../estudos/banco';
 import { App } from '../telas/App';
+import { esquecerPerfilPendente } from '../telas/perfilPendente';
 
 export function limparBanco() {
   localStorage.clear();
+  esquecerPerfilPendente();
   return Promise.all(banco.tables.map((t) => t.clear()));
 }
 

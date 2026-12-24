@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { banco } from '../estudos/banco';
-import { lerPerfil, salvarPerfil } from '../estudos/estudos';
+import { lerPerfil } from '../estudos/estudos';
 import type { Perfil } from '../estudos/tipos';
 import { mensagemDe } from './arquivos';
 import { Arquivo, Campo } from './Campo';
+import { gravarPerfil, perfilPorGravar, useFalhaDoPerfil } from './perfilPendente';
 import { pedirPersistencia } from './preferencias';
 
 const LIMITE_LOGO = 1024 * 1024; // bytes
@@ -26,14 +26,16 @@ export function Configuracoes() {
   const [falha, definirFalha] = useState('');
   const atual = useRef<Perfil>(undefined);
   const gravacao = useRef(0);
+  const falhaAoGravar = useFalhaDoPerfil();
 
   useEffect(() => {
     let vivo = true;
     lerPerfil().then(
       (p) => {
         if (!vivo) return;
-        atual.current = p;
-        definir(p);
+        // O que ainda não foi gravado continua na tela.
+        atual.current = { ...p, ...perfilPorGravar() };
+        definir(atual.current);
       },
       (e) => vivo && definirFalha(`Não foi possível ler o perfil. ${mensagemDe(e)}`),
     );
@@ -48,14 +50,11 @@ export function Configuracoes() {
     definirFalha('');
     const minha = ++gravacao.current;
     try {
-      // Só o campo alterado vai por cima do que está gravado: o resto pode ter mudado (importação).
-      await banco.transaction('rw', banco.config, async () => salvarPerfil({ ...(await lerPerfil()), ...mudanca }));
+      await gravarPerfil(mudanca);
       pedirPersistencia();
       if (minha === gravacao.current) definirSituacao('Perfil salvo');
-    } catch (e) {
-      if (minha !== gravacao.current) return;
-      definirSituacao('');
-      definirFalha(mensagemDe(e));
+    } catch {
+      if (minha === gravacao.current) definirSituacao(''); // o motivo aparece pela falha do perfil
     }
   }
 
@@ -68,7 +67,9 @@ export function Configuracoes() {
     }
   }
 
-  if (!perfil) return falha ? <p className="alerta" role="alert">{falha}</p> : <p>Carregando…</p>;
+  const erro = falhaAoGravar || falha;
+
+  if (!perfil) return erro ? <p className="alerta" role="alert">{erro}</p> : <p>Carregando…</p>;
 
   return (
     <section className="pagina estreita">
@@ -84,7 +85,7 @@ export function Configuracoes() {
         <Arquivo rotulo="Escolher imagem" aceita="image/png,image/jpeg" aoEscolher={escolherLogotipo} />
         {perfil.logotipo && <button type="button" onClick={() => void mudar({ logotipo: null })}>Remover logotipo</button>}
       </div>
-      {falha && <p className="alerta" role="alert">{falha}</p>}
+      {erro && <p className="alerta" role="alert">{erro}</p>}
       <p className="situacao" aria-live="polite">{situacao}</p>
     </section>
   );

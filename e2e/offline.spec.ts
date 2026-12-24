@@ -6,6 +6,11 @@ import { build, createServer } from 'vite';
 import { baixarWord, campo, CELULAR, conferirValores, NOTEBOOK, preencher } from './apoio';
 import { hospedar } from './servidor';
 
+// Num computador com o antivírus Kaspersky, que enxerta um script dele nas páginas abertas, rodar com
+// E2E_ANTIVIRUS_KASPERSKY=1. A exceção vale só para esse domínio e só para pedidos da página; sem a
+// variável, qualquer pedido a outro domínio reprova.
+const comAntivirus = Boolean(process.env.E2E_ANTIVIRUS_KASPERSKY);
+
 const PRONTO = 'Pronto para usar sem internet.';
 const NOVA = 'Nova versão disponível.';
 const aviso = (page: Page, texto: string) => page.getByRole('status').filter({ hasText: texto });
@@ -47,9 +52,7 @@ function vigiar(contexto: BrowserContext) {
   return (origem: string) => {
     expect(pedidos.some((p) => p.doServico), 'os pedidos do service worker são vistos').toBe(true);
     const fora = pedidos.filter((p) => /^https?:/.test(p.url) && new URL(p.url).origin !== origem
-      // O antivírus deste computador enxerta um script dele nas páginas; não é do app, e o
-      // service worker (que só busca a lista da compilação) continua sem nenhuma exceção.
-      && (p.doServico || !new URL(p.url).hostname.endsWith('.kaspersky-labs.com')));
+      && !(comAntivirus && !p.doServico && new URL(p.url).hostname.endsWith('.kaspersky-labs.com')));
     expect(fora).toEqual([]);
   };
 }
@@ -263,5 +266,113 @@ test('o modo de desenvolvimento não registra o service worker', async ({ page }
     await expect(aviso(page, PRONTO)).toHaveCount(0);
   } finally {
     await servidor.close();
+  }
+});
+
+for (const prefixo of ['/', '/ferramentas/']) {
+  test(`hospedagem que redireciona index.html: abre, recarrega e abre outra aba (${prefixo})`, async ({ page, context }) => {
+    const sitio = await hospedar(versaoA, prefixo, { semIndice: true });
+    try {
+      await page.goto(sitio.url);
+      await instalado(page);
+      await page.reload();
+      await expect(campo(page, 'Comprimento')).toBeVisible();
+      const outra = await context.newPage();
+      await outra.goto(`${sitio.url}index.html`);
+      await expect(campo(outra, 'Comprimento')).toBeVisible();
+      await sitio.fechar();
+      await page.reload();
+      await expect(campo(page, 'Comprimento')).toBeVisible();
+      await outra.goto(sitio.url);
+      await expect(campo(outra, 'Comprimento')).toBeVisible();
+    } finally {
+      await sitio.fechar();
+    }
+  });
+}
+
+test('publicação pela metade: a instalação falha e é tentada de novo depois', async ({ page }) => {
+  // O index.html ainda é o antigo, o sw.js já é o novo.
+  const misto = join(pasta, 'misto');
+  cpSync(versaoA, misto, { recursive: true });
+  cpSync(versaoB, misto, { recursive: true });
+  cpSync(join(versaoA, 'index.html'), join(misto, 'index.html'));
+  const sitio = await hospedar(versaoA);
+  try {
+    await page.goto(sitio.url);
+    await instalado(page);
+    const atualizarRegistro = () => page.evaluate(async () => {
+      const registro = await navigator.serviceWorker.ready;
+      const fim = new Promise<string>((pronto) => registro.addEventListener('updatefound', () => {
+        const novo = registro.installing!;
+        novo.addEventListener('statechange', () => {
+          if (novo.state === 'installed' || novo.state === 'redundant') pronto(novo.state);
+        });
+      }, { once: true }));
+      await registro.update();
+      return fim;
+    });
+    sitio.publicar(misto);
+    expect(await atualizarRegistro()).toBe('redundant');
+    await expect(aviso(page, NOVA)).toHaveCount(0);
+    await page.reload(); // continua a versão antiga, inteira
+    expect(await scriptCarregado(page)).toContain(scriptDe(versaoA));
+    sitio.publicar(versaoB);
+    await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
+    await expect(aviso(page, NOVA)).toBeVisible();
+  } finally {
+    await sitio.fechar();
+  }
+});
+
+test('página de uma compilação e cache de outra: não diz "pronto", oferece "Atualizar"', async ({ page }) => {
+  const sitio = await hospedar(versaoA, '/', { aoPedir: (arquivo) => (arquivo === 'sw.js' ? versaoB : undefined) });
+  try {
+    await page.goto(sitio.url);
+    await expect(aviso(page, NOVA)).toBeVisible();
+    await expect(aviso(page, PRONTO)).toHaveCount(0);
+    await atualizar(page).click();
+    await expect.poll(() => scriptCarregado(page)).toContain(scriptDe(versaoB));
+  } finally {
+    await sitio.fechar();
+  }
+});
+
+test('sem conseguir instalar, o app funciona e avisa que não haverá uso sem internet', async ({ page }) => {
+  const semServico = join(pasta, 'sem-sw');
+  cpSync(versaoA, semServico, { recursive: true });
+  rmSync(join(semServico, 'sw.js'));
+  const sitio = await hospedar(semServico);
+  try {
+    await page.goto(sitio.url);
+    const falha = aviso(page, 'Não foi possível preparar o uso sem internet');
+    await expect(falha).toBeVisible();
+    await preencher(page);
+    await conferirValores(page);
+    await falha.getByRole('button', { name: 'Fechar aviso' }).click();
+    await expect(falha).toHaveCount(0);
+  } finally {
+    await sitio.fechar();
+  }
+});
+
+// Comportamento normal do navegador, aceito: sem nenhuma janela aberta, a versão que esperava assume.
+// Nada se perde (não há edição em curso) e os arquivos das versões não se misturam.
+test('fechadas todas as janelas, a versão que esperava vale na abertura seguinte, com o estudo intacto', async ({ page, context }) => {
+  const { sitio, publicarB } = await comDuasVersoes(page);
+  try {
+    await publicarB();
+    await aviso(page, NOVA).getByRole('button', { name: 'Fechar aviso' }).click();
+    await page.close();
+    await new Promise((pronto) => setTimeout(pronto, 2000)); // o navegador ativa a versão nova
+    const depois = await context.newPage();
+    await depois.setViewportSize(NOTEBOOK);
+    await depois.goto(sitio.url);
+    await expect.poll(() => scriptCarregado(depois)).toContain(scriptDe(versaoB));
+    await expect(campo(depois, 'Nome do estudo')).toHaveValue('Alimentador de teste');
+    await conferirValores(depois);
+    await expect(aviso(depois, NOVA)).toHaveCount(0);
+  } finally {
+    await sitio.fechar();
   }
 });

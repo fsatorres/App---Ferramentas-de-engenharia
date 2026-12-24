@@ -16,7 +16,9 @@ export const quedaPct = (r: Resultado, limitePct: number) =>
 export const quedaV = (r: Resultado) => `${r.quedaV < 0 ? 'Elevação ' : ''}${volts(Math.abs(r.quedaV))}`;
 export const situacao = (r: Resultado) => (r.atende ? 'ATENDE' : 'NÃO ATENDE');
 
-const semCaixa = (texto: string) => texto.normalize('NFC').toLowerCase().replace(/\s+/g, ' ');
+// Para comparar rótulos: "cenario  3" e "Cenário 3" são o mesmo.
+const semCaixa = (texto: string) =>
+  texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ');
 
 // Um cenário sem nome é chamado pela posição; se outro já se chama assim, pelo número livre seguinte.
 export function nomesDosCenarios(cenarios: { nome: string }[]): string[] {
@@ -33,7 +35,12 @@ export function nomesDosCenarios(cenarios: { nome: string }[]): string[] {
 export const nomeDoCenario = (cenarios: { nome: string }[], indice: number) => nomesDosCenarios(cenarios)[indice];
 
 // "Cenário 3" já diz o que é: nenhuma frase põe "cenário" antes dele.
-export const jaDizCenario = (rotulo: string) => /^cenário(?!\p{L})/iu.test(rotulo.normalize('NFC'));
+export const jaDizCenario = (rotulo: string) => /^cen[aá]rio(?!\p{L})/iu.test(rotulo.normalize('NFC'));
+// O número de um rótulo "Cenário N".
+export const numeroNoRotulo = (rotulo: string) => {
+  const achado = /^cen[aá]rio\s*(\d+)/iu.exec(rotulo.normalize('NFC'));
+  return achado ? Number(achado[1]) : undefined;
+};
 export const citarCenario = (rotulo: string, abre = '“', fecha = '”') =>
   `${jaDizCenario(rotulo) ? '' : 'cenário '}${abre}${rotulo}${fecha}`;
 
