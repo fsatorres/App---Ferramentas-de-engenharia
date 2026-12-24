@@ -6,8 +6,8 @@ const L = 400;
 const A = 250;
 const MARGEM = { esq: 52, dir: 16, topo: 12, base: 48 };
 // Traço e marcador distinguem os cenários sem depender de cor.
-const TRACOS = ['none', '8 4', '2 4', '10 3 2 3'];
-const MARCAS = ['●', '■', '▲', '◆'];
+export const TRACOS = ['none', '8 4', '2 4', '10 3 2 3'];
+export const MARCAS = ['●', '■', '▲', '◆'];
 
 // Passo "redondo" (1, 2 ou 5 × 10ⁿ) para cerca de 4 divisões.
 function marcacoes(min: number, max: number): number[] {
@@ -21,20 +21,24 @@ function marcacoes(min: number, max: number): number[] {
 
 const rotulo = (v: number) => formatar(v, Number.isInteger(v) ? 0 : Math.abs(v) < 0.1 ? 3 : Math.abs(v * 10 % 1) > 1e-9 ? 2 : 1);
 
-export function GraficoQueda({ series, limitePct }: { series: Serie[]; limitePct: number }) {
+type Props = { series: Serie[]; limitePct: number; outrosLimites?: number[] };
+
+export function GraficoQueda({ series, limitePct, outrosLimites = [] }: Props) {
+  const todos = [...new Set([limitePct, ...outrosLimites])];
+  const maior = Math.max(...todos);
   const pontos = series.flatMap((s) => s.pontos);
   const quedas = pontos.map((p) => p.quedaPct);
   const eleva = quedas.some((q) => q < 0);
-  const y = marcacoes(eleva ? Math.min(...quedas, -limitePct) : 0, Math.max(...quedas, limitePct) * 1.08);
+  const y = marcacoes(eleva ? Math.min(...quedas, -maior) : 0, Math.max(...quedas, maior) * 1.08);
   const x = marcacoes(0, Math.max(...pontos.map((p) => p.comprimento), 1));
   const px = (c: number) => MARGEM.esq + (c / x.at(-1)!) * (L - MARGEM.esq - MARGEM.dir);
   const py = (q: number) => MARGEM.topo + ((y.at(-1)! - q) / (y.at(-1)! - y[0])) * (A - MARGEM.topo - MARGEM.base);
-  const limites = eleva ? [limitePct, -limitePct] : [limitePct];
+  const limites = eleva ? todos.flatMap((l) => [l, -l]) : todos;
 
   return (
     <figure className="grafico">
       <svg viewBox={`0 0 ${L} ${A}`} role="img"
-        aria-label={`Queda de tensão por distância, com o limite de ${rotulo(limitePct)}%`}>
+        aria-label={`Queda de tensão por distância, com o limite de ${todos.map(rotulo).join('% e ')}%`}>
         {y.map((v) => (
           <g key={v}>
             <line className="grade-y" x1={MARGEM.esq} x2={L - MARGEM.dir} y1={py(v)} y2={py(v)} />

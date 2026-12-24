@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { excluirEstudo, lerPerfil, listarEstudos, novoEstudo } from '../estudos/estudos';
-import type { Cenario, Estudo } from '../estudos/tipos';
+import { comEmissao } from '../estudos/emissao';
+import { excluirEstudo, lerPerfil, listarEstudos, novoEstudo, salvarEstudo } from '../estudos/estudos';
+import type { Cenario, Emissao, Estudo } from '../estudos/tipos';
 import { mensagemDe } from './arquivos';
 import { camposDoCenario, cenarioComCampos, PADROES, type Campos } from './campos';
 import { guardarLimite, lerUltimoLimite } from './preferencias';
@@ -104,6 +105,25 @@ export function useEstudoAberto() {
     alterar((a) => ({ ...a, estudo: { ...a.estudo, ...meta } }));
   }, [alterar]);
 
+  const mudarTextos = useCallback((textos: Partial<Estudo['textos']>) => {
+    alterar((a) => ({ ...a, estudo: { ...a.estudo, textos: { ...a.estudo.textos, ...textos } } }));
+  }, [alterar]);
+
+  // Grava a emissão antes de a tela passar a conhecê-la: se falhar, nada fica registrado.
+  const gravarEmissao = useCallback(async (id: string, emissao: Emissao) => {
+    await descarregar();
+    const naTela = () => (atual.current?.estudo.id === id ? atual.current : undefined);
+    const estudo = naTela()?.estudo ?? (await ler(id));
+    if (!estudo) throw new Error('O estudo foi excluído durante a geração do relatório.');
+    await salvarEstudo(comEmissao(estudo, emissao));
+    // O que se editou durante a gravação é mantido, e a versão com a emissão é a última a ser gravada.
+    const depois = naTela();
+    const novo = comEmissao(depois?.estudo ?? estudo, emissao);
+    if (depois) mostrar({ ...depois, intocado: false, estudo: novo });
+    agendar(novo);
+    await descarregar();
+  }, [descarregar, ler, mostrar, agendar]);
+
   const escolherCenario = useCallback((cenarioId: string) => {
     if (atual.current) mostrar({ ...atual.current, cenarioId });
   }, [mostrar]);
@@ -186,7 +206,8 @@ export function useEstudoAberto() {
   }, [mostrar]);
 
   return {
-    ...aberto, erroAbertura, salvamento, mudarCampos, mudarMeta, escolherCenario, renomearCenario,
+    ...aberto, erroAbertura, salvamento, mudarCampos, mudarMeta, mudarTextos, gravarEmissao, escolherCenario,
+    renomearCenario,
     adicionarCenario, excluirCenario, abrir, novo, excluir, recarregar, salvar, atualizarPerfil,
   };
 }

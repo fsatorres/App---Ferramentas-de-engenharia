@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { unzipSync } from 'fflate';
 import { readFileSync } from 'node:fs';
 
 const CELULAR = { width: 375, height: 812 };
@@ -95,4 +96,29 @@ test('o arquivo enviado importa em outro aparelho com os mesmos valores', async 
   await expect(celular.getByLabel('Nome do estudo')).toHaveValue('Alimentador de teste');
   await conferirValores(celular);
   await contexto.close();
+});
+
+test('notebook: gera o Word com o gráfico desenhado pelo navegador; o celular nem carrega o gerador', async ({ page }) => {
+  const carregados: string[] = [];
+  page.on('request', (r) => carregados.push(r.url()));
+  await page.setViewportSize(NOTEBOOK);
+  await page.goto('/');
+  await preencher(page);
+  await expect(page.getByText('Salvo', { exact: true })).toBeVisible();
+  expect(carregados.filter((u) => u.includes('gerarRelatorio'))).toEqual([]);
+
+  await page.getByRole('button', { name: 'Gerar Word' }).click();
+  await page.getByLabel('Descrição da revisão').fill('Emissão de teste');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Gerar', exact: true }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('Alimentador de teste_R00.docx');
+  const arquivos = unzipSync(readFileSync(await download.path()));
+  const png = Object.entries(arquivos).find(([nome]) => /^word\/media\/.+\.png$/.test(nome))![1];
+  expect(new DataView(png.buffer, png.byteOffset).getUint32(16)).toBe(2000);
+  await expect(page.getByRole('button', { name: 'Passar para a revisão 01' })).toBeVisible();
+
+  await page.setViewportSize(CELULAR);
+  await expect(page.getByRole('button', { name: 'Gerar Word' })).toHaveCount(0);
 });

@@ -29,7 +29,7 @@ export type Resultado = {
 };
 
 // Coeficiente de variação da resistência a 20 °C, em 1/°C.
-const ALFA = { cobre: 0.00393, aluminio: 0.00403 };
+export const ALFA = { cobre: 0.00393, aluminio: 0.00403 };
 // Folga relativa para que a queda igual ao limite não reprove por ruído de ponto flutuante.
 const TOLERANCIA = 1e-9;
 

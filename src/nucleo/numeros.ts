@@ -1,3 +1,5 @@
+import type { Passo } from './tipos';
+
 // Sem separador de milhar; o ponto ou a vírgula é o decimal.
 const SIMPLES = /^-?\d+([.,]\d+)?$/;
 // Milhar com ponto, aceito somente quando há vírgula decimal.
@@ -25,6 +27,10 @@ export function formatar(valor: number, casas: number): string {
     signDisplay: 'negative', // evita "-0,00"
   }).format(valor);
 }
+
+// Resultado de um passo da memória, igual na tela e no relatório.
+export const numeroDoPasso = ({ valor, unidade }: Pick<Passo, 'valor' | 'unidade'>) =>
+  formatar(valor, unidade === 'Ω/km' ? 4 : 2);
 
 // Texto sem perda para campos e CSV: vírgula decimal, sem milhar nem notação científica.
 export function paraCampo(valor: number): string {

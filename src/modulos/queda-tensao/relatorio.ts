@@ -1,0 +1,172 @@
+import type { Cenario, Estudo } from '../../estudos/tipos';
+import { formatar, paraCampo } from '../../nucleo/numeros';
+import type { ConteudoRelatorio, Tabela } from '../../relatorio/modelo';
+import { ALFA, calcular, type Entrada, type Resultado, type Sistema } from './calculo';
+import * as formato from './formato';
+
+// Miolo do relatório de queda de tensão. Nenhuma conta é feita aqui: tudo vem de `calcular`.
+
+const VAZIO = '[preencher]';
+const SISTEMAS: Record<Sistema, string> = {
+  tri: 'Trifásico', bi: 'Bifásico (fase-fase)', mono: 'Monofásico', cc: 'CC',
+};
+const MATERIAIS = { cobre: 'Cobre', aluminio: 'Alumínio' };
+
+export const OBJETIVO_SUGERIDO =
+  'Verificar a queda de tensão em baixa tensão dos circuitos descritos neste relatório e compará-la com os limites adotados.';
+
+type Calculado = { cenario: Cenario; entrada: Entrada; resultado: Resultado };
+
+// Um cenário incompleto bloqueia a emissão, e a mensagem o nomeia.
+export function calcularCenarios(e: Estudo): Calculado[] {
+  return e.cenarios.map((cenario) => {
+    const { entrada } = cenario;
+    const saida = entrada ? calcular(entrada) : null;
+    if (!entrada || !saida?.ok) {
+      const motivo = saida && !saida.ok ? ` ${saida.erros[0].mensagem}` : '';
+      throw new Error(`O cenário “${cenario.nome}” está incompleto e impede o relatório.${motivo}`);
+    }
+    return { cenario, entrada, resultado: saida.resultado };
+  });
+}
+
+function frase({ cenario, entrada, resultado }: Calculado): string {
+  const grandeza = resultado.quedaV < 0 ? 'elevação' : 'queda';
+  const acima = Math.abs(resultado.quedaPct) > entrada.limitePct * (1 + 1e-9);
+  return `No cenário ${cenario.nome}, a ${grandeza} de tensão calculada é de ${formato.pct(resultado.quedaPct)}, `
+    + `${acima ? 'superior' : 'inferior ou igual'} ao limite adotado de ${formato.limite(entrada.limitePct)}.`;
+}
+
+// Vazio enquanto houver cenário incompleto.
+export function conclusaoSugerida(e: Estudo): string {
+  try {
+    return calcularCenarios(e).map(frase).join('\n');
+  } catch {
+    return '';
+  }
+}
+
+// Valores distintos, cada um com os cenários em que aparece.
+function porCenario(calculos: Calculado[], texto: (c: Calculado) => string): string[] {
+  const grupos = new Map<string, string[]>();
+  for (const c of calculos) {
+    const chave = texto(c);
+    grupos.set(chave, [...(grupos.get(chave) ?? []), c.cenario.nome]);
+  }
+  return [...grupos].map(([chave, nomes]) => `${chave} (${nomes.length > 1 ? 'cenários' : 'cenário'} ${nomes.join(', ')})`);
+}
+
+const normas = (calculos: Calculado[]) => [
+  ...porCenario(calculos, ({ entrada }) =>
+    `Limite de queda de tensão adotado: ${formato.limite(entrada.limitePct)} — ${entrada.limiteReferencia.trim() || VAZIO}`),
+  ...porCenario(calculos, ({ entrada }) => `Dados do cabo: ${entrada.cabo.fonte.trim() || VAZIO}`),
+];
+
+function premissas(calculos: Calculado[]): string[] {
+  const algum = (teste: (e: Entrada) => boolean) => calculos.some((c) => teste(c.entrada));
+  const ca = algum((e) => e.sistema !== 'cc');
+  const alfas = (['cobre', 'aluminio'] as const)
+    .filter((m) => algum((e) => e.cabo.material === m))
+    .map((m) => `${formatar(ALFA[m], 5)} por °C (${MATERIAIS[m].toLowerCase()})`);
+  return [
+    ...porCenario(calculos, ({ entrada }) => `Temperatura do condutor: ${paraCampo(entrada.tempCondutor)} °C`),
+    'A resistência do cabo é corrigida da temperatura de referência para a do condutor, com o coeficiente '
+      + `${alfas.join(' e ')}, referido a 20 °C.`,
+    ca && 'Em corrente alternada, a queda é calculada pela fórmula aproximada, com R·cos φ + X·sen φ; '
+      + 'φ é positivo para carga indutiva e negativo para capacitiva.',
+    ca && 'A reatância X é usada como informada para o cabo.',
+    algum((e) => e.sistema === 'tri') && 'Circuitos trifásicos considerados equilibrados.',
+    algum((e) => e.sistema === 'bi') && 'Circuitos bifásicos considerados entre fases, sem neutro carregado.',
+    algum((e) => e.sistema === 'cc')
+      && 'Em corrente contínua, considera-se apenas a resistência dos condutores de ida e volta.',
+    algum((e) => e.condutoresPorFase > 1)
+      && 'Com condutores em paralelo, a corrente se divide igualmente entre eles.',
+    'A queda percentual é referida à tensão nominal informada.',
+  ].filter((t): t is string => typeof t === 'string');
+}
+
+// Uma coluna por cenário: cabem os quatro com nomes longos.
+function comparativa(titulo: string, primeira: string, calculos: Calculado[],
+  linhas: [string, (c: Calculado) => string][]): Tabela {
+  return {
+    titulo,
+    colunas: [primeira, ...calculos.map((c) => c.cenario.nome)],
+    linhas: linhas.map(([nome, valor]) => [nome, ...calculos.map(valor)]),
+  };
+}
+
+const dados = (calculos: Calculado[]) => comparativa('Dados de entrada', 'Dado', calculos, [
+  ['Sistema', ({ entrada }) => SISTEMAS[entrada.sistema]],
+  ['Tensão', ({ entrada }) => `${paraCampo(entrada.tensao)} V`],
+  ['Carga', ({ entrada: { carga } }) =>
+    (carga.tipo === 'corrente' ? `${paraCampo(carga.a)} A` : `${paraCampo(carga.w)} W`)],
+  ['Rendimento', ({ entrada: { carga } }) => (carga.tipo === 'potencia' ? paraCampo(carga.rendimento) : '—')],
+  ['Fator de potência', ({ entrada }) => (entrada.sistema === 'cc' ? '—' : `${paraCampo(entrada.fp)} ${entrada.natureza}`)],
+  ['Comprimento', ({ entrada }) => `${paraCampo(entrada.comprimento)} m`],
+  ['Cabo', ({ entrada }) => entrada.cabo.nome],
+  ['Seção', ({ entrada }) => `${paraCampo(entrada.cabo.secao)} mm²`],
+  ['Condutores por fase', ({ entrada }) => paraCampo(entrada.condutoresPorFase)],
+  ['Temperatura do condutor', ({ entrada }) => `${paraCampo(entrada.tempCondutor)} °C`],
+  ['Limite de queda', ({ entrada }) => formato.limite(entrada.limitePct)],
+]);
+
+const resultados = (calculos: Calculado[]) => comparativa('Comparação dos cenários', 'Resultado', calculos, [
+  ['Corrente', ({ resultado }) => formato.amperes(resultado.corrente)],
+  ['Queda de tensão (V)', ({ resultado }) => formato.quedaV(resultado)],
+  ['Queda de tensão (%)', ({ resultado }) => formato.quedaPct(resultado)],
+  ['Tensão na carga', ({ resultado }) => formato.volts(resultado.tensaoCarga)],
+  ['Comprimento máximo', ({ resultado }) =>
+    (resultado.comprimentoMax === null ? 'não se aplica' : formato.metros(resultado.comprimentoMax))],
+  ['Limite adotado', ({ entrada }) => formato.limite(entrada.limitePct)],
+  ['Situação', ({ resultado }) => formato.situacao(resultado)],
+]);
+
+function verificacao({ entrada, resultado }: Calculado): string {
+  const grandeza = resultado.quedaV < 0 ? 'elevação' : 'queda';
+  return `Verificação: ${grandeza} calculada de ${formato.pct(resultado.quedaPct)}; limite adotado de `
+    + `${formato.limite(entrada.limitePct)} (${entrada.limiteReferencia.trim() || VAZIO}). `
+    + `Situação: ${formato.situacao(resultado)}.`;
+}
+
+function anexo({ cenario, entrada }: Calculado): Tabela {
+  const { cabo } = entrada;
+  // Em CC, o X não digitado num cabo manual foi gravado como zero.
+  const semX = entrada.sistema === 'cc' && cabo.id === 'manual' && cabo.x === 0;
+  return {
+    titulo: `Cabo do cenário ${cenario.nome}`,
+    colunas: ['Item', 'Dado'],
+    linhas: [
+      ['Cabo', cabo.nome],
+      ['Origem', cabo.origem || 'não informada'],
+      ['Material', MATERIAIS[cabo.material]],
+      ['Isolação', cabo.isolacao || 'não informada'],
+      ['Arranjo', cabo.arranjo || 'não informado'],
+      ['Seção', `${paraCampo(cabo.secao)} mm²`],
+      ['Resistência (R)', `${paraCampo(cabo.r)} Ω/km`],
+      ['Temperatura de referência de R', `${paraCampo(cabo.tempRef)} °C`],
+      ['Reatância (X)', semX ? 'não informada (não entra no cálculo em CC)' : `${paraCampo(cabo.x)} Ω/km`],
+      ['Fonte', cabo.fonte.trim() || VAZIO],
+    ],
+  };
+}
+
+export function montarConteudo(e: Estudo, graficos: ConteudoRelatorio['graficos']): ConteudoRelatorio {
+  const calculos = calcularCenarios(e);
+  const escrito = e.textos.conclusao.trim();
+  const conclusao = escrito || calculos.map(frase).join('\n');
+  return {
+    titulo: 'Queda de tensão em baixa tensão',
+    objetivo: e.textos.objetivo.trim() || OBJETIVO_SUGERIDO,
+    normas: normas(calculos),
+    premissas: premissas(calculos),
+    dados: [dados(calculos)],
+    memoria: calculos.map((c) => ({
+      titulo: c.cenario.nome, passos: c.resultado.passos, verificacao: verificacao(c),
+    })),
+    resultados: [resultados(calculos)],
+    graficos,
+    // O aviso acompanha a conclusão, escrita ou sugerida.
+    conclusao: conclusao.includes(formato.AVISO_CRITERIO) ? conclusao : `${conclusao}\n${formato.AVISO_CRITERIO}`,
+    anexos: calculos.map(anexo),
+  };
+}

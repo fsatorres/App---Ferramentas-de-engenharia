@@ -1,12 +1,8 @@
-const EXTENSAO = '.fengs.json';
-const RESERVADOS = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+import { nomeSeguro } from '../nucleo/nomes';
 
+const EXTENSAO = '.fengs.json';
 export function nomeEstudo(nome: string): string {
-  const limpo = [...nome.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-')]
-    .slice(0, 80).join('')
-    .replace(/^[\s.]+|[\s.]+$/g, '');
-  const base = limpo || 'estudo';
-  return `${RESERVADOS.test(base) ? '_' : ''}${base}${EXTENSAO}`;
+  return `${nomeSeguro(nome) || 'estudo'}${EXTENSAO}`;
 }
 
 export function nomeBackup(quando: Date): string {
@@ -15,7 +11,7 @@ export function nomeBackup(quando: Date): string {
   return `backup-ferramentas-${data}${EXTENSAO}`;
 }
 
-function baixar(arquivo: File): void {
+export function baixar(arquivo: File): void {
   const url = URL.createObjectURL(arquivo);
   const link = document.createElement('a');
   link.href = url;

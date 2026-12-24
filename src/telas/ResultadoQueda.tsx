@@ -1,7 +1,8 @@
 import { curva, menorSecao } from '../modulos/queda-tensao/calculo';
 import type { Estudo } from '../estudos/tipos';
 import { divergencias } from '../estudos/estudos';
-import { formatar, paraCampo } from '../nucleo/numeros';
+import { numeroDoPasso, paraCampo } from '../nucleo/numeros';
+import * as formato from '../modulos/queda-tensao/formato';
 import type { Cabo } from '../nucleo/tipos';
 import { avaliar, type Avaliacao, type Campos } from './campos';
 import { GraficoQueda } from './GraficoQueda';
@@ -18,9 +19,9 @@ export function Destaque({ avaliacao, situacao, aoSalvar, aoEnviar }: {
       {r ? (
         <div className="leitura" role="status">
           <span className="rotulo">{elevacao ? 'Elevação' : 'Queda'}</span>
-          <strong>{formatar(Math.abs(r.quedaPct), 2)}%</strong>
-          <span>{formatar(Math.abs(r.quedaV), 2)} V</span>
-          <span className="veredito">{r.atende ? 'ATENDE' : 'NÃO ATENDE'}</span>
+          <strong>{formato.pct(r.quedaPct)}</strong>
+          <span>{formato.volts(Math.abs(r.quedaV))}</span>
+          <span className="veredito">{formato.situacao(r)}</span>
         </div>
       ) : (
         <p className="sem-resultado">Sem resultado: complete as entradas.</p>
@@ -33,8 +34,6 @@ export function Destaque({ avaliacao, situacao, aoSalvar, aoEnviar }: {
     </section>
   );
 }
-
-const casas = (unidade: string) => (unidade === 'Ω/km' ? 4 : 2);
 
 function MenorSecao({ avaliacao, catalogo }: { avaliacao: Extract<Avaliacao, { erros: null }>; catalogo: Cabo[] }) {
   const { cabo } = avaliacao.entrada;
@@ -53,7 +52,7 @@ function MenorSecao({ avaliacao, catalogo }: { avaliacao: Extract<Avaliacao, { e
         <span>Menor seção pelo critério de queda: </span>
         <strong>{paraCampo(menor.secao)} mm²</strong>
       </p>
-      <p className="aviso">Atende somente ao critério de queda de tensão. Verifique ampacidade e proteção.</p>
+      <p className="aviso">{formato.AVISO_CRITERIO}</p>
     </div>
   );
 }
@@ -101,11 +100,11 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar }
     <div className="detalhes">
       {avisos}
       <dl className="numeros">
-        <div><dt>Tensão na carga</dt><dd>{formatar(r.tensaoCarga, 2)} V</dd></div>
-        <div><dt>Corrente</dt><dd>{formatar(r.corrente, 2)} A</dd></div>
-        <div><dt>Limite</dt><dd>{paraCampo(entrada.limitePct)}%</dd></div>
+        <div><dt>Tensão na carga</dt><dd>{formato.volts(r.tensaoCarga)}</dd></div>
+        <div><dt>Corrente</dt><dd>{formato.amperes(r.corrente)}</dd></div>
+        <div><dt>Limite</dt><dd>{formato.limite(entrada.limitePct)}</dd></div>
         {r.comprimentoMax !== null && (
-          <div><dt>Comprimento máximo</dt><dd>{formatar(r.comprimentoMax, 1)} m</dd></div>
+          <div><dt>Comprimento máximo</dt><dd>{formato.metros(r.comprimentoMax)}</dd></div>
         )}
       </dl>
       {r.comprimentoMax === null && (
@@ -126,7 +125,7 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar }
             <h4>{p.titulo}</h4>
             <code>{p.formula}</code>
             <code>{p.substituicao}</code>
-            <code className="valor">= {formatar(p.valor, casas(p.unidade))} {p.unidade}</code>
+            <code className="valor">= {numeroDoPasso(p)} {p.unidade}</code>
             {p.referencia && <span className="ajuda">Referência: {p.referencia}</span>}
           </li>
         ))}

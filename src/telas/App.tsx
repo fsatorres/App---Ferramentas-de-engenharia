@@ -9,6 +9,7 @@ import { Cenarios, SeletorCenario } from './Cenarios';
 import { Configuracoes } from './Configuracoes';
 import { FormularioQueda } from './FormularioQueda';
 import { ListaEstudos } from './ListaEstudos';
+import { Relatorio } from './Relatorio';
 import { Destaque, ResultadoQueda } from './ResultadoQueda';
 import { useConsulta } from './useConsulta';
 import { useEstudoAberto } from './useEstudoAberto';
@@ -117,7 +118,7 @@ export function App() {
             estudo={estudo} cenarioId={cenarioId} campos={campos} aoEscolher={aberto.escolherCenario}
             aoRenomear={aberto.renomearCenario} aoAdicionar={aberto.adicionarCenario} aoExcluir={aberto.excluirCenario}
           />
-          {/* Tarefa 6: o botão "Gerar Word" entra aqui, só no notebook. */}
+          <Relatorio key={estudo.id} aberto={aberto} estudo={estudo} aoFalhar={definirErro} />
         </section>
       </div>
     );

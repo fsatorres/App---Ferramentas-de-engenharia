@@ -9,17 +9,17 @@ export function Dialogo({ titulo, children, acoes, aoCancelar }: {
   const caixa = useRef<HTMLDivElement>(null);
   const cancelar = useRef(aoCancelar);
   cancelar.current = aoCancelar;
-  // O foco começa em "Cancelar", não sai do diálogo e depois volta para onde estava.
-  // No documento, para valer mesmo depois de um clique fora. Os diálogos só têm botões.
+  // O foco começa no campo ou, sem campo, em "Cancelar"; não sai do diálogo e depois volta para onde estava.
+  // No documento, para valer mesmo depois de um clique fora.
   useEffect(() => {
     const antes = document.activeElement as HTMLElement | null;
-    const botoes = () => [...caixa.current!.querySelectorAll('button')];
+    const botoes = () => [...caixa.current!.querySelectorAll<HTMLElement>('input, button')];
     const teclar = (e: KeyboardEvent) => {
       if (e.key === 'Escape') cancelar.current();
       if (e.key !== 'Tab') return;
       e.preventDefault();
       const itens = botoes();
-      const i = itens.indexOf(document.activeElement as HTMLButtonElement);
+      const i = itens.indexOf(document.activeElement as HTMLElement);
       const proximo = i < 0 ? 0 : (i + (e.shiftKey ? -1 : 1) + itens.length) % itens.length;
       itens[proximo].focus();
     };

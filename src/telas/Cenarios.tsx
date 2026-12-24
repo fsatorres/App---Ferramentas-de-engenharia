@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Estudo } from '../estudos/tipos';
-import { formatar, paraCampo } from '../nucleo/numeros';
+import * as formato from '../modulos/queda-tensao/formato';
+import { paraCampo } from '../nucleo/numeros';
 import { Campo, Selecao } from './Campo';
 import { avaliar, type Campos } from './campos';
 import { Dialogo } from './Dialogo';
@@ -53,10 +54,8 @@ export function Cenarios(props: Props) {
                   <th scope="row"><button type="button" className="elo" onClick={() => aoEscolher(c.id)}>{c.nome}</button></th>
                   <td>{entrada ? `${paraCampo(entrada.cabo.secao)} mm²` : '—'}</td>
                   <td>{entrada ? `${paraCampo(entrada.comprimento)} m` : '—'}</td>
-                  <td>{resultado
-                    ? `${resultado.quedaV < 0 ? 'Elevação ' : ''}${formatar(Math.abs(resultado.quedaPct), 2)}%`
-                    : '—'}</td>
-                  <td>{resultado ? (resultado.atende ? 'ATENDE' : 'NÃO ATENDE') : 'Incompleto'}</td>
+                  <td>{resultado ? formato.quedaPct(resultado) : '—'}</td>
+                  <td>{resultado ? formato.situacao(resultado) : 'Incompleto'}</td>
                 </tr>
               );
             })}

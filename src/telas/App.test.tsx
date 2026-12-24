@@ -43,7 +43,6 @@ test('padrões visíveis, limite vazio e sem resultado antes de preencher', asyn
   expect(campo('Limite de queda').value).toBe('');
   expect(campo('Limite de queda').placeholder).toBe('');
   expect(screen.queryByText('ATENDE')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /word/i })).not.toBeInTheDocument();
 });
 
 test('caso trifásico mostra 1,85% e ATENDE, com a memória de cálculo', async () => {
