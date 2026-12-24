@@ -3,7 +3,7 @@ import { cabosDiferem } from '../nucleo/cabos';
 import { formatar, lerNumero, paraCampo } from '../nucleo/numeros';
 import type { Cabo } from '../nucleo/tipos';
 import { Campo, Selecao } from './Campo';
-import { camposDoCabo, filtrosPadrao, ID_MANUAL, SEM_CABO, type Campos } from './campos';
+import { escolhaDoCabo, filtrosPadrao, ID_MANUAL, SEM_CABO, type Campos } from './campos';
 
 type Props = {
   campos: Campos;
@@ -102,7 +102,7 @@ export function SeletorCabo({ campos, catalogo, carregando, erros, aoMudar }: Pr
         aoMudar={(id) => {
           const cabo = opcoes.find((c) => c.id === id);
           if (!cabo) return filtrar(origem, arranjo);
-          aoMudar({ ...camposDoCabo(cabo), caboModo: 'catalogo', filtroOrigem: cabo.origem, filtroArranjo: cabo.arranjo });
+          aoMudar(escolhaDoCabo(cabo));
         }}
         opcoes={[['', 'Escolha…'], ...doArranjo.map((c): [string, string] =>
           [c.id, `${paraCampo(c.secao)} mm² · ${nomeMaterial(c.material)}, ${c.isolacao} · ${c.nome}`])]} />
@@ -115,9 +115,7 @@ export function SeletorCabo({ campos, catalogo, carregando, erros, aoMudar }: Pr
       {novo && (
         <div className="aviso" role="status">
           Este cabo foi alterado no catálogo. O estudo mantém a própria cópia, mostrada acima.
-          <button type="button" onClick={() => aoMudar({
-            ...camposDoCabo(novo), filtroOrigem: novo.origem, filtroArranjo: novo.arranjo,
-          })}>Atualizar e recalcular</button>
+          <button type="button" onClick={() => aoMudar(escolhaDoCabo(novo))}>Atualizar e recalcular</button>
         </div>
       )}
       <button type="button" onClick={() => aoMudar({

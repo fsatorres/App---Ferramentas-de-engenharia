@@ -57,7 +57,7 @@ export function Cenarios(props: Props) {
                   <td>{entrada ? `${paraCampo(entrada.cabo.secao)} mm²` : '—'}</td>
                   <td>{entrada ? `${paraCampo(entrada.comprimento)} m` : '—'}</td>
                   <td>{resultado ? formato.quedaPct(resultado, entrada.limitePct) : '—'}</td>
-                  <td>{resultado ? formato.situacao(resultado) : 'Incompleto'}</td>
+                  <td>{resultado ? formato.situacaoComMotivo(resultado) : 'Incompleto'}</td>
                 </tr>
               );
             })}

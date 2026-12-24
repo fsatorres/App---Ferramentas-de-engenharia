@@ -1,0 +1,298 @@
+import {
+  agrupamentosDoMetodo, classeDaIsolacao, sugerirTipo, type Agrupamento, type Instalacao,
+} from '../modulos/ampacidade/calculo';
+import { METODOS, type Metodo, type Referencia, type TipoCabo } from '../modulos/ampacidade/metodos';
+import { lerNumero, paraCampo } from '../nucleo/numeros';
+import type { Campos } from './campos';
+
+// Campos da instalação no formulário. `instMetodo` vazio: não se verifica a ampacidade. Os demais seguem a
+// sugestão até o usuário os trocar; `instEscolhas` diz quais já são dele. O ar e o solo têm cada um a sua
+// temperatura, para que uma nunca valha pela outra.
+export const CAMPOS_INST = [
+  'instTipoCabo', 'instClasse', 'instCarregados', 'instAgrupamento', 'instDisposicao', 'instDistancia',
+  'instCircuitos', 'instTemperaturaAr', 'instTemperaturaSolo', 'instResistividade',
+] as const;
+export type CampoInst = (typeof CAMPOS_INST)[number];
+
+export const NOMES: Record<CampoInst, string> = {
+  instTipoCabo: 'Tipo de cabo', instClasse: 'Classe da isolação', instCarregados: 'Condutores carregados',
+  instAgrupamento: 'Agrupamento', instDisposicao: 'Disposição dos cabos', instDistancia: 'Distância',
+  instCircuitos: 'Circuitos agrupados', instTemperaturaAr: 'Temperatura ambiente',
+  instTemperaturaSolo: 'Temperatura do solo', instResistividade: 'Resistividade térmica do solo',
+};
+
+const ROTULOS: Partial<Record<CampoInst, Record<string, string>>> = {
+  instTipoCabo: { isolado: 'Condutor isolado', unipolar: 'Cabo unipolar', multipolar: 'Cabo multipolar' },
+  instClasse: { 70: '70 °C', 90: '90 °C' },
+  instCarregados: { 2: '2', 3: '3', 4: '4 (com neutro carregado)' },
+  instAgrupamento: {
+    feixe: 'Mesmo eletroduto ou feixe',
+    'camada-parede': 'Camada única em parede, piso ou bandeja sem furos',
+    'camada-teto': 'Camada única no teto',
+    'bandeja-perfurada': 'Camada única em bandeja perfurada',
+    leito: 'Camada única em leito ou suporte',
+    'eletrodutos-enterrados': 'Eletrodutos enterrados',
+    'diretamente-enterrados': 'Diretamente enterrados',
+  } satisfies Record<Agrupamento, string>,
+  instDisposicao: { trifolio: 'Trifólio', plano: 'Plano', horizontal: 'Horizontal', vertical: 'Vertical' },
+  instDistancia: {
+    nula: 'Nula (encostados)', diametro: 'Um diâmetro do cabo', '0,125': '0,125 m', '0,25': '0,25 m', '0,5': '0,5 m', '1,0': '1,0 m',
+  },
+};
+const NUMERICOS: CampoInst[] = ['instCircuitos', 'instTemperaturaAr', 'instTemperaturaSolo', 'instResistividade'];
+
+export const ehNumerico = (campo: string) => (NUMERICOS as string[]).includes(campo);
+
+export const metodoEscolhido = (c: Campos): Metodo | undefined => METODOS.find((m) => m.id === c.instMetodo);
+
+const escolhas = (c: Campos) => new Set((c.instEscolhas ?? '').split(' ').filter(Boolean));
+
+function sugestao(campo: CampoInst, c: Campos): string {
+  switch (campo) {
+    case 'instTipoCabo':
+      // Antes de escolher a seção, a origem e o arranjo já estão nos filtros do catálogo.
+      return sugerirTipo(c.origem || c.caboModo === 'manual' ? { origem: c.origem, arranjo: c.arranjo }
+        : { origem: c.filtroOrigem ?? '', arranjo: c.filtroArranjo ?? '' }) ?? '';
+    case 'instClasse': return String(classeDaIsolacao(c.isolacao) ?? '');
+    case 'instCarregados': return c.sistema === 'tri' ? '3' : '2';
+    case 'instAgrupamento': return agrupamentos(c)[0] ?? '';
+    case 'instCircuitos': return '1';
+    case 'instTemperaturaAr': return '30';
+    case 'instTemperaturaSolo': return '20';
+    case 'instResistividade': return '2,5';
+    default: return ''; // a disposição e a distância são perguntadas
+  }
+}
+
+// O que vale no campo: a escolha do usuário ou, sem ela, a sugestão.
+export const valorInst = (campo: CampoInst, c: Campos): string =>
+  (escolhas(c).has(campo) ? c[campo] ?? '' : sugestao(campo, c));
+
+const tipoDe = (c: Campos) => valorInst('instTipoCabo', c) as TipoCabo | '';
+
+// A referência do método para o tipo de cabo; sem o tipo, todas as possíveis.
+export function referencias(c: Campos): Referencia[] {
+  const metodo = metodoEscolhido(c);
+  const tipo = tipoDe(c);
+  if (!metodo) return [];
+  if (!tipo) return [...new Set(Object.values(metodo.referencia))];
+  return metodo.referencia[tipo] ? [metodo.referencia[tipo]] : [];
+}
+
+const noSolo = (c: Campos) => Object.values(metodoEscolhido(c)?.referencia ?? {}).includes('D');
+
+function agrupamentos(c: Campos): Agrupamento[] {
+  const metodo = metodoEscolhido(c);
+  if (!metodo) return [];
+  const tipo = tipoDe(c);
+  // Com o tipo por escolher, ou que o método não prevê, valem os do método: são os mesmos para todo tipo.
+  return agrupamentosDoMetodo(metodo.id, tipo && metodo.referencia[tipo] ? tipo : Object.keys(metodo.referencia)[0] as TipoCabo);
+}
+
+function disposicoes(c: Campos): string[] {
+  const refs = referencias(c);
+  if (refs.includes('G')) return ['horizontal', 'vertical'];
+  return refs.includes('F') && valorInst('instCarregados', c) !== '2' ? ['trifolio', 'plano'] : [];
+}
+
+function distancias(c: Campos): string[] {
+  const agrupamento = valorInst('instAgrupamento', c);
+  if (agrupamento === 'eletrodutos-enterrados') return ['nula', '0,25', '0,5', '1,0'];
+  return agrupamento === 'diretamente-enterrados' ? ['nula', 'diametro', '0,125', '0,25', '0,5'] : [];
+}
+
+function admitidos(campo: CampoInst, c: Campos): string[] {
+  switch (campo) {
+    case 'instTipoCabo': return ['isolado', 'unipolar', 'multipolar'];
+    case 'instClasse': return classeDaIsolacao(c.isolacao) === 70 ? ['70'] : ['70', '90'];
+    case 'instCarregados': return c.sistema === 'tri' ? ['3', '4'] : ['2', '3', '4'];
+    case 'instAgrupamento': return agrupamentos(c);
+    case 'instDisposicao': return disposicoes(c);
+    case 'instDistancia': return distancias(c);
+    default: return [];
+  }
+}
+
+const rotuloDe = (campo: CampoInst, valor: string) => ROTULOS[campo]?.[valor] ?? valor;
+
+// As opções de uma lista. O valor atual aparece sempre, mesmo que não valha: a tela não mostra outro no lugar dele.
+export function opcoesInst(campo: CampoInst, c: Campos): [string, string][] {
+  const atual = valorInst(campo, c);
+  const valores = admitidos(campo, c);
+  return [
+    ...(atual === '' ? [['', 'Escolha…'] as [string, string]] : []),
+    ...(atual === '' || valores.includes(atual) ? valores : [...valores, atual]).map((v): [string, string] => [v, rotuloDe(campo, v)]),
+  ];
+}
+
+const daMetodo = ({ numero, rotulo, condicao }: Metodo) => `${numero} – ${rotulo}${condicao ? ` (${condicao})` : ''}`;
+
+// Só os métodos que preveem o tipo de cabo; um já escolhido que deixou de servir continua à vista, dito como tal.
+export function opcoesDeMetodo(c: Campos): [string, string][] {
+  const tipo = tipoDe(c);
+  return [
+    ['', 'Não verificar a ampacidade'],
+    ...METODOS.flatMap((m): [string, string][] => {
+      if (!tipo || m.referencia[tipo]) return [[m.id, daMetodo(m)]];
+      return m.id === c.instMetodo ? [[m.id, `${daMetodo(m)}: não prevê este tipo de cabo`]] : [];
+    }),
+  ];
+}
+
+// Só aparece, e só entra no cálculo, o campo que vale para a escolha.
+export function visivel(campo: CampoInst, c: Campos): boolean {
+  if (!metodoEscolhido(c)) return false;
+  switch (campo) {
+    // A classe só é perguntada quando a isolação não a diz, ou quando a que vale não é a dela.
+    case 'instClasse': return sugestao(campo, c) === '' || valorInst(campo, c) !== sugestao(campo, c);
+    case 'instDisposicao': return disposicoes(c).length > 0;
+    case 'instDistancia': return distancias(c).length > 0;
+    case 'instTemperaturaAr': return !noSolo(c);
+    case 'instTemperaturaSolo':
+    case 'instResistividade': return noSolo(c);
+    default: return true;
+  }
+}
+
+const temperaturaDe = (c: Campos): CampoInst => (noSolo(c) ? 'instTemperaturaSolo' : 'instTemperaturaAr');
+
+// O que falta vira texto vazio ou NaN, que o cálculo recusa apontando o campo.
+export function instalacaoDosCampos(c: Campos): Instalacao | undefined {
+  if (!c.instMetodo) return undefined;
+  const valor = (campo: CampoInst) => valorInst(campo, c);
+  const numero = (campo: CampoInst) => lerNumero(valor(campo)) ?? NaN;
+  const opcional = (campo: CampoInst) => (visivel(campo, c) ? valor(campo) : '');
+  const disposicao = opcional('instDisposicao') as NonNullable<Instalacao['disposicao']> | '';
+  const distancia = opcional('instDistancia') as NonNullable<Instalacao['distancia']> | '';
+  return {
+    metodo: c.instMetodo,
+    tipoCabo: valor('instTipoCabo') as TipoCabo,
+    classe: numero('instClasse') as Instalacao['classe'],
+    condutoresCarregados: numero('instCarregados') as Instalacao['condutoresCarregados'],
+    ...(disposicao && { disposicao }),
+    agrupamento: valor('instAgrupamento') as Agrupamento,
+    circuitos: numero('instCircuitos'),
+    ...(distancia && { distancia }),
+    temperatura: numero(temperaturaDe(c)),
+    ...(noSolo(c) && { resistividadeSolo: numero('instResistividade') }),
+  };
+}
+
+// A instalação gravada não diz o que foi escolha: é do usuário o que não coincide com a sugestão.
+export function comInstalacaoGravada(c: Campos, i: Instalacao | undefined): Campos {
+  if (!i) return c;
+  const gravados: Partial<Record<CampoInst, string>> = {
+    instTipoCabo: i.tipoCabo, instClasse: String(i.classe), instCarregados: String(i.condutoresCarregados),
+    instAgrupamento: i.agrupamento, instDisposicao: i.disposicao, instDistancia: i.distancia,
+    instCircuitos: paraCampo(i.circuitos), instResistividade: i.resistividadeSolo && paraCampo(i.resistividadeSolo) || undefined,
+  };
+  let novo: Campos = { ...c, instMetodo: i.metodo, instReaberta: 'sim' };
+  gravados[temperaturaDe(novo)] = paraCampo(i.temperatura);
+  for (const campo of CAMPOS_INST) {
+    const valor = gravados[campo];
+    if (valor !== undefined && valor !== sugestao(campo, novo)) novo = escolher(novo, campo, valor);
+  }
+  return novo;
+}
+
+const escolher = (c: Campos, campo: CampoInst, valor: string): Campos =>
+  ({ ...c, [campo]: valor, instEscolhas: [...escolhas(c).add(campo)].join(' ') });
+
+const chaveDoAviso = (campo: CampoInst) => `${campo}Aviso`;
+
+export const dispensarAviso = (campo: CampoInst): Campos => ({ [chaveDoAviso(campo)]: '' });
+export const temTroca = (campo: CampoInst, c: Campos) => Boolean(c[chaveDoAviso(campo)]);
+
+// O que o app trocou no campo ou, no tipo de cabo, a escolha que não é a sugerida pelo cabo.
+export function avisoDe(campo: CampoInst, c: Campos): string {
+  if (!visivel(campo, c) && campo !== 'instClasse') return '';
+  const troca = metodoEscolhido(c) ? c[chaveDoAviso(campo)] : '';
+  if (troca || campo !== 'instTipoCabo') return troca ?? '';
+  const sugerido = sugestao(campo, c);
+  return sugerido && sugerido !== valorInst(campo, c)
+    ? `Confira o tipo de cabo: a sugestão para o cabo escolhido é “${rotuloDe(campo, sugerido)}”.` : '';
+}
+
+// Um número digitado que o app trocou: a sugestão pode ser menos segura que o dado real, e não há resultado até o
+// usuário conferir ou digitar outro. Assim a troca também não se perde ao reabrir o estudo.
+export const porConferir = (c: Campos): CampoInst[] =>
+  NUMERICOS.filter((campo) => visivel(campo, c) && temTroca(campo, c));
+
+export const avisosDaInstalacao = (c: Campos): CampoInst[] => CAMPOS_INST.filter((campo) => avisoDe(campo, c));
+
+// Volta à sugestão, com o aviso do que mudou e por quê.
+function voltar(c: Campos, campo: CampoInst, motivo: string): Campos {
+  const antes = rotuloDe(campo, valorInst(campo, c));
+  const semEscolha: Campos = { ...c, instEscolhas: [...escolhas(c)].filter((e) => e !== campo).join(' ') };
+  const depois = rotuloDe(campo, valorInst(campo, semEscolha));
+  const troca = depois ? `o app trocou ${antes} por ${depois}` : `o app desfez a escolha ${antes}`;
+  return { ...semEscolha, [chaveDoAviso(campo)]: `${NOMES[campo]}: ${troca}. ${motivo} Confira antes de usar o resultado.` };
+}
+
+const NAO_VALE = 'A opção anterior não vale para o método e o tipo de cabo escolhidos.';
+
+// Aplica uma mudança do formulário. Uma escolha do usuário só é trocada quando a mudança de outro campo a torna
+// impossível ou recusada pelo cálculo; o que já estava recusado antes continua como está, com o erro.
+// `errosDe` devolve os erros do cálculo pelo nome do campo do formulário.
+export function comMudancaNaInstalacao(
+  antes: Campos, mudanca: Campos, errosDe: (c: Campos) => Record<string, string>,
+): Campos {
+  let c: Campos = { ...antes, ...mudanca };
+  const mexidos = CAMPOS_INST.filter((campo) => campo in mudanca);
+  for (const campo of mexidos) c = { ...escolher(c, campo, mudanca[campo]), ...dispensarAviso(campo) };
+  if (!metodoEscolhido(c)) return c;
+
+  const recusado = (estado: Campos) => {
+    const erros = errosDe(estado);
+    return (campo: CampoInst): string => {
+      if (!visivel(campo, estado) && campo !== 'instClasse') return '';
+      const valor = valorInst(campo, estado);
+      const impossivel = campo in ROTULOS && valor !== '' && !admitidos(campo, estado).includes(valor);
+      return erros[campo] ?? (impossivel ? NAO_VALE : '');
+    };
+  };
+  const jaRecusado = metodoEscolhido(antes) ? recusado(antes) : () => '';
+  const podeVoltar = CAMPOS_INST.filter((campo) => !mexidos.includes(campo) && !jaRecusado(campo));
+  // Um de cada vez: desfazer uma escolha pode resolver ou criar a recusa de outra.
+  for (;;) {
+    const motivo = recusado(c);
+    const campo = podeVoltar.find((k) => escolhas(c).has(k) && valorInst(k, c) !== sugestao(k, c) && motivo(k));
+    if (!campo) break;
+    c = voltar(c, campo, motivo(campo));
+  }
+
+  // Reaberto, não se sabe se os carregados eram escolha ou sugestão: diminuir aumenta a capacidade e é avisado.
+  const [eram, sao] = [antes, c].map((estado) => valorInst('instCarregados', estado));
+  if (c.instReaberta && metodoEscolhido(antes) && !mexidos.includes('instCarregados') && Number(sao) < Number(eram)) {
+    c = {
+      ...c,
+      [chaveDoAviso('instCarregados')]: `${NOMES.instCarregados}: o app trocou ${eram} por ${sao}, a sugestão para `
+        + 'o sistema escolhido. Confira antes de usar o resultado.',
+    };
+  }
+  return c;
+}
+
+// Nome do campo do formulário para cada campo da instalação apontado pelo cálculo; a seção é a do cabo.
+export function campoDaInstalacao(campo: string, c: Campos): string {
+  if (campo === 'temperatura') return temperaturaDe(c);
+  const nomes: Record<string, string> = {
+    metodo: 'instMetodo', tipoCabo: 'instTipoCabo', classe: 'instClasse', condutoresCarregados: 'instCarregados',
+    disposicao: 'instDisposicao', agrupamento: 'instAgrupamento', circuitos: 'instCircuitos',
+    distancia: 'instDistancia', resistividadeSolo: 'instResistividade',
+  };
+  return nomes[campo] ?? campo;
+}
+
+// O que se vê com a parte "Instalação" recolhida.
+export function resumoDaInstalacao(c: Campos): string {
+  const metodo = metodoEscolhido(c);
+  if (!metodo) return 'Ampacidade não verificada';
+  const circuitos = valorInst('instCircuitos', c).trim();
+  const temperatura = valorInst(temperaturaDe(c), c).trim();
+  return [
+    daMetodo(metodo),
+    `${circuitos || '?'} ${circuitos === '1' ? 'circuito' : 'circuitos'}`,
+    `${noSolo(c) ? 'solo a ' : ''}${temperatura || '?'} °C`,
+  ].join(' · ');
+}

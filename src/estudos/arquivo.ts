@@ -2,7 +2,7 @@ import { chaveCabo } from '../catalogo/csv';
 import type { Cabo } from '../nucleo/tipos';
 import { banco } from './banco';
 import { juntarEmissoes } from './emissao';
-import { lerPerfil } from './estudos';
+import { lerDescricoes, lerPerfil } from './estudos';
 import type { ArquivoBackup, Conteudo, DescricoesMetodos, Estudo, Perfil, UltimoLimite } from './tipos';
 import {
   cabo, comIdsUnicos, data, estudo, lista, objeto, opcional, perfil, problemaNoEstudo, ultimoLimite, um,
@@ -15,8 +15,8 @@ const versaoAceita = um(...VERSOES);
 const MODULO: Estudo['modulo'] = 'queda-tensao';
 const VERSAO_NOVA = 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.';
 
-// O que um app que só lê a versão 1 descartaria: a instalação e o Iz já emitido.
-const temAmpacidade = (e: Estudo) => e.cenarios.some((c) => c.entrada?.instalacao)
+// O que um app que só lê a versão 1 descartaria: a instalação, mesmo num cenário incompleto, e o Iz já emitido.
+const temAmpacidade = (e: Estudo) => e.cenarios.some((c) => c.entrada?.instalacao || c.rascunho?.instMetodo)
   || e.emissoes.some((x) => x.resultados.some((r) => r.iz !== undefined));
 
 // A menor versão que leva tudo: sem ampacidade nem descrições, o arquivo serve também a um app antigo.
@@ -116,7 +116,7 @@ export async function exportarBackup(): Promise<string> {
     cabos: await banco.cabos.toArray(),
     perfil: await lerPerfil(),
     ultimoLimite: await lerLimiteGravado(),
-    descricoesMetodos: await lerDescricoesGravadas(),
+    descricoesMetodos: await lerDescricoes(),
   }));
   const versao = versaoDe(dados.estudos, dados.descricoesMetodos);
   return gerar({ formato: FORMATO, versao, tipo: 'backup', criadoEm: new Date().toISOString(), ...dados });
@@ -125,12 +125,6 @@ export async function exportarBackup(): Promise<string> {
 async function lerLimiteGravado(): Promise<UltimoLimite | undefined> {
   const valor = (await banco.config.get('ultimoLimite'))?.valor as Partial<UltimoLimite> | undefined;
   return valor && { limitePct: valor.limitePct ?? '', limiteReferencia: valor.limiteReferencia ?? '' };
-}
-
-// Uma lista vazia vale como nenhuma.
-async function lerDescricoesGravadas(): Promise<DescricoesMetodos | undefined> {
-  const valor = (await banco.config.get('descricoesMetodos'))?.valor as DescricoesMetodos | undefined;
-  return valor && Object.keys(valor).length > 0 ? valor : undefined;
 }
 
 // --- Importação ---
@@ -223,7 +217,7 @@ export async function importar(c: Conteudo, conflito: Conflito): Promise<{ ignor
     }
     const descricoes = c.descricoesMetodos;
     if (descricoes && Object.keys(descricoes).length > 0
-      && (conflito === 'substituir' || !(await lerDescricoesGravadas()))) {
+      && (conflito === 'substituir' || !(await lerDescricoes()))) {
       await banco.config.put({ chave: 'descricoesMetodos', valor: descricoes });
     }
     await registrarBackupImportado(c.criadoEm);

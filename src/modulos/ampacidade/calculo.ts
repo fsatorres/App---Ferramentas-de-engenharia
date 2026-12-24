@@ -68,7 +68,7 @@ export function classeDaIsolacao(isolacao: string): 70 | 90 | null {
   return nome === 'EPR' || nome === 'HEPR' || nome === 'XLPE' ? 90 : null;
 }
 
-export function sugerirTipo(cabo: Cabo): TipoCabo | null {
+export function sugerirTipo(cabo: Pick<Cabo, 'origem' | 'arranjo'>): TipoCabo | null {
   const arranjo = cabo.arranjo.trim().toLowerCase();
   if (arranjo.startsWith('cabo bipolar') || arranjo.startsWith('cabo tripolar')) return 'multipolar';
   const origem = cabo.origem.trim().toLowerCase();

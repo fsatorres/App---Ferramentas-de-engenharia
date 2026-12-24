@@ -14,11 +14,13 @@ export async function limparBanco() {
 }
 
 // jsdom não tem matchMedia; sem ele o app assume o notebook.
-export function simularCelular() {
+export function simularTela({ largo = false, ponteiroFino = false }) {
   vi.stubGlobal('matchMedia', (consulta: string) => ({
-    matches: false, media: consulta, addEventListener: () => {}, removeEventListener: () => {},
+    matches: consulta.includes('min-width') ? largo : consulta.includes('pointer: fine') && ponteiroFino,
+    media: consulta, addEventListener: () => {}, removeEventListener: () => {},
   }));
 }
+export const simularCelular = () => simularTela({});
 
 export async function abrirApp() {
   const usuario = userEvent.setup();

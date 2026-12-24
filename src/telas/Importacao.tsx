@@ -71,6 +71,7 @@ type Props = {
 export function Importacao({ aberto, aoImportar, aoGravar }: Props) {
   const [erro, definirErro] = useState('');
   const [feito, definirFeito] = useState('');
+  const [aguardando, definirAguardando] = useState(false);
   const [pendente, definirPendente] = useState<Pendencia>();
 
   async function gravar(c: Conteudo, conflito: Conflito) {
@@ -117,7 +118,11 @@ export function Importacao({ aberto, aoImportar, aoGravar }: Props) {
       // O que está na tela vai para o banco antes de comparar.
       await aberto.salvamento.descarregar();
       // Na primeira abertura os cabos de fábrica podem estar chegando: a pergunta se faz depois deles.
-      if (lido.conteudo.tipo === 'backup') await cabosDeFabricaAssentados();
+      if (lido.conteudo.tipo === 'backup') {
+        definirAguardando(true);
+        await cabosDeFabricaAssentados();
+        definirAguardando(false);
+      }
       const conflito = await conflitoCom(lido.conteudo);
       if (conflito) definirPendente(conflito);
       else await gravar(lido.conteudo, 'manter-ambos');
@@ -132,6 +137,7 @@ export function Importacao({ aberto, aoImportar, aoGravar }: Props) {
     <>
       <Arquivo rotulo="Importar arquivo" aceita=".json,application/json,text/plain" aoEscolher={escolher} />
       {erro && <p className="alerta" role="alert">{erro}</p>}
+      {aguardando && <p className="ajuda" role="status">Aguardando os cabos de fábrica…</p>}
       {feito && <p className="ajuda" role="status">{feito}</p>}
       {/* Fora da barra presa ao topo: o diálogo cobre a tela inteira. */}
       {pendente && createPortal(

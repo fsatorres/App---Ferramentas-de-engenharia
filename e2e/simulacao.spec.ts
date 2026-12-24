@@ -1,10 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { readFileSync } from 'node:fs';
-import { CELULAR, conferirValores, NOTEBOOK, preencher } from './apoio';
-
-const semRolagemHorizontal = async (page: Page) =>
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+import { CELULAR, conferirValores, NOTEBOOK, preencher, semRolagemHorizontal } from './apoio';
 
 for (const [nome, tamanho, outro] of [['celular', CELULAR, NOTEBOOK], ['notebook', NOTEBOOK, CELULAR]] as const) {
   test(`${nome}: preenche, recarrega e encontra o estudo salvo, igual no outro tamanho`, async ({ page }) => {
@@ -73,7 +70,7 @@ test('o arquivo enviado importa em outro aparelho com os mesmos valores', async 
   await contexto.close();
 });
 
-test('notebook: gera o Word com o gráfico desenhado pelo navegador; o celular nem carrega o gerador', async ({ page }) => {
+test('notebook: gera o Word com o gráfico desenhado pelo navegador, carregado só na hora', async ({ page }) => {
   const carregados: string[] = [];
   page.on('request', (r) => carregados.push(r.url()));
   await page.setViewportSize(NOTEBOOK);
@@ -93,7 +90,4 @@ test('notebook: gera o Word com o gráfico desenhado pelo navegador; o celular n
   const png = Object.entries(arquivos).find(([nome]) => /^word\/media\/.+\.png$/.test(nome))![1];
   expect(new DataView(png.buffer, png.byteOffset).getUint32(16)).toBe(2000);
   await expect(page.getByRole('button', { name: 'Passar para a revisão 01' })).toBeVisible();
-
-  await page.setViewportSize(CELULAR);
-  await expect(page.getByRole('button', { name: 'Gerar Word' })).toHaveCount(0);
 });

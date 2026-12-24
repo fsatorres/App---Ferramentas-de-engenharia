@@ -1,16 +1,17 @@
-import { curva, menorSecaoDaFamilia } from '../modulos/queda-tensao/calculo';
+import { curva, menorSecaoDaFamilia, secaoMinima, type Entrada, type Resultado, type SecaoMinima } from '../modulos/queda-tensao/calculo';
 import type { Estudo } from '../estudos/tipos';
 import { detalharDivergencias, type Divergencia } from '../estudos/estudos';
 import { normalizarRevisao } from '../nucleo/nomes';
 import { numeroDoPasso, paraCampo, sufixoDaUnidade } from '../nucleo/numeros';
 import * as formato from '../modulos/queda-tensao/formato';
 import type { Cabo } from '../nucleo/tipos';
-import { avaliar, type Avaliacao, type Campos } from './campos';
+import { avaliar, escolhaDoCabo, type Avaliacao, type Campos } from './campos';
+import { avisoDe, avisosDaInstalacao } from './camposInstalacao';
 import { GraficoQueda } from './GraficoQueda';
 
 // O número principal: aparece uma vez, sempre à vista.
-export function Destaque({ avaliacao, situacao, aoSalvar, aoEnviar }: {
-  avaliacao: Avaliacao; situacao: string; aoSalvar: () => void; aoEnviar: () => void;
+export function Destaque({ avaliacao, situacao, aoSalvar, aoEnviar, aoIrParaORelatorio }: {
+  avaliacao: Avaliacao; situacao: string; aoSalvar: () => void; aoEnviar: () => void; aoIrParaORelatorio?: () => void;
 }) {
   const r = avaliacao.resultado;
   const elevacao = r !== null && r.quedaV < 0;
@@ -18,11 +19,14 @@ export function Destaque({ avaliacao, situacao, aoSalvar, aoEnviar }: {
   return (
     <section className={classe} aria-label="Resultado">
       {r ? (
-        <div className="leitura" role="status">
-          <span className="rotulo">{elevacao ? 'Elevação' : 'Queda'}</span>
-          <strong>{formato.quedaDe(r.quedaPct, avaliacao.entrada.limitePct)}</strong>
-          <span>{formato.volts(Math.abs(r.quedaV))}</span>
-          <span className="veredito">{formato.situacao(r)}</span>
+        <div role="status">
+          <div className="leitura">
+            <span className="rotulo">{elevacao ? 'Elevação' : 'Queda'}</span>
+            <strong>{formato.quedaDe(r.quedaPct, avaliacao.entrada.limitePct)}</strong>
+            <span>{formato.volts(Math.abs(r.quedaV))}</span>
+            <span className="veredito">{formato.situacao(r)}</span>
+          </div>
+          <Criterios resultado={r} />
         </div>
       ) : (
         <p className="sem-resultado">Sem resultado: complete as entradas.</p>
@@ -30,16 +34,75 @@ export function Destaque({ avaliacao, situacao, aoSalvar, aoEnviar }: {
       <div className="botoes">
         <button type="button" onClick={aoSalvar}>Salvar</button>
         <button type="button" className="principal" onClick={aoEnviar}>Enviar</button>
+        {aoIrParaORelatorio && <button type="button" onClick={aoIrParaORelatorio}>Ir para o relatório</button>}
         <span className="situacao" aria-live="polite">{situacao}</span>
       </div>
     </section>
   );
 }
 
+// Com a ampacidade verificada, a situação de cada critério: a do alto é a geral.
+function Criterios({ resultado: { corrente, atendeQueda, ampacidade } }: { resultado: Resultado }) {
+  if (!ampacidade) return null;
+  const veredito = (atende: boolean) => (
+    <strong className={atende ? 'sim' : 'nao'}>{formato.veredito(atende)}</strong>
+  );
+  return (
+    <ul className="criterios" aria-label="Situação por critério">
+      <li><span>Queda de tensão</span> {veredito(atendeQueda)}</li>
+      <li>
+        <span>Ampacidade</span> <span>{formato.correnteECapacidade(corrente, ampacidade.iz)}</span>{' '}
+        {veredito(ampacidade.atende)}
+      </li>
+    </ul>
+  );
+}
+
+const DEFINIDA = { queda: 'definida pela queda de tensão', ampacidade: 'definida pela ampacidade', ambos: 'definida pelos dois critérios' };
+const SEM_FAMILIA = 'Menor seção: não há família de cabos no catálogo para comparar com este cabo.';
+
+function porQueNenhuma({ porQueda, porAmpacidade }: SecaoMinima): string {
+  if (Boolean(porQueda) === Boolean(porAmpacidade)) return 'aos dois critérios';
+  return porQueda ? 'ao critério de ampacidade' : 'ao critério de queda de tensão';
+}
+
+// Pelos dois critérios; `aoUsar` só troca o cabo.
+function SecaoPelosDois({ entrada, resultado, catalogo, aoUsar }: {
+  entrada: Entrada; resultado: Resultado; catalogo: Cabo[]; aoUsar: (cabo: Cabo) => void;
+}) {
+  const minima = secaoMinima(entrada, catalogo);
+  if (!minima) return <p className="ajuda">{SEM_FAMILIA}</p>;
+  const { cabo, porQueda, porAmpacidade, criterio } = minima;
+  const secao = (c: Cabo | null) => (c ? `${paraCampo(c.secao)} mm²` : 'nenhuma');
+  return (
+    <div className="menor-secao">
+      {cabo
+        ? <p>Seção mínima: <strong>{secao(cabo)}</strong>, {DEFINIDA[criterio]}</p>
+        : <p className="aviso">Nenhuma seção desta família atende {porQueNenhuma(minima)}.</p>}
+      <p className="ajuda">Pela queda de tensão: {secao(porQueda)}. Pela ampacidade: {secao(porAmpacidade)}.</p>
+      {cabo && (cabo.secao !== entrada.cabo.secao || !resultado.atende) && (
+        <button type="button" onClick={() => aoUsar(cabo)}>Usar {secao(cabo)}</button>
+      )}
+    </div>
+  );
+}
+
+// O que o cálculo da ampacidade pede para conferir.
+function avisosDoCalculo({ instalacao, tempCondutor }: Entrada, { ampacidade }: Resultado): string[] {
+  if (!instalacao || !ampacidade) return [];
+  const subestimada = instalacao.classe === 90 && tempCondutor <= 70;
+  return [
+    ...ampacidade.avisos,
+    ...(subestimada ? [`Isolação de 90 °C com a temperatura do condutor em ${paraCampo(tempCondutor)} °C: a queda de `
+      + 'tensão pode ficar subestimada, se o condutor trabalhar mais quente.'] : []),
+    formato.AVISO_INSTALACAO,
+  ];
+}
+
 function MenorSecao({ avaliacao, catalogo }: { avaliacao: Extract<Avaliacao, { erros: null }>; catalogo: Cabo[] }) {
   const menor = menorSecaoDaFamilia(avaliacao.entrada, catalogo);
   if (menor === undefined) {
-    return <p className="ajuda">Menor seção: não há família de cabos no catálogo para comparar com este cabo.</p>;
+    return <p className="ajuda">{SEM_FAMILIA}</p>;
   }
   if (!menor) {
     return <p className="aviso">Nenhuma seção desta família atende ao critério de queda de tensão.</p>;
@@ -58,6 +121,7 @@ function MenorSecao({ avaliacao, catalogo }: { avaliacao: Extract<Avaliacao, { e
 type Props = {
   estudo: Estudo; cenarioId: string; campos: Record<string, Campos>; catalogo: Cabo[];
   comparar: boolean; // no celular, só o cenário aberto
+  aoMudar: (mudanca: Campos) => void;
 };
 
 function textoDaDivergencia({ resultado, limite, situacao }: Divergencia, cenario: string, revisao: string): string {
@@ -71,7 +135,7 @@ function textoDaDivergencia({ resultado, limite, situacao }: Divergencia, cenari
 }
 
 // Detalhes do cenário aberto: números complementares, gráfico e memória de cálculo.
-export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar }: Props) {
+export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar, aoMudar }: Props) {
   const avaliacao = avaliar(campos[cenarioId], catalogo.length > 0);
   const emissao = estudo.emissoes.at(-1);
   const avisos = detalharDivergencias(estudo).map((d) => {
@@ -84,10 +148,15 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar }
     );
   });
 
+  const daInstalacao = avisosDaInstalacao(campos[cenarioId]).map((campo) => (
+    <p className="aviso" key={campo}>{avisoDe(campo, campos[cenarioId])}</p>
+  ));
+
   if (!avaliacao.resultado) {
     return (
       <div className="detalhes">
         {avisos}
+        {daInstalacao}
         <h3>O que falta corrigir</h3>
         <ul className="pendencias">
           {Object.entries(avaliacao.erros).map(([nome, mensagem]) => <li key={nome}>{mensagem}</li>)}
@@ -110,6 +179,7 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar }
   return (
     <div className="detalhes">
       {avisos}
+      {daInstalacao}
       <dl className="numeros">
         <div><dt>Tensão na carga</dt><dd>{formato.volts(r.tensaoCarga)}</dd></div>
         <div><dt>Corrente</dt><dd>{formato.amperes(r.corrente)}</dd></div>
@@ -121,7 +191,10 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar }
       {r.comprimentoMax === null && (
         <p className="ajuda">Comprimento máximo não se aplica: não há queda de tensão neste caso.</p>
       )}
-      <MenorSecao avaliacao={avaliacao} catalogo={catalogo} />
+      {entrada.instalacao ? (
+        <SecaoPelosDois entrada={entrada} resultado={r} catalogo={catalogo} aoUsar={(cabo) => aoMudar(escolhaDoCabo(cabo))} />
+      ) : <MenorSecao avaliacao={avaliacao} catalogo={catalogo} />}
+      {avisosDoCalculo(entrada, r).map((texto) => <p className="aviso" key={texto}>{texto}</p>)}
 
       <h3>Gráfico</h3>
       <GraficoQueda series={series} limitePct={entrada.limitePct} />

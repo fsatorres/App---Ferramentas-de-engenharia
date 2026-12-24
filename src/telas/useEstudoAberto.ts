@@ -3,7 +3,7 @@ import { comEmissao } from '../estudos/emissao';
 import { excluirEstudo, lerPerfil, listarEstudos, novoEstudo, salvarEstudo } from '../estudos/estudos';
 import type { Cenario, Emissao, Estudo } from '../estudos/tipos';
 import { mensagemDe } from './arquivos';
-import { camposDoCenario, cenarioComCampos, filtrosPadrao, PADROES, type Campos } from './campos';
+import { camposDoCenario, cenarioComCampos, comMudanca, filtrosPadrao, PADROES, type Campos } from './campos';
 import { guardarLimite, lerUltimoLimite } from './preferencias';
 import { useSalvamento } from './useSalvamento';
 
@@ -90,7 +90,7 @@ export function useEstudoAberto() {
 
   const mudarCampos = useCallback((mudanca: Campos) => {
     alterar((a) => {
-      const campos = { ...a.campos[a.cenarioId], ...mudanca };
+      const campos = comMudanca(a.campos[a.cenarioId], mudanca);
       if ('limitePct' in mudanca || 'limiteReferencia' in mudanca) void guardarLimite(campos);
       return {
         ...a,

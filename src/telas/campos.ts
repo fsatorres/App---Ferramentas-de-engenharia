@@ -4,6 +4,10 @@ import type { Cenario } from '../estudos/tipos';
 import { calcular, type Entrada, type Resultado, type Sistema } from '../modulos/queda-tensao/calculo';
 import { lerNumero, paraCampo } from '../nucleo/numeros';
 import type { Cabo, Erro } from '../nucleo/tipos';
+import {
+  campoDaInstalacao, comInstalacaoGravada, comMudancaNaInstalacao, ehNumerico, instalacaoDosCampos,
+  NOMES, porConferir, valorInst, type CampoInst,
+} from './camposInstalacao';
 
 // Texto de cada campo do formulário, exatamente como foi digitado.
 export type Campos = Record<string, string>;
@@ -17,6 +21,7 @@ export const PADROES: Campos = {
   limitePct: '', limiteReferencia: '',
   caboModo: '', caboId: '', caboNome: '', origem: '', material: 'cobre', isolacao: '', arranjo: '',
   secao: '', r: '', tempRef: '', x: '', fonte: '',
+  instMetodo: '',
 };
 
 export function camposDoCabo(c: Cabo): Campos {
@@ -26,6 +31,11 @@ export function camposDoCabo(c: Cabo): Campos {
     x: paraCampo(c.x), fonte: c.fonte,
   };
 }
+
+// A escolha de um cabo do catálogo, com os filtros que levam a ele.
+export const escolhaDoCabo = (c: Cabo): Campos => ({
+  ...camposDoCabo(c), caboModo: 'catalogo', filtroOrigem: c.origem, filtroArranjo: c.arranjo,
+});
 
 // Sem cabo escolhido (ao trocar a origem ou o arranjo).
 export const SEM_CABO: Campos = {
@@ -69,7 +79,7 @@ export function trocaDeSistema(c: Campos, sistema: string, catalogo: Cabo[]): Ca
 }
 
 function camposDaEntrada(e: Entrada): Campos {
-  return {
+  return comInstalacaoGravada({
     ...PADROES,
     sistema: e.sistema,
     tensao: paraCampo(e.tensao),
@@ -89,7 +99,7 @@ function camposDaEntrada(e: Entrada): Campos {
     // Em CC, o que não foi digitado foi gravado com um valor neutro: volta vazio, para não valer em CA.
     ...(e.sistema === 'cc' && e.cabo.id === ID_MANUAL && e.cabo.x === 0 ? { x: '' } : {}),
     ...(e.sistema === 'cc' && e.fp === 1 ? { fp: '' } : {}),
-  };
+  }, e.instalacao);
 }
 
 export function camposDoCenario(c: Cenario): Campos {
@@ -124,6 +134,7 @@ function candidata(c: Campos): Entrada {
   // No catálogo sem cabo escolhido, o que ficou digitado à mão não está na tela e não vale.
   if (c.caboModo === 'catalogo' && c.caboId === ID_MANUAL) Object.assign(cabo, { secao: NaN, r: NaN, tempRef: NaN, x: NaN });
   const fp = n(c.fp);
+  const instalacao = instalacaoDosCampos(c);
   return {
     sistema: c.sistema as Sistema,
     tensao: n(c.tensao),
@@ -138,6 +149,7 @@ function candidata(c: Campos): Entrada {
     tempCondutor: n(c.tempCondutor),
     limitePct: n(c.limitePct),
     limiteReferencia: c.limiteReferencia,
+    ...(instalacao && { instalacao }),
   };
 }
 
@@ -151,29 +163,60 @@ export type Avaliacao =
   | { entrada: Entrada; resultado: Resultado; erros: null }
   | { entrada: null; resultado: null; erros: Record<string, string> };
 
+function nomeNoFormulario(campo: string, c: Campos): string {
+  const daInstalacao = /^instalacao\.(.+)$/.exec(campo)?.[1];
+  return daInstalacao ? campoDaInstalacao(daInstalacao, c) : DO_FORMULARIO[campo]?.(c) ?? campo;
+}
+
+// Os textos em que se digita um número; nos da instalação, o que vale pode ser a sugestão.
+function textoDe(nome: string, c: Campos): string {
+  if (!nome.startsWith('inst')) return (c[nome] ?? '').trim();
+  return ehNumerico(nome) ? valorInst(nome as CampoInst, c).trim() : '';
+}
+
+function errosDosCampos(c: Campos, doCalculo: Erro[]): Record<string, string> {
+  const erros = Object.fromEntries(doCalculo.map(({ campo, mensagem }) => {
+    const nome = nomeNoFormulario(campo, c);
+    const texto = textoDe(nome, c);
+    return [nome, texto && lerNumero(texto) === null
+      ? `"${texto}" não é um número claro. Use vírgula nas casas decimais (ex.: 2,5 ou 1250).`
+      : mensagem];
+  }));
+  if (erros.instTipoCabo && !valorInst('instTipoCabo', c)) erros.instTipoCabo = 'Escolha o tipo de cabo.';
+  return erros;
+}
+
 const DADOS_DO_CABO = ['secao', 'r', 'x', 'tempRef'];
 
 // `temCatalogo` decide o modo de um formulário que ainda não escolheu um.
 export function avaliar(c: Campos, temCatalogo = false): Avaliacao {
   const entrada = candidata(c);
   const saida = calcular(entrada);
-  if (saida.ok) return { entrada, resultado: saida.resultado, erros: null };
+  const conferir = porConferir(c);
+  if (saida.ok && conferir.length === 0) return { entrada, resultado: saida.resultado, erros: null };
 
-  const erros = Object.fromEntries(saida.erros.map(({ campo, mensagem }: Erro) => {
-    const nome = DO_FORMULARIO[campo]?.(c) ?? campo;
-    const texto = (c[nome] ?? '').trim();
-    return [nome, texto && lerNumero(texto) === null
-      ? `"${texto}" não é um número claro. Use vírgula nas casas decimais (ex.: 2,5 ou 1250).`
-      : mensagem];
-  }));
+  const erros = {
+    ...Object.fromEntries(conferir.map((nome) =>
+      [nome, `${NOMES[nome]}: confira o valor trocado pelo app e escolha “Conferi”, ou digite outro.`])),
+    ...errosDosCampos(c, saida.ok ? [] : saida.erros),
+  };
   const modo = c.caboModo || (temCatalogo ? 'catalogo' : 'manual');
   if (modo === 'catalogo' && (!c.caboId || c.caboId === ID_MANUAL)) {
     // O que falta é escolher o cabo, não digitar os dados dele.
     for (const nome of DADOS_DO_CABO) delete erros[nome];
+    // O tipo e a classe virão dele.
+    for (const nome of ['instTipoCabo', 'instClasse'] as const) if (!valorInst(nome, c)) delete erros[nome];
     erros.cabo = 'Escolha o cabo no catálogo (origem, arranjo e seção).';
   }
   return { entrada: null, resultado: null, erros };
 }
+
+// Toda alteração do formulário passa por aqui: as sugestões da instalação acompanham, as escolhas ficam.
+export const comMudanca = (c: Campos, mudanca: Campos): Campos =>
+  comMudancaNaInstalacao(c, mudanca, (estado) => {
+    const saida = calcular(candidata(estado));
+    return saida.ok ? {} : errosDosCampos(estado, saida.erros);
+  });
 
 // Como o cenário é gravado: a entrada só quando completa; senão, o texto digitado.
 export function cenarioComCampos(cenario: Cenario, c: Campos): Cenario {

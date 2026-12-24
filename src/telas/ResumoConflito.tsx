@@ -65,8 +65,9 @@ export function ResumoDoBackup({ pares, diferentes, alterados }: { pares: Par[] 
       {diferentes.length > 0 && <CabosDiferentes cabos={diferentes} />}
       {alterados > 0 && (
         <p className="aviso">
-          {alterados === 1 ? '1 cabo do arquivo foi alterado' : `${alterados} cabos do arquivo foram alterados`} em
-          origem, material, isolação, arranjo ou seção. “Manter ambos” {alterados === 1 ? 'o' : 'os'} acrescenta, sem
+          {alterados === 1 ? '1 cabo do arquivo e o correspondente deste aparelho'
+            : `${alterados} cabos do arquivo e os correspondentes deste aparelho`} diferem em origem, material,
+          isolação, arranjo ou seção. “Manter ambos” {alterados === 1 ? 'o' : 'os'} acrescenta, sem
           mexer {alterados === 1 ? 'no' : 'nos'} daqui; “Substituir” troca {alterados === 1 ? 'o' : 'os'} daqui
           {alterados === 1 ? ' por ele' : ' por eles'}.
         </p>

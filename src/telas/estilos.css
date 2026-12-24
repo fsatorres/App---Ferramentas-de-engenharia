@@ -36,7 +36,7 @@
 }
 
 * { box-sizing: border-box; }
-html { scroll-padding-bottom: 140px; }
+html { scroll-padding-bottom: 190px; }
 body {
   margin: 0;
   background: var(--fundo);
@@ -98,6 +98,13 @@ legend + * { clear: both; }
 details > summary { min-height: var(--toque); display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--acento); font-weight: 600; }
 details > summary::before { content: "▸"; }
 details[open] > summary::before { content: "▾"; }
+/* "Instalação" no celular: recolhida, com o aspecto dos outros grupos */
+.recolhivel { padding: 4px 12px; background: var(--cartao); border: 1px solid var(--borda); border-radius: 8px; }
+.recolhivel summary > span { display: flex; flex-direction: column; min-width: 0; padding: 6px 0; }
+.recolhivel summary strong { color: var(--texto); }
+.recolhivel summary .ajuda { font-weight: 400; }
+.recolhivel .conteudo { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 8px; }
+.recolhivel ul { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 
 /* Avisos */
 .aviso, .lembrete, .alerta { padding: 8px 10px; border-radius: 6px; border-left: 4px solid; font-size: 0.86rem; }
@@ -134,6 +141,11 @@ main { display: flex; flex-direction: column; gap: 10px; padding: 12px; min-widt
 .veredito { margin-left: auto; font-weight: 800; font-size: 1rem; white-space: nowrap; }
 .atende .veredito { color: var(--ok); }
 .nao-atende .veredito { color: var(--ruim); }
+.criterios { list-style: none; margin: 4px 0 0; padding: 0; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+.criterios li { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.criterios strong { margin-left: auto; white-space: nowrap; }
+.criterios .sim { color: var(--ok); }
+.criterios .nao { color: var(--ruim); }
 .sem-resultado { color: var(--suave); }
 .situacao { font-size: 0.82rem; color: var(--suave); }
 
@@ -143,6 +155,7 @@ main { display: flex; flex-direction: column; gap: 10px; padding: 12px; min-widt
 .numeros dt { font-size: 0.78rem; color: var(--suave); }
 .numeros dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .menor-secao { display: flex; flex-direction: column; gap: 6px; }
+.menor-secao button { align-self: start; }
 .pendencias { margin: 0; padding-left: 18px; color: var(--suave); }
 .memoria { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .memoria li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--cartao); border: 1px solid var(--borda); border-radius: 6px; }

@@ -3,6 +3,8 @@ import { unzipSync } from 'fflate';
 import { readFileSync } from 'node:fs';
 
 export const CELULAR = { width: 375, height: 812 };
+// Um celular de verdade, para o navegador: tela estreita e ponteiro de toque.
+export const APARELHO_CELULAR = { viewport: CELULAR, isMobile: true, hasTouch: true };
 export const NOTEBOOK = { width: 1366, height: 768 };
 
 export const campo = (page: Page, rotulo: string) => page.getByLabel(rotulo, { exact: true });
@@ -28,6 +30,28 @@ export async function conferirValores(page: Page) {
   await expect(bloco.getByText('1,85%')).toBeInViewport();
   await expect(bloco.getByText('7,02 V')).toBeInViewport();
   await expect(bloco.getByText('ATENDE', { exact: true })).toBeInViewport();
+}
+
+export const semRolagemHorizontal = async (page: Page) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+// O caso do projeto: 4.000 W, FP 0,92, 220 V, BWF 2,5 mm² em eletroduto na alvenaria com 15 circuitos.
+export async function preencherQuinzeCircuitos(page: Page) {
+  await expect(campo(page, 'Origem')).toHaveValue('Corfio BWF Flexível 750 V');
+  await campo(page, 'Nome do estudo').fill('Alimentador de teste');
+  await campo(page, 'Sistema').selectOption('bi');
+  await campo(page, 'Tensão').fill('220');
+  await campo(page, 'Informar a carga por').selectOption('potencia');
+  await campo(page, 'Potência').fill('4000');
+  await campo(page, 'Rendimento').fill('1');
+  await campo(page, 'Comprimento').fill('20');
+  const opcao = campo(page, 'Seção').locator('option', { hasText: /^2,5 mm²/ });
+  await campo(page, 'Seção').selectOption((await opcao.getAttribute('value'))!);
+  await campo(page, 'Limite de queda').fill('4');
+  const recolhida = page.locator('.recolhivel summary');
+  if (await recolhida.isVisible()) await recolhida.click();
+  await campo(page, 'Método (Tabela 33)').selectOption('7');
+  await campo(page, 'Circuitos agrupados').fill('15');
 }
 
 // Gera o Word (só no notebook) e confere que é um .docx de verdade.

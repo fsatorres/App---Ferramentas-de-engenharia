@@ -1,6 +1,6 @@
-import { formatar, formatarAbaixo, formatarContraLimite, paraCampo } from '../../nucleo/numeros';
+import { formatar, formatarAbaixo, formatarContraLimite, paraCampo, parComparado } from '../../nucleo/numeros';
 import { semCaixa, semIlegais } from '../../nucleo/nomes';
-import type { Resultado } from './calculo';
+import { TOLERANCIA, type Resultado } from './calculo';
 
 // Como os resultados aparecem, na tela e no relatório.
 export const volts = (valor: number) => `${formatar(valor, 2)} V`;
@@ -16,6 +16,17 @@ export const quedaPct = (r: Resultado, limitePct: number) =>
 export const quedaV = (r: Resultado) => `${r.quedaV < 0 ? 'Elevação ' : ''}${volts(Math.abs(r.quedaV))}`;
 export const veredito = (atende: boolean) => (atende ? 'ATENDE' : 'NÃO ATENDE');
 export const situacao = (r: Resultado) => veredito(r.atende);
+// Com as mesmas casas do passo de Iz na memória.
+export function correnteECapacidade(corrente: number, iz: number): string {
+  const par = parComparado(corrente, iz, TOLERANCIA);
+  return `Corrente ${par.a} A / Capacidade ${par.b} A`;
+}
+// A situação geral e, com a ampacidade verificada, o critério que não atende.
+export function situacaoComMotivo(r: Resultado): string {
+  if (r.atende || !r.ampacidade) return situacao(r);
+  const motivos = [!r.atendeQueda && 'queda', !r.ampacidade.atende && 'ampacidade'].filter(Boolean);
+  return `${situacao(r)} (${motivos.join(' e ')})`;
+}
 
 // Um cenário sem nome é chamado pela posição; se outro já se chama assim, pelo número livre seguinte.
 export function nomesDosCenarios(cenarios: { nome: string }[]): string[] {
@@ -47,5 +58,6 @@ export const citarCenario = (rotulo: string, abre = '“', fecha = '”') =>
   `${jaDizCenario(rotulo) ? '' : 'cenário '}${abre}${rotulo}${fecha}`;
 
 export const AVISO_CRITERIO = 'Atende somente ao critério de queda de tensão. Verifique ampacidade e proteção.';
+export const AVISO_INSTALACAO = 'Não verifica proteção, curto-circuito nem seção mínima por tipo de circuito.';
 // Na conclusão do relatório o texto não pode afirmar que atende: há cenários que não atendem.
 export const AVISO_CONCLUSAO = 'Verificação restrita ao critério de queda de tensão. Verifique ampacidade e proteção.';

@@ -3,6 +3,7 @@ import { lerPerfil } from '../estudos/estudos';
 import type { Perfil } from '../estudos/tipos';
 import { mensagemDe } from './arquivos';
 import { Arquivo, Campo } from './Campo';
+import { DescricoesMetodos } from './DescricoesMetodos';
 import { gravarPerfil, perfilPorGravar, useFalhaDoPerfil } from './perfilPendente';
 import { pedirPersistencia } from './preferencias';
 
@@ -87,6 +88,8 @@ export function Configuracoes() {
       </div>
       {erro && <p className="alerta" role="alert">{erro}</p>}
       <p className="situacao" aria-live="polite">{situacao}</p>
+
+      <DescricoesMetodos />
     </section>
   );
 }

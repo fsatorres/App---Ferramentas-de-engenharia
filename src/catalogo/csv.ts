@@ -18,7 +18,7 @@ export const chaveCabo = (c: Cabo): string => JSON.stringify([familiaDoCabo(c), 
 
 type Registro = { linha: number; campos: string[]; erro?: string };
 
-function separar(texto: string): Registro[] {
+export function separar(texto: string): Registro[] {
   // Um campo (entre aspas ou não) seguido do que o encerra: ";", fim de linha ou fim do texto.
   const campo = /("[^"]*(?:""[^"]*)*"(?!"))?([^;\r\n]*(?:\r(?!\n)[^;\r\n]*)*)(;|\r?\n|$)/y;
   const registros: Registro[] = [];
@@ -100,8 +100,8 @@ export function decodificarCsv(bytes: ArrayBuffer | Uint8Array): string {
   }
 }
 
-const corrompido = (r: Registro) => r.campos.some((c) => c.includes('\uFFFD'));
-const AVISO_CORROMPIDO = 'há caracteres corrompidos; salve o arquivo como "CSV UTF-8" e importe de novo';
+export const corrompido = (r: Registro) => r.campos.some((c) => c.includes('\uFFFD'));
+export const AVISO_CORROMPIDO = 'há caracteres corrompidos; salve o arquivo como "CSV UTF-8" e importe de novo';
 
 export function lerCsv(texto: string): ResultadoCsv {
   const [cabecalho, ...linhas] = separar(texto.replace(/^\uFEFF/, ''));

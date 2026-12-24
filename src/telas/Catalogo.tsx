@@ -8,6 +8,7 @@ import { entregarArquivo, mensagemDe } from './arquivos';
 import { Arquivo, Selecao } from './Campo';
 import { DescartarCabo } from './DescartarCabo';
 import { Dialogo } from './Dialogo';
+import { ErrosDoCsv } from './ErrosDoCsv';
 import { FormularioCabo } from './FormularioCabo';
 import { haRascunho } from './pendencias';
 import { pedirPersistencia } from './preferencias';
@@ -93,15 +94,7 @@ export function Catalogo({ cabos, aoRestaurar }: { cabos: Cabo[]; aoRestaurar: (
       </div>
       {feito && <p className="ajuda" role="status">{feito}</p>}
       {falha && <p className="alerta" role="alert">{falha}</p>}
-      {erros.length > 0 && (
-        <div className="alerta" role="alert">
-          <p>Nada foi importado. Corrija a planilha:</p>
-          <ul>
-            {erros.slice(0, 20).map((e, i) => <li key={i}>Linha {e.linha}: {e.mensagem}</li>)}
-          </ul>
-          {erros.length > 20 && <p>… e mais {erros.length - 20} erros.</p>}
-        </div>
-      )}
+      <ErrosDoCsv erros={erros} />
       {editando !== undefined && (
         <FormularioCabo key={editando?.id ?? 'novo'} cabo={editando} aoFechar={(salvo) => {
           definirEditando(undefined);

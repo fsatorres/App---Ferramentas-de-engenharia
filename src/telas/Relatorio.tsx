@@ -11,6 +11,14 @@ import type { EstudoAberto } from './useEstudoAberto';
 
 const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
+const ID_RELATORIO = 'relatorio';
+// Na janela estreita o relatório fica abaixo da memória de cálculo.
+export function irParaORelatorio() {
+  const gerar = document.querySelector<HTMLElement>(`#${ID_RELATORIO} > button.principal`);
+  gerar?.scrollIntoView({ block: 'center' });
+  gerar?.focus({ preventScroll: true });
+}
+
 type Passo =
   | { tipo: 'fechado' | 'reemitir' | 'gerando' }
   | { tipo: 'descricao'; texto: string; conferido: boolean };
@@ -25,7 +33,7 @@ function Texto({ rotulo, valor, aoMudar }: { rotulo: string; valor: string; aoMu
   );
 }
 
-// Só no notebook: textos do relatório, revisão e o botão do Word.
+// Só em quem pode gerar o Word (usePodeGerarWord): textos do relatório, revisão e o botão do Word.
 export function Relatorio({ aberto, estudo, aoFalhar }: {
   aberto: EstudoAberto; estudo: Estudo; aoFalhar: (mensagem: string) => void;
 }) {
@@ -96,7 +104,7 @@ export function Relatorio({ aberto, estudo, aoFalhar }: {
   }
 
   return (
-    <section className="relatorio" aria-label="Relatório">
+    <section id={ID_RELATORIO} className="relatorio" aria-label="Relatório">
       <h3>Relatório</h3>
       <Texto rotulo="Objetivo" valor={objetivo} aoMudar={(v) => aberto.mudarTextos({ objetivo: v })} />
       {!objetivo.trim() && <p className="ajuda">Em branco, sai o texto sugerido: {OBJETIVO_SUGERIDO}</p>}

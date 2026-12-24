@@ -54,6 +54,14 @@ export function casasDoPar(a: number, b: number): number {
   return casas;
 }
 
+// Dois números comparados, prontos para sair lado a lado: diferentes ganham casas até se distinguirem; os iguais
+// dentro da folga da comparação saem como um só.
+export function parComparado(a: number, b: number, folga: number): { casas: number; a: string; b: string } {
+  if (Math.abs(a - b) <= Math.abs(b) * folga) return { casas: 2, a: formatar(b, 2), b: formatar(b, 2) };
+  const casas = casasDoPar(a, b);
+  return { casas, a: formatar(a, casas), b: formatar(b, casas) };
+}
+
 // Resultado de um passo da memória, igual na tela e no relatório.
 export function numeroDoPasso({ valor, unidade, limite, casas, paraBaixo }: Passo): string {
   if (paraBaixo) return formatarAbaixo(valor, 1);

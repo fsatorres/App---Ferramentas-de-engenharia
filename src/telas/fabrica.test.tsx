@@ -216,7 +216,7 @@ describe('importar um backup com cabos', () => {
     await enviar(texto);
     const dialogo = await screen.findByRole('dialog', {}, DEMORA);
     expect(dialogo).not.toHaveTextContent('valores diferentes');
-    expect(dialogo).toHaveTextContent('1 cabo do arquivo foi alterado em origem, material, isolação, arranjo ou seção');
+    expect(dialogo).toHaveTextContent('1 cabo do arquivo e o correspondente deste aparelho diferem em origem, material, isolação, arranjo ou seção');
   }, 20000);
 
   // Segura o primeiro carregamento, com o backup já escolhido.
@@ -236,7 +236,9 @@ describe('importar um backup com cabos', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByText('Backup importado.')).not.toBeInTheDocument();
     expect(await banco.cabos.count()).toBe(0);
+    expect(screen.getByText('Aguardando os cabos de fábrica…')).toBeInTheDocument();
     soltar();
+    await waitFor(() => expect(screen.queryByText('Aguardando os cabos de fábrica…')).not.toBeInTheDocument(), DEMORA);
   }
 
   test('escolhido antes de os cabos chegarem, espera por eles e pergunta', async () => {

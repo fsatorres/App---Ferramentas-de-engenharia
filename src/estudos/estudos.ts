@@ -1,7 +1,7 @@
 import { calcular } from '../modulos/queda-tensao/calculo';
 import { versaoApp } from '../nucleo/versao';
 import { banco } from './banco';
-import type { Estudo, Perfil } from './tipos';
+import type { DescricoesMetodos, Estudo, Perfil } from './tipos';
 import { conferir, estudo, perfil, problemaNoEstudo, problemaNoPerfil } from './validacao';
 
 const PRAZO_BACKUP = 30 * 24 * 60 * 60 * 1000; // ms
@@ -76,6 +76,20 @@ export async function lerPerfil(): Promise<Perfil> {
 export async function salvarPerfil(p: Perfil): Promise<void> {
   conferir(perfil, p, (caminho) => `Não foi possível salvar o perfil: ${problemaNoPerfil(caminho)}`);
   await banco.config.put({ chave: 'perfil', valor: p });
+}
+
+// Descrições da Tabela 33 importadas pelo usuário; uma lista vazia vale como nenhuma.
+export async function lerDescricoes(): Promise<DescricoesMetodos | undefined> {
+  const valor = (await banco.config.get('descricoesMetodos'))?.valor as DescricoesMetodos | undefined;
+  return valor && Object.keys(valor).length > 0 ? valor : undefined;
+}
+
+export async function salvarDescricoes(descricoes: DescricoesMetodos): Promise<void> {
+  await banco.config.put({ chave: 'descricoesMetodos', valor: descricoes });
+}
+
+export async function removerDescricoes(): Promise<void> {
+  await banco.config.delete('descricoesMetodos');
 }
 
 export async function registrarBackup(quando: Date): Promise<void> {

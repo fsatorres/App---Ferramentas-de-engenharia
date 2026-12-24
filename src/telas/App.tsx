@@ -12,12 +12,12 @@ import { DescartarCabo } from './DescartarCabo';
 import { FormularioQueda } from './FormularioQueda';
 import { ListaEstudos } from './ListaEstudos';
 import { gravarPendencias, haRascunho } from './pendencias';
-import { Relatorio } from './Relatorio';
+import { irParaORelatorio, Relatorio } from './Relatorio';
 import { Destaque, ResultadoQueda } from './ResultadoQueda';
 import { useCabosDeFabrica } from './useCabosDeFabrica';
 import { useConsulta } from './useConsulta';
 import { useEstudoAberto } from './useEstudoAberto';
-import { useLargo } from './useLargo';
+import { useLargo, usePodeGerarWord } from './useLargo';
 import './estilos.css';
 
 type Tela = 'estudo' | 'estudos' | 'catalogo' | 'config';
@@ -33,6 +33,7 @@ const semBackup = () => backupPendente(new Date());
 
 export function App() {
   const largo = useLargo();
+  const podeGerarWord = usePodeGerarWord();
   const aberto = useEstudoAberto();
   const { salvamento, estudo, campos, cenarioId } = aberto;
   const cabos = useConsulta(listarCabos);
@@ -116,10 +117,12 @@ export function App() {
     if (!estudo || !campos || !cenarioId || !catalogo) return <p>Carregando…</p>;
     const avaliacao = avaliar(campos[cenarioId], catalogo.length > 0);
     const destaque = (
-      <Destaque avaliacao={avaliacao} situacao={salvamento.situacao} aoSalvar={aberto.salvar} aoEnviar={() => void enviar()} />
+      <Destaque avaliacao={avaliacao} situacao={salvamento.situacao} aoSalvar={aberto.salvar} aoEnviar={() => void enviar()}
+        aoIrParaORelatorio={!largo && podeGerarWord ? irParaORelatorio : undefined} />
     );
     const detalhes = (
-      <ResultadoQueda estudo={estudo} cenarioId={cenarioId} campos={campos} catalogo={catalogo} comparar={largo} />
+      <ResultadoQueda estudo={estudo} cenarioId={cenarioId} campos={campos} catalogo={catalogo} comparar={largo}
+        aoMudar={aberto.mudarCampos} />
     );
     const entradas = (
       <section className="entradas">
@@ -129,16 +132,20 @@ export function App() {
         )}
         <FormularioQueda
           key={`${estudo.id}/${cenarioId}`} estudo={estudo} campos={campos[cenarioId]} catalogo={catalogo}
-          carregando={fabrica.carregando} aoMudar={aberto.mudarCampos} aoMudarMeta={aberto.mudarMeta}
+          largo={largo} carregando={fabrica.carregando} aoMudar={aberto.mudarCampos} aoMudarMeta={aberto.mudarMeta}
         />
       </section>
     );
+    const relatorio = podeGerarWord
+      ? <Relatorio key={estudo.id} aberto={aberto} estudo={estudo} aoFalhar={definirErro} />
+      : <p className="ajuda">O Word é gerado no notebook.</p>;
     if (!largo) {
       return (
         <div className="editor">
           {entradas}
           {destaque}
           {detalhes}
+          {relatorio}
         </div>
       );
     }
@@ -153,7 +160,7 @@ export function App() {
             estudo={estudo} cenarioId={cenarioId} campos={campos} aoEscolher={aberto.escolherCenario}
             aoRenomear={aberto.renomearCenario} aoAdicionar={aberto.adicionarCenario} aoExcluir={aberto.excluirCenario}
           />
-          <Relatorio key={estudo.id} aberto={aberto} estudo={estudo} aoFalhar={definirErro} />
+          {relatorio}
         </section>
       </div>
     );

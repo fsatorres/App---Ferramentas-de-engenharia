@@ -1,5 +1,5 @@
 import { familiaDoCabo } from '../../nucleo/cabos';
-import { calculado, casasDoPar, dado, formatar } from '../../nucleo/numeros';
+import { calculado, dado, parComparado } from '../../nucleo/numeros';
 import type { Cabo, Erro, Passo } from '../../nucleo/tipos';
 import {
   calcularAmpacidade, classeDaIsolacao, type Instalacao, type ResultadoAmpacidade,
@@ -38,7 +38,7 @@ export type Resultado = {
 // Coeficiente de variação da resistência a 20 °C, em 1/°C.
 export const ALFA = { cobre: 0.00393, aluminio: 0.00403 };
 // Folga relativa para que a queda igual ao limite não reprove por ruído de ponto flutuante.
-const TOLERANCIA = 1e-9;
+export const TOLERANCIA = 1e-9;
 
 const fatorTemperatura = (alfa: number, temperatura: number) => 1 + alfa * (temperatura - 20);
 
@@ -115,14 +115,12 @@ function compararComCorrente(passo: Passo, corrente: number): Passo {
   if (passo.unidade !== 'A') return passo;
   const iz = passo.valor;
   const atende = atendeAmpacidade(corrente, iz);
-  // Iguais dentro da folga saem como um número só; diferentes ganham casas até se distinguirem.
-  const iguais = Math.abs(corrente - iz) <= iz * TOLERANCIA;
-  const casas = iguais ? 2 : casasDoPar(corrente, iz);
+  const par = parComparado(corrente, iz, TOLERANCIA);
   return {
     ...passo,
     limite: corrente,
-    casas,
-    referencia: `Corrente de projeto de ${formatar(iguais ? iz : corrente, casas)} A `
+    casas: par.casas,
+    referencia: `Corrente de projeto de ${par.a} A `
       + `${atende ? 'menor ou igual à' : 'maior que a'} capacidade Iz: ${atende ? 'atende' : 'não atende'}. `
       + passo.referencia,
   };
