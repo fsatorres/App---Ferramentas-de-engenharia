@@ -9,11 +9,12 @@ Execução: um agente faz e outro revisa cada tarefa (superpowers:subagent-drive
 | 2 Cálculo da queda de tensão | Aprovada (até cd66e78) |
 | 3 Catálogo de cabos | Aprovada (até 92f70fd) |
 | 4 Estudos, arquivos e backup | Aprovada (até 1eb1c9a) |
-| 5 Telas | Em construção; falta a revisão independente |
-| 6 Word, 7 Offline | Não iniciadas |
+| 5 Telas | Aprovada (até 9ead5fb) |
+| 6 Relatório Word | Em construção; falta a revisão independente |
+| 7 Offline | Não iniciada |
 | 8 Validação | Depende do usuário |
 
-Ao retomar: conferir `git log` e `git status`; se a tarefa 5 tiver commit, revisá-la contra o commit que atualizou este arquivo; se não, refazê-la pelo plano.
+Ao retomar: conferir `git log` e `git status`; se a tarefa 6 tiver commit, revisá-la contra o commit que atualizou este arquivo; se não, refazê-la pelo plano.
 
 ## Decisões que não estão no plano
 - TypeScript 6, porque o 7 falha em caminhos longos do Windows.
