@@ -16,7 +16,9 @@ export function novaEmissao(e: Estudo, descricao: string, quando: Date): Emissao
     versaoApp,
     resultados: e.cenarios.flatMap((c) => {
       const saida = c.entrada && calcular(c.entrada);
-      return saida && saida.ok ? [{ cenarioId: c.id, quedaPct: saida.resultado.quedaPct }] : [];
+      if (!c.entrada || !saida?.ok) return [];
+      const { quedaPct, atende } = saida.resultado;
+      return [{ cenarioId: c.id, quedaPct, limitePct: c.entrada.limitePct, atende }];
     }),
   };
 }
@@ -32,6 +34,25 @@ export const emissaoDaRevisao = (e: Estudo) => e.emissoes.findLast(daRevisao(e.r
 export function comEmissao(e: Estudo, emissao: Emissao): Estudo {
   const mesma = daRevisao(emissao.revisao);
   return { ...e, emissoes: [...e.emissoes.filter((x) => !mesma(x)), emissao] };
+}
+
+// Vem antes a emitida antes; no mesmo dia, a de revisão menor.
+const antecede = (a: Emissao, b: Emissao) => (a.data.localeCompare(b.data)
+  || normalizarRevisao(a.revisao).localeCompare(normalizarRevisao(b.revisao), 'pt-BR', { numeric: true })) < 0;
+
+// Substituir um estudo por um arquivo não apaga o que se emitiu neste aparelho; na mesma revisão vale a local.
+// A última da lista dirige o aviso de divergência: por isso a ordem é a de emissão. Cada lista mantém a sua
+// (uma reemissão no mesmo dia continua no fim) e a data decide entre as duas.
+export function juntarEmissoes(doArquivo: Emissao[], locais: Emissao[]): Emissao[] {
+  const aqui = new Set(locais.map((x) => normalizarRevisao(x.revisao)));
+  const outras = doArquivo.filter((x) => !aqui.has(normalizarRevisao(x.revisao)));
+  const juntas: Emissao[] = [];
+  let l = 0;
+  let o = 0;
+  while (l < locais.length && o < outras.length) {
+    juntas.push(antecede(outras[o], locais[l]) ? outras[o++] : locais[l++]);
+  }
+  return [...juntas, ...locais.slice(l), ...outras.slice(o)];
 }
 
 // Sugestão para a próxima revisão; nada muda sem o usuário aceitar.

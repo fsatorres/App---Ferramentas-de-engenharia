@@ -24,19 +24,19 @@ export function baixar(arquivo: File): void {
 // Compartilha pelo aparelho ou, se não der, baixa. Desistir do compartilhamento não é entrega.
 export async function entregarArquivo(
   nome: string, conteudo: string, tipo = 'application/json',
-): Promise<'entregue' | 'cancelado'> {
+): Promise<'compartilhado' | 'baixado' | 'cancelado'> {
   const arquivo = new File([conteudo], nome, { type: tipo });
   if (navigator.canShare?.({ files: [arquivo] })) {
     try {
       await navigator.share({ files: [arquivo] });
-      return 'entregue';
+      return 'compartilhado';
     } catch (erro) {
       if (erro instanceof DOMException && erro.name === 'AbortError') return 'cancelado';
       // O aparelho recusa alguns tipos de arquivo: resta baixar.
     }
   }
   baixar(arquivo);
-  return 'entregue';
+  return 'baixado';
 }
 
 export const mensagemDe = (erro: unknown) => (erro instanceof Error ? erro.message : String(erro));

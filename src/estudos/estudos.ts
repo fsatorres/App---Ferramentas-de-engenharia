@@ -39,18 +39,31 @@ export async function excluirEstudo(id: string): Promise<void> {
   await banco.estudos.delete(id);
 }
 
-export function divergencias(e: Estudo): string[] {
+export type Divergencia = {
+  cenarioId: string;
+  resultado: boolean; // a queda mudou, ou já não há como calculá-la
+  limite: { emitido: number; atual: number } | null;
+  situacao: { emitida: boolean; atual: boolean } | null;
+};
+
+// O que mudou em cada cenário desde a última emissão.
+export function detalharDivergencias(e: Estudo): Divergencia[] {
   const ultima = e.emissoes.at(-1);
   if (!ultima) return [];
-  return e.cenarios
-    .filter(({ id, entrada }) => {
-      const emitido = ultima.resultados.find((r) => r.cenarioId === id);
-      if (!emitido || !entrada) return false;
-      const saida = calcular(entrada);
-      return !saida.ok || Math.abs(saida.resultado.quedaPct - emitido.quedaPct) > 1e-9;
-    })
-    .map((c) => c.id);
+  return e.cenarios.flatMap(({ id: cenarioId, entrada }) => {
+    const emitido = ultima.resultados.find((r) => r.cenarioId === cenarioId);
+    if (!emitido || !entrada) return [];
+    const saida = calcular(entrada);
+    const resultado = !saida.ok || Math.abs(saida.resultado.quedaPct - emitido.quedaPct) > 1e-9;
+    const limite = emitido.limitePct === undefined || emitido.limitePct === entrada.limitePct
+      ? null : { emitido: emitido.limitePct, atual: entrada.limitePct };
+    const situacao = emitido.atende === undefined || !saida.ok || emitido.atende === saida.resultado.atende
+      ? null : { emitida: emitido.atende, atual: saida.resultado.atende };
+    return resultado || limite || situacao ? [{ cenarioId, resultado, limite, situacao }] : [];
+  });
 }
+
+export const divergencias = (e: Estudo): string[] => detalharDivergencias(e).map((d) => d.cenarioId);
 
 export async function lerPerfil(): Promise<Perfil> {
   const registro = await banco.config.get('perfil');

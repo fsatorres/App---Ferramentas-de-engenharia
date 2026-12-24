@@ -149,6 +149,30 @@ describe('divergencias', () => {
   });
 });
 
+describe('divergencias de limite e situação', () => {
+  const saida = calcular(entrada());
+  const quedaPct = saida.ok ? saida.resultado.quedaPct : NaN;
+  const com = (limitePct: number, emitido: { limitePct?: number; atende?: boolean }) => estudo({
+    cenarios: [{ id: 'c1', nome: 'A', entrada: entrada({ limitePct }), rascunho: null }],
+    emissoes: [{ revisao: '00', data: '2026-01-10', descricao: '', versaoApp: '0.1.0',
+      resultados: [{ cenarioId: 'c1', quedaPct, ...emitido }] }],
+  });
+
+  test('mudar só o limite diverge, com a mesma queda', () => {
+    expect(divergencias(com(1, { limitePct: 4, atende: true }))).toEqual(['c1']);
+    expect(divergencias(com(5, { limitePct: 4, atende: true }))).toEqual(['c1']);
+    expect(divergencias(com(4, { limitePct: 4, atende: true }))).toEqual([]);
+  });
+
+  test('situação diferente diverge', () => {
+    expect(divergencias(com(4, { limitePct: 4, atende: false }))).toEqual(['c1']);
+  });
+
+  test('emissão antiga, sem limite nem situação, compara só a queda', () => {
+    expect(divergencias(com(1, {}))).toEqual([]);
+  });
+});
+
 test('o perfil ausente vem vazio; o salvo volta igual', async () => {
   expect(await lerPerfil()).toEqual({ responsavel: '', registro: '', logotipo: null });
   const perfil = { responsavel: 'Ana', registro: 'CREA 1', logotipo: 'data:image/png;base64,AAAA' };

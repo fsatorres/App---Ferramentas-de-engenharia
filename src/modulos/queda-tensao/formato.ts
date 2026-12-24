@@ -1,5 +1,5 @@
 import { formatar, formatarAbaixo, formatarContraLimite, paraCampo } from '../../nucleo/numeros';
-import { semIlegais } from '../../nucleo/nomes';
+import { semCaixa, semIlegais } from '../../nucleo/nomes';
 import type { Resultado } from './calculo';
 
 // Como os resultados aparecem, na tela e no relatório.
@@ -14,11 +14,8 @@ export const quedaDe = (pct: number, limitePct: number) => `${formatarContraLimi
 export const quedaPct = (r: Resultado, limitePct: number) =>
   `${r.quedaV < 0 ? 'Elevação ' : ''}${quedaDe(r.quedaPct, limitePct)}`;
 export const quedaV = (r: Resultado) => `${r.quedaV < 0 ? 'Elevação ' : ''}${volts(Math.abs(r.quedaV))}`;
-export const situacao = (r: Resultado) => (r.atende ? 'ATENDE' : 'NÃO ATENDE');
-
-// Para comparar rótulos: "cenario  3" e "Cenário 3" são o mesmo.
-const semCaixa = (texto: string) =>
-  texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ');
+export const veredito = (atende: boolean) => (atende ? 'ATENDE' : 'NÃO ATENDE');
+export const situacao = (r: Resultado) => veredito(r.atende);
 
 // Um cenário sem nome é chamado pela posição; se outro já se chama assim, pelo número livre seguinte.
 export function nomesDosCenarios(cenarios: { nome: string }[]): string[] {
@@ -31,6 +28,11 @@ export function nomesDosCenarios(cenarios: { nome: string }[]): string[] {
     usados.add(semCaixa(`Cenário ${numero}`));
     return `Cenário ${numero}`;
   });
+}
+// Dois com o mesmo nome digitado, ou um nome que é só número: o rótulo sozinho não diz de qual se fala.
+export function nomesConfundem(cenarios: { nome: string }[]): boolean {
+  const escritos = cenarios.map(({ nome }) => semCaixa(semIlegais(nome).trim())).filter(Boolean);
+  return new Set(escritos).size < escritos.length || escritos.some((n) => /^[\d.,\s]*\d[\d.,\s]*$/.test(n));
 }
 export const nomeDoCenario = (cenarios: { nome: string }[], indice: number) => nomesDosCenarios(cenarios)[indice];
 

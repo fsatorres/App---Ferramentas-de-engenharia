@@ -1,6 +1,6 @@
 import type { Cabo } from '../../nucleo/tipos';
 import { formatar } from '../../nucleo/numeros';
-import { calcular, curva, menorSecao, type Entrada, type Resultado } from './calculo';
+import { calcular, curva, menorSecao, menorSecaoDaFamilia, type Entrada, type Resultado } from './calculo';
 
 function cabo(dados: Partial<Cabo> = {}): Cabo {
   return {
@@ -284,6 +284,14 @@ describe('menorSecao', () => {
   });
   test('ignora cabo com dados inválidos', () => {
     expect(menorSecao(entrada(), [cabo({ secao: 6, r: 0 }), grande])).toBe(grande);
+  });
+  test('a família ignora caixa e espaços nas pontas, como a chave do cabo', () => {
+    const escrito = cabo({ id: 'm', secao: 10, r: 1.8, origem: ' FABRICANTE X ', isolacao: 'pvc', arranjo: 'Trifólio ' });
+    expect(menorSecao(entrada(), [escrito, grande])).toBe(escrito);
+    expect(menorSecaoDaFamilia(entrada(), [escrito])).toBe(escrito);
+  });
+  test('origem só com espaços é origem nenhuma', () => {
+    expect(menorSecaoDaFamilia(entrada({ cabo: cabo({ origem: '  ' }) }), [cabo({ origem: '' })])).toBeUndefined();
   });
   test('devolve null se nenhum atende', () => {
     expect(menorSecao(entrada(), [pequeno])).toBeNull();

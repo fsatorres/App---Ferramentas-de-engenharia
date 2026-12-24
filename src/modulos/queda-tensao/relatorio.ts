@@ -19,6 +19,8 @@ export const OBJETIVO_SUGERIDO =
 
 type Calculado = {
   cenario: Cenario; nome: string; numero: number; entrada: Entrada; resultado: Resultado;
+  confunde: boolean; // os nomes do estudo não bastam para dizer de qual cenário se fala
+  citado: string; // como o texto corrido chama este cenário
 };
 
 // Há um rótulo "Cenário N" fora da posição N: um número solto apontaria para o cenário errado.
@@ -28,6 +30,7 @@ const numerosTrocados = (calculos: Calculado[]) => calculos.some(({ nome, numero
 // Um cenário incompleto bloqueia a emissão, e a mensagem o nomeia.
 export function calcularCenarios(e: Estudo): Calculado[] {
   const nomes = formato.nomesDosCenarios(e.cenarios);
+  const confunde = formato.nomesConfundem(e.cenarios);
   return e.cenarios.map((cenario, i) => {
     const { entrada } = cenario;
     const nome = nomes[i];
@@ -36,13 +39,15 @@ export function calcularCenarios(e: Estudo): Calculado[] {
       const motivo = saida && !saida.ok ? ` ${saida.erros[0].mensagem}` : '';
       throw new Error(`O ${formato.citarCenario(nome)} está incompleto e impede o relatório.${motivo}`);
     }
-    return { cenario, nome, numero: i + 1, entrada, resultado: saida.resultado };
+    const citado = confunde ? `${i + 1} – ${nome}` : nome;
+    return { cenario, nome, numero: i + 1, entrada, resultado: saida.resultado, confunde, citado };
   });
 }
 
-function frase({ nome, entrada, resultado }: Calculado): string {
+function frase({ nome, citado, confunde, entrada, resultado }: Calculado): string {
   const grandeza = resultado.quedaV < 0 ? 'elevação' : 'queda';
-  const inicio = `No ${formato.jaDizCenario(nome) ? '' : 'cenário '}${nome}, a ${grandeza} de tensão calculada é de `
+  const sujeito = !formato.jaDizCenario(nome) ? `No cenário ${citado}` : `${confunde ? 'Em' : 'No'} ${citado}`;
+  const inicio = `${sujeito}, a ${grandeza} de tensão calculada é de `
     + formato.quedaDe(resultado.quedaPct, entrada.limitePct);
   // Com o limite em 100% ou mais, "dentro do limite" e "não atende" se contradiriam.
   if (resultado.tensaoCarga <= 0) return `${inicio}, e a tensão na carga é nula ou negativa.`;
@@ -72,7 +77,8 @@ export function resumoDosResultados(e: Estudo): string {
 const enumerar = (itens: (string | number)[]) =>
   (itens.length > 1 ? `${itens.slice(0, -1).join(', ')} e ${itens.at(-1)}` : String(itens[0]));
 
-// Valores distintos, cada um com os cenários em que aparece: pelo número ou, se ele confunde, pelo rótulo.
+// Valores distintos, cada um com os cenários em que aparece: pelo número ou, se ele confunde, pelo rótulo
+// (com a posição junto quando o próprio rótulo não basta).
 function porCenario(calculos: Calculado[], texto: (c: Calculado) => string): string[] {
   const grupos = new Map<string, Calculado[]>();
   for (const c of calculos) {
@@ -82,8 +88,10 @@ function porCenario(calculos: Calculado[], texto: (c: Calculado) => string): str
   const trocados = numerosTrocados(calculos);
   const palavra = (quantos: number) => (quantos > 1 ? 'cenários' : 'cenário');
   return [...grupos].map(([chave, grupo]) => {
-    if (!trocados) return `${chave} (${palavra(grupo.length)} ${enumerar(grupo.map((c) => c.numero))})`;
-    const rotulos = enumerar(grupo.map((c) => `“${c.nome}”`));
+    if (!trocados && !grupo[0].confunde) {
+      return `${chave} (${palavra(grupo.length)} ${enumerar(grupo.map((c) => c.numero))})`;
+    }
+    const rotulos = enumerar(grupo.map((c) => `“${c.citado}”`));
     const todosDizem = grupo.every((c) => formato.jaDizCenario(c.nome));
     return `${chave} (${todosDizem ? '' : `${palavra(grupo.length)} `}${rotulos})`;
   });
@@ -91,8 +99,8 @@ function porCenario(calculos: Calculado[], texto: (c: Calculado) => string): str
 
 // Nos títulos de tabela o número acompanha o nome; quem não tem nome já se chama pelo número,
 // a não ser que os números estejam trocados.
-const numerado = ({ cenario, nome, numero }: Calculado, trocados: boolean) =>
-  (trocados || semIlegais(cenario.nome).trim() ? `${numero} – ${nome}` : nome);
+const numerado = ({ cenario, nome, numero, confunde }: Calculado, trocados: boolean) =>
+  (trocados || confunde || semIlegais(cenario.nome).trim() ? `${numero} – ${nome}` : nome);
 
 const normas = (calculos: Calculado[]) => [
   ...porCenario(calculos, ({ entrada }) =>
@@ -181,7 +189,7 @@ function anexo(calculo: Calculado, trocados: boolean): Tabela {
   // Em CC, o X não digitado num cabo manual foi gravado como zero.
   const semX = entrada.sistema === 'cc' && cabo.id === 'manual' && cabo.x === 0;
   return {
-    titulo: trocados ? `Cabo: ${numerado(calculo, trocados)}`
+    titulo: trocados || (calculo.confunde && formato.jaDizCenario(calculo.nome)) ? `Cabo: ${numerado(calculo, trocados)}`
       : formato.jaDizCenario(calculo.nome) ? `Cabo do ${calculo.nome}` : `Cabo do cenário ${numerado(calculo, trocados)}`,
     colunas: ['Item', 'Dado'],
     proporcoes: [1, 1],
@@ -214,7 +222,10 @@ export function montarConteudo(
     normas: normas(calculos),
     premissas: premissas(calculos),
     dados: [dados(calculos)],
-    memoria: calculos.map((c) => ({ titulo: trocados ? numerado(c, trocados) : c.nome, passos: c.resultado.passos, verificacao: verificacao(c) })),
+    memoria: calculos.map((c) => ({
+      titulo: trocados || c.confunde ? numerado(c, trocados) : c.nome,
+      passos: c.resultado.passos, verificacao: verificacao(c),
+    })),
     resultados: [resultados(calculos, catalogo)],
     graficos,
     // O aviso acompanha a conclusão, escrita ou sugerida.

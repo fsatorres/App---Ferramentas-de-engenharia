@@ -1,6 +1,6 @@
 import type { Entrada, Sistema } from '../modulos/queda-tensao/calculo';
 import type { Cabo } from '../nucleo/tipos';
-import type { Cenario, Emissao, Estudo, Perfil } from './tipos';
+import type { Cenario, Emissao, Estudo, Perfil, UltimoLimite } from './tipos';
 import { citarCenario, nomeDoCenario } from '../modulos/queda-tensao/formato';
 
 // Cada leitor confere um valor e devolve um novo, só com os campos conhecidos.
@@ -22,6 +22,7 @@ export function recusar(caminho: string): never {
 
 const texto: Leitor<string> = (v, c) => (typeof v === 'string' ? v : recusar(c));
 const numero: Leitor<number> = (v, c) => (typeof v === 'number' && Number.isFinite(v) ? v : recusar(c));
+const booleano: Leitor<boolean> = (v, c) => (typeof v === 'boolean' ? v : recusar(c));
 const id: Leitor<string> = (v, c) => texto(v, c) || recusar(c);
 // Exatamente o formato que o app escreve (Date#toISOString).
 export const data: Leitor<string> = (v, c) => {
@@ -35,13 +36,18 @@ export const um = <T extends string>(...opcoes: T[]): Leitor<T> => (v, c) =>
 
 const ouNulo = <T>(ler: Leitor<T>): Leitor<T | null> => (v, c) => (v === null ? null : ler(v, c));
 
+// Campo que arquivos e registros anteriores não têm: ausente, continua ausente.
+export const opcional = <T>(ler: Leitor<T>): Leitor<T | undefined> => (v, c) => (v === undefined ? undefined : ler(v, c));
+
 const registro: Leitor<Record<string, unknown>> = (v, c) =>
   typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : recusar(c);
 
 export const objeto = <T>(campos: { [K in keyof T]-?: Leitor<T[K]> }): Leitor<T> => (v, c) => {
   const origem = registro(v, c);
   return Object.fromEntries(
-    Object.entries<Leitor<unknown>>(campos).map(([nome, ler]) => [nome, ler(origem[nome], c ? `${c}.${nome}` : nome)]),
+    Object.entries<Leitor<unknown>>(campos)
+      .map(([nome, ler]) => [nome, ler(origem[nome], c ? `${c}.${nome}` : nome)])
+      .filter(([, valor]) => valor !== undefined),
   ) as T;
 };
 
@@ -83,7 +89,9 @@ const cenario = objeto<Cenario>({ id, nome: texto, entrada: ouNulo(entrada), ras
 
 const emissao = objeto<Emissao>({
   revisao: texto, data: texto, descricao: texto, versaoApp: texto,
-  resultados: lista(objeto<Emissao['resultados'][number]>({ cenarioId: id, quedaPct: numero })),
+  resultados: lista(objeto<Emissao['resultados'][number]>({
+    cenarioId: id, quedaPct: numero, limitePct: opcional(numero), atende: opcional(booleano),
+  })),
 });
 
 export const estudo = objeto<Estudo>({
@@ -93,6 +101,8 @@ export const estudo = objeto<Estudo>({
   textos: objeto<Estudo['textos']>({ objetivo: texto, conclusao: texto }),
   emissoes: lista(emissao),
 });
+
+export const ultimoLimite = objeto<UltimoLimite>({ limitePct: texto, limiteReferencia: texto });
 
 const logotipo: Leitor<string> = (v, c) =>
   /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(texto(v, c)) ? (v as string) : recusar(c);

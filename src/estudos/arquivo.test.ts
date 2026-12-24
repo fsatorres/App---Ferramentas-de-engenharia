@@ -59,14 +59,37 @@ test('o backup leva estudos, cabos e perfil, e volta idêntico', async () => {
 
   await limpar();
   await importar(ler(texto), 'substituir');
-  expect(await retrato()).toEqual({ ...antes, config: [{ chave: 'perfil', valor: perfil }] });
+  expect(await retrato()).toEqual({ ...antes, config: [
+    { chave: 'perfil', valor: perfil },
+    { chave: 'ultimoBackup', valor: JSON.parse(texto).criadoEm },
+  ] });
 });
 
-test('importar nunca muda a data do último backup', async () => {
-  await registrarBackup(new Date('2026-01-01T00:00:00.000Z'));
-  await importar(ler(backup()), 'substituir');
-  await importar(ler(backup()), 'manter-ambos');
-  expect((await banco.config.get('ultimoBackup'))!.valor).toBe('2026-01-01T00:00:00.000Z');
+const ultimoBackup = async () => (await banco.config.get('ultimoBackup'))?.valor;
+const backupDe = (criadoEm: string) => ler(JSON.stringify({ ...JSON.parse(backup()), criadoEm }));
+
+test.each(['substituir', 'manter-ambos'] as const)('%s: o backup importado vale como último se for mais novo e não futuro',
+  async (conflito) => {
+    await importar(backupDe('2026-02-01T00:00:00.000Z'), conflito);
+    expect(await ultimoBackup()).toBe('2026-02-01T00:00:00.000Z'); // não havia nenhum
+    await registrarBackup(new Date('2026-03-01T00:00:00.000Z'));
+    await importar(backupDe('2026-02-15T00:00:00.000Z'), conflito);
+    expect(await ultimoBackup()).toBe('2026-03-01T00:00:00.000Z'); // mais velho que o registrado
+    await importar(backupDe('2026-04-01T00:00:00.000Z'), conflito);
+    expect(await ultimoBackup()).toBe('2026-04-01T00:00:00.000Z');
+    await importar(backupDe('2999-01-01T00:00:00.000Z'), conflito);
+    expect(await ultimoBackup()).toBe('2026-04-01T00:00:00.000Z'); // no futuro
+  });
+
+test('um último backup no futuro (relógio errado) cede ao do arquivo', async () => {
+  await registrarBackup(new Date('2999-01-01T00:00:00.000Z'));
+  await importar(backupDe('2026-02-01T00:00:00.000Z'), 'manter-ambos');
+  expect(await ultimoBackup()).toBe('2026-02-01T00:00:00.000Z');
+});
+
+test('importar um arquivo de estudo não mexe na data do último backup', async () => {
+  await importar(ler(exportarEstudo(estudo())), 'substituir');
+  expect(await ultimoBackup()).toBeUndefined();
 });
 
 test('substituir: sobrescreve os coincidentes, soma os demais e não exclui nada', async () => {
@@ -131,7 +154,7 @@ const semPerfil: Perfil = { responsavel: '', registro: '', logotipo: null };
 
 test.each(['substituir', 'manter-ambos'] as const)('%s: perfil vazio no arquivo é ignorado', async (conflito) => {
   await importar(ler(backup({ perfil: semPerfil })), conflito);
-  expect(await banco.config.toArray()).toEqual([]);
+  expect(await banco.config.get('perfil')).toBeUndefined();
 
   await salvarPerfil(perfil);
   await importar(ler(backup({ perfil: semPerfil })), conflito);
@@ -230,7 +253,7 @@ describe('arquivos recusados', () => {
     ['tipo', (a) => { a.tipo = 'outro'; }],
     ['estudo', (a) => { delete a.estudo; }],
     ['estudo.id', (a) => { a.estudo.id = ''; }],
-    ['estudo.modulo', (a) => { a.estudo.modulo = 'curto'; }],
+    ['estudo.modulo', (a) => { a.estudo.modulo = 7; }],
     ['estudo.cliente', (a) => { delete a.estudo.cliente; }],
     ['estudo.criadoEm', (a) => { a.estudo.criadoEm = 'ontem'; }],
     ['estudo.cenarios', (a) => { a.estudo.cenarios = []; }],
@@ -340,4 +363,136 @@ test('manter-ambos: um perfil local todo vazio vale como ausente', async () => {
   await salvarPerfil({ responsavel: '', registro: '', logotipo: null });
   await importar(ler(backup()), 'manter-ambos');
   expect(await lerPerfil()).toEqual(perfil);
+});
+
+describe('Substituir mantém as revisões emitidas neste aparelho', () => {
+  const emissao = (revisao: string, data: string, descricao: string) => ({
+    revisao, data, descricao, versaoApp: '0.1.0', resultados: [{ cenarioId: 'c1', quedaPct: 1 }],
+  });
+  const local = () => estudo({ emissoes: [emissao('R00', '2026-01-10', 'local 00'), emissao('01', '2026-01-12', 'local 01')] });
+  const doArquivo = (emissoes: Estudo['emissoes']) => estudo({ nome: 'Do arquivo', emissoes });
+  const descricoes = async () => (await banco.estudos.get('estudo-1'))!.emissoes.map((e) => e.descricao);
+  const fontes = [
+    ['estudo', (e: Estudo) => ler(exportarEstudo(e))],
+    ['backup', (e: Estudo) => ler(backup({ estudos: [e] }))],
+  ] as const;
+
+  test.each(fontes)('%s sem emissões: as locais ficam, e o resto é o do arquivo', async (_, como) => {
+    await banco.estudos.put(local());
+    await importar(como(doArquivo([])), 'substituir');
+    expect(await banco.estudos.toArray()).toEqual([doArquivo(local().emissoes)]);
+  });
+
+  test.each(fontes)('%s: na mesma revisão vale a local; a ordem é a de emissão', async (_, como) => {
+    await banco.estudos.put(local());
+    await importar(como(doArquivo([
+      emissao('00', '2026-01-09', 'arquivo 00'), // mesma revisão que "R00"
+      emissao('02', '2026-01-11', 'arquivo 02'),
+      emissao('03', '2026-01-20', 'arquivo 03'),
+    ])), 'substituir');
+    expect(await descricoes()).toEqual(['local 00', 'arquivo 02', 'local 01', 'arquivo 03']);
+  });
+
+  test('no mesmo dia, a revisão menor vem antes: a última é a que dirige os avisos', async () => {
+    await banco.estudos.put(estudo({ emissoes: [emissao('10', '2026-01-10', 'local 10')] }));
+    await importar(ler(exportarEstudo(doArquivo([emissao('9', '2026-01-10', 'arquivo 9')]))), 'substituir');
+    expect(await descricoes()).toEqual(['arquivo 9', 'local 10']);
+  });
+});
+
+describe('Manter ambos não duplica o que é idêntico', () => {
+  test('pula os idênticos, copia os diferentes e diz quantos pulou', async () => {
+    await banco.estudos.bulkPut([estudo(), estudo({ id: 'b' })]);
+    const saida = await importar(ler(backup({
+      estudos: [estudo(), estudo({ id: 'b', nome: 'Outro' }), estudo({ id: 'novo' })],
+    })), 'manter-ambos');
+    expect(saida).toEqual({ ignorados: 1 });
+    const nomes = (await banco.estudos.toArray()).map((e) => e.nome).sort();
+    expect(nomes).toEqual(['Alimentador QGBT', 'Alimentador QGBT', 'Alimentador QGBT', 'Outro (cópia)']);
+  });
+
+  test('a ordem das chaves gravadas não faz diferença', async () => {
+    const invertido = Object.fromEntries(Object.entries(estudo()).reverse()) as Estudo;
+    await banco.estudos.put(invertido);
+    expect(await importar(ler(exportarEstudo(estudo())), 'manter-ambos')).toEqual({ ignorados: 1 });
+    expect(await banco.estudos.count()).toBe(1);
+  });
+});
+
+describe('o backup leva o último limite e a referência', () => {
+  const limite = { limitePct: '3,5', limiteReferencia: 'EXEMPLO FICTÍCIO, item 2' };
+  const comLimite = () => ler(JSON.stringify({ ...JSON.parse(backup()), ultimoLimite: limite }));
+  const gravado = async () => (await banco.config.get('ultimoLimite'))?.valor;
+  const outro = { limitePct: '7', limiteReferencia: 'EXEMPLO FICTÍCIO, outro' };
+
+  test('vai no backup exportado', async () => {
+    await banco.config.put({ chave: 'ultimoLimite', valor: limite });
+    expect(JSON.parse(await exportarBackup()).ultimoLimite).toEqual(limite);
+  });
+
+  test('sem limite gravado, o campo não vai', async () => {
+    expect(JSON.parse(await exportarBackup())).not.toHaveProperty('ultimoLimite');
+  });
+
+  test.each(['substituir', 'manter-ambos'] as const)('%s: aparelho sem limite recebe o do arquivo', async (conflito) => {
+    await importar(comLimite(), conflito);
+    expect(await gravado()).toEqual(limite);
+  });
+
+  test('com limite local, só Substituir troca', async () => {
+    await banco.config.put({ chave: 'ultimoLimite', valor: outro });
+    await importar(comLimite(), 'manter-ambos');
+    expect(await gravado()).toEqual(outro);
+    await importar(comLimite(), 'substituir');
+    expect(await gravado()).toEqual(limite);
+  });
+
+  test('backup antigo, sem o campo, não apaga o local', async () => {
+    await banco.config.put({ chave: 'ultimoLimite', valor: outro });
+    await importar(ler(backup()), 'substituir');
+    expect(await gravado()).toEqual(outro);
+  });
+
+  test('um valor que não é texto é recusado', () => {
+    expect(mensagem(JSON.stringify({ ...JSON.parse(backup()), ultimoLimite: { limitePct: 3, limiteReferencia: '' } })))
+      .toBe('O arquivo está danificado: valor inválido em "ultimoLimite.limitePct".');
+  });
+});
+
+describe('módulo que este app não conhece', () => {
+  const nova = 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.';
+  test('arquivo de estudo', () => {
+    const arquivo = JSON.parse(exportarEstudo(estudo()));
+    arquivo.estudo = { id: 'x', modulo: 'curto-circuito', outroFormato: true };
+    expect(mensagem(JSON.stringify(arquivo))).toBe(nova);
+  });
+  test('backup', () => {
+    const arquivo = JSON.parse(backup());
+    arquivo.estudos.push({ ...estudo({ id: 'y' }), modulo: 'curto-circuito' });
+    expect(mensagem(JSON.stringify(arquivo))).toBe(nova);
+  });
+});
+
+describe('limite e situação na emissão', () => {
+  const comVeredito = () => estudo({ emissoes: [{
+    ...estudo().emissoes[0], resultados: [{ cenarioId: 'c1', quedaPct: 1.5, limitePct: 4, atende: true }],
+  }] });
+
+  test('vão e voltam pelo arquivo', async () => {
+    await importar(ler(exportarEstudo(comVeredito())), 'substituir');
+    expect(await banco.estudos.toArray()).toEqual([comVeredito()]);
+  });
+
+  test('arquivo antigo, sem eles, é importado sem ganhar campos', () => {
+    const lido = ler(exportarEstudo(estudo()));
+    expect(lido.tipo === 'estudo' && lido.estudo.emissoes[0].resultados[0])
+      .toStrictEqual({ cenarioId: 'c1', quedaPct: 1.5 });
+  });
+
+  test.each([['limitePct', '4'], ['atende', 'sim']])('%s inválido é recusado', (campo, valor) => {
+    const arquivo = JSON.parse(exportarEstudo(comVeredito()));
+    arquivo.estudo.emissoes[0].resultados[0][campo] = valor;
+    expect(mensagem(JSON.stringify(arquivo)))
+      .toBe(`O arquivo está danificado: valor inválido em "estudo.emissoes[0].resultados[0].${campo}".`);
+  });
 });

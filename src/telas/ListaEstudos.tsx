@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { listarEstudos } from '../estudos/estudos';
 import type { Estudo } from '../estudos/tipos';
+import { semCaixa } from '../nucleo/nomes';
 import { mensagemDe } from './arquivos';
+import { Campo } from './Campo';
 import { Dialogo } from './Dialogo';
 import { Importacao } from './Importacao';
 import { useConsulta } from './useConsulta';
@@ -15,17 +17,30 @@ export function ListaEstudos({ aberto, aoAbrir, aoFazerBackup, aoImportar, aoFal
 }) {
   const { valor: estudos, erro } = useConsulta(listarEstudos);
   const [excluindo, definirExcluindo] = useState<Estudo>();
+  const [busca, definirBusca] = useState('');
+  const procurado = semCaixa(busca.trim());
+  const visiveis = estudos?.filter((e) => [e.nome, e.cliente].some((t) => semCaixa(t).includes(procurado)));
 
   return (
     <section className="estudos" aria-label="Estudos">
       <h2>Estudos</h2>
-      <button type="button" className="principal" onClick={() => { void aberto.novo(); aoAbrir(); }}>
-        Novo estudo
-      </button>
+      {/* Acima da lista e sempre à mão, por mais estudos que haja. */}
+      <div className="barra">
+        <button type="button" className="principal"
+          onClick={() => { definirBusca(''); void aberto.novo(); aoAbrir(); }}>
+          Novo estudo
+        </button>
+        <Importacao aberto={aberto} aoImportar={aoAbrir} aoGravar={aoImportar} />
+        <button type="button" onClick={aoFazerBackup}>Fazer backup</button>
+        {!!estudos?.length && <Campo rotulo="Filtrar por nome ou cliente" valor={busca} aoMudar={definirBusca} />}
+      </div>
       {erro && <p className="alerta" role="alert">{erro}</p>}
       {estudos?.length === 0 && <p className="ajuda">Nenhum estudo salvo neste aparelho.</p>}
+      {!!estudos?.length && visiveis?.length === 0 && (
+        <p className="ajuda" role="status">Nenhum estudo com “{busca.trim()}” no nome ou no cliente.</p>
+      )}
       <ul>
-        {estudos?.map((e) => (
+        {visiveis?.map((e) => (
           <li key={e.id} className={e.id === aberto.estudo?.id ? 'atual' : undefined}>
             <button type="button" className="item" aria-label={`Abrir ${e.nome}${e.cliente && `, ${e.cliente}`}`}
               aria-current={e.id === aberto.estudo?.id || undefined}
@@ -39,8 +54,6 @@ export function ListaEstudos({ aberto, aoAbrir, aoFazerBackup, aoImportar, aoFal
           </li>
         ))}
       </ul>
-      <Importacao aberto={aberto} aoImportar={aoAbrir} aoGravar={aoImportar} />
-      <button type="button" onClick={aoFazerBackup}>Fazer backup</button>
       {excluindo && (
         <Dialogo titulo="Excluir estudo" aoCancelar={() => definirExcluindo(undefined)}
           acoes={[{

@@ -15,3 +15,7 @@ export const semIlegais = (texto: string) => texto.replace(ILEGAIS, '');
 // "00", "00 " e "R00" são a mesma revisão: vale esta grafia para comparar, gravar e mostrar.
 export const normalizarRevisao = (revisao: string) =>
   revisao.trim().replace(/\s+/g, ' ').replace(/^r ?(?=\d)/i, '');
+
+// Para comparar o que se escreve à mão: "cenario  3" e "Cenário 3" são o mesmo.
+export const semCaixa = (texto: string) =>
+  texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ');

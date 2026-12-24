@@ -1,6 +1,6 @@
 import { curva, menorSecaoDaFamilia } from '../modulos/queda-tensao/calculo';
 import type { Estudo } from '../estudos/tipos';
-import { divergencias } from '../estudos/estudos';
+import { detalharDivergencias, type Divergencia } from '../estudos/estudos';
 import { normalizarRevisao } from '../nucleo/nomes';
 import { numeroDoPasso, paraCampo, sufixoDaUnidade } from '../nucleo/numeros';
 import * as formato from '../modulos/queda-tensao/formato';
@@ -60,18 +60,29 @@ type Props = {
   comparar: boolean; // no celular, só o cenário aberto
 };
 
+function textoDaDivergencia({ resultado, limite, situacao }: Divergencia, cenario: string, revisao: string): string {
+  const emitido = `do emitido na revisão ${revisao}`;
+  const mudanca = limite && `era ${formato.limite(limite.emitido)}, agora é ${formato.limite(limite.atual)}`;
+  const virada = situacao
+    ? ` A situação passou de ${formato.veredito(situacao.emitida)} para ${formato.veredito(situacao.atual)}.` : '';
+  if (resultado && limite) return `O resultado e o limite do ${cenario} diferem ${emitido}: o limite ${mudanca}.${virada}`;
+  if (limite) return `O limite do ${cenario} difere ${emitido}: ${mudanca}.${virada}`;
+  return `O resultado do ${cenario} difere ${emitido}.${virada}`;
+}
+
 // Detalhes do cenário aberto: números complementares, gráfico e memória de cálculo.
 export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar }: Props) {
   const avaliacao = avaliar(campos[cenarioId], catalogo.length > 0);
-  const divergentes = divergencias(estudo);
   const emissao = estudo.emissoes.at(-1);
-  const avisos = estudo.cenarios.filter((c) => divergentes.includes(c.id)).map((c) => (
-    <p className="aviso" role="status" key={c.id}>
-      O resultado do {formato.citarCenario(formato.nomeDoCenario(estudo.cenarios, estudo.cenarios.indexOf(c)))}
-      {' '}difere do emitido na revisão{' '}
-      {normalizarRevisao(emissao!.revisao)}.
-    </p>
-  ));
+  const avisos = detalharDivergencias(estudo).map((d) => {
+    const indice = estudo.cenarios.findIndex((c) => c.id === d.cenarioId);
+    const cenario = formato.citarCenario(formato.nomeDoCenario(estudo.cenarios, indice));
+    return (
+      <p className="aviso" role="status" key={d.cenarioId}>
+        {textoDaDivergencia(d, cenario, normalizarRevisao(emissao!.revisao))}
+      </p>
+    );
+  });
 
   if (!avaliacao.resultado) {
     return (

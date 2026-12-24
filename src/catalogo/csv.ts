@@ -1,3 +1,4 @@
+import { familiaDoCabo } from '../nucleo/cabos';
 import { lerNumero, paraCampo } from '../nucleo/numeros';
 import type { Cabo } from '../nucleo/tipos';
 
@@ -13,10 +14,7 @@ type Coluna = (typeof COLUNAS)[number];
 const MATERIAIS: Record<string, Cabo['material']> = { cobre: 'cobre', aluminio: 'aluminio', 'alumínio': 'aluminio' };
 
 // Identifica o mesmo cabo entre importações.
-export function chaveCabo(c: Cabo): string {
-  const textos = [c.origem, c.material, c.isolacao, c.arranjo].map((t) => t.trim().toLowerCase());
-  return JSON.stringify([...textos, c.secao]);
-}
+export const chaveCabo = (c: Cabo): string => JSON.stringify([familiaDoCabo(c), c.secao]);
 
 type Registro = { linha: number; campos: string[]; erro?: string };
 

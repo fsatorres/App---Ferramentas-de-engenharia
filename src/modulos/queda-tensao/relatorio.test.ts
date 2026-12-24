@@ -249,3 +249,43 @@ test('com rótulos "Cenário N" na própria posição, o relatório fica como an
   expect(c.anexos.map((a) => a.titulo)).toEqual(['Cabo do Cenário 1', 'Cabo do Cenário 2', 'Cabo do cenário 3 – Bomba']);
   expect(c.premissas).toContain('Temperatura do condutor: 70 °C (cenários 1, 2 e 3)');
 });
+
+describe('nomes que confundem: a citação leva a posição e o rótulo', () => {
+  const tudo = (c: ReturnType<typeof montarConteudo>) => [...c.normas, ...c.premissas, c.conclusao].join('\n');
+
+  test('dois cenários com o mesmo nome', () => {
+    const e = base([cenario('c1', 'Bomba'), cenario('c2', ' bomba ', { limitePct: 3 }), cenario('c3', 'Luz')]);
+    const c = montarConteudo(e, []);
+    expect(c.premissas).toContain('Temperatura do condutor: 70 °C (cenários “1 – Bomba”, “2 – bomba” e “3 – Luz”)');
+    expect(c.normas).toContain('Limite de queda de tensão adotado: 3% — EXEMPLO FICTÍCIO, item 1 (cenário “2 – bomba”)');
+    expect(c.conclusao).toContain('No cenário 1 – Bomba, a queda');
+    expect(c.conclusao).toContain('No cenário 2 – bomba, a queda');
+    expect(c.conclusao).toContain('No cenário 3 – Luz, a queda');
+    expect(tudo(c)).not.toMatch(/\(cenários? \d/);
+    expect(c.memoria.map((m) => m.titulo)).toEqual(['1 – Bomba', '2 – bomba', '3 – Luz']);
+    expect(conclusaoSugerida(e)).toContain('No cenário 2 – bomba, a queda');
+  });
+
+  test.each(['3', '2,5', '1.'])('um nome que é só número (%s)', (numero) => {
+    const c = montarConteudo(base([cenario('c1', numero), cenario('c2', 'Luz')]), []);
+    expect(c.premissas).toContain(`Temperatura do condutor: 70 °C (cenários “1 – ${numero}” e “2 – Luz”)`);
+    expect(c.conclusao).toContain(`No cenário 1 – ${numero}, a queda`);
+    expect(c.anexos[0].titulo).toBe(`Cabo do cenário 1 – ${numero}`);
+  });
+
+  test('o mesmo nome "Cenário N" duas vezes não repete a palavra', () => {
+    const c = montarConteudo(base([cenario('c1', 'Cenário 1'), cenario('c2', 'Cenário 1')]), []);
+    expect(c.conclusao).toContain('Em 1 – Cenário 1, a queda');
+    expect(c.conclusao).toContain('Em 2 – Cenário 1, a queda');
+    expect(c.premissas).toContain('Temperatura do condutor: 70 °C (“1 – Cenário 1” e “2 – Cenário 1”)');
+    expect(c.memoria.map((m) => m.titulo)).toEqual(['1 – Cenário 1', '2 – Cenário 1']);
+    expect(c.anexos.map((a) => a.titulo)).toEqual(['Cabo: 1 – Cenário 1', 'Cabo: 2 – Cenário 1']);
+  });
+
+  test('cenários sem nome ou com nomes diferentes: tudo como antes', () => {
+    const c = montarConteudo(base([cenario('c1', ''), cenario('c2', ''), cenario('c3', 'Bomba 2')]), []);
+    expect(c.premissas).toContain('Temperatura do condutor: 70 °C (cenários 1, 2 e 3)');
+    expect(c.conclusao).toContain('No cenário Bomba 2, a queda');
+    expect(c.memoria.map((m) => m.titulo)).toEqual(['Cenário 1', 'Cenário 2', 'Bomba 2']);
+  });
+});

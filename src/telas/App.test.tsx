@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { banco } from '../estudos/banco';
+import { calcular } from '../modulos/queda-tensao/calculo';
 import type { Estudo } from '../estudos/tipos';
 import { cabo, entrada, estudo } from '../testes/dados';
 import { abrirApp, campo, escrever, limparBanco, simularCelular } from '../testes/tela';
@@ -511,4 +512,29 @@ test('falha ao ler o catálogo é mostrada', async () => {
   vi.spyOn(banco.cabos, 'toArray').mockRejectedValue(new Error('Banco fechado.'));
   await abrirApp();
   expect(await screen.findByRole('alert')).toHaveTextContent('Banco fechado.');
+});
+
+describe('limite mudado depois da emissão', () => {
+  const emitido = (limitePct: number) => valido({
+    cenarios: [{ id: 'c1', nome: 'Cenário 1', entrada: entrada({ limitePct }), rascunho: null }],
+    emissoes: [{ revisao: '00', data: '2026-01-10', descricao: '', versaoApp: '0.1.0',
+      resultados: [{ cenarioId: 'c1', quedaPct: quedaAtual, limitePct: 4, atende: true }] }],
+  });
+  const saida = calcular(entrada());
+  const quedaAtual = saida.ok ? saida.resultado.quedaPct : NaN;
+
+  test('avisa que o limite difere e que a situação virou', async () => {
+    await banco.estudos.put(emitido(1));
+    await abrirApp();
+    expect(screen.getByText(/revisão 00/)).toHaveTextContent(
+      'O limite do “Cenário 1” difere do emitido na revisão 00: era 4%, agora é 1%. A situação passou de ATENDE para NÃO ATENDE.',
+    );
+  });
+
+  test('avisa do limite mesmo sem mudar a situação', async () => {
+    await banco.estudos.put(emitido(5));
+    await abrirApp();
+    expect(screen.getByText(/revisão 00/).textContent)
+      .toBe('O limite do “Cenário 1” difere do emitido na revisão 00: era 4%, agora é 5%.');
+  });
 });

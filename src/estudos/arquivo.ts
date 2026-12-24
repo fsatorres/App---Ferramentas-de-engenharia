@@ -1,15 +1,18 @@
 import { chaveCabo } from '../catalogo/csv';
 import type { Cabo } from '../nucleo/tipos';
 import { banco } from './banco';
+import { juntarEmissoes } from './emissao';
 import { lerPerfil } from './estudos';
-import type { Conteudo, Estudo, Perfil } from './tipos';
+import type { Conteudo, Estudo, Perfil, UltimoLimite } from './tipos';
 import {
-  cabo, comIdsUnicos, data, estudo, lista, objeto, perfil, problemaNoEstudo, recusar, um,
+  cabo, comIdsUnicos, data, estudo, lista, objeto, opcional, perfil, problemaNoEstudo, recusar, ultimoLimite, um,
   ValorInvalido,
 } from './validacao';
 
 const FORMATO = 'ferramentas-eng';
 const VERSAO = 1;
+const MODULO: Estudo['modulo'] = 'queda-tensao';
+const VERSAO_NOVA = 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.';
 
 function lerConteudo(bruto: Record<string, unknown>): Conteudo {
   const cabecalho = { formato: FORMATO, versao: VERSAO } as const;
@@ -19,10 +22,20 @@ function lerConteudo(bruto: Record<string, unknown>): Conteudo {
   return {
     ...cabecalho,
     tipo: 'backup',
-    ...objeto<{ criadoEm: string; estudos: Estudo[]; cabos: Cabo[]; perfil: Perfil }>({
+    ...objeto<{ criadoEm: string; estudos: Estudo[]; cabos: Cabo[]; perfil: Perfil; ultimoLimite?: UltimoLimite }>({
       criadoEm: data, estudos: comIdsUnicos(lista(estudo)), cabos: comIdsUnicos(lista(cabo)), perfil,
+      ultimoLimite: opcional(ultimoLimite),
     })(bruto, ''),
   };
+}
+
+// Um módulo que este app não conhece: o arquivo está inteiro, o app é que é antigo.
+function temModuloDesconhecido(arquivo: Record<string, unknown>): boolean {
+  const estudos: unknown[] = Array.isArray(arquivo.estudos) ? arquivo.estudos : [arquivo.estudo];
+  return estudos.some((e) => {
+    const modulo = (e as { modulo?: unknown } | null | undefined)?.modulo;
+    return typeof modulo === 'string' && modulo !== '' && modulo !== MODULO;
+  });
 }
 
 export function lerArquivo(conteudo: string): { ok: true; conteudo: Conteudo } | { ok: false; mensagem: string } {
@@ -42,10 +55,11 @@ export function lerArquivo(conteudo: string): { ok: true; conteudo: Conteudo } |
   if (arquivo?.formato !== FORMATO) return falha(alheio);
   // Antes de tudo o mais: uma versão nova pode ter outros campos.
   if (typeof arquivo.versao === 'number' && arquivo.versao > VERSAO) {
-    return falha('O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.');
+    return falha(VERSAO_NOVA);
   }
   try {
     if (arquivo.versao !== VERSAO) recusar('versao');
+    if (temModuloDesconhecido(arquivo)) return falha(VERSAO_NOVA);
     return { ok: true, conteudo: lerConteudo(arquivo) };
   } catch (erro) {
     if (erro instanceof ValorInvalido) return falha(`O arquivo está danificado: ${erro.message}.`);
@@ -91,21 +105,36 @@ export async function exportarBackup(): Promise<string> {
     estudos: await banco.estudos.toArray(),
     cabos: await banco.cabos.toArray(),
     perfil: await lerPerfil(),
+    ultimoLimite: await lerLimiteGravado(),
   }));
   return gerar({ formato: FORMATO, versao: VERSAO, tipo: 'backup', criadoEm: new Date().toISOString(), ...dados });
 }
 
+async function lerLimiteGravado(): Promise<UltimoLimite | undefined> {
+  const valor = (await banco.config.get('ultimoLimite'))?.valor as Partial<UltimoLimite> | undefined;
+  return valor && { limitePct: valor.limitePct ?? '', limiteReferencia: valor.limiteReferencia ?? '' };
+}
+
 // --- Importação ---
 
-type Conflito = 'substituir' | 'manter-ambos';
+export type Conflito = 'substituir' | 'manter-ambos';
 
-async function gravarEstudos(estudos: Estudo[], conflito: Conflito): Promise<void> {
-  const existentes = new Set(await banco.estudos.toCollection().primaryKeys());
-  await banco.estudos.bulkPut(estudos.map((e) =>
-    conflito === 'manter-ambos' && existentes.has(e.id)
-      ? { ...e, id: crypto.randomUUID(), nome: `${e.nome} (cópia)` }
-      : e,
-  ));
+// O mesmo conteúdo, em qualquer ordem de chaves.
+const canonico = (valor: unknown) => JSON.stringify(valor, (_, v: unknown) =>
+  v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
+
+// Devolve quantos não entraram por já estarem no aparelho, idênticos.
+async function gravarEstudos(estudos: Estudo[], conflito: Conflito): Promise<number> {
+  const locais = await banco.estudos.bulkGet(estudos.map((e) => e.id));
+  const gravar = estudos.flatMap((e, i) => {
+    const local = locais[i];
+    if (!local) return [e];
+    if (conflito === 'substituir') return [{ ...e, emissoes: juntarEmissoes(e.emissoes, local.emissoes) }];
+    if (canonico(local) === canonico(e)) return [];
+    return [{ ...e, id: crypto.randomUUID(), nome: `${e.nome} (cópia)` }];
+  });
+  await banco.estudos.bulkPut(gravar);
+  return estudos.length - gravar.length;
 }
 
 async function gravarCabos(doArquivo: Cabo[], conflito: Conflito): Promise<void> {
@@ -140,21 +169,38 @@ async function gravarCabos(doArquivo: Cabo[], conflito: Conflito): Promise<void>
   await banco.cabos.bulkPut(gravar);
 }
 
+// Um backup guardado em arquivo conta como último backup, se for mais novo que o registrado e não for do futuro.
+async function registrarBackupImportado(criadoEm: string): Promise<void> {
+  const agora = Date.now();
+  const criado = Date.parse(criadoEm);
+  const anterior = Date.parse(((await banco.config.get('ultimoBackup'))?.valor as string | undefined) ?? '');
+  // Um registro no futuro (relógio errado) vale como nenhum.
+  if (criado <= agora && !(anterior >= criado && anterior <= agora)) {
+    await banco.config.put({ chave: 'ultimoBackup', valor: criadoEm });
+  }
+}
+
+async function gravarPerfilImportado(doArquivo: Perfil, conflito: Conflito): Promise<void> {
+  // Um perfil todo vazio não apaga nem ocupa o lugar de um perfil de verdade.
+  const { responsavel, registro, logotipo } = doArquivo;
+  if (!responsavel && !registro && logotipo === null) return;
+  const local = await lerPerfil();
+  if (conflito === 'substituir' || (!local.responsavel && !local.registro && local.logotipo === null)) {
+    await banco.config.put({ chave: 'perfil', valor: doArquivo });
+  }
+}
+
 // Recebe o que lerArquivo devolveu. Nada local é excluído; se algo falhar, nada muda.
-export async function importar(c: Conteudo, conflito: Conflito): Promise<void> {
-  await banco.transaction('rw', banco.estudos, banco.cabos, banco.config, async () => {
-    if (c.tipo === 'estudo') {
-      await gravarEstudos([c.estudo], conflito);
-      return;
-    }
-    await gravarEstudos(c.estudos, conflito);
+export async function importar(c: Conteudo, conflito: Conflito): Promise<{ ignorados: number }> {
+  return banco.transaction('rw', banco.estudos, banco.cabos, banco.config, async () => {
+    if (c.tipo === 'estudo') return { ignorados: await gravarEstudos([c.estudo], conflito) };
+    const ignorados = await gravarEstudos(c.estudos, conflito);
     await gravarCabos(c.cabos, conflito);
-    // Um perfil todo vazio não apaga nem ocupa o lugar de um perfil de verdade.
-    const { responsavel, registro, logotipo } = c.perfil;
-    if (!responsavel && !registro && logotipo === null) return;
-    const local = await lerPerfil();
-    if (conflito === 'substituir' || (!local.responsavel && !local.registro && local.logotipo === null)) {
-      await banco.config.put({ chave: 'perfil', valor: c.perfil });
+    await gravarPerfilImportado(c.perfil, conflito);
+    if (c.ultimoLimite && (conflito === 'substituir' || !(await banco.config.get('ultimoLimite')))) {
+      await banco.config.put({ chave: 'ultimoLimite', valor: c.ultimoLimite });
     }
+    await registrarBackupImportado(c.criadoEm);
+    return { ignorados };
   });
 }

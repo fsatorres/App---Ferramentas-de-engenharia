@@ -194,6 +194,16 @@ td.acoes button + button { margin-left: 6px; }
 .estudos ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .estudos li { display: flex; gap: 4px; }
 .estudos li.atual .item { border-color: var(--acento); box-shadow: inset 3px 0 var(--acento); }
+.barra { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.barra > * { grid-column: 1 / -1; }
+.barra > .arquivo, .barra > button:not(.principal) { grid-column: auto; }
+/* As mensagens da importação vão depois: não separam os botões. */
+.barra > .alerta, .barra > .ajuda { order: 1; }
+.estudos li { scroll-margin-top: 220px; }
+/* No celular a barra acompanha a rolagem da lista; deitado, a tela é baixa demais para isso. */
+@media (max-width: 899px) and (min-height: 560px) {
+  .barra { position: sticky; top: 0; z-index: 2; padding: 8px 0; margin: -8px 0; background: var(--fundo); }
+}
 .item { flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 0; text-align: left; overflow-wrap: anywhere; }
 .item span { font-size: 0.76rem; color: var(--suave); }
 .excluir { min-width: var(--toque); padding: 0; font-size: 1.2rem; }
@@ -201,6 +211,13 @@ td.acoes button + button { margin-left: 6px; }
 .pagina.estreita { max-width: 460px; }
 .cartao { padding: 12px; background: var(--cartao); border: 1px solid var(--borda); border-radius: 8px; }
 .logotipo { max-width: 240px; max-height: 120px; object-fit: contain; align-self: start; background: #fff; border: 1px solid var(--borda); padding: 6px; }
+
+/* Avisos sobre a página, no alto */
+.flutuantes { position: fixed; z-index: 5; top: 8px; left: 8px; right: 8px; display: flex; flex-direction: column; gap: 8px; max-width: 560px; margin: 0 auto; }
+.flutuantes:empty { display: none; }
+.flutuantes > div { display: flex; align-items: center; gap: 10px; box-shadow: 0 2px 10px rgb(0 0 0 / 30%); }
+.flutuantes span { flex: 1; min-width: 0; }
+.flutuantes button { flex-shrink: 0; margin: 0 0 0 auto; }
 
 /* Diálogo */
 .fundo { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 55%); }
@@ -221,6 +238,13 @@ td.acoes button + button { margin-left: 6px; }
   .excluir, .nota .fechar { min-width: 36px; }
   .app { display: grid; grid-template-columns: 215px minmax(0, 1fr); height: 100vh; }
   .lateral { overflow-y: auto; border-bottom: 0; border-right: 1px solid var(--borda); gap: 14px; padding: 12px 10px; }
+  .lateral > * { flex-shrink: 0; }
+  /* Quem rola é a lista, não a coluna: as ações e o filtro ficam parados. Em janela baixa, rola a coluna. */
+  .lateral > .estudos { flex: 1 0 0; min-height: 26rem; }
+  .barra { grid-template-columns: 1fr; }
+  .barra > .arquivo, .barra > button:not(.principal) { grid-column: 1; }
+  .lateral .estudos ul { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -5px; padding: 5px; }
+  .estudos li { flex-shrink: 0; scroll-margin-top: 0; }
   nav { grid-template-columns: 1fr; }
   nav button { justify-content: flex-start; border-bottom: 0; border-left: 3px solid transparent; padding: 4px 8px; font-size: 0.9rem; }
   nav button[aria-current="page"] { border-left-color: var(--acento); }

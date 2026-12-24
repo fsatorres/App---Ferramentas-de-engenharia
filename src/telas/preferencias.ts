@@ -1,8 +1,7 @@
 import { banco } from '../estudos/banco';
+import type { UltimoLimite } from '../estudos/tipos';
 import { lerNumero } from '../nucleo/numeros';
 import type { Campos } from './campos';
-
-type UltimoLimite = { limitePct: string; limiteReferencia: string };
 
 export async function lerUltimoLimite(): Promise<UltimoLimite> {
   const registro = await banco.config.get('ultimoLimite');

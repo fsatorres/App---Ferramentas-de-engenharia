@@ -25,6 +25,9 @@ const TELAS: [Tela, string][] = [
   ['estudo', 'Queda de tensão'], ['estudos', 'Estudos'], ['catalogo', 'Cabos'], ['config', 'Configurações'],
 ];
 
+const ENVIO_BAIXADO = 'Arquivo baixado. Procure em Downloads e envie-o ao outro aparelho.';
+const BACKUP_BAIXADO = 'Backup baixado. Procure em Downloads e guarde-o fora deste aparelho.';
+
 const semBackup = () => backupPendente(new Date());
 
 export function App() {
@@ -39,6 +42,7 @@ export function App() {
   const [importacoes, definirImportacoes] = useState(0);
   const [telaEscolhida, definirTela] = useState<Tela>('estudo');
   const [erro, definirErro] = useState('');
+  const [baixado, definirBaixado] = useState('');
   const [destino, definirDestino] = useState<Tela>();
   // No notebook a lista de estudos fica sempre ao lado.
   const tela = largo && telaEscolhida === 'estudos' ? 'estudo' : telaEscolhida;
@@ -51,6 +55,7 @@ export function App() {
 
   function mudarDeTela(destino: Tela) {
     void salvamento.descarregar();
+    definirBaixado('');
     definirTela(destino);
     if (destino === 'estudo') aberto.atualizarPerfil().catch((e) => definirErro(mensagemDe(e)));
   }
@@ -63,12 +68,22 @@ export function App() {
 
   async function fazerBackup() {
     definirErro('');
+    definirBaixado('');
     try {
-      await salvamento.descarregar();
-      const quando = new Date();
-      if (await entregarArquivo(nomeBackup(quando), await exportarBackup()) === 'entregue') {
-        await registrarBackup(quando);
+      // O backup é o que está no banco: o que não se conseguir gravar ficaria de fora sem ninguém saber.
+      const estudosSalvos = await salvamento.gravarTudo();
+      const telaPendente = await gravarPendencias();
+      const faltam = [!estudosSalvos && 'estudo', telaPendente && 'perfil (em Configurações)'].filter(Boolean);
+      if (faltam.length > 0) {
+        definirErro(`O backup não foi feito: há alterações não salvas neste aparelho (${faltam.join(' e ')}), `
+          + 'que ficariam de fora. Resolva o erro e tente de novo.');
+        return;
       }
+      const quando = new Date();
+      const entrega = await entregarArquivo(nomeBackup(quando), await exportarBackup());
+      if (entrega === 'cancelado') return;
+      if (entrega === 'baixado') definirBaixado(BACKUP_BAIXADO);
+      await registrarBackup(quando);
     } catch (e) {
       definirErro(mensagemDe(e));
     }
@@ -76,10 +91,12 @@ export function App() {
 
   async function enviar() {
     definirErro('');
+    definirBaixado('');
     try {
       await salvamento.descarregar();
       const atual = (await salvamento.abrir(estudo!.id)) ?? estudo!;
-      await entregarArquivo(nomeEstudo(atual.nome), exportarEstudo(atual));
+      const entrega = await entregarArquivo(nomeEstudo(atual.nome), exportarEstudo(atual));
+      if (entrega === 'baixado') definirBaixado(ENVIO_BAIXADO);
     } catch (e) {
       definirErro(mensagemDe(e));
     }
@@ -168,12 +185,21 @@ export function App() {
             <button type="button" onClick={salvamento.tentarDeNovo}>Tentar novamente</button>
           </div>
         ))}
-        {erro && (
-          <div className="alerta" role="alert">
-            {erro}
-            <button type="button" onClick={() => definirErro('')}>Fechar</button>
-          </div>
-        )}
+        {/* Sobre a página: quem tocou num botão lá embaixo também vê. */}
+        <div className="flutuantes">
+          {erro && (
+            <div className="alerta" role="alert">
+              {erro}
+              <button type="button" onClick={() => definirErro('')}>Fechar</button>
+            </div>
+          )}
+          {baixado && (
+            <div className="aviso" role="status">
+              <span>{baixado}</span>
+              <button type="button" onClick={() => definirBaixado('')}>Fechar</button>
+            </div>
+          )}
+        </div>
         {[cabos.erro, erroLembrete].filter(Boolean).map((mensagem, i) => (
           <div className="alerta" role="alert" key={i}>{mensagem}</div>
         ))}

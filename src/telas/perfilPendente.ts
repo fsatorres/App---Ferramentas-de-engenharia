@@ -30,7 +30,8 @@ export function gravarPerfil(mudanca: Partial<Perfil> = {}): Promise<void> {
     }
     // O que mudou enquanto gravava continua pendente.
     const resto = Object.entries(estado.pendente).filter(([campo, valor]) => lote[campo as keyof Perfil] !== valor);
-    mudar({ pendente: Object.fromEntries(resto) });
+    // Um erro anterior (de uma gravação que esta levou junto) deixou de valer.
+    mudar({ pendente: Object.fromEntries(resto), falha: '' });
   });
   fila = vez.catch(() => {});
   return vez;

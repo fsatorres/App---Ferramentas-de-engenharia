@@ -120,9 +120,9 @@ describe('mensagem de falha na importação', () => {
     const { usuario } = await abrirApp();
     const original = banco.estudos.toCollection.bind(banco.estudos);
     let chamadas = 0;
-    // 1ª: antes de importar; 2ª: dentro da importação; 3ª: depois de gravado.
+    // 1ª: antes de importar; 2ª: depois de gravado.
     vi.spyOn(banco.estudos, 'toCollection').mockImplementation(() => {
-      if (++chamadas === 3) throw new Error('Leitura falhou.');
+      if (++chamadas === 2) throw new Error('Leitura falhou.');
       return original();
     });
     await usuario.upload(campo('Importar arquivo'), arquivo(valido()));
@@ -147,4 +147,98 @@ test('o diálogo prende o foco e fecha com Esc', async () => {
   (document.activeElement as HTMLElement).blur(); // clique fora
   await usuario.keyboard('{Escape}');
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+describe('lista grande', () => {
+  const muitos = () => banco.estudos.bulkPut([
+    ...Array.from({ length: 30 }, (_, i) => valido({ id: `e${i}`, nome: `Estudo ${i}`, cliente: '' })),
+    valido({ id: 'sj', nome: 'Alimentação', cliente: 'São João Ltda' }),
+  ]);
+  const antes = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  test('as ações ficam acima da lista', async () => {
+    await muitos();
+    await abrirApp();
+    const primeiro = (await screen.findAllByRole('button', { name: /^Abrir / }))[0];
+    for (const acao of [
+      screen.getByRole('button', { name: 'Novo estudo' }), campo('Importar arquivo'),
+      screen.getByRole('button', { name: 'Fazer backup' }), campo('Filtrar por nome ou cliente'),
+    ]) expect(antes(acao, primeiro)).toBe(true);
+  });
+
+  test('filtra por nome ou cliente sem ligar para caixa e acentos, e diz quando não acha', async () => {
+    await muitos();
+    const { usuario } = await abrirApp();
+    await screen.findAllByRole('button', { name: /^Abrir / });
+    const abrir = () => screen.queryAllByRole('button', { name: /^Abrir / }).map((b) => b.getAttribute('aria-label'));
+    for (const busca of ['ALIMENTACAO', 'sao joao', '  São  João ']) {
+      await escrever(usuario, 'Filtrar por nome ou cliente', busca);
+      expect(abrir()).toEqual(['Abrir Alimentação, São João Ltda']);
+    }
+    await escrever(usuario, 'Filtrar por nome ou cliente', 'nada disso');
+    expect(abrir()).toEqual([]);
+    expect(screen.getByText('Nenhum estudo com “nada disso” no nome ou no cliente.')).toBeInTheDocument();
+    await escrever(usuario, 'Filtrar por nome ou cliente', '');
+    expect(abrir()).toHaveLength(31);
+  });
+});
+
+describe('backup com algo por gravar', () => {
+  const recusado = async () => {
+    expect(await screen.findByText(/O backup não foi feito/)).toBeInTheDocument();
+    expect(baixados).toEqual([]);
+    expect(await ultimoBackup()).toBeUndefined();
+  };
+
+  test('estudo que não salva: não faz o backup; depois de resolvido, faz com a edição', async () => {
+    await banco.estudos.put(valido());
+    const { usuario } = await abrirApp();
+    const gravar = vi.spyOn(banco.estudos, 'put').mockRejectedValue(new Error('Sem espaço.'));
+    await escrever(usuario, 'Comprimento', '75');
+    await usuario.click(screen.getByRole('button', { name: 'Fazer backup' }));
+    await recusado();
+    expect(screen.getByText(/O backup não foi feito/)).toHaveTextContent('estudo');
+    gravar.mockRestore();
+    await usuario.click(screen.getByRole('button', { name: 'Fazer backup' }));
+    await waitFor(async () => expect(await ultimoBackup()).toBeDefined());
+    expect(screen.queryByText(/O backup não foi feito/)).not.toBeInTheDocument();
+    expect((await banco.estudos.get('estudo-1'))!.cenarios[0].entrada!.comprimento).toBe(75);
+  });
+
+  test('perfil que não salva: também não faz o backup', async () => {
+    await banco.estudos.put(valido());
+    const { usuario } = await abrirApp();
+    vi.spyOn(banco.config, 'put').mockRejectedValue(new Error('Sem espaço.'));
+    await usuario.click(screen.getByRole('button', { name: 'Configurações' }));
+    await usuario.type(await screen.findByLabelText('Responsável técnico'), 'A');
+    await usuario.click(screen.getByRole('button', { name: 'Fazer backup' }));
+    await recusado();
+    expect(screen.getByText(/O backup não foi feito/)).toHaveTextContent('perfil');
+  });
+});
+
+describe('quando o arquivo é baixado', () => {
+  const ENVIO = 'Arquivo baixado. Procure em Downloads e envie-o ao outro aparelho.';
+  const COPIA = 'Backup baixado. Procure em Downloads e guarde-o fora deste aparelho.';
+
+  test('Enviar e o backup dizem onde procurar; o aviso fecha', async () => {
+    await banco.estudos.put(valido());
+    const { usuario } = await abrirApp();
+    await usuario.click(screen.getByRole('button', { name: 'Enviar' }));
+    expect(await screen.findByText(ENVIO)).toBeInTheDocument();
+    await usuario.click(screen.getByRole('button', { name: 'Fazer backup' }));
+    expect(await screen.findByText(COPIA)).toBeInTheDocument();
+    expect(screen.queryByText(ENVIO)).not.toBeInTheDocument();
+    await usuario.click(within(screen.getByText(COPIA).parentElement!).getByRole('button', { name: 'Fechar' }));
+    expect(screen.queryByText(COPIA)).not.toBeInTheDocument();
+  });
+
+  test('compartilhado pelo aparelho, não há o que procurar', async () => {
+    await banco.estudos.put(valido());
+    const share = compartilhar(() => Promise.resolve());
+    const { usuario } = await abrirApp();
+    await usuario.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(share).toHaveBeenCalled());
+    expect(screen.queryByText(ENVIO)).not.toBeInTheDocument();
+  });
 });

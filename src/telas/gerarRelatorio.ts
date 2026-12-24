@@ -17,7 +17,7 @@ export async function gerarRelatorio(estudo: Estudo, descricao: string) {
   const [primeiro, ...outros] = calcularCenarios(estudo);
   const calculos = [primeiro, ...outros];
   const svg = graficoSvg({
-    series: calculos.map(({ nome, entrada }) => ({ nome, pontos: curva(entrada) })),
+    series: calculos.map(({ citado, entrada }) => ({ nome: citado, pontos: curva(entrada) })),
     limitePct: primeiro.entrada.limitePct,
     outrosLimites: outros.map((c) => c.entrada.limitePct),
   });

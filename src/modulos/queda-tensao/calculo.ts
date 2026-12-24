@@ -1,3 +1,4 @@
+import { familiaDoCabo } from '../../nucleo/cabos';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo, Erro, Passo } from '../../nucleo/tipos';
 
@@ -188,12 +189,11 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
   };
 }
 
-const mesmaFamilia = (a: Cabo, b: Cabo) => a.origem === b.origem && a.material === b.material
-  && a.isolacao === b.isolacao && a.arranjo === b.arranjo;
+const mesmaFamilia = (a: Cabo, b: Cabo) => familiaDoCabo(a) === familiaDoCabo(b);
 
 // A mesma regra na tela e no relatório; `undefined` quando o catálogo não tem a família do cabo.
 export function menorSecaoDaFamilia(e: Entrada, catalogo: Cabo[]): Cabo | null | undefined {
-  if (e.cabo.origem === '' || !catalogo.some((c) => mesmaFamilia(c, e.cabo))) return undefined;
+  if (e.cabo.origem.trim() === '' || !catalogo.some((c) => mesmaFamilia(c, e.cabo))) return undefined;
   return menorSecao(e, catalogo);
 }
 

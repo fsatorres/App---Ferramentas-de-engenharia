@@ -19,8 +19,12 @@ export type Emissao = {
   data: string;
   descricao: string;
   versaoApp: string;
-  resultados: { cenarioId: string; quedaPct: number }[];
+  // Limite e situação não existem nas emissões gravadas por versões anteriores.
+  resultados: { cenarioId: string; quedaPct: number; limitePct?: number; atende?: boolean }[];
 };
+
+// Texto dos campos, como o usuário escreveu.
+export type UltimoLimite = { limitePct: string; limiteReferencia: string };
 
 export type Estudo = {
   id: string;
@@ -48,5 +52,6 @@ export type ArquivoBackup = Cabecalho & {
   estudos: Estudo[];
   cabos: Cabo[];
   perfil: Perfil;
+  ultimoLimite?: UltimoLimite;
 };
 export type Conteudo = ArquivoEstudo | ArquivoBackup;

@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { chaveCabo } from '../catalogo/csv';
-import { importar, lerArquivo } from '../estudos/arquivo';
+import { importar, lerArquivo, type Conflito } from '../estudos/arquivo';
 import { banco } from '../estudos/banco';
 import { lerPerfil } from '../estudos/estudos';
 import type { Conteudo } from '../estudos/tipos';
@@ -8,25 +9,41 @@ import { mensagemDe } from './arquivos';
 import { Arquivo } from './Campo';
 import { Dialogo } from './Dialogo';
 import { esquecerPerfilPendente } from './perfilPendente';
+import { ResumoDoBackup, ResumoDoEstudo, type Par } from './ResumoConflito';
 import type { EstudoAberto } from './useEstudoAberto';
 
-type Conflito = 'substituir' | 'manter-ambos';
+type Pendencia = { conteudo: Conteudo; pares: Par[] };
 
 // Há algo no aparelho que a importação poderia trocar ou duplicar?
-async function haConflito(c: Conteudo): Promise<boolean> {
-  const estudos = c.tipo === 'estudo' ? [c.estudo] : c.estudos;
-  if ((await banco.estudos.bulkGet(estudos.map((e) => e.id))).some(Boolean)) return true;
-  if (c.tipo === 'estudo') return false;
+async function conflitoCom(conteudo: Conteudo): Promise<Pendencia | null> {
+  const doArquivo = conteudo.tipo === 'estudo' ? [conteudo.estudo] : conteudo.estudos;
+  const locais = await banco.estudos.bulkGet(doArquivo.map((e) => e.id));
+  const pares = doArquivo.flatMap((e, i) => {
+    const local = locais[i];
+    return local ? [{ local, doArquivo: e }] : [];
+  });
+  const pendencia = { conteudo, pares };
+  if (pares.length > 0) return pendencia;
+  if (conteudo.tipo === 'estudo') return null;
 
-  const locais = await banco.cabos.toArray();
-  const ids = new Set(locais.map((l) => l.id));
-  const chaves = new Set(locais.map(chaveCabo));
-  if (c.cabos.some((n) => ids.has(n.id) || chaves.has(chaveCabo(n)))) return true;
+  const cabos = await banco.cabos.toArray();
+  const ids = new Set(cabos.map((l) => l.id));
+  const chaves = new Set(cabos.map(chaveCabo));
+  if (conteudo.cabos.some((n) => ids.has(n.id) || chaves.has(chaveCabo(n)))) return pendencia;
 
   const local = await lerPerfil();
   const preenchido = (p: typeof local) => Boolean(p.responsavel || p.registro || p.logotipo);
-  return preenchido(local) && preenchido(c.perfil) && JSON.stringify(local) !== JSON.stringify(c.perfil);
+  const outro = preenchido(local) && preenchido(conteudo.perfil)
+    && JSON.stringify(local) !== JSON.stringify(conteudo.perfil);
+  return outro ? pendencia : null;
 }
+
+const naoDuplicados = (quantos: number) => {
+  if (quantos === 0) return '';
+  return quantos === 1
+    ? ' 1 estudo idêntico ao deste aparelho não foi duplicado.'
+    : ` ${quantos} estudos idênticos aos deste aparelho não foram duplicados.`;
+};
 
 type Props = {
   aberto: EstudoAberto;
@@ -37,21 +54,26 @@ type Props = {
 export function Importacao({ aberto, aoImportar, aoGravar }: Props) {
   const [erro, definirErro] = useState('');
   const [feito, definirFeito] = useState('');
-  const [pendente, definirPendente] = useState<Conteudo>();
+  const [pendente, definirPendente] = useState<Pendencia>();
 
   async function gravar(c: Conteudo, conflito: Conflito) {
     definirPendente(undefined);
     let antes: Set<string>;
+    let ignorados: number;
     try {
       await aberto.salvamento.descarregar();
       antes = new Set(await banco.estudos.toCollection().primaryKeys());
-      await importar(c, conflito);
+      ({ ignorados } = await importar(c, conflito));
     } catch (e) {
       definirErro(`A importação falhou e nada foi alterado. ${mensagemDe(e)}`);
       return;
     }
     if (c.tipo === 'backup' && conflito === 'substituir') esquecerPerfilPendente();
     aoGravar();
+    // Nada entrou: fica-se onde se está, com o aviso à vista.
+    if (c.tipo === 'estudo' && ignorados > 0) {
+      return definirFeito('O estudo é idêntico ao deste aparelho e não foi duplicado.');
+    }
     try {
       // Uma versão local que não pôde ser gravada não vale mais que a que acabou de entrar.
       const doArquivo = c.tipo === 'estudo' ? [c.estudo] : c.estudos;
@@ -62,7 +84,7 @@ export function Importacao({ aberto, aoImportar, aoGravar }: Props) {
         aoImportar();
       } else {
         if (aberto.estudo) await aberto.recarregar(aberto.estudo.id);
-        definirFeito('Backup importado.');
+        definirFeito(`Backup importado.${naoDuplicados(ignorados)}`);
       }
     } catch (e) {
       definirErro(`O arquivo foi importado, mas a tela não pôde ser atualizada; recarregue o app. ${mensagemDe(e)}`);
@@ -77,39 +99,43 @@ export function Importacao({ aberto, aoImportar, aoGravar }: Props) {
       if (!lido.ok) return definirErro(lido.mensagem);
       // O que está na tela vai para o banco antes de comparar.
       await aberto.salvamento.descarregar();
-      if (await haConflito(lido.conteudo)) definirPendente(lido.conteudo);
+      const conflito = await conflitoCom(lido.conteudo);
+      if (conflito) definirPendente(conflito);
       else await gravar(lido.conteudo, 'manter-ambos');
     } catch (e) {
       definirErro(mensagemDe(e));
     }
   }
 
-  const backup = pendente?.tipo === 'backup';
+  const backup = pendente?.conteudo.tipo === 'backup';
 
   return (
     <>
       <Arquivo rotulo="Importar arquivo" aceita=".json,application/json,text/plain" aoEscolher={escolher} />
       {erro && <p className="alerta" role="alert">{erro}</p>}
       {feito && <p className="ajuda" role="status">{feito}</p>}
-      {pendente && (
+      {/* Fora da barra presa ao topo: o diálogo cobre a tela inteira. */}
+      {pendente && createPortal(
         <Dialogo
           titulo={backup ? 'O backup coincide com dados deste aparelho' : 'Este estudo já existe neste aparelho'}
           aoCancelar={() => definirPendente(undefined)}
           acoes={[
-            { texto: 'Manter ambos', aoEscolher: () => void gravar(pendente, 'manter-ambos') },
-            { texto: 'Substituir', perigo: true, aoEscolher: () => void gravar(pendente, 'substituir') },
+            { texto: 'Manter ambos', aoEscolher: () => void gravar(pendente.conteudo, 'manter-ambos') },
+            { texto: 'Substituir', perigo: true, aoEscolher: () => void gravar(pendente.conteudo, 'substituir') },
           ]}
         >
-          {pendente.tipo === 'estudo' && <p>Estudo do arquivo: “{pendente.estudo.nome}”.</p>}
+          {backup ? <ResumoDoBackup pares={pendente.pares} /> : <ResumoDoEstudo {...pendente.pares[0]} />}
           <p>
             <strong>Substituir:</strong> o que está neste aparelho é trocado pelo que está no arquivo, mesmo que o
-            daqui seja mais recente.{backup && ' Os cabos coincidentes e o perfil profissional também são substituídos.'}
+            daqui seja mais recente. As revisões já emitidas aqui continuam registradas.
+            {backup && ' Os cabos coincidentes, o perfil profissional e o último limite usado também são substituídos.'}
           </p>
           <p>
-            <strong>Manter ambos:</strong> nada do aparelho muda. Estudo que já existe entra como “(cópia)”.
-            {backup && ' Cabos já cadastrados e o perfil atual são mantidos.'}
+            <strong>Manter ambos:</strong> nada do aparelho muda. Estudo que já existe entra como “(cópia)”; o
+            idêntico não é duplicado.{backup && ' Cabos já cadastrados e o perfil atual são mantidos.'}
           </p>
-        </Dialogo>
+        </Dialogo>,
+        document.body,
       )}
     </>
   );

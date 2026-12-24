@@ -8,7 +8,9 @@ test('a emissão guarda o resultado de cada cenário, a data local e a versão',
   const saida = calcular(e.cenarios[0].entrada!);
   expect(novaEmissao(e, ' Inicial ', new Date(2026, 0, 5, 23, 30))).toEqual({
     revisao: '01', data: '2026-01-05', descricao: 'Inicial', versaoApp: '0.1.0',
-    resultados: [{ cenarioId: 'c1', quedaPct: saida.ok && saida.resultado.quedaPct }],
+    resultados: [{
+      cenarioId: 'c1', quedaPct: saida.ok && saida.resultado.quedaPct, limitePct: 4, atende: true,
+    }],
   });
 });
 

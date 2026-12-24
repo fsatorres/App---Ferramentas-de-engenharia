@@ -300,3 +300,17 @@ test('excluir o estudo durante a geração não o recria nem baixa o arquivo', a
   expect(arquivos.baixar).not.toHaveBeenCalled();
   expect(await banco.estudos.get('estudo-1')).toBeUndefined();
 });
+
+test('a legenda do gráfico separa dois cenários de mesmo nome', async () => {
+  await guardar({ cenarios: [
+    { id: 'c1', nome: 'Bomba', entrada: entrada(), rascunho: null },
+    { id: 'c2', nome: 'Bomba', entrada: entrada({ comprimento: 90 }), rascunho: null },
+  ] });
+  const { usuario } = await abrirApp();
+  await usuario.click(gerarWord());
+  await emitir(usuario, 'Inicial');
+  await waitFor(() => expect(arquivos.baixar).toHaveBeenCalledOnce());
+  const [svg] = vi.mocked(grafico.svgParaPng).mock.calls[0];
+  expect(svg).toContain('1 – Bomba');
+  expect(svg).toContain('2 – Bomba');
+});
