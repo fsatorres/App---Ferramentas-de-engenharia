@@ -12,7 +12,7 @@ Execução: um agente faz e outro revisa cada tarefa (superpowers:subagent-drive
 | 5 Telas | Aprovada (até 9ead5fb) |
 | 6 Relatório Word | Aprovada (até 066e1cd); layout depende do usuário |
 | 7 Offline | Aprovada (até b1afc3e); falta testar em celular real |
-| Revisão final do conjunto | Em andamento |
+| Revisão final do conjunto | Feita em 2fe1299; correções finais em andamento |
 | 8 Validação | Depende do usuário |
 
 Ao retomar: conferir `git log` e `git status`; se a tarefa 7 tiver commit, revisá-la contra o commit que atualizou este arquivo; se não, refazê-la pelo plano.
