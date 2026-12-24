@@ -1,0 +1,142 @@
+import pacote from '../../package.json';
+import { calcular } from '../modulos/queda-tensao/calculo';
+import { salvarCabo } from '../catalogo/catalogo';
+import { cabo, entrada, estudo } from '../testes/dados';
+import { banco } from './banco';
+import {
+  abrirEstudo, backupPendente, divergencias, excluirEstudo, lerPerfil, listarEstudos, novoEstudo,
+  registrarBackup, salvarEstudo, salvarPerfil,
+} from './estudos';
+import type { Cenario } from './tipos';
+
+beforeEach(() => Promise.all(banco.tables.map((t) => t.clear())));
+afterEach(() => vi.useRealTimers());
+
+const agoraE = (iso: string) => vi.useFakeTimers({ toFake: ['Date'], now: new Date(iso) });
+
+test('novoEstudo devolve um estudo vazio, com um cenário, sem gravar', async () => {
+  agoraE('2026-02-01T10:00:00.000Z');
+  const e = novoEstudo();
+  expect(e).toEqual({
+    id: expect.any(String), modulo: 'queda-tensao', nome: 'Novo estudo', cliente: '', local: '',
+    responsavel: '', registro: '', art: '', revisao: '00', criadoEm: '2026-02-01T10:00:00.000Z',
+    alteradoEm: '2026-02-01T10:00:00.000Z', versaoApp: pacote.version,
+    cenarios: [{ id: expect.any(String), nome: 'Cenário 1', entrada: null, rascunho: {} }],
+    textos: { objetivo: '', conclusao: '' }, emissoes: [],
+  });
+  expect(novoEstudo().id).not.toBe(e.id);
+  expect(await listarEstudos()).toEqual([]);
+});
+
+test('salvar atualiza a data e a versão e guarda uma cópia', async () => {
+  agoraE('2026-03-01T10:00:00.000Z');
+  const original = estudo();
+  const salvo = await salvarEstudo(original);
+  expect(salvo).toEqual({ ...estudo(), alteradoEm: '2026-03-01T10:00:00.000Z', versaoApp: pacote.version });
+  expect(original).toEqual(estudo());
+  original.cenarios[0].entrada!.cabo.r = 99;
+  expect(salvo.cenarios[0].entrada!.cabo.r).toBe(0.9);
+  expect(await abrirEstudo(salvo.id)).toEqual(salvo);
+});
+
+test('cenário com rascunho incompleto é salvo e reaberto sem perda', async () => {
+  const cenario: Cenario = { id: 'c', nome: 'Incompleto', entrada: null, rascunho: { tensao: '2,', fp: '' } };
+  await salvarEstudo(estudo({ cenarios: [cenario] }));
+  expect((await abrirEstudo('estudo-1'))!.cenarios).toEqual([cenario]);
+});
+
+test('o quinto cenário é recusado e o estudo gravado não muda', async () => {
+  const quatro = [1, 2, 3, 4].map((n): Cenario => ({ id: `c${n}`, nome: `C${n}`, entrada: null, rascunho: {} }));
+  const salvo = await salvarEstudo(estudo({ cenarios: quatro }));
+  await expect(salvarEstudo({ ...salvo, cenarios: [...quatro, { ...quatro[0], id: 'c5' }] }))
+    .rejects.toThrow('no máximo 4 cenários');
+  expect(await abrirEstudo(salvo.id)).toEqual(salvo);
+});
+
+test('lista do alterado mais recentemente para o mais antigo, e exclui', async () => {
+  agoraE('2026-03-01T10:00:00.000Z');
+  await salvarEstudo(estudo({ id: 'b' }));
+  vi.setSystemTime(new Date('2026-03-03T10:00:00.000Z'));
+  await salvarEstudo(estudo({ id: 'a' }));
+  vi.setSystemTime(new Date('2026-03-02T10:00:00.000Z'));
+  await salvarEstudo(estudo({ id: 'c' }));
+  expect((await listarEstudos()).map((e) => e.id)).toEqual(['a', 'c', 'b']);
+  await excluirEstudo('c');
+  expect((await listarEstudos()).map((e) => e.id)).toEqual(['a', 'b']);
+  expect(await abrirEstudo('c')).toBeUndefined();
+});
+
+test('editar um cabo do catálogo não muda o estudo', async () => {
+  const c = cabo();
+  await salvarCabo(c);
+  await salvarEstudo(estudo({ cenarios: [{ id: 'c1', nome: 'C', entrada: entrada({ cabo: c }), rascunho: null }] }));
+  await salvarCabo({ ...c, r: 5 });
+  expect((await abrirEstudo('estudo-1'))!.cenarios[0].entrada!.cabo).toEqual(cabo());
+});
+
+describe('divergencias', () => {
+  const saida = calcular(entrada());
+  const pct = saida.ok ? saida.resultado.quedaPct : NaN;
+  const cenario = (id: string, e = entrada()): Cenario => ({ id, nome: id, entrada: e, rascunho: null });
+  const emitido = (resultados: [string, number][]) => ({
+    revisao: '00', data: '2026-01-10', descricao: '', versaoApp: '0.1.0',
+    resultados: resultados.map(([cenarioId, quedaPct]) => ({ cenarioId, quedaPct })),
+  });
+
+  test('sem emissões não há divergência', () => {
+    expect(divergencias(estudo({ emissoes: [] }))).toEqual([]);
+  });
+
+  test('aponta diferença maior que 1e-9 em relação à última emissão', () => {
+    const e = estudo({
+      cenarios: [cenario('igual'), cenario('folga'), cenario('mais'), cenario('menos'), cenario('novo')],
+      emissoes: [
+        emitido([['igual', 99]]),
+        emitido([['igual', pct], ['folga', pct + 5e-10], ['mais', pct + 2e-9], ['menos', pct - 2e-9]]),
+      ],
+    });
+    expect(divergencias(e)).toEqual(['mais', 'menos']);
+  });
+
+  test('o emitido que já não calcula diverge; sem entrada é ignorado', () => {
+    const e = estudo({
+      cenarios: [cenario('invalido', entrada({ tensao: -1 })), { id: 'vazio', nome: 'v', entrada: null, rascunho: {} }],
+      emissoes: [emitido([['invalido', pct], ['vazio', pct], ['excluido', pct]])],
+    });
+    expect(divergencias(e)).toEqual(['invalido']);
+  });
+});
+
+test('o perfil ausente vem vazio; o salvo volta igual', async () => {
+  expect(await lerPerfil()).toEqual({ responsavel: '', registro: '', logotipo: null });
+  const perfil = { responsavel: 'Ana', registro: 'CREA 1', logotipo: 'data:image/png;base64,AAAA' };
+  await salvarPerfil(perfil);
+  expect(await lerPerfil()).toEqual(perfil);
+  expect(await banco.config.get('perfil')).toEqual({ chave: 'perfil', valor: perfil });
+});
+
+describe('backupPendente', () => {
+  const dia = (n: number, ms = 0) => new Date(Date.UTC(2026, 0, 1 + n, 0, 0, 0, ms));
+
+  test('sem estudos não há o que lembrar', async () => {
+    await registrarBackup(dia(0));
+    expect(await backupPendente(dia(100))).toBe(false);
+  });
+
+  test('sem backup, conta do estudo mais antigo', async () => {
+    await banco.estudos.bulkPut([
+      estudo({ id: 'novo', criadoEm: dia(20).toISOString() }),
+      estudo({ id: 'velho', criadoEm: dia(0).toISOString() }),
+    ]);
+    expect(await backupPendente(dia(30))).toBe(false);
+    expect(await backupPendente(dia(30, 1))).toBe(true);
+  });
+
+  test('com backup, conta do último', async () => {
+    await banco.estudos.put(estudo({ criadoEm: dia(0).toISOString() }));
+    await registrarBackup(dia(40));
+    expect(await banco.config.get('ultimoBackup')).toEqual({ chave: 'ultimoBackup', valor: dia(40).toISOString() });
+    expect(await backupPendente(dia(70))).toBe(false);
+    expect(await backupPendente(dia(70, 1))).toBe(true);
+  });
+});
