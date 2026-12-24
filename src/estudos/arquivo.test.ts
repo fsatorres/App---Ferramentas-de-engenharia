@@ -1,4 +1,5 @@
 import { cabo, estudo } from '../testes/dados';
+import { chaveCabo } from '../catalogo/csv';
 import type { Cabo } from '../nucleo/tipos';
 import { exportarBackup, exportarEstudo, importar, lerArquivo } from './arquivo';
 import { banco } from './banco';
@@ -191,11 +192,15 @@ test('manter-ambos: duplica o estudo coincidente e preserva cabos e perfil locai
   const copia = estudos.find((e) => e.nome.endsWith(' (cópia)'))!;
   expect(copia.id).not.toBe(local.id);
   expect(copia).toEqual(estudo({ id: copia.id, nome: 'Alimentador QGBT (cópia)' }));
-  expect(await banco.cabos.orderBy('id').toArray()).toEqual([
-    cabo({ id: 'id-local', secao: 16 }),
+  const cabos = (await banco.cabos.toArray()).sort((a, b) => a.secao - b.secao);
+  expect(cabos).toEqual([
     cabo({ id: 'mesmo-id', secao: 10 }),
+    cabo({ id: 'id-local', secao: 16 }),
+    // Só o id coincidia: é outro cabo e entra com id novo.
+    cabo({ id: cabos[2].id, secao: 50 }),
     cabo({ id: 'novo', secao: 70 }),
   ]);
+  expect(cabos[2].id).not.toBe('mesmo-id');
   expect(await lerPerfil()).toEqual(perfilLocal);
 });
 
@@ -494,5 +499,38 @@ describe('limite e situação na emissão', () => {
     arquivo.estudo.emissoes[0].resultados[0][campo] = valor;
     expect(mensagem(JSON.stringify(arquivo)))
       .toBe(`O arquivo está danificado: valor inválido em "estudo.emissoes[0].resultados[0].${campo}".`);
+  });
+});
+
+describe('manter ambos: cabo com o mesmo id e outra chave', () => {
+  const fabrica = cabo({ id: 'fabrica:x' });
+  const editado = cabo({ id: 'fabrica:x', secao: 999, r: 0.01 });
+  const chaves = async () => (await banco.cabos.toArray()).map(chaveCabo);
+  async function backupCom(c: Cabo) {
+    await banco.cabos.put(c);
+    const texto = await exportarBackup();
+    await limpar();
+    return texto;
+  }
+  async function importarSobre(local: Cabo, texto: string) {
+    await banco.cabos.put(local);
+    const lido = lerArquivo(texto);
+    if (!lido.ok) throw new Error(lido.mensagem);
+    await importar(lido.conteudo, 'manter-ambos');
+    const depois = await banco.cabos.toArray();
+    expect(depois).toHaveLength(2);
+    expect(new Set(await chaves()).size).toBe(2);
+    expect(await banco.cabos.get(local.id)).toEqual(local);
+    return depois.find((c) => c.id !== local.id)!;
+  }
+
+  test('o cabo de fábrica editado em outro aparelho entra ao lado do original', async () => {
+    const texto = await backupCom(editado);
+    expect(await importarSobre(fabrica, texto)).toEqual({ ...editado, id: expect.not.stringMatching('fabrica:x') });
+  });
+
+  test('um backup antigo sobre o cabo editado deixa os dois', async () => {
+    const texto = await backupCom(fabrica);
+    expect(await importarSobre(editado, texto)).toEqual({ ...fabrica, id: expect.not.stringMatching('fabrica:x') });
   });
 });

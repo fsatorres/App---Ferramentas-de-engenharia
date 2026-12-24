@@ -1,4 +1,5 @@
 import type { Estudo } from '../estudos/tipos';
+import type { Cabo } from '../nucleo/tipos';
 
 // O que há no aparelho e a importação encontraria: cada estudo local ao lado do que veio com o mesmo id.
 export type Par = { local: Estudo; doArquivo: Estudo };
@@ -50,8 +51,53 @@ export function ResumoDoEstudo({ local, doArquivo }: Par) {
   );
 }
 
-export function ResumoDoBackup({ pares }: { pares: Par[] }) {
-  if (pares.length === 0) return null;
+export type CabosEmConflito = {
+  diferentes: Cabo[]; // mesma chave nos dois lados, com valores diferentes
+  alterados: number; // mesmo id, mas outra origem, material, isolação, arranjo ou seção
+};
+
+const NOMEADOS = 5;
+
+export function ResumoDoBackup({ pares, diferentes, alterados }: { pares: Par[] } & CabosEmConflito) {
+  return (
+    <>
+      {pares.length > 0 && <EstudosDoBackup pares={pares} />}
+      {diferentes.length > 0 && <CabosDiferentes cabos={diferentes} />}
+      {alterados > 0 && (
+        <p className="aviso">
+          {alterados === 1 ? '1 cabo do arquivo foi alterado' : `${alterados} cabos do arquivo foram alterados`} em
+          origem, material, isolação, arranjo ou seção. “Manter ambos” {alterados === 1 ? 'o' : 'os'} acrescenta, sem
+          mexer {alterados === 1 ? 'no' : 'nos'} daqui; “Substituir” troca {alterados === 1 ? 'o' : 'os'} daqui
+          {alterados === 1 ? ' por ele' : ' por eles'}.
+        </p>
+      )}
+    </>
+  );
+}
+
+function CabosDiferentes({ cabos }: { cabos: Cabo[] }) {
+  const um = cabos.length === 1;
+  return (
+    <div className="aviso">
+      <p>
+        {um ? '1 cabo do arquivo tem' : `${cabos.length} cabos do arquivo têm`} valores diferentes dos deste
+        aparelho:
+      </p>
+      <ul>
+        {cabos.slice(0, NOMEADOS).map((c) => <li key={c.id}>{c.nome} ({c.arranjo})</li>)}
+        {cabos.length > NOMEADOS && <li>e mais {cabos.length - NOMEADOS}</li>}
+      </ul>
+      <p>
+        <strong>
+          “Manter ambos” conserva os valores deste aparelho {um ? 'nesse cabo' : 'nesses cabos'} e não traz os do
+          arquivo; “Substituir” usa os do arquivo.
+        </strong>
+      </p>
+    </div>
+  );
+}
+
+function EstudosDoBackup({ pares }: { pares: Par[] }) {
   const maisNovos = pares.filter((p) => idade(p) > 0).length;
   const emitidos = pares.filter((p) => p.local.emissoes.length > 0).length;
   return (

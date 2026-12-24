@@ -15,7 +15,7 @@ import { nomeMaterial } from './SeletorCabo';
 
 const MAXIMO = 100; // linhas na tela
 
-export function Catalogo({ cabos }: { cabos: Cabo[] }) {
+export function Catalogo({ cabos, aoRestaurar }: { cabos: Cabo[]; aoRestaurar: () => void }) {
   const [origem, definirOrigem] = useState('');
   const [arranjo, definirArranjo] = useState('');
   const [editando, definirEditando] = useState<Cabo | null>();
@@ -59,6 +59,7 @@ export function Catalogo({ cabos }: { cabos: Cabo[] }) {
     definirFeito('');
     try {
       const n = await restaurarCabosDeFabrica();
+      aoRestaurar();
       definirFeito(n === 0 ? 'Nenhum cabo de fábrica estava faltando.'
         : n === 1 ? '1 cabo restaurado.' : `${n} cabos restaurados.`);
     } catch (e) {

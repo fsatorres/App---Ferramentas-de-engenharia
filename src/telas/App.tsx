@@ -213,7 +213,7 @@ export function App() {
         )}
         {tela === 'estudo' && editor()}
         {tela === 'estudos' && lista}
-        {tela === 'catalogo' && <Catalogo cabos={catalogo ?? []} />}
+        {tela === 'catalogo' && <Catalogo cabos={catalogo ?? []} aoRestaurar={fabrica.restaurados} />}
         {tela === 'config' && <Configuracoes key={importacoes} />}
       </main>
     </div>

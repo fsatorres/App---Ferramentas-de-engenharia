@@ -159,26 +159,115 @@ test('"Restaurar cabos de fábrica" devolve os que faltam e diz quantos', async 
 });
 
 describe('importar um backup com cabos', () => {
-  const importarBackup = async (mudar: () => Promise<unknown>) => {
-    await carregarCabosDeFabrica();
-    const texto = await exportarBackup();
-    await mudar();
+  const enviar = async (texto: string) => {
     const { usuario } = await abrirApp();
     await usuario.upload(campo('Importar arquivo'), new File([texto], 'b.json', { type: 'application/json' }));
+    return usuario;
+  };
+  // O backup é o do aparelho com os cabos de fábrica; `mudar` altera o aparelho depois dele.
+  const backupDeFabrica = async () => {
+    await carregarCabosDeFabrica();
+    return exportarBackup();
+  };
+  const alterar = async (quantos: number) => {
+    const cabos = await banco.cabos.limit(quantos).toArray();
+    await banco.cabos.bulkPut(cabos.map((c) => ({ ...c, r: 123 })));
+    return cabos;
   };
 
   test('cabos idênticos aos do aparelho não pedem decisão', async () => {
-    await importarBackup(async () => {});
+    await enviar(await backupDeFabrica());
     expect(await screen.findByText('Backup importado.', {}, DEMORA)).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(await banco.cabos.count()).toBe(2366);
   }, 20000);
 
-  test('cabo com valor diferente continua pedindo', async () => {
-    await importarBackup(async () => {
-      const c = (await banco.cabos.limit(1).first())!;
-      await banco.cabos.put({ ...c, r: 123 });
-    });
-    expect(await screen.findByRole('dialog', {}, DEMORA)).toHaveTextContent('O backup coincide');
+  test('diz quantos cabos diferem, quais são e o que cada escolha faz', async () => {
+    const texto = await backupDeFabrica();
+    const mudados = await alterar(7);
+    await banco.cabos.delete((await banco.cabos.toArray()).at(-1)!.id); // este só seria acrescentado
+    await enviar(texto);
+    const dialogo = await screen.findByRole('dialog', {}, DEMORA);
+    expect(dialogo).toHaveTextContent('7 cabos do arquivo têm valores diferentes dos deste aparelho');
+    const itens = within(dialogo).getAllByRole('listitem').map((li) => li.textContent);
+    expect(itens).toHaveLength(6);
+    expect(itens[0]).toContain(mudados.find((c) => itens[0]!.startsWith(c.nome))!.arranjo);
+    expect(itens[5]).toBe('e mais 2');
+    expect(dialogo).toHaveTextContent(
+      '“Manter ambos” conserva os valores deste aparelho nesses cabos e não traz os do arquivo',
+    );
+    expect(dialogo).toHaveTextContent('“Substituir” usa os do arquivo');
   }, 20000);
+
+  test('com estudo que coincide, os cabos diferentes também aparecem', async () => {
+    await banco.estudos.put(estudo());
+    const texto = await backupDeFabrica();
+    await alterar(1);
+    await enviar(texto);
+    const dialogo = await screen.findByRole('dialog', {}, DEMORA);
+    expect(dialogo).toHaveTextContent('1 estudo do arquivo já existe');
+    expect(dialogo).toHaveTextContent('1 cabo do arquivo tem valores diferentes dos deste aparelho');
+  }, 20000);
+
+  test('cabo alterado em origem, arranjo ou seção não conta como valor diferente', async () => {
+    const texto = await backupDeFabrica();
+    const c = (await banco.cabos.limit(1).first())!;
+    await banco.cabos.put({ ...c, secao: 999 });
+    await enviar(texto);
+    const dialogo = await screen.findByRole('dialog', {}, DEMORA);
+    expect(dialogo).not.toHaveTextContent('valores diferentes');
+    expect(dialogo).toHaveTextContent('1 cabo do arquivo foi alterado em origem, material, isolação, arranjo ou seção');
+  }, 20000);
+
+  // Segura o primeiro carregamento, com o backup já escolhido.
+  async function comCargaPendente(terminar: () => Promise<unknown>) {
+    const texto = await backupDeFabrica();
+    const mudado = { ...JSON.parse(texto) };
+    mudado.cabos[0].r = 123;
+    await banco.cabos.clear();
+    await banco.config.clear();
+    let soltar!: () => void;
+    const espera = new Promise<void>((pronto) => { soltar = pronto; });
+    const ler = banco.config.get.bind(banco.config);
+    vi.spyOn(banco.config, 'get').mockImplementation(((chave: string) =>
+      chave === 'cabosDeFabrica' ? espera.then(terminar).then(() => ler(chave)) : ler(chave)) as never);
+    await enviar(JSON.stringify(mudado));
+    await new Promise((fim) => setTimeout(fim, 300));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText('Backup importado.')).not.toBeInTheDocument();
+    expect(await banco.cabos.count()).toBe(0);
+    soltar();
+  }
+
+  test('escolhido antes de os cabos chegarem, espera por eles e pergunta', async () => {
+    await comCargaPendente(async () => {});
+    expect(await screen.findByRole('dialog', {}, DEMORA)).toHaveTextContent('valores diferentes');
+  }, 20000);
+
+  test('se o carregamento falhar, a importação segue', async () => {
+    await comCargaPendente(async () => { throw new Error('Sem rede.'); });
+    expect(await screen.findByText('Backup importado.', {}, DEMORA)).toBeInTheDocument();
+    expect(await banco.cabos.count()).toBe(2366);
+  }, 20000);
+});
+
+test('o aviso de falha no carregamento some depois de restaurar os cabos', async () => {
+  vi.spyOn(banco.cabos, 'bulkAdd').mockRejectedValueOnce(new Error('Sem espaço.'));
+  const { usuario } = await abrirApp();
+  await screen.findByRole('alert', {}, DEMORA);
+  await usuario.click(screen.getByRole('button', { name: 'Cabos' }));
+  await usuario.click(screen.getByRole('button', { name: 'Restaurar cabos de fábrica' }));
+  expect(await screen.findByText('2366 cabos restaurados.', {}, DEMORA)).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('voltar do cabo à mão para o catálogo traz a origem padrão e o arranjo do sistema', async () => {
+  await carregarCabosDeFabrica();
+  const { usuario } = await abrirApp();
+  await comCabos();
+  await usuario.click(screen.getByRole('button', { name: 'Informar R e X à mão' }));
+  await usuario.selectOptions(campo('Sistema'), 'mono');
+  await usuario.click(screen.getByRole('button', { name: 'Escolher no catálogo' }));
+  expect(campo('Origem').value).toBe(ORIGEM_PADRAO);
+  expect(campo('Arranjo').value).toBe(JUSTAPOSTOS);
 });

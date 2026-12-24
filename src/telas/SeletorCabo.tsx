@@ -1,8 +1,9 @@
 import { chaveCabo } from '../catalogo/csv';
+import { cabosDiferem } from '../nucleo/cabos';
 import { formatar, lerNumero, paraCampo } from '../nucleo/numeros';
 import type { Cabo } from '../nucleo/tipos';
 import { Campo, Selecao } from './Campo';
-import { camposDoCabo, ID_MANUAL, SEM_CABO, type Campos } from './campos';
+import { camposDoCabo, filtrosPadrao, ID_MANUAL, SEM_CABO, type Campos } from './campos';
 
 type Props = {
   campos: Campos;
@@ -16,14 +17,13 @@ export const nomeMaterial = (m: string) => (m === 'aluminio' ? 'alumínio' : 'co
 
 const distintos = (valores: string[]) => [...new Set(valores)];
 
-const COMPARADOS = ['nome', 'origem', 'material', 'isolacao', 'arranjo', 'secao', 'r', 'tempRef', 'x', 'fonte'] as const;
 const ordem = new Intl.Collator('pt-BR');
 
 // O cabo do catálogo que corresponde à cópia do estudo, se os valores dele mudaram.
 function atualizado(copia: Cabo | null, catalogo: Cabo[]): Cabo | undefined {
   if (!copia) return undefined;
   const atual = catalogo.find((c) => c.id === copia.id) ?? catalogo.find((c) => chaveCabo(c) === chaveCabo(copia));
-  const mudou = atual && COMPARADOS.some((k) => atual[k] !== copia[k]);
+  const mudou = atual && cabosDiferem(atual, copia);
   return mudou ? atual : undefined;
 }
 
@@ -43,7 +43,7 @@ export function SeletorCabo({ campos, catalogo, carregando, erros, aoMudar }: Pr
               : 'Catálogo vazio: informe os dados do cabo ou importe em “Cabos”.'}
           </p>
         ) : (
-          <button type="button" onClick={() => aoMudar({ caboModo: 'catalogo', filtroOrigem: '', filtroArranjo: '' })}>
+          <button type="button" onClick={() => aoMudar({ caboModo: 'catalogo', ...filtrosPadrao(campos.sistema) })}>
             Escolher no catálogo
           </button>
         )}

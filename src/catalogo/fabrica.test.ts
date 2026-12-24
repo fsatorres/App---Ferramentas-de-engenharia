@@ -6,7 +6,7 @@ import { excluirCabo, importarCabos, salvarCabo } from './catalogo';
 import { chaveCabo, lerCsv } from './csv';
 import corfio from './dados/cabos-corfio-bt.csv?raw';
 import prysmian from './dados/cabos-prysmian-bt.csv?raw';
-import { carregarCabosDeFabrica, ORIGEM_PADRAO, restaurarCabosDeFabrica } from './fabrica';
+import { cabosDeFabricaAssentados, carregarCabosDeFabrica, ORIGEM_PADRAO, restaurarCabosDeFabrica } from './fabrica';
 
 const lidos = (texto: string): Cabo[] => {
   const saida = lerCsv(texto);
@@ -85,6 +85,25 @@ test('restaurar não passa por cima de um cabo de fábrica que mudou de seção'
   expect(await restaurarCabosDeFabrica()).toBe(1);
   expect((await porId(c.id))!.secao).toBe(999);
   expect(await banco.cabos.count()).toBe(TOTAL + 1);
+});
+
+test('um app mais antigo não recarrega os dados nem baixa a marca', async () => {
+  await banco.config.put({ chave: 'cabosDeFabrica', valor: 2 });
+  await carregarCabosDeFabrica();
+  expect(await banco.cabos.count()).toBe(0);
+  await restaurarCabosDeFabrica();
+  expect((await banco.config.get('cabosDeFabrica'))!.valor).toBe(2);
+});
+
+test('quem espera o carregamento só segue depois da gravação, ou da falha', async () => {
+  vi.spyOn(banco.config, 'put').mockRejectedValueOnce(new Error('Sem espaço.'));
+  const falho = carregarCabosDeFabrica().catch(() => {});
+  await cabosDeFabricaAssentados(); // não rejeita
+  await falho;
+  const carga = carregarCabosDeFabrica();
+  await cabosDeFabricaAssentados();
+  expect(await banco.cabos.count()).toBe(TOTAL);
+  await carga;
 });
 
 test('falhando a gravação, nada fica pela metade e a abertura seguinte tenta de novo', async () => {

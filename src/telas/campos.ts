@@ -39,17 +39,21 @@ const JUSTAPOSTOS = '2 condutores justapostos';
 const arranjoDo = (sistema: string) =>
   sistema === 'tri' ? TRIFOLIO : sistema === 'mono' || sistema === 'bi' ? JUSTAPOSTOS : '';
 
-// Os filtros do catálogo num estudo novo: falta só escolher a seção.
-export const filtrosDoEstudoNovo = (): Campos => ({
-  filtroOrigem: ORIGEM_PADRAO, filtroArranjo: arranjoDo(PADROES.sistema),
+// Os filtros do catálogo quando nada foi escolhido (estudo novo, volta do cabo à mão): falta só a seção.
+export const filtrosPadrao = (sistema: string): Campos => ({
+  filtroOrigem: ORIGEM_PADRAO, filtroArranjo: arranjoDo(sistema),
 });
 
-// Trocar o sistema leva o arranjo de partida ao equivalente, com a mesma origem e a mesma seção.
+const fase = (sistema: string) => sistema === 'mono' || sistema === 'bi';
+
+// Entre trifásico e mono ou bifásico, o arranjo de partida do sistema anterior vai para o do novo, com a
+// mesma origem e a mesma seção. Em qualquer outra troca, o cabo fica como está.
 export function trocaDeSistema(c: Campos, sistema: string, catalogo: Cabo[]): Campos {
   const temCabo = c.caboId !== '' && c.caboId !== ID_MANUAL;
   const atual = temCabo ? c.arranjo : c.filtroArranjo;
+  const entreTriEFase = (c.sistema === 'tri' && fase(sistema)) || (fase(c.sistema) && sistema === 'tri');
+  if (!entreTriEFase || atual !== arranjoDo(c.sistema)) return { sistema };
   const novo = arranjoDo(sistema);
-  if (!novo || atual === novo || (atual !== TRIFOLIO && atual !== JUSTAPOSTOS)) return { sistema };
   if (temCabo) {
     const chave = chaveCabo({ ...caboDosCampos(c), arranjo: novo });
     const equivalente = catalogo.find((cabo) => chaveCabo(cabo) === chave);

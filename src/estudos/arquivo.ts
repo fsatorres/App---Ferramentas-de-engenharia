@@ -144,7 +144,10 @@ async function gravarCabos(doArquivo: Cabo[], conflito: Conflito): Promise<void>
   const ids = new Set(locais.map((c) => c.id));
   const porChave = new Map(locais.map((c) => [chaveCabo(c), c.id]));
   if (conflito === 'manter-ambos') {
-    await banco.cabos.bulkPut(cabos.filter((c) => !ids.has(c.id) && !porChave.has(chaveCabo(c))));
+    // Só fica de fora o que já existe pela chave. Se só o id coincide, é outro cabo: entra com id novo.
+    await banco.cabos.bulkPut(cabos
+      .filter((c) => !porChave.has(chaveCabo(c)))
+      .map((c) => (ids.has(c.id) ? { ...c, id: crypto.randomUUID() } : c)));
     return;
   }
   // Primeiro os que coincidem pela chave: assim a substituição por id nunca repete uma chave

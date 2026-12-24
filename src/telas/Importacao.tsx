@@ -1,21 +1,39 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { chaveCabo } from '../catalogo/csv';
+import { cabosDeFabricaAssentados } from '../catalogo/fabrica';
 import { importar, lerArquivo, type Conflito } from '../estudos/arquivo';
 import { banco } from '../estudos/banco';
 import { lerPerfil } from '../estudos/estudos';
 import type { Conteudo } from '../estudos/tipos';
+import { cabosDiferem } from '../nucleo/cabos';
 import type { Cabo } from '../nucleo/tipos';
 import { mensagemDe } from './arquivos';
 import { Arquivo } from './Campo';
 import { Dialogo } from './Dialogo';
 import { esquecerPerfilPendente } from './perfilPendente';
-import { ResumoDoBackup, ResumoDoEstudo, type Par } from './ResumoConflito';
+import { ResumoDoBackup, ResumoDoEstudo, type CabosEmConflito, type Par } from './ResumoConflito';
 import type { EstudoAberto } from './useEstudoAberto';
 
-const COMPARADOS = ['nome', 'origem', 'material', 'isolacao', 'arranjo', 'secao', 'r', 'tempRef', 'x', 'fonte'] as const;
+type Pendencia = { conteudo: Conteudo; pares: Par[] } & CabosEmConflito;
 
-type Pendencia = { conteudo: Conteudo; pares: Par[] };
+// Os cabos do arquivo que pedem decisão. Os de fábrica estão em todo aparelho: idênticos não contam, e o que
+// só seria acrescentado também não.
+async function cabosEmConflito(doArquivo: Cabo[]): Promise<CabosEmConflito> {
+  const locais = await banco.cabos.toArray();
+  const porChave = new Map(locais.map((c) => [chaveCabo(c), c]));
+  // Como na importação: chave repetida no arquivo vale uma vez, a última.
+  const cabos = [...new Map(doArquivo.map((c) => [chaveCabo(c), c])).values()];
+  const diferentes = cabos.filter((c) => {
+    const local = porChave.get(chaveCabo(c));
+    return local && cabosDiferem(local, c);
+  });
+  // Mesmo id com outra chave: "Substituir" troca o daqui, se ele não for o par de outro cabo do arquivo.
+  const usados = new Set(cabos.map((c) => porChave.get(chaveCabo(c))?.id));
+  const ids = new Set(locais.map((c) => c.id));
+  const alterados = cabos.filter((c) => !porChave.has(chaveCabo(c)) && ids.has(c.id) && !usados.has(c.id)).length;
+  return { diferentes, alterados };
+}
 
 // Há algo no aparelho que a importação poderia trocar ou duplicar?
 async function conflitoCom(conteudo: Conteudo): Promise<Pendencia | null> {
@@ -25,17 +43,10 @@ async function conflitoCom(conteudo: Conteudo): Promise<Pendencia | null> {
     const local = locais[i];
     return local ? [{ local, doArquivo: e }] : [];
   });
-  const pendencia = { conteudo, pares };
-  if (pares.length > 0) return pendencia;
-  if (conteudo.tipo === 'estudo') return null;
+  if (conteudo.tipo === 'estudo') return pares.length ? { conteudo, pares, diferentes: [], alterados: 0 } : null;
 
-  const cabos = await banco.cabos.toArray();
-  // Os cabos de fábrica estão em todo aparelho: só pede decisão o que coincide e é diferente.
-  const porId = new Map(cabos.map((l) => [l.id, l]));
-  const porChave = new Map(cabos.map((l) => [chaveCabo(l), l]));
-  const difere = (n: Cabo) => [porId.get(n.id), porChave.get(chaveCabo(n))]
-    .some((l) => l && COMPARADOS.some((campo) => l[campo] !== n[campo]));
-  if (conteudo.cabos.some(difere)) return pendencia;
+  const pendencia = { conteudo, pares, ...await cabosEmConflito(conteudo.cabos) };
+  if (pares.length || pendencia.diferentes.length || pendencia.alterados) return pendencia;
 
   const local = await lerPerfil();
   const preenchido = (p: typeof local) => Boolean(p.responsavel || p.registro || p.logotipo);
@@ -105,6 +116,8 @@ export function Importacao({ aberto, aoImportar, aoGravar }: Props) {
       if (!lido.ok) return definirErro(lido.mensagem);
       // O que está na tela vai para o banco antes de comparar.
       await aberto.salvamento.descarregar();
+      // Na primeira abertura os cabos de fábrica podem estar chegando: a pergunta se faz depois deles.
+      if (lido.conteudo.tipo === 'backup') await cabosDeFabricaAssentados();
       const conflito = await conflitoCom(lido.conteudo);
       if (conflito) definirPendente(conflito);
       else await gravar(lido.conteudo, 'manter-ambos');
@@ -130,7 +143,7 @@ export function Importacao({ aberto, aoImportar, aoGravar }: Props) {
             { texto: 'Substituir', perigo: true, aoEscolher: () => void gravar(pendente.conteudo, 'substituir') },
           ]}
         >
-          {backup ? <ResumoDoBackup pares={pendente.pares} /> : <ResumoDoEstudo {...pendente.pares[0]} />}
+          {backup ? <ResumoDoBackup {...pendente} /> : <ResumoDoEstudo {...pendente.pares[0]} />}
           <p>
             <strong>Substituir:</strong> o que está neste aparelho é trocado pelo que está no arquivo, mesmo que o
             daqui seja mais recente. As revisões já emitidas aqui continuam registradas.
