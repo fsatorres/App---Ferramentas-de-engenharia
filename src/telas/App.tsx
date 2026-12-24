@@ -3,6 +3,7 @@ import { listarCabos } from '../catalogo/catalogo';
 import { exportarBackup, exportarEstudo } from '../estudos/arquivo';
 import { backupPendente, registrarBackup } from '../estudos/estudos';
 import { entregarArquivo, mensagemDe, nomeBackup, nomeEstudo } from './arquivos';
+import { AvisoAtualizacao } from './AvisoAtualizacao';
 import { avaliar } from './campos';
 import { Catalogo } from './Catalogo';
 import { Cenarios, SeletorCenario } from './Cenarios';
@@ -138,6 +139,7 @@ export function App() {
         {largo && lista}
       </header>
       <main>
+        <AvisoAtualizacao gravarTudo={salvamento.gravarTudo} />
         {salvamento.falhas.map((f) => (
           <div className="alerta" role="alert" key={f.id}>
             Não salvo: “{f.nome}”. {f.mensagem}

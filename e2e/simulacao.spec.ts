@@ -1,35 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { readFileSync } from 'node:fs';
-
-const CELULAR = { width: 375, height: 812 };
-const NOTEBOOK = { width: 1366, height: 768 };
-
-async function preencher(page: Page) {
-  const campo = (rotulo: string) => page.getByLabel(rotulo, { exact: true });
-  await campo('Nome do estudo').fill('Alimentador de teste');
-  await campo('Corrente').fill('80');
-  await campo('Fator de potência').fill('0,9');
-  await campo('Comprimento').fill('60');
-  await campo('Seção').fill('25');
-  await campo('Resistência (R)').fill('0,9');
-  await campo('Reatância (X)').fill('0,08');
-  await campo('Temperatura de referência').fill('70');
-  await campo('Fonte dos dados do cabo').fill('EXEMPLO FICTÍCIO');
-  await campo('Limite de queda').fill('4');
-}
-
-const resultado = (page: Page) => page.getByRole('region', { name: 'Resultado' });
+import { CELULAR, conferirValores, NOTEBOOK, preencher } from './apoio';
 
 const semRolagemHorizontal = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-
-async function conferirValores(page: Page) {
-  const bloco = resultado(page);
-  await expect(bloco.getByText('1,85%')).toBeInViewport();
-  await expect(bloco.getByText('7,02 V')).toBeInViewport();
-  await expect(bloco.getByText('ATENDE', { exact: true })).toBeInViewport();
-}
 
 for (const [nome, tamanho, outro] of [['celular', CELULAR, NOTEBOOK], ['notebook', NOTEBOOK, CELULAR]] as const) {
   test(`${nome}: preenche, recarrega e encontra o estudo salvo, igual no outro tamanho`, async ({ page }) => {

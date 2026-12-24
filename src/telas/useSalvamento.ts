@@ -21,8 +21,9 @@ export function useSalvamento() {
   const ultima = useRef(0);
   // Estudos em exclusão: nada deles é gravado até se saber se ela deu certo.
   const emExclusao = useRef(new Set<string>());
+  const emAndamento = useRef(new Set<Promise<void>>());
 
-  const gravar = useCallback(async (estudo: Estudo) => {
+  const gravarUm = useCallback(async (estudo: Estudo) => {
     if (emExclusao.current.has(estudo.id)) {
       naoGravados.current.set(estudo.id, estudo);
       return;
@@ -47,6 +48,13 @@ export function useSalvamento() {
       definirSituacao('Não salvo');
     }
   }, []);
+
+  const gravar = useCallback((estudo: Estudo) => {
+    const gravacao = gravarUm(estudo);
+    emAndamento.current.add(gravacao);
+    void gravacao.finally(() => emAndamento.current.delete(gravacao));
+    return gravacao;
+  }, [gravarUm]);
 
   const descarregar = useCallback(async () => {
     clearTimeout(relogio.current);
@@ -100,6 +108,18 @@ export function useSalvamento() {
     for (const estudo of naoGravados.current.values()) void gravar(estudo);
   }, [gravar]);
 
+  // Antes de recarregar a página: espera o que está indo para o banco, insiste no que falhou
+  // e só responde "sim" se não sobrar nada por gravar.
+  const gravarTudo = useCallback(async () => {
+    await descarregar();
+    tentarDeNovo();
+    while (pendente.current || emAndamento.current.size > 0) {
+      await descarregar();
+      await Promise.all(emAndamento.current);
+    }
+    return naoGravados.current.size === 0;
+  }, [descarregar, tentarDeNovo]);
+
   // Na abertura: grava o que ficou por gravar da vez anterior, sem passar por cima de algo mais novo.
   const recuperar = useCallback(async () => {
     for (const { quando, estudo } of lerPendentes()) {
@@ -126,7 +146,7 @@ export function useSalvamento() {
   }, [descarregar]);
 
   return useMemo(
-    () => ({ situacao, falhas, agendar, descarregar, descartar, excluir, abrir, recuperar, tentarDeNovo, zerar }),
-    [situacao, falhas, agendar, descarregar, descartar, excluir, abrir, recuperar, tentarDeNovo, zerar],
+    () => ({ situacao, falhas, agendar, descarregar, descartar, excluir, abrir, recuperar, tentarDeNovo, gravarTudo, zerar }),
+    [situacao, falhas, agendar, descarregar, descartar, excluir, abrir, recuperar, tentarDeNovo, gravarTudo, zerar],
   );
 }
