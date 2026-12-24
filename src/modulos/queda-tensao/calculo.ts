@@ -110,7 +110,7 @@ function errosDaInstalacao(erros: Erro[], daEntrada: Erro[]): Erro[] {
     }));
 }
 
-// A comparação com a corrente vai no passo de Iz, para a tela e o relatório só apresentarem os passos.
+// A comparação com a corrente vai no passo de Iz, para a tela só apresentar os passos.
 function compararComCorrente(passo: Passo, corrente: number): Passo {
   if (passo.unidade !== 'A') return passo;
   const iz = passo.valor;
@@ -120,9 +120,8 @@ function compararComCorrente(passo: Passo, corrente: number): Passo {
     ...passo,
     limite: corrente,
     casas: par.casas,
-    referencia: `Corrente de projeto de ${par.a} A `
-      + `${atende ? 'menor ou igual à' : 'maior que a'} capacidade Iz: ${atende ? 'atende' : 'não atende'}. `
-      + passo.referencia,
+    comparacao: `Corrente de projeto de ${par.a} A `
+      + `${atende ? 'menor ou igual à' : 'maior que a'} capacidade Iz: ${atende ? 'atende' : 'não atende'}.`,
   };
 }
 

@@ -312,3 +312,16 @@ describe('onde o Word aparece', () => {
     expect(botao()).toHaveFocus();
   });
 });
+
+test('com condutores em paralelo, a seção mínima diz quantos são, e o passo de Iz mostra a comparação', async () => {
+  await guardar({
+    sistema: 'tri', tensao: 380, carga: { tipo: 'corrente', a: 100 }, condutoresPorFase: 2,
+    instalacao: instalacao({ condutoresCarregados: 3, circuitos: 2 }),
+  });
+  await abrirApp();
+  expect(await screen.findByText(/^Seção mínima:/))
+    .toHaveTextContent('Seção mínima: 16 mm², com 2 condutores por fase, definida pela ampacidade');
+  expect(screen.getByText(/^Pela queda de tensão:/)).toHaveTextContent('Pela ampacidade: 16 mm², com 2 condutores por fase.');
+  expect(screen.getByText(/maior que a capacidade Iz: não atende\.$/)).toBeInTheDocument();
+  expect(screen.getByText(/^Referência: ABNT NBR 5410:2004: Tabela 33/)).toBeInTheDocument();
+});

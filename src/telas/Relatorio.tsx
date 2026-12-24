@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { emissaoDaRevisao, normalizarRevisao, proximaRevisao } from '../estudos/emissao';
 import type { Estudo } from '../estudos/tipos';
 import {
-  calcularCenarios, conclusaoSugerida, objetivoSugerido, resumoDosResultados,
+  avisoDaAmpacidade, calcularCenarios, conclusaoSugerida, objetivoSugerido, resumoDosResultados,
 } from '../modulos/queda-tensao/relatorio';
 import type { Cabo } from '../nucleo/tipos';
 import { baixar, mensagemDe } from './arquivos';
@@ -167,6 +167,7 @@ export function Relatorio({ aberto, estudo, catalogo, aoFalhar }: {
               </div>
             </>
           )}
+          {precisaConferir && avisoDaAmpacidade(estudo) && <p className="aviso">{avisoDaAmpacidade(estudo)}</p>}
           {precisaConferir && (
             <label className="confirmacao">
               <input type="checkbox" checked={passo.conferido}

@@ -28,13 +28,16 @@ export function correnteECapacidade(corrente: number, iz: number): string {
 // A situação geral e, com a ampacidade verificada, o critério que não atende.
 export function situacaoComMotivo(r: Resultado): string {
   if (r.atende || !r.ampacidade) return situacao(r);
-  const motivos = [!r.atendeQueda && 'queda', !r.ampacidade.atende && 'ampacidade'].filter(Boolean);
+  const motivos = [!r.atendeQueda && (r.quedaV < 0 ? 'elevação de tensão' : 'queda'), !r.ampacidade.atende && 'ampacidade'].filter(Boolean);
   return `${situacao(r)} (${motivos.join(' e ')})`;
 }
 
 export const DEFINIDA: Record<SecaoMinima['criterio'], string> = {
   queda: 'definida pela queda de tensão', ampacidade: 'definida pela ampacidade', ambos: 'definida pelos dois critérios',
 };
+// A seção indicada para condutores em paralelo só vale com o número deles.
+export const secaoIndicada = (secao: number, condutoresPorFase: number) =>
+  `${paraCampo(secao)} mm²${condutoresPorFase > 1 ? `, com ${condutoresPorFase} condutores por fase` : ''}`;
 // Quando não há seção mínima: o critério a que nenhuma seção atende.
 export function nenhumaSecao({ porQueda, porAmpacidade, criterio }: SecaoMinima): string {
   const nenhuma = 'Nenhuma seção desta família atende';

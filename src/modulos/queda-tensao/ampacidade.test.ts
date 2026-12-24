@@ -60,12 +60,13 @@ test('o passo de Iz mostra a comparação com a corrente', () => {
   const passo = (e: Entrada) => resultado(e).passos.find((p) => p.titulo === 'Capacidade de condução corrigida')!;
   const nao = passo(comInstalacao());
   expect(nao.limite).toBeCloseTo(19.7628, 4);
-  expect(nao.referencia).toMatch(/^Corrente de projeto de 19,76 A maior que a capacidade Iz: não atende\. ABNT/);
+  expect(nao.comparacao).toBe('Corrente de projeto de 19,76 A maior que a capacidade Iz: não atende.');
+  expect(nao.referencia).toMatch(/^ABNT NBR 5410:2004: Tabela 33/);
   const sim = passo(comInstalacao({ cabo: familia[4] }));
-  expect(sim.referencia).toMatch(/^Corrente de projeto de 19,76 A menor ou igual à capacidade Iz: atende\. ABNT/);
+  expect(sim.comparacao).toBe('Corrente de projeto de 19,76 A menor ou igual à capacidade Iz: atende.');
   // O arredondamento não esconde de que lado cada número está.
   const porPouco = passo(comInstalacao({ carga: { tipo: 'corrente', a: 10.8004 } }));
-  expect(porPouco.referencia).toContain('de 10,8004 A maior');
+  expect(porPouco.comparacao).toContain('de 10,8004 A maior');
   expect(numeroDoPasso(porPouco)).toBe('10,8000');
 });
 
@@ -73,7 +74,7 @@ test('o passo de Iz mostra a comparação com a corrente', () => {
 function par(e: Entrada) {
   const r = resultado(e);
   const passo = r.passos.find((p) => p.titulo === 'Capacidade de condução corrigida')!;
-  const [, corrente] = /^Corrente de projeto de ([\d.,]+) A/.exec(passo.referencia!)!;
+  const [, corrente] = /^Corrente de projeto de ([\d.,]+) A/.exec(passo.comparacao!)!;
   const lido = (t: string) => Number(t.replaceAll('.', '').replace(',', '.'));
   return {
     corrente, iz: numeroDoPasso(passo), atende: r.ampacidade!.atende,

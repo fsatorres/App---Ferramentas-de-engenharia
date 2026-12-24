@@ -68,7 +68,7 @@ function SecaoPelosDois({ entrada, resultado, catalogo, aoUsar }: {
   const minima = useMemo(() => secaoMinima(entrada, catalogo), [entrada, catalogo]);
   if (!minima) return <p className="ajuda">{SEM_FAMILIA}</p>;
   const { cabo, porQueda, porAmpacidade, criterio } = minima;
-  const secao = (c: Cabo | null) => (c ? `${paraCampo(c.secao)} mm²` : 'nenhuma');
+  const secao = (c: Cabo | null) => (c ? formato.secaoIndicada(c.secao, entrada.condutoresPorFase) : 'nenhuma');
   return (
     <div className="menor-secao">
       {cabo
@@ -76,7 +76,7 @@ function SecaoPelosDois({ entrada, resultado, catalogo, aoUsar }: {
         : <p className="aviso">{formato.nenhumaSecao(minima)}</p>}
       <p className="ajuda">Pela queda de tensão: {secao(porQueda)}. Pela ampacidade: {secao(porAmpacidade)}.</p>
       {cabo && (cabo.secao !== entrada.cabo.secao || !resultado.atende) && (
-        <button type="button" onClick={() => aoUsar(cabo)}>Usar {secao(cabo)}</button>
+        <button type="button" onClick={() => aoUsar(cabo)}>Usar {paraCampo(cabo.secao)} mm²</button>
       )}
     </div>
   );
@@ -197,6 +197,7 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar, 
             <code>{p.formula}</code>
             <code>{p.substituicao}</code>
             <code className="valor">= {numeroDoPasso(p)}{sufixoDaUnidade(p.unidade)}</code>
+            {p.comparacao && <span className="ajuda">{p.comparacao}</span>}
             {p.referencia && <span className="ajuda">Referência: {p.referencia}</span>}
           </li>
         ))}

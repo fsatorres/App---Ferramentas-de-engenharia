@@ -2,7 +2,7 @@ import { gerarWord } from '../../relatorio/modelo';
 import { cabo, comInstalacao, entrada, estudo, familia, instalacao } from '../../testes/dados';
 import { abrirDocx } from '../../testes/word';
 import type { Entrada } from './calculo';
-import { conclusaoSugerida, montarConteudo, objetivoSugerido, OBJETIVO_SUGERIDO, resumoDosResultados } from './relatorio';
+import { avisoDaAmpacidade, conclusaoSugerida, montarConteudo, objetivoSugerido, OBJETIVO_SUGERIDO, resumoDosResultados } from './relatorio';
 
 const SO_QUEDA = 'Verificação restrita ao critério de queda de tensão. Verifique ampacidade e proteção.';
 const NAO_VERIFICADOS = 'Não foram verificados proteção, curto-circuito e seção mínima por tipo de circuito.';
@@ -60,7 +60,7 @@ describe('um cenário com instalação: 4000 W, 2,5 mm², 15 circuitos', () => {
     expect(t.titulo).toBe('Instalação');
     expect(t.colunas).toEqual(['Dado', '1 – A']);
     expect(Object.fromEntries(t.linhas)).toEqual({
-      'Método (Tabela 33)': '7', 'Descrição do método': 'Eletroduto embutido em alvenaria', 'Método de referência': 'B1',
+      'Método (Tabela 33)': '7', 'Descrição do método': 'Eletroduto embutido em alvenaria (descrição resumida)', 'Método de referência': 'B1',
       'Tipo de cabo': 'Condutor isolado', 'Classe da isolação': '70 °C', 'Condutores carregados': '2',
       'Agrupamento': 'Mesmo eletroduto ou feixe', 'Circuitos agrupados (contando este)': '15',
       'Temperatura': '30 °C (ambiente)',
@@ -68,7 +68,7 @@ describe('um cenário com instalação: 4000 W, 2,5 mm², 15 circuitos', () => {
     const importada = montarConteudo(e, [], familia, { 7: 'Descrição inventada do sete', 8: 'Outra' });
     expect(linha(importada.dados[1], 'Descrição do método')).toEqual(['Descrição inventada do sete']);
     expect(linha(montarConteudo(e, [], familia, { 8: 'Outra' }).dados[1], 'Descrição do método'))
-      .toEqual(['Eletroduto embutido em alvenaria']);
+      .toEqual(['Eletroduto embutido em alvenaria (descrição resumida)']);
   });
 
   test('a memória mostra cada fator com a sua tabela, inclusive os iguais a 1', () => {
@@ -170,6 +170,9 @@ describe('quatro cenários, com e sem instalação', () => {
     expect(linhas.slice(4)).toEqual([`Sem verificação de ampacidade (cenário 1): ${SO_QUEDA}`, NAO_VERIFICADOS]);
     const escrita = montarConteudo({ ...misto(), textos: { objetivo: '', conclusao: 'Minha.' } }, [], familia);
     expect(escrita.conclusao.split('\n')).toEqual(['Minha.', ...linhas.slice(4)]);
+    // O aviso antigo no texto não dispensa o que diz de quais cenários se fala.
+    const antiga = montarConteudo({ ...misto(), textos: { objetivo: '', conclusao: `Minha. ${SO_QUEDA}` } }, [], familia);
+    expect(antiga.conclusao.split('\n')).toEqual([`Minha. ${SO_QUEDA}`, ...linhas.slice(4)]);
   });
 
   test('o valor do guia é atribuído ao guia, e o aviso sai uma vez', () => {
@@ -228,7 +231,65 @@ test('no Word: tabela, equações dos fatores sem repetição e o texto completo
   expect(d.corrido).toContain('Descrição inventada & <curta>');
   expect(d.equacoes).toContain('Iz = Itab · ft · fa · fn');
   expect(d.equacoes).toContain('Iz = 18,06 A');
+  const referencias = d.paragrafos.filter((p) => p.texto.startsWith('Referência:'));
+  expect(referencias.some((p) => p.texto.startsWith('Referência: ABNT NBR 5410:2004: Tabela 33'))).toBe(true);
+  expect(referencias.map((p) => p.texto).join()).not.toMatch(/atende|Corrente/i);
   expect(d.equacoes.filter((x) => x.startsWith('fn'))).toEqual(['fn = 0,86']);
   expect(vezes(d.corrido, NAO_VERIFICADOS)).toBe(1);
   expect(d.tabelas.some((t) => t[0][0] === 'Dado' && t[1][0] === 'Método (Tabela 33)')).toBe(true);
+});
+
+describe('condutores em paralelo', () => {
+  const paralelos = comInstalacao({
+    sistema: 'tri', tensao: 380, carga: { tipo: 'corrente', a: 100 }, condutoresPorFase: 2, cabo: familia[4],
+    instalacao: instalacao({ condutoresCarregados: 3, circuitos: 2 }),
+  });
+  const c = montarConteudo(base(paralelos), [], familia);
+
+  test('a seção mínima nunca sai sem o número de condutores por fase', () => {
+    expect(linha(c.resultados[0], 'Capacidade corrigida (Iz)')).toEqual(['80,00 A']);
+    expect(linha(c.resultados[0], 'Seção mínima')).toEqual(['16 mm², com 2 condutores por fase, definida pela ampacidade']);
+    expect(c.conclusao).toContain('é de 16 mm², com 2 condutores por fase, definida pela ampacidade.');
+    const mistos = montarConteudo(base({ ...paralelos, instalacao: undefined }, paralelos), [], familia);
+    expect(linha(mistos.resultados[0], 'Seção mínima')![0]).toMatch(/ mm², com 2 condutores por fase \(só queda de tensão\)$/);
+  });
+
+  test('a premissa e os fatores incluem os condutores por fase', () => {
+    expect(c.premissas.join('\n')).toContain('multiplicada pelos fatores de correção e pelo número de condutores por fase.');
+    expect(c.memoria[0].verificacao).toContain('n = 2, condutores por fase');
+    expect(topicos(montarConteudo(base(comInstalacao()), []))).not.toContain('condutores por fase');
+  });
+});
+
+test('elevação de tensão fora do limite: a situação geral não fala em queda', () => {
+  const e = base(comInstalacao({
+    natureza: 'capacitiva', fp: 0.2, carga: { tipo: 'corrente', a: 10 }, limitePct: 0.01, cabo: { ...familia[1], r: 0.1, x: 1 },
+  }));
+  const c = montarConteudo(e, [], familia);
+  expect(linha(c.resultados[0], 'Situação geral')).toEqual(['NÃO ATENDE (elevação de tensão)']);
+  expect(c.memoria[0].verificacao).toContain('Verificação da elevação de tensão: elevação calculada de');
+  expect(c.memoria[0].verificacao).toContain('Situação geral: NÃO ATENDE (elevação de tensão).');
+  expect(c.conclusao).toContain('a elevação de tensão calculada é de');
+  expect(c.conclusao).toContain('atende ao critério de ampacidade');
+});
+
+test('corrente contínua com instalação', () => {
+  const c = montarConteudo(base(comInstalacao({
+    sistema: 'cc', tensao: 48, carga: { tipo: 'corrente', a: 12 }, comprimento: 5, limitePct: 5,
+  })), [], familia);
+  expect(linha(c.resultados[0], 'Situação geral')).toEqual(['NÃO ATENDE (ampacidade)']);
+  expect(linha(c.dados[1], 'Condutores carregados')).toEqual(['2']);
+  expect(c.premissas.join('\n')).toContain('Em corrente contínua');
+  expect(c.premissas.join('\n')).not.toMatch(/cos φ|bifásic/);
+  expect(c.conclusao).toContain('A corrente de projeto, de 12,00 A, é superior à capacidade de condução corrigida, de 10,80 A');
+});
+
+test('o aviso da emissão diz que a ampacidade é verificada e quem não a atende', () => {
+  expect(avisoDaAmpacidade(base(entrada()))).toBe('');
+  expect(avisoDaAmpacidade(base(comInstalacao({ cabo: familia[4] }), entrada())))
+    .toBe('A ampacidade agora é verificada. Os cenários com a instalação informada atendem a ela.');
+  expect(avisoDaAmpacidade(base(comInstalacao(), entrada(), comInstalacao())))
+    .toBe('A ampacidade agora é verificada. Não atendem a ela: cenário “A” e cenário “C”.');
+  expect(avisoDaAmpacidade(base(comInstalacao())))
+    .toBe('A ampacidade agora é verificada. Não atende a ela: cenário “A”.');
 });

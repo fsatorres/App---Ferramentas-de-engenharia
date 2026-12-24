@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import * as catalogo from '../catalogo/catalogo';
 import { banco } from '../estudos/banco';
 import type { Estudo } from '../estudos/tipos';
 import * as estudos from '../estudos/estudos';
@@ -341,10 +342,35 @@ describe('com instalação', () => {
     await banco.cabos.bulkPut(familia);
     const { usuario } = await abrirApp();
     await usuario.click(gerarWord());
+    expect(dialogo()).toHaveTextContent('A ampacidade agora é verificada. Não atende a ela: cenário “A”.');
     expect(botaoGerar()).toBeDisabled();
     await usuario.click(confirmar()!);
     await usuario.click(botaoGerar());
     await waitFor(() => expect(arquivos.baixar).toHaveBeenCalled());
     expect((await um()).textos).toEqual({ objetivo: 'Meu objetivo', conclusao: antiga });
+  });
+
+  test.each([
+    ['o catálogo', () => vi.spyOn(catalogo, 'listarCabos').mockRejectedValue(new Error('Banco fechado.'))],
+    ['as descrições', () => vi.spyOn(estudos, 'lerDescricoes').mockRejectedValue(new Error('Banco fechado.'))],
+  ])('sem conseguir ler %s, não há arquivo nem emissão', async (_, falhar) => {
+    await guardar({ cenarios });
+    const { usuario } = await abrirApp();
+    await usuario.click(gerarWord());
+    falhar();
+    await emitir(usuario, 'a');
+    expect(await screen.findByText(/Não foi possível gerar o relatório\..*Banco fechado/)).toBeInTheDocument();
+    expect(arquivos.baixar).not.toHaveBeenCalled();
+    expect((await um()).emissoes).toEqual([]);
+  });
+
+  test('sem descrições importadas não há erro: sai a descrição resumida', async () => {
+    await guardar({ cenarios });
+    const { usuario } = await abrirApp();
+    const gerar = vi.spyOn(modelo, 'gerarWord');
+    await usuario.click(gerarWord());
+    await emitir(usuario, 'a');
+    await waitFor(() => expect(arquivos.baixar).toHaveBeenCalled());
+    expect(JSON.stringify(gerar.mock.calls[0][0].dados[1])).toContain('(descrição resumida)');
   });
 });

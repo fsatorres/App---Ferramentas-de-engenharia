@@ -4,7 +4,8 @@ export type Passo = {
   substituicao: string;
   valor: number;
   unidade: string;
-  referencia?: string;
+  referencia?: string; // só a fonte
+  comparacao?: string; // o veredito do passo, para a tela; o relatório tem a sua própria verificação
   limite?: number; // limite com que o valor é comparado, na mesma unidade
   casas?: number; // casas decimais já escolhidas, para sair igual ao outro número comparado
   paraBaixo?: boolean; // máximo admissível: uma casa, nunca arredondado para cima

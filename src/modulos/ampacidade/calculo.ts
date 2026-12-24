@@ -269,7 +269,7 @@ export function calcularAmpacidade(
     avisos.push('No método G, a norma só traz a coluna de 3 condutores carregados: usada também para 2.');
   }
 
-    const passos: Passo[] = aplicados.filter((f) => f.valor !== 1).map((f) => ({
+  const passos: Passo[] = aplicados.filter((f) => f.valor !== 1).map((f) => ({
     titulo: f.nome,
     formula: f.simbolo,
     substituicao: `${f.simbolo} = ${dado(f.valor, 2)}`,

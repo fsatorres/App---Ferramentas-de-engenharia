@@ -80,7 +80,7 @@ function minima({ entrada }: Calculado, catalogo: Cabo[]): { secao: string; crit
   const achada = secaoGuardada(entrada, catalogo);
   if (!achada) return null;
   if (!achada.cabo) return { nenhuma: formato.nenhumaSecao(achada) };
-  return { secao: `${paraCampo(achada.cabo.secao)} mm²`, criterio: formato.DEFINIDA[achada.criterio] };
+  return { secao: formato.secaoIndicada(achada.cabo.secao, entrada.condutoresPorFase), criterio: formato.DEFINIDA[achada.criterio] };
 }
 
 // Uma frase por critério e a seção mínima; com `verificaAmpacidade`, algum cenário a verifica, e os outros dizem que não.
@@ -115,6 +115,20 @@ function frase({ nome, citado, confunde, entrada, resultado }: Calculado): strin
 export function conclusaoSugerida(e: Estudo, catalogo: Cabo[] = []): string {
   try {
     return rascunho(calcularCenarios(e), catalogo);
+  } catch {
+    return '';
+  }
+}
+
+// Para quem escreveu a conclusão antes de informar a instalação; vazio sem ampacidade ou com cenário incompleto.
+export function avisoDaAmpacidade(e: Estudo): string {
+  try {
+    const verificados = calcularCenarios(e).filter((c) => c.resultado.ampacidade);
+    if (verificados.length === 0) return '';
+    const falham = verificados.filter((c) => !c.resultado.ampacidade!.atende).map((c) => formato.citarCenario(c.citado));
+    const situacao = falham.length === 0 ? 'Os cenários com a instalação informada atendem a ela.'
+      : `${falham.length > 1 ? 'Não atendem' : 'Não atende'} a ela: ${enumerar(falham)}.`;
+    return `A ampacidade agora é verificada. ${situacao}`;
   } catch {
     return '';
   }
@@ -196,7 +210,9 @@ function premissasDaAmpacidade(calculos: Calculado[]): string[] {
       ? `Resistividade térmica do solo: ${paraCampo(i.resistividadeSolo)} K·m/W` : [])),
     ...daInstalacao((i) => `Agrupamento: ${AGRUPAMENTOS[i.agrupamento]}, `
       + (i.circuitos === 1 ? '1 circuito' : `${i.circuitos} circuitos no total`)),
-    'A capacidade de condução é a da tabela multiplicada pelos fatores de correção. Entre duas linhas de uma tabela, '
+    `A capacidade de condução é a da tabela multiplicada pelos fatores de correção${
+      calculos.some((c) => c.entrada.instalacao && c.entrada.condutoresPorFase > 1) ? ' e pelo número de condutores por fase' : ''
+    }. Entre duas linhas de uma tabela, `
       + 'usa-se a mais desfavorável, sem interpolar.',
     'O agrupamento supõe circuitos de seções semelhantes. Não se consideram harmônicas nem cabos em mais de uma camada.',
     ...(instalacoes.some((i) => i.condutoresCarregados === 4)
@@ -268,7 +284,8 @@ function instalacao(calculos: Calculado[], descricoes: DescricoesMetodos): Tabel
     ['Método (Tabela 33)', (i) => metodoDe(i).numero],
     ['Descrição do método', (i) => {
       const metodo = metodoDe(i);
-      return comCondicao(descricoes[metodo.numero]?.trim() || metodo.rotulo, metodo);
+      const importada = descricoes[metodo.numero]?.trim();
+      return importada ? comCondicao(importada, metodo) : `${comCondicao(metodo.rotulo, metodo)} (descrição resumida)`;
     }],
     ['Método de referência', (_, { resultado }) => resultado.ampacidade?.referencia],
     ['Tipo de cabo', (i) => TIPOS_CABO[i.tipoCabo]],
@@ -356,9 +373,10 @@ function verificacao(calculo: Calculado, verificaAmpacidade: boolean): string {
   const par = ampacidade && formato.parDeAmpacidade(resultado.corrente, ampacidade.iz);
   const grandeza = resultado.quedaV < 0 ? 'elevação' : 'queda';
   // Com ampacidade, a frase da queda não pode levar a situação geral como se fosse a dela.
-  const situacao = verificaAmpacidade ? `Situação da queda de tensão: ${formato.veredito(resultado.atendeQueda)}.`
+  const situacao = verificaAmpacidade ? `Situação da ${grandeza} de tensão: ${formato.veredito(resultado.atendeQueda)}.`
     : `Situação: ${formato.situacao(resultado)}.`;
-  const daQueda = `Verificação${verificaAmpacidade ? ' da queda de tensão' : ''}: ${grandeza} calculada de ${formato.quedaDe(resultado.quedaPct, entrada.limitePct)}; limite adotado de `
+  const daQueda = `Verificação${verificaAmpacidade ? ` da ${grandeza} de tensão` : ''}: ${grandeza} calculada de `
+    + `${formato.quedaDe(resultado.quedaPct, entrada.limitePct)}; limite adotado de `
     + `${formato.limite(entrada.limitePct)} (${entrada.limiteReferencia.trim() || VAZIO}). `
     + situacao;
   if (!verificaAmpacidade) return daQueda;
@@ -374,15 +392,12 @@ function verificacao(calculo: Calculado, verificaAmpacidade: boolean): string {
 
 // Os avisos que acompanham a conclusão, escrita ou sugerida; o que ela já traz não se repete.
 function comAvisos(conclusao: string, calculos: Calculado[]): string {
-  const verificaAmpacidade = comAmpacidade(calculos);
-  const avisos: [string, string[]][] = [
-    [formato.AVISO_CONCLUSAO, verificaAmpacidade
-      ? porCenario(calculos, (c) => (c.resultado.ampacidade ? [] : formato.AVISO_CONCLUSAO),
-        (aviso, cenarios) => `Sem verificação de ampacidade (${cenarios}): ${aviso}`)
-      : [formato.AVISO_CONCLUSAO]],
-    [formato.AVISO_CONCLUSAO_INSTALACAO, verificaAmpacidade ? [formato.AVISO_CONCLUSAO_INSTALACAO] : []],
+  const avisos = !comAmpacidade(calculos) ? [formato.AVISO_CONCLUSAO] : [
+    ...porCenario(calculos, (c) => (c.resultado.ampacidade ? [] : formato.AVISO_CONCLUSAO),
+      (aviso, cenarios) => `Sem verificação de ampacidade (${cenarios}): ${aviso}`),
+    formato.AVISO_CONCLUSAO_INSTALACAO,
   ];
-  return [conclusao, ...avisos.flatMap(([aviso, linhas]) => (conclusao.includes(aviso) ? [] : linhas))].join('\n');
+  return [conclusao, ...avisos.filter((aviso) => !conclusao.includes(aviso))].join('\n');
 }
 
 function anexo(calculo: Calculado, trocados: boolean): Tabela {
