@@ -1,4 +1,4 @@
-import { formatar } from '../../nucleo/numeros';
+import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo, Erro, Passo } from '../../nucleo/tipos';
 
 export type Sistema = 'cc' | 'mono' | 'bi' | 'tri';
@@ -69,11 +69,20 @@ function validar(e: Entrada): Erro[] {
   return erros;
 }
 
-// Número para as substituições; negativos entre parênteses para não encostar no operador.
+// Números das substituições; negativos entre parênteses para não encostar no operador.
+// O máximo de 100 casas é o limite do Intl.
 function num(valor: number, casas: number): string {
-  const texto = formatar(valor, casas);
+  const texto = formatar(valor, Math.min(casas, 100));
   return texto.startsWith('-') ? `(${texto})` : texto;
 }
+
+// Dado de entrada: sem perda, com pelo menos `minimo` casas.
+const dado = (valor: number, minimo: number) =>
+  num(valor, Math.max(minimo, paraCampo(valor).split(',')[1]?.length ?? 0));
+
+// Valor intermediário: pelo menos 6 algarismos significativos e `minimo` casas.
+const calculado = (valor: number, minimo: number) =>
+  num(valor, valor === 0 ? minimo : Math.max(minimo, 5 - Math.floor(Math.log10(Math.abs(valor)))));
 
 function correnteDeProjeto(e: Entrada): { corrente: number; passo?: Passo } {
   if (e.carga.tipo === 'corrente') return { corrente: e.carga.a };
@@ -89,7 +98,7 @@ function correnteDeProjeto(e: Entrada): { corrente: number; passo?: Passo } {
     passo: {
       titulo: 'Corrente de projeto',
       formula: `I = P / (${raiz}V${cc ? '' : ' · cos φ'} · η)`,
-      substituicao: `I = ${num(w, 2)} / (${raiz}${num(e.tensao, 2)}${cc ? '' : ` · ${num(e.fp, 3)}`} · ${num(rendimento, 3)})`,
+      substituicao: `I = ${dado(w, 2)} / (${raiz}${dado(e.tensao, 2)}${cc ? '' : ` · ${dado(e.fp, 3)}`} · ${dado(rendimento, 3)})`,
       valor: corrente,
       unidade: 'A',
     },
@@ -123,8 +132,9 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
   const divisor = n > 1 ? ` / ${n}` : '';
   const impedancia = cc ? `R${porFase}` : `(R${porFase} · cos φ + X${porFase} · sen φ)`;
   const impedanciaNum = cc
-    ? `${num(rCorrigido, 4)}${divisor}`
-    : `(${num(rCorrigido, 4)}${divisor} · ${num(cos, 3)} + ${num(x, 4)}${divisor} · ${num(sen, 4)})`;
+    ? `${calculado(rCorrigido, 4)}${divisor}`
+    : `(${calculado(rCorrigido, 4)}${divisor} · ${dado(cos, 3)} + ${dado(x, 4)}${divisor} · ${calculado(sen, 4)})`;
+  const correnteNum = e.carga.tipo === 'corrente' ? dado(corrente, 2) : calculado(corrente, 2);
   const referencia = e.limiteReferencia.trim() || undefined;
 
   const passos: Passo[] = passoCorrente ? [passoCorrente] : [];
@@ -132,21 +142,21 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
     {
       titulo: 'Resistência corrigida',
       formula: 'R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))',
-      substituicao: `R = ${num(e.cabo.r, 4)} · (1 + ${num(alfa, 5)} · (${num(e.tempCondutor, 1)} - 20)) / (1 + ${num(alfa, 5)} · (${num(e.cabo.tempRef, 1)} - 20))`,
+      substituicao: `R = ${dado(e.cabo.r, 4)} · (1 + ${dado(alfa, 5)} · (${dado(e.tempCondutor, 1)} - 20)) / (1 + ${dado(alfa, 5)} · (${dado(e.cabo.tempRef, 1)} - 20))`,
       valor: rCorrigido,
       unidade: 'Ω/km',
     },
     {
       titulo: 'Queda de tensão',
-      formula: `ΔV = ${fator} · I · L · ${impedancia}`,
-      substituicao: `ΔV = ${fator} · ${num(corrente, 2)} · (${num(e.comprimento, 2)} / 1000) · ${impedanciaNum}`,
+      formula: `ΔV = ${fator} · I · (L / 1000) · ${impedancia}`,
+      substituicao: `ΔV = ${fator} · ${correnteNum} · (${dado(e.comprimento, 2)} / 1000) · ${impedanciaNum}`,
       valor: quedaV,
       unidade: 'V',
     },
     {
       titulo: 'Queda percentual',
       formula: 'ΔV% = ΔV / V · 100',
-      substituicao: `ΔV% = ${num(quedaV, 2)} / ${num(e.tensao, 2)} · 100`,
+      substituicao: `ΔV% = ${calculado(quedaV, 2)} / ${dado(e.tensao, 2)} · 100`,
       valor: quedaPct,
       unidade: '%',
       referencia,
@@ -154,7 +164,7 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
     {
       titulo: 'Tensão na carga',
       formula: 'Vc = V - ΔV',
-      substituicao: `Vc = ${num(e.tensao, 2)} - ${num(quedaV, 2)}`,
+      substituicao: `Vc = ${dado(e.tensao, 2)} - ${calculado(quedaV, 2)}`,
       valor: tensaoCarga,
       unidade: 'V',
     },
@@ -163,7 +173,7 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
     passos.push({
       titulo: 'Comprimento máximo',
       formula: 'Lmax = L · ΔVlim% / ΔV%',
-      substituicao: `Lmax = ${num(e.comprimento, 2)} · ${num(e.limitePct, 2)} / ${num(quedaPct, 4)}`,
+      substituicao: `Lmax = ${dado(e.comprimento, 2)} · ${dado(e.limitePct, 2)} / ${calculado(quedaPct, 4)}`,
       valor: comprimentoMax,
       unidade: 'm',
       referencia,
