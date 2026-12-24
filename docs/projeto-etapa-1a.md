@@ -42,7 +42,7 @@ Iz = Itabela × f temperatura × f agrupamento × f solo × f 4 condutores × co
 
 - **Tabela de capacidade:** 70 °C para PVC e LSHF/A; 90 °C para EPR, HEPR e XLPE. Isolação não reconhecida: o app pede a classe.
 - **Tipo de cabo:** isolado, unipolar ou multipolar. O app sugere pelo cabo; você pode trocar. Combinações que a tabela não prevê são recusadas, com o motivo.
-- **Condutores carregados:** 2 em CC, monofásico e bifásico; 3 em trifásico. Pode ser alterado. Com 4, usa a coluna de 3 com fator 0,86.
+- **Condutores carregados:** 2 em CC, monofásico e duas fases sem neutro; 3 em duas fases com neutro e em trifásico (Tabela 46). Pode ser alterado. Com 4, usa a coluna de 3 com fator 0,86.
 - **Circuitos agrupados:** todos os do mesmo eletroduto, incluindo este. Cada conjunto em paralelo conta como um circuito.
 - **Método D:** o app pergunta se os circuitos estão no mesmo eletroduto (Tabela 42), em eletrodutos separados (Tabela 45) ou diretamente enterrados (Tabela 44), porque os fatores são diferentes.
 - **Valores entre linhas da tabela:** usa sempre o lado mais seguro, sem interpolar (P). Fora da faixa da tabela, recusa.
@@ -52,20 +52,23 @@ Iz = Itabela × f temperatura × f agrupamento × f solo × f 4 condutores × co
 Limites desta entrega, avisados na tela e no relatório: não verifica proteção, curto-circuito nem seção mínima por tipo de circuito; não calcula grupos de seções muito diferentes nem harmônicas; agrupamento em mais de uma camada fica fora (P).
 
 ## Tabelas
-| Dado | NBR 5410:2004 | De onde sai agora |
+| Dado | NBR 5410:2004 | Conferência com o guia Prysmian BT Rev. 9 |
 |---|---|---|
-| Métodos e referência | Tabela 33 | Guia Prysmian BT Rev. 9, p. 7 |
-| Capacidade de condução | Tabelas 36 a 39 | Guia, p. 9 a 13 |
-| Temperatura | Tabela 40 | Guia, p. 14 |
-| Resistividade do solo | Tabela 41 | Guia, p. 15 |
-| Agrupamento | Tabelas 42, 44 e 45 | Guia, p. 15 a 18 |
+| Métodos e referência | Tabela 33 | A fazer, linha a linha, com a p. 7 |
+| Capacidade de condução | Tabelas 36 a 39 | As 162 linhas de valores comparadas são iguais (p. 9 a 13) |
+| Temperatura | Tabela 40 | A fazer (p. 14) |
+| Resistividade do solo | Tabela 41 | A fazer (p. 15) |
+| Agrupamento | Tabelas 42, 44 e 45 | Iguais até onde a norma vai (p. 15 a 18) |
 
-- São valores que os fabricantes reproduzem da norma. O relatório cita a tabela da norma e a origem da cópia.
+- A fonte é a sua cópia da NBR 5410:2004. O relatório cita a tabela da norma.
+- **Linhas enterradas:** nas Tabelas 44 e 45, a norma vai só até 6 circuitos. De 7 a 20, uso os valores do guia, que cita a IEC 60364-5-52:2009, com aviso na tela e no relatório (P).
 - Cada tabela é transcrita e conferida com a imagem da página; onde a Corfio (p. 25 e 26) traz o mesmo dado, os dois são comparados.
-- **Divergência já encontrada:** camada única no teto, 7 circuitos: 0,63 no guia e 0,64 na Corfio. Uso 0,63, o mais seguro, até conferir na norma.
+- **Divergência resolvida:** camada única no teto, 7 circuitos: a norma traz 0,63. O 0,64 da Corfio está diferente da norma.
 - **Descrição dos métodos:** será a da norma, como você pediu. O texto vem da sua cópia da Tabela 33, importado por arquivo e incluído no backup (P). Até lá aparece a descrição curta do guia. Assim o texto da ABNT não fica no código.
 
 ## Cabos já carregados
+- R, X e temperatura de referência vêm do cabo escolhido, sem digitação. Informar à mão continua possível, só para cabos fora do catálogo.
+- Vale em qualquer navegador, porque os cabos vêm com o app.
 - O app abre com os cabos da Corfio e da Prysmian (P). **Um estudo novo começa com Corfio BWF Flexível 750 V.**
 - Entram uma única vez, também em quem já usa o app. Não alteram nem duplicam cabos que você importou ou editou.
 - Se você excluir um cabo, ele não volta sozinho. Em "Cabos" haverá "Restaurar cabos de fábrica".
@@ -91,6 +94,6 @@ Muda a decisão da etapa 0: cabos e tabelas numéricas passam a vir no app e no 
 Seção mínima por ampacidade no circuito 1.34 da sua planilha (4.000 W, FP 0,92, 220 V, 15 circuitos): 6 mm² dá 18,45 A e não atende; **10 mm² dá 25,65 A e atende**.
 
 ## Preciso de você
-1. Cópia da **Tabela 33** da NBR 5410 na pasta do Drive. Não trava a construção.
-2. Se tiver, as Tabelas 36 a 45, para conferir os valores com a fonte original.
-3. Para a entrega 2: número e edição da norma da **Energisa** com os fatores de demanda.
+Nada pendente para construir. Recebidos: Tabelas 33 e 36 a 48 da NBR 5410:2004 e a NDU 001 da Energisa, versão 7.0, novembro/2024 (entrega 2).
+
+A cópia da NBR traz a marca de uso exclusivo do SENAI. O texto dela não vai para o GitHub nem para o app publicado.
