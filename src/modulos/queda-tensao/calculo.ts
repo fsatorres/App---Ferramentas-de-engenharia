@@ -1,6 +1,7 @@
 import { familiaDoCabo } from '../../nucleo/cabos';
-import { calculado, dado } from '../../nucleo/numeros';
+import { calculado, dado, formatarContraLimite } from '../../nucleo/numeros';
 import type { Cabo, Erro, Passo } from '../../nucleo/tipos';
+import { calcularAmpacidade, type Instalacao, type ResultadoAmpacidade } from '../ampacidade/calculo';
 
 export type Sistema = 'cc' | 'mono' | 'bi' | 'tri';
 
@@ -16,6 +17,7 @@ export type Entrada = {
   tempCondutor: number;
   limitePct: number;
   limiteReferencia: string;
+  instalacao?: Instalacao; // sem ela, só se verifica a queda
 };
 
 export type Resultado = {
@@ -24,7 +26,9 @@ export type Resultado = {
   quedaV: number;
   quedaPct: number;
   tensaoCarga: number;
-  atende: boolean;
+  atende: boolean; // todos os critérios verificados
+  atendeQueda: boolean;
+  ampacidade?: ResultadoAmpacidade & { atende: boolean };
   comprimentoMax: number | null;
   passos: Passo[];
 };
@@ -91,8 +95,35 @@ function correnteDeProjeto(e: Entrada): { corrente: number; passo?: Passo } {
   };
 }
 
+const atendeAmpacidade = (corrente: number, iz: number) => corrente <= iz * (1 + TOLERANCIA);
+
+// Os campos recusados pela ampacidade são os da instalação; o número de condutores por fase é da entrada.
+function errosDaInstalacao(erros: Erro[], daEntrada: Erro[]): Erro[] {
+  const ja = new Set(daEntrada.map((e) => e.campo));
+  return erros
+    // A entrada já apontou a seção ou os condutores por fase: não se repete.
+    .filter(({ campo }) => !((campo === 'secao' || campo === 'condutoresPorFase') && ja.has(campo)))
+    .map(({ campo, mensagem }) => ({
+      campo: campo === 'condutoresPorFase' ? campo : `instalacao.${campo}`, mensagem,
+    }));
+}
+
+// A comparação com a corrente vai no passo de Iz, para a tela e o relatório só apresentarem os passos.
+function compararComCorrente(passo: Passo, corrente: number): Passo {
+  if (passo.unidade !== 'A') return passo;
+  const atende = atendeAmpacidade(corrente, passo.valor);
+  return {
+    ...passo,
+    limite: corrente,
+    referencia: `Corrente de projeto de ${formatarContraLimite(corrente, passo.valor)} A ${atende ? 'menor ou igual à' : 'maior que a'} `
+      + `capacidade Iz: ${atende ? 'atende' : 'não atende'}. ${passo.referencia}`,
+  };
+}
+
 export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok: false; erros: Erro[] } {
   const erros = validar(e);
+  const saida = e.instalacao && calcularAmpacidade(e.instalacao, e.cabo, e.condutoresPorFase);
+  if (saida && !saida.ok) return { ok: false, erros: [...erros, ...errosDaInstalacao(saida.erros, erros)] };
   if (erros.length > 0) return { ok: false, erros };
 
   const cc = e.sistema === 'cc';
@@ -110,7 +141,13 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
   const quedaV = (tri ? Math.sqrt(3) : 2) * corrente * (e.comprimento / 1000) * (rCorrigido / n * cos + x / n * sen);
   const quedaPct = quedaV / e.tensao * 100;
   const tensaoCarga = e.tensao - quedaV;
-  const atende = tensaoCarga > 0 && Math.abs(quedaPct) <= e.limitePct * (1 + TOLERANCIA);
+  const atendeQueda = tensaoCarga > 0 && Math.abs(quedaPct) <= e.limitePct * (1 + TOLERANCIA);
+  const ampacidade = saida && {
+    ...saida.resultado,
+    passos: saida.resultado.passos.map((p) => compararComCorrente(p, corrente)),
+    atende: atendeAmpacidade(corrente, saida.resultado.iz),
+  };
+  const atende = atendeQueda && (ampacidade?.atende ?? true);
   const comprimentoMax = quedaV > 0 ? e.comprimento * e.limitePct / quedaPct : null;
 
   const fator = tri ? '√3' : '2';
@@ -123,7 +160,7 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
   const correnteNum = e.carga.tipo === 'corrente' ? dado(corrente, 2) : calculado(corrente, 2);
   const referencia = e.limiteReferencia.trim() || undefined;
 
-  const passos: Passo[] = passoCorrente ? [passoCorrente] : [];
+  const passos: Passo[] = [...(passoCorrente ? [passoCorrente] : []), ...(ampacidade?.passos ?? [])];
   passos.push(
     {
       titulo: 'Resistência corrigida',
@@ -170,27 +207,63 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
 
   return {
     ok: true,
-    resultado: { corrente, rCorrigido, quedaV, quedaPct, tensaoCarga, atende, comprimentoMax, passos },
+    resultado: {
+      corrente, rCorrigido, quedaV, quedaPct, tensaoCarga, atende, atendeQueda, comprimentoMax, passos,
+      ...(ampacidade && { ampacidade }),
+    },
   };
 }
 
 const mesmaFamilia = (a: Cabo, b: Cabo) => familiaDoCabo(a) === familiaDoCabo(b);
+const temFamilia = (e: Entrada, catalogo: Cabo[]) =>
+  e.cabo.origem.trim() !== '' && catalogo.some((c) => mesmaFamilia(c, e.cabo));
+
+// Da menor para a maior seção. Entre cabos da mesma seção a ordem não vem do catálogo: primeiro o do
+// próprio cenário, depois o de maior resistência e reatância (o mais desfavorável).
+function candidatos(e: Entrada, catalogo: Cabo[]): Cabo[] {
+  const outro = (c: Cabo) => (c.id === e.cabo.id ? 0 : 1);
+  return catalogo
+    .filter((c) => mesmaFamilia(c, e.cabo))
+    .sort((a, b) => a.secao - b.secao || outro(a) - outro(b) || b.r - a.r || b.x - a.x
+      || a.tempRef - b.tempRef || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
 
 // A mesma regra na tela e no relatório; `undefined` quando o catálogo não tem a família do cabo.
 export function menorSecaoDaFamilia(e: Entrada, catalogo: Cabo[]): Cabo | null | undefined {
-  if (e.cabo.origem.trim() === '' || !catalogo.some((c) => mesmaFamilia(c, e.cabo))) return undefined;
-  return menorSecao(e, catalogo);
+  return temFamilia(e, catalogo) ? menorSecao(e, catalogo) : undefined;
 }
 
 // Menor seção que atende somente ao critério de queda de tensão.
 export function menorSecao(e: Entrada, catalogo: Cabo[]): Cabo | null {
-  const candidatos = catalogo
-    .filter((c) => mesmaFamilia(c, e.cabo))
-    .sort((a, b) => a.secao - b.secao);
-  return candidatos.find((cabo) => {
-    const saida = calcular({ ...e, cabo });
-    return saida.ok && saida.resultado.atende;
+  return candidatos(e, catalogo).find((cabo) => {
+    // Sem a instalação: uma seção fora das tabelas de ampacidade ainda tem queda de tensão.
+    const saida = calcular({ ...e, cabo, instalacao: undefined });
+    return saida.ok && saida.resultado.atendeQueda;
   }) ?? null;
+}
+
+export type SecaoMinima = {
+  cabo: Cabo | null; // menor seção que atende a todos os critérios verificados
+  porQueda: Cabo | null;
+  porAmpacidade: Cabo | null; // null também quando não há instalação
+  criterio: 'queda' | 'ampacidade' | 'ambos'; // o que define a seção ou, sem cabo, o que falha
+};
+
+export function secaoMinima(e: Entrada, catalogo: Cabo[]): SecaoMinima | undefined {
+  if (!temFamilia(e, catalogo)) return undefined;
+  const porQueda = menorSecao(e, catalogo);
+  if (!e.instalacao) return { cabo: porQueda, porQueda, porAmpacidade: null, criterio: 'queda' };
+
+  const avaliados = candidatos(e, catalogo).map((cabo) => ({ cabo, saida: calcular({ ...e, cabo }) }));
+  const primeiro = (teste: (r: Resultado) => boolean) =>
+    avaliados.find(({ saida }) => saida.ok && teste(saida.resultado))?.cabo ?? null;
+  const cabo = primeiro((r) => r.atende);
+  const porAmpacidade = primeiro((r) => r.ampacidade?.atende === true);
+  const criterio = !porAmpacidade ? 'ampacidade'
+    : !porQueda ? 'queda'
+      : porQueda.secao > porAmpacidade.secao ? 'queda'
+        : porQueda.secao < porAmpacidade.secao ? 'ampacidade' : 'ambos';
+  return { cabo, porQueda, porAmpacidade, criterio };
 }
 
 export function curva(e: Entrada, pontos = 21): { comprimento: number; quedaPct: number }[] {

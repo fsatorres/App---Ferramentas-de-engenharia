@@ -19,8 +19,8 @@ export type Emissao = {
   data: string;
   descricao: string;
   versaoApp: string;
-  // Limite e situação não existem nas emissões gravadas por versões anteriores.
-  resultados: { cenarioId: string; quedaPct: number; limitePct?: number; atende?: boolean }[];
+  // Limite e situação não existem nas emissões gravadas por versões anteriores; Iz, só com instalação.
+  resultados: { cenarioId: string; quedaPct: number; limitePct?: number; atende?: boolean; iz?: number }[];
 };
 
 // Texto dos campos, como o usuário escreveu.
@@ -44,7 +44,11 @@ export type Estudo = {
   emissoes: Emissao[];
 };
 
-type Cabecalho = { formato: 'ferramentas-eng'; versao: 1 };
+// Número da Tabela 33 → descrição importada pelo usuário.
+export type DescricoesMetodos = Record<string, string>;
+
+// A versão 2 leva instalação ou descrições: um app que só lê a 1 pede atualização em vez de descartá-las.
+type Cabecalho = { formato: 'ferramentas-eng'; versao: 1 | 2 };
 export type ArquivoEstudo = Cabecalho & { tipo: 'estudo'; estudo: Estudo };
 export type ArquivoBackup = Cabecalho & {
   tipo: 'backup';
@@ -53,5 +57,6 @@ export type ArquivoBackup = Cabecalho & {
   cabos: Cabo[];
   perfil: Perfil;
   ultimoLimite?: UltimoLimite;
+  descricoesMetodos?: DescricoesMetodos;
 };
 export type Conteudo = ArquivoEstudo | ArquivoBackup;

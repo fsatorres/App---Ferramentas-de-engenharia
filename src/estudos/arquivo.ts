@@ -3,28 +3,32 @@ import type { Cabo } from '../nucleo/tipos';
 import { banco } from './banco';
 import { juntarEmissoes } from './emissao';
 import { lerPerfil } from './estudos';
-import type { Conteudo, Estudo, Perfil, UltimoLimite } from './tipos';
+import type { ArquivoBackup, Conteudo, DescricoesMetodos, Estudo, Perfil, UltimoLimite } from './tipos';
 import {
-  cabo, comIdsUnicos, data, estudo, lista, objeto, opcional, perfil, problemaNoEstudo, recusar, ultimoLimite, um,
-  ValorInvalido,
+  cabo, comIdsUnicos, data, estudo, lista, objeto, opcional, perfil, problemaNoEstudo, ultimoLimite, um,
+  textos, ValorInvalido,
 } from './validacao';
 
 const FORMATO = 'ferramentas-eng';
-const VERSAO = 1;
+const VERSAO = 2; // a mais nova que este app lê
 const MODULO: Estudo['modulo'] = 'queda-tensao';
 const VERSAO_NOVA = 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.';
 
+// A menor versão que leva tudo: sem instalação nem descrições, o arquivo serve também a um app antigo.
+const versaoDe = (estudos: Estudo[], descricoes?: DescricoesMetodos) =>
+  (descricoes || estudos.some((e) => e.cenarios.some((c) => c.entrada?.instalacao)) ? 2 : 1);
+
 function lerConteudo(bruto: Record<string, unknown>): Conteudo {
-  const cabecalho = { formato: FORMATO, versao: VERSAO } as const;
+  const cabecalho = { formato: FORMATO, versao: um<Conteudo['versao']>(1, 2)(bruto.versao, 'versao') } as const;
   if (um('estudo', 'backup')(bruto.tipo, 'tipo') === 'estudo') {
     return { ...cabecalho, tipo: 'estudo', ...objeto<{ estudo: Estudo }>({ estudo })(bruto, '') };
   }
   return {
     ...cabecalho,
     tipo: 'backup',
-    ...objeto<{ criadoEm: string; estudos: Estudo[]; cabos: Cabo[]; perfil: Perfil; ultimoLimite?: UltimoLimite }>({
+    ...objeto<Omit<ArquivoBackup, 'formato' | 'versao' | 'tipo'>>({
       criadoEm: data, estudos: comIdsUnicos(lista(estudo)), cabos: comIdsUnicos(lista(cabo)), perfil,
-      ultimoLimite: opcional(ultimoLimite),
+      ultimoLimite: opcional(ultimoLimite), descricoesMetodos: opcional(textos),
     })(bruto, ''),
   };
 }
@@ -58,7 +62,7 @@ export function lerArquivo(conteudo: string): { ok: true; conteudo: Conteudo } |
     return falha(VERSAO_NOVA);
   }
   try {
-    if (arquivo.versao !== VERSAO) recusar('versao');
+    um<Conteudo['versao']>(1, 2)(arquivo.versao, 'versao');
     if (temModuloDesconhecido(arquivo)) return falha(VERSAO_NOVA);
     return { ok: true, conteudo: lerConteudo(arquivo) };
   } catch (erro) {
@@ -96,7 +100,7 @@ function gerar(conteudo: Conteudo): string {
 }
 
 export function exportarEstudo(e: Estudo): string {
-  return gerar({ formato: FORMATO, versao: VERSAO, tipo: 'estudo', estudo: e });
+  return gerar({ formato: FORMATO, versao: versaoDe([e]), tipo: 'estudo', estudo: e });
 }
 
 export async function exportarBackup(): Promise<string> {
@@ -106,13 +110,21 @@ export async function exportarBackup(): Promise<string> {
     cabos: await banco.cabos.toArray(),
     perfil: await lerPerfil(),
     ultimoLimite: await lerLimiteGravado(),
+    descricoesMetodos: await lerDescricoesGravadas(),
   }));
-  return gerar({ formato: FORMATO, versao: VERSAO, tipo: 'backup', criadoEm: new Date().toISOString(), ...dados });
+  const versao = versaoDe(dados.estudos, dados.descricoesMetodos);
+  return gerar({ formato: FORMATO, versao, tipo: 'backup', criadoEm: new Date().toISOString(), ...dados });
 }
 
 async function lerLimiteGravado(): Promise<UltimoLimite | undefined> {
   const valor = (await banco.config.get('ultimoLimite'))?.valor as Partial<UltimoLimite> | undefined;
   return valor && { limitePct: valor.limitePct ?? '', limiteReferencia: valor.limiteReferencia ?? '' };
+}
+
+// Uma lista vazia vale como nenhuma.
+async function lerDescricoesGravadas(): Promise<DescricoesMetodos | undefined> {
+  const valor = (await banco.config.get('descricoesMetodos'))?.valor as DescricoesMetodos | undefined;
+  return valor && Object.keys(valor).length > 0 ? valor : undefined;
 }
 
 // --- Importação ---
@@ -202,6 +214,11 @@ export async function importar(c: Conteudo, conflito: Conflito): Promise<{ ignor
     await gravarPerfilImportado(c.perfil, conflito);
     if (c.ultimoLimite && (conflito === 'substituir' || !(await banco.config.get('ultimoLimite')))) {
       await banco.config.put({ chave: 'ultimoLimite', valor: c.ultimoLimite });
+    }
+    const descricoes = c.descricoesMetodos;
+    if (descricoes && Object.keys(descricoes).length > 0
+      && (conflito === 'substituir' || !(await lerDescricoesGravadas()))) {
+      await banco.config.put({ chave: 'descricoesMetodos', valor: descricoes });
     }
     await registrarBackupImportado(c.criadoEm);
     return { ignorados };

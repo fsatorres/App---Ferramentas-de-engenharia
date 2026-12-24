@@ -1,3 +1,5 @@
+import type { Instalacao } from '../modulos/ampacidade/calculo';
+import { METODOS, type TipoCabo } from '../modulos/ampacidade/metodos';
 import type { Entrada, Sistema } from '../modulos/queda-tensao/calculo';
 import type { Cabo } from '../nucleo/tipos';
 import type { Cenario, Emissao, Estudo, Perfil, UltimoLimite } from './tipos';
@@ -31,7 +33,7 @@ export const data: Leitor<string> = (v, c) => {
   return !Number.isNaN(d.getTime()) && d.toISOString() === t ? t : recusar(c);
 };
 
-export const um = <T extends string>(...opcoes: T[]): Leitor<T> => (v, c) =>
+export const um = <T extends string | number>(...opcoes: T[]): Leitor<T> => (v, c) =>
   opcoes.includes(v as T) ? (v as T) : recusar(c);
 
 const ouNulo = <T>(ler: Leitor<T>): Leitor<T | null> => (v, c) => (v === null ? null : ler(v, c));
@@ -64,7 +66,7 @@ export const comIdsUnicos = <T extends { id: string }>(ler: Leitor<T[]>): Leitor
   return itens;
 };
 
-const textos: Leitor<Record<string, string>> = (v, c) =>
+export const textos: Leitor<Record<string, string>> = (v, c) =>
   Object.fromEntries(Object.entries(registro(v, c)).map(([nome, valor]) => [nome, texto(valor, `${c}.${nome}`)]));
 
 export const cabo = objeto<Cabo>({
@@ -79,10 +81,28 @@ const carga: Leitor<Entrada['carga']> = (v, c) =>
       tipo: um('potencia'), w: numero, rendimento: numero,
     })(v, c);
 
+// Só a forma e os valores admitidos: se a combinação vale, quem diz é o cálculo.
+const instalacao = objeto<Instalacao>({
+  metodo: um(...METODOS.map((m) => m.id)),
+  tipoCabo: um<TipoCabo>('isolado', 'unipolar', 'multipolar'),
+  classe: um<Instalacao['classe']>(70, 90),
+  condutoresCarregados: um<Instalacao['condutoresCarregados']>(2, 3, 4),
+  disposicao: opcional(um<NonNullable<Instalacao['disposicao']>>('trifolio', 'plano', 'horizontal', 'vertical')),
+  agrupamento: um<Instalacao['agrupamento']>(
+    'feixe', 'camada-parede', 'camada-teto', 'bandeja-perfurada', 'leito',
+    'eletrodutos-enterrados', 'diretamente-enterrados',
+  ),
+  circuitos: numero,
+  distancia: opcional(um<NonNullable<Instalacao['distancia']>>('nula', 'diametro', '0,125', '0,25', '0,5', '1,0')),
+  temperatura: numero,
+  resistividadeSolo: opcional(numero),
+});
+
 const entrada = objeto<Entrada>({
   sistema: um<Sistema>('cc', 'mono', 'bi', 'tri'), tensao: numero, carga, fp: numero,
   natureza: um('indutiva', 'capacitiva'), comprimento: numero, cabo, condutoresPorFase: numero,
   tempCondutor: numero, limitePct: numero, limiteReferencia: texto,
+  instalacao: opcional(instalacao),
 });
 
 const cenario = objeto<Cenario>({ id, nome: texto, entrada: ouNulo(entrada), rascunho: ouNulo(textos) });
@@ -90,7 +110,7 @@ const cenario = objeto<Cenario>({ id, nome: texto, entrada: ouNulo(entrada), ras
 const emissao = objeto<Emissao>({
   revisao: texto, data: texto, descricao: texto, versaoApp: texto,
   resultados: lista(objeto<Emissao['resultados'][number]>({
-    cenarioId: id, quedaPct: numero, limitePct: opcional(numero), atende: opcional(booleano),
+    cenarioId: id, quedaPct: numero, limitePct: opcional(numero), atende: opcional(booleano), iz: opcional(numero),
   })),
 });
 

@@ -51,7 +51,7 @@ function frase({ nome, citado, confunde, entrada, resultado }: Calculado): strin
     + formato.quedaDe(resultado.quedaPct, entrada.limitePct);
   // Com o limite em 100% ou mais, "dentro do limite" e "não atende" se contradiriam.
   if (resultado.tensaoCarga <= 0) return `${inicio}, e a tensão na carga é nula ou negativa.`;
-  return `${inicio}, ${resultado.atende ? 'inferior ou igual' : 'superior'} ao limite adotado de `
+  return `${inicio}, ${resultado.atendeQueda ? 'inferior ou igual' : 'superior'} ao limite adotado de `
     + `${formato.limite(entrada.limitePct)}.`;
 }
 
@@ -178,9 +178,13 @@ const resultados = (calculos: Calculado[], catalogo: Cabo[]) =>
 
 function verificacao({ entrada, resultado }: Calculado): string {
   const grandeza = resultado.quedaV < 0 ? 'elevação' : 'queda';
+  // Com ampacidade, a frase da queda não pode levar a situação geral como se fosse a dela.
+  const situacao = resultado.ampacidade
+    ? `Situação da queda de tensão: ${formato.veredito(resultado.atendeQueda)}. Situação geral: ${formato.situacao(resultado)}.`
+    : `Situação: ${formato.situacao(resultado)}.`;
   return `Verificação: ${grandeza} calculada de ${formato.quedaDe(resultado.quedaPct, entrada.limitePct)}; limite adotado de `
     + `${formato.limite(entrada.limitePct)} (${entrada.limiteReferencia.trim() || VAZIO}). `
-    + `Situação: ${formato.situacao(resultado)}.`;
+    + situacao;
 }
 
 function anexo(calculo: Calculado, trocados: boolean): Tabela {

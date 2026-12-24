@@ -1,4 +1,4 @@
-import { cabo, entrada, estudo } from '../testes/dados';
+import { cabo, comInstalacao, entrada, estudo } from '../testes/dados';
 import { calcular } from '../modulos/queda-tensao/calculo';
 import { nomeArquivo } from '../relatorio/modelo';
 import { comEmissao, emissaoDaRevisao, novaEmissao, normalizarRevisao, proximaRevisao } from './emissao';
@@ -42,4 +42,15 @@ test('grafias da mesma revisão são uma só, inclusive contra registros antigos
   expect(comEmissao(e, nova).emissoes).toEqual([nova]);
   expect(proximaRevisao('R01 ')).toBe('02');
   expect(nomeArquivo(e)).toBe(nomeArquivo(estudo({ revisao: '00' })));
+});
+
+test('com instalação, a emissão guarda Iz e a situação geral', () => {
+  const e = estudo({ cenarios: [{ id: 'c1', nome: 'A', entrada: comInstalacao(), rascunho: null }] });
+  const [emitido] = novaEmissao(e, '', new Date(2026, 0, 5)).resultados;
+  expect(emitido.atende).toBe(false);
+  expect(emitido.iz).toBeCloseTo(10.8, 10);
+});
+
+test('sem instalação, a emissão não ganha o campo iz', () => {
+  expect(novaEmissao(estudo(), '', new Date(2026, 0, 5)).resultados[0]).not.toHaveProperty('iz');
 });

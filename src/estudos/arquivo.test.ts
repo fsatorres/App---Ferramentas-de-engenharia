@@ -1,4 +1,4 @@
-import { cabo, estudo } from '../testes/dados';
+import { cabo, comInstalacao, estudo, instalacao } from '../testes/dados';
 import { chaveCabo } from '../catalogo/csv';
 import type { Cabo } from '../nucleo/tipos';
 import { exportarBackup, exportarEstudo, importar, lerArquivo } from './arquivo';
@@ -245,7 +245,7 @@ describe('arquivos recusados', () => {
   });
 
   test('versão mais nova pede para atualizar o app', () => {
-    expect(mensagem(alterado((a) => { a.versao = 2; a.estudo = { formatoNovo: true }; })))
+    expect(mensagem(alterado((a) => { a.versao = 3; a.estudo = { formatoNovo: true }; })))
       .toContain('atualize o app');
   });
 
@@ -307,7 +307,7 @@ describe('arquivos recusados', () => {
   );
 
   test.each<[string, () => string]>([
-    ['versão 2', () => alterado((a) => { a.versao = 2; })],
+    ['versão 3', () => alterado((a) => { a.versao = 3; })],
     ['JSON truncado', () => texto().slice(0, -20)],
     ['tensão em texto', () => alterado((a) => { a.estudo.cenarios[0].entrada.tensao = '380'; })],
   ])('%s: recusado e o banco fica igual', async (_, arquivo) => {
@@ -532,5 +532,95 @@ describe('manter ambos: cabo com o mesmo id e outra chave', () => {
   test('um backup antigo sobre o cabo editado deixa os dois', async () => {
     const texto = await backupCom(fabrica);
     expect(await importarSobre(editado, texto)).toEqual({ ...fabrica, id: expect.not.stringMatching('fabrica:x') });
+  });
+});
+
+describe('versão 2: instalação e descrições dos métodos', () => {
+  const comAmpacidade = () => estudo({
+    cenarios: [{
+      id: 'c1', nome: 'A', rascunho: null,
+      entrada: comInstalacao({ instalacao: instalacao({
+        metodo: '63', tipoCabo: 'unipolar', agrupamento: 'diretamente-enterrados', distancia: 'nula',
+        disposicao: 'plano', temperatura: 20, resistividadeSolo: 2.5,
+      }) }),
+    }],
+    emissoes: [{ revisao: '00', data: '2026-01-10', descricao: '', versaoApp: '0.1.0',
+      resultados: [{ cenarioId: 'c1', quedaPct: 1, limitePct: 4, atende: false, iz: 10.8 }] }],
+  });
+  const descricoesMetodos = { '7': 'Texto fictício do 7', '61A': 'Texto fictício do 61A' };
+  const guardadas = async () => (await banco.config.get('descricoesMetodos'))?.valor;
+
+  test('ida e volta do estudo com instalação, sem perder campo', async () => {
+    const texto = exportarEstudo(comAmpacidade());
+    expect(JSON.parse(texto)).toEqual({ formato: 'ferramentas-eng', versao: 2, tipo: 'estudo', estudo: comAmpacidade() });
+    expect(ler(texto).versao).toBe(2);
+    await importar(ler(texto), 'substituir');
+    expect(await banco.estudos.toArray()).toEqual([comAmpacidade()]);
+  });
+
+  test('backup com um estudo com instalação é versão 2', async () => {
+    await banco.estudos.bulkPut([estudo({ id: 'antigo' }), comAmpacidade()]);
+    expect(JSON.parse(await exportarBackup()).versao).toBe(2);
+  });
+
+  test('o backup leva as descrições dos métodos, é versão 2 e as devolve', async () => {
+    await banco.config.put({ chave: 'descricoesMetodos', valor: descricoesMetodos });
+    const texto = await exportarBackup();
+    expect(JSON.parse(texto)).toMatchObject({ versao: 2, descricoesMetodos });
+    await limpar();
+    await importar(ler(texto), 'manter-ambos');
+    expect(await guardadas()).toEqual(descricoesMetodos);
+    expect(JSON.parse(exportarEstudo(estudo())).versao).toBe(1);
+  });
+
+  test.each([
+    ['substituir', { '7': 'Texto fictício do 7', '61A': 'Texto fictício do 61A' }],
+    ['manter-ambos', { '1': 'Local' }],
+  ] as const)('%s: as descrições seguem a regra do último limite', async (conflito, esperado) => {
+    await banco.config.put({ chave: 'descricoesMetodos', valor: descricoesMetodos });
+    const texto = await exportarBackup();
+    await banco.config.put({ chave: 'descricoesMetodos', valor: { '1': 'Local' } });
+    await importar(ler(texto), conflito);
+    expect(await guardadas()).toEqual(esperado);
+  });
+
+  test('sem descrições no arquivo, ou com a lista vazia, as locais ficam', async () => {
+    await banco.config.put({ chave: 'descricoesMetodos', valor: {} });
+    const texto = await exportarBackup();
+    expect(JSON.parse(texto)).not.toHaveProperty('descricoesMetodos');
+    expect(JSON.parse(texto).versao).toBe(1);
+    await banco.config.put({ chave: 'descricoesMetodos', valor: descricoesMetodos });
+    await importar(ler(texto), 'substituir');
+    expect(await guardadas()).toEqual(descricoesMetodos);
+  });
+
+  test('os arquivos sem instalação saem byte a byte como os da etapa 0', async () => {
+    expect(exportarEstudo(estudo()))
+      .toBe(JSON.stringify({ formato: 'ferramentas-eng', versao: 1, tipo: 'estudo', estudo: estudo() }));
+    await banco.estudos.put(estudo());
+    await banco.cabos.put(cabo());
+    const texto = await exportarBackup();
+    expect(texto).toBe(JSON.stringify({
+      formato: 'ferramentas-eng', versao: 1, tipo: 'backup', criadoEm: JSON.parse(texto).criadoEm,
+      estudos: [estudo()], cabos: [cabo()], perfil: { responsavel: '', registro: '', logotipo: null },
+    }));
+  });
+
+  test.each<[string, unknown]>([
+    ['metodo', '999'], ['tipoCabo', 'bipolar'], ['classe', 75], ['classe', '70'], ['condutoresCarregados', 5],
+    ['disposicao', 'x'], ['agrupamento', 'x'], ['circuitos', '15'], ['distancia', '2,0'], ['temperatura', null],
+    ['resistividadeSolo', 'x'], ['metodo', undefined], ['circuitos', undefined],
+  ])('instalação danificada: %s = %j', (campo, valor) => {
+    const a = JSON.parse(exportarEstudo(comAmpacidade()));
+    a.estudo.cenarios[0].entrada.instalacao[campo] = valor;
+    expect(mensagem(JSON.stringify(a)))
+      .toBe(`O arquivo está danificado: valor inválido em "estudo.cenarios[0].entrada.instalacao.${campo}".`);
+  });
+
+  test('descrição que não é texto é recusada', () => {
+    const a = JSON.parse(backup());
+    a.versao = 2;
+    a.descricoesMetodos = { '7': 1 };
+    expect(mensagem(JSON.stringify(a))).toContain('"descricoesMetodos.7"');
   });
 });

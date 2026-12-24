@@ -17,8 +17,11 @@ export function novaEmissao(e: Estudo, descricao: string, quando: Date): Emissao
     resultados: e.cenarios.flatMap((c) => {
       const saida = c.entrada && calcular(c.entrada);
       if (!c.entrada || !saida?.ok) return [];
-      const { quedaPct, atende } = saida.resultado;
-      return [{ cenarioId: c.id, quedaPct, limitePct: c.entrada.limitePct, atende }];
+      const { quedaPct, atende, ampacidade } = saida.resultado;
+      return [{
+        cenarioId: c.id, quedaPct, limitePct: c.entrada.limitePct, atende,
+        ...(ampacidade && { iz: ampacidade.iz }),
+      }];
     }),
   };
 }

@@ -41,7 +41,7 @@ export async function excluirEstudo(id: string): Promise<void> {
 
 export type Divergencia = {
   cenarioId: string;
-  resultado: boolean; // a queda mudou, ou já não há como calculá-la
+  resultado: boolean; // a queda ou a capacidade Iz mudou, ou já não há como calculá-las
   limite: { emitido: number; atual: number } | null;
   situacao: { emitida: boolean; atual: boolean } | null;
 };
@@ -54,7 +54,10 @@ export function detalharDivergencias(e: Estudo): Divergencia[] {
     const emitido = ultima.resultados.find((r) => r.cenarioId === cenarioId);
     if (!emitido || !entrada) return [];
     const saida = calcular(entrada);
-    const resultado = !saida.ok || Math.abs(saida.resultado.quedaPct - emitido.quedaPct) > 1e-9;
+    // Emissão sem Iz (antiga, ou sem instalação) não tem capacidade com que comparar.
+    const mudouIz = saida.ok && emitido.iz !== undefined
+      && !(Math.abs((saida.resultado.ampacidade?.iz ?? NaN) - emitido.iz) <= 1e-9);
+    const resultado = !saida.ok || mudouIz || Math.abs(saida.resultado.quedaPct - emitido.quedaPct) > 1e-9;
     const limite = emitido.limitePct === undefined || emitido.limitePct === entrada.limitePct
       ? null : { emitido: emitido.limitePct, atual: entrada.limitePct };
     const situacao = emitido.atende === undefined || !saida.ok || emitido.atende === saida.resultado.atende

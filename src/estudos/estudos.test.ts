@@ -1,13 +1,13 @@
 import pacote from '../../package.json';
-import { calcular } from '../modulos/queda-tensao/calculo';
+import { calcular, type Entrada } from '../modulos/queda-tensao/calculo';
 import { salvarCabo } from '../catalogo/catalogo';
-import { cabo, entrada, estudo } from '../testes/dados';
+import { cabo, comInstalacao, entrada, estudo, familia, instalacao } from '../testes/dados';
 import { banco } from './banco';
 import {
-  abrirEstudo, backupPendente, divergencias, excluirEstudo, lerPerfil, listarEstudos, novoEstudo,
+  abrirEstudo, backupPendente, detalharDivergencias, divergencias, excluirEstudo, lerPerfil, listarEstudos, novoEstudo,
   registrarBackup, salvarEstudo, salvarPerfil,
 } from './estudos';
-import type { Cenario } from './tipos';
+import type { Cenario, Emissao } from './tipos';
 
 beforeEach(() => Promise.all(banco.tables.map((t) => t.clear())));
 afterEach(() => vi.useRealTimers());
@@ -220,4 +220,62 @@ test('a mensagem de erro chama o cenário sem nome pelo mesmo rótulo da tela', 
     .rejects.toThrow('no "Cenário 3", campo entrada.tensao');
   await expect(salvarEstudo(estudo({ cenarios: [c('a', 'Bomba', NaN)] })))
     .rejects.toThrow('no cenário "Bomba", campo entrada.tensao');
+});
+
+describe('divergencias de ampacidade', () => {
+  const emissao = (e: Entrada, mudar: Partial<Emissao['resultados'][number]> = {}) => {
+    const saida = calcular(e);
+    if (!saida.ok) throw new Error('entrada inválida');
+    const { quedaPct, atende, ampacidade } = saida.resultado;
+    return { revisao: '00', data: '2026-01-10', descricao: '', versaoApp: '0.1.0',
+      resultados: [{ cenarioId: 'c1', quedaPct, limitePct: e.limitePct, atende, iz: ampacidade?.iz, ...mudar }] };
+  };
+  const com = (e: Entrada, emitida: Emissao) =>
+    estudo({ cenarios: [{ id: 'c1', nome: 'A', entrada: e, rascunho: null }], emissoes: [emitida] });
+  const grande = comInstalacao({ cabo: familia[4] });
+
+  test('nada mudou', () => {
+    expect(detalharDivergencias(com(grande, emissao(grande)))).toEqual([]);
+  });
+
+  test('Iz mudou sem mudar a situação', () => {
+    const depois = { ...grande, instalacao: instalacao({ circuitos: 16 }) };
+    expect(detalharDivergencias(com(depois, emissao(grande))))
+      .toEqual([{ cenarioId: 'c1', resultado: true, limite: null, situacao: null }]);
+  });
+
+  test('a instalação foi retirada depois de emitida com Iz', () => {
+    expect(divergencias(com({ ...grande, instalacao: undefined }, emissao(grande)))).toEqual(['c1']);
+  });
+
+  test('a situação mudou pela ampacidade', () => {
+    const depois = comInstalacao();
+    expect(detalharDivergencias(com(depois, emissao({ ...depois, instalacao: undefined })))).toEqual([
+      { cenarioId: 'c1', resultado: false, limite: null, situacao: { emitida: true, atual: false } },
+    ]);
+  });
+
+  test('a instalação passou a ser recusada pelo cálculo', () => {
+    const depois = { ...grande, instalacao: instalacao({ circuitos: 0 }) };
+    expect(divergencias(com(depois, emissao(grande)))).toEqual(['c1']);
+  });
+
+  test('emissão antiga, sem iz nem situação, não gera aviso novo', () => {
+    const antiga = emissao(comInstalacao(), { iz: undefined, atende: undefined });
+    expect(divergencias(com(comInstalacao(), antiga))).toEqual([]);
+  });
+});
+
+test('um estudo com instalação que o cálculo recusa é gravado e reaberto como está', async () => {
+  const e = estudo({ cenarios: [{ id: 'c1', nome: 'A', rascunho: null,
+    entrada: comInstalacao({ instalacao: instalacao({ circuitos: 0 }) }) }] });
+  await salvarEstudo(e);
+  expect((await abrirEstudo(e.id))!.cenarios).toEqual(e.cenarios);
+});
+
+test('abrir e listar um estudo antigo não o regrava', async () => {
+  await banco.estudos.put(estudo());
+  await abrirEstudo('estudo-1');
+  detalharDivergencias((await listarEstudos())[0]);
+  expect(await banco.estudos.toArray()).toEqual([estudo()]);
 });
