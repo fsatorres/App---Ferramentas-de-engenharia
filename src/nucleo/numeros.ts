@@ -2,8 +2,8 @@
 const SIMPLES = /^-?\d+([.,]\d+)?$/;
 // Milhar com ponto, aceito somente quando há vírgula decimal.
 const COM_MILHAR = /^-?[1-9]\d{0,2}(\.\d{3})+,\d+$/;
-// "1.250" pode ser 1,25 ou 1250.
-const AMBIGUO = /^-?\d+\.\d{3}$/;
+// "1.250" pode ser 1,25 ou 1250; "0.125" só pode ser decimal.
+const AMBIGUO = /^-?(?!0\.)\d+\.\d{3}$/;
 
 export function lerNumero(texto: string): number | null {
   const t = texto.trim();
@@ -24,4 +24,19 @@ export function formatar(valor: number, casas: number): string {
     maximumFractionDigits: casas,
     signDisplay: 'negative', // evita "-0,00"
   }).format(valor);
+}
+
+// Texto sem perda para campos e CSV: vírgula decimal, sem milhar nem notação científica.
+export function paraCampo(valor: number): string {
+  const [mantissa, expoente] = String(valor).split('e');
+  if (expoente === undefined) return mantissa.replace('.', ',');
+
+  const sinal = mantissa.startsWith('-') ? '-' : '';
+  const [inteiro, fracao = ''] = mantissa.slice(sinal.length).split('.');
+  const digitos = inteiro + fracao;
+  const casaDecimal = inteiro.length + Number(expoente);
+  // String() só usa expoente abaixo de 1e-6 ou a partir de 1e21: a vírgula fica fora dos dígitos.
+  return casaDecimal <= 0
+    ? `${sinal}0,${'0'.repeat(-casaDecimal)}${digitos}`
+    : `${sinal}${digitos.padEnd(casaDecimal, '0')}`;
 }
