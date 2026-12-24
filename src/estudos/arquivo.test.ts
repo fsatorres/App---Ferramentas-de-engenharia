@@ -617,6 +617,24 @@ describe('versão 2: instalação e descrições dos métodos', () => {
       .toBe(`O arquivo está danificado: valor inválido em "estudo.cenarios[0].entrada.instalacao.${campo}".`);
   });
 
+  const semInstalacaoComIz = () => ({ ...comAmpacidade(), cenarios: estudo().cenarios });
+
+  test('instalação retirada depois de emitida: o Iz do histórico mantém a versão 2', async () => {
+    expect(JSON.parse(exportarEstudo(semInstalacaoComIz())).versao).toBe(2);
+    await banco.estudos.put(semInstalacaoComIz());
+    expect(JSON.parse(await exportarBackup()).versao).toBe(2);
+  });
+
+  test('substituir com um arquivo versão 1 guarda o Iz emitido aqui, e o estudo passa a sair na versão 2', async () => {
+    const doArquivo = exportarEstudo(estudo({ id: 'estudo-1', emissoes: [] }));
+    expect(JSON.parse(doArquivo).versao).toBe(1);
+    await banco.estudos.put(semInstalacaoComIz());
+    await importar(ler(doArquivo), 'substituir');
+    const [depois] = await banco.estudos.toArray();
+    expect(depois.emissoes[0].resultados[0].iz).toBe(10.8);
+    expect(JSON.parse(exportarEstudo(depois)).versao).toBe(2);
+  });
+
   test('descrição que não é texto é recusada', () => {
     const a = JSON.parse(backup());
     a.versao = 2;

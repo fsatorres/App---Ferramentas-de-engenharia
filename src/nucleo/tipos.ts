@@ -6,6 +6,7 @@ export type Passo = {
   unidade: string;
   referencia?: string;
   limite?: number; // limite com que o valor é comparado, na mesma unidade
+  casas?: number; // casas decimais já escolhidas, para sair igual ao outro número comparado
   paraBaixo?: boolean; // máximo admissível: uma casa, nunca arredondado para cima
 };
 

@@ -45,9 +45,19 @@ export function formatarContraLimite(valor: number, limite: number): string {
   return texto;
 }
 
+// Casas com que dois números comparados se imprimem sem contradizer a comparação entre eles: no mínimo duas.
+// Não vale para os iguais dentro da folga, que se imprimem como um só.
+export function casasDoPar(a: number, b: number): number {
+  const impresso = (v: number, casas: number) => Number(formatar(v, casas).replaceAll('.', '').replace(',', '.'));
+  let casas = 2;
+  while (casas < 12 && Math.sign(impresso(a, casas) - impresso(b, casas)) !== Math.sign(a - b)) casas++;
+  return casas;
+}
+
 // Resultado de um passo da memória, igual na tela e no relatório.
-export function numeroDoPasso({ valor, unidade, limite, paraBaixo }: Passo): string {
+export function numeroDoPasso({ valor, unidade, limite, casas, paraBaixo }: Passo): string {
   if (paraBaixo) return formatarAbaixo(valor, 1);
+  if (casas !== undefined) return formatar(valor, casas);
   if (limite !== undefined) return formatarContraLimite(valor, limite);
   return formatar(valor, unidade === 'Ω/km' ? 4 : 2);
 }

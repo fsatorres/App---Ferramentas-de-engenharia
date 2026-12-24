@@ -66,7 +66,66 @@ test('o passo de Iz mostra a comparação com a corrente', () => {
   // O arredondamento não esconde de que lado cada número está.
   const porPouco = passo(comInstalacao({ carga: { tipo: 'corrente', a: 10.8004 } }));
   expect(porPouco.referencia).toContain('de 10,8004 A maior');
-  expect(numeroDoPasso(porPouco)).toBe('10,80');
+  expect(numeroDoPasso(porPouco)).toBe('10,8000');
+});
+
+// O que o passo imprime: a corrente, a capacidade e a relação afirmada entre as duas.
+function par(e: Entrada) {
+  const r = resultado(e);
+  const passo = r.passos.find((p) => p.titulo === 'Capacidade de condução corrigida')!;
+  const [, corrente] = /^Corrente de projeto de ([\d.,]+) A/.exec(passo.referencia!)!;
+  const lido = (t: string) => Number(t.replaceAll('.', '').replace(',', '.'));
+  return {
+    corrente, iz: numeroDoPasso(passo), atende: r.ampacidade!.atende,
+    diferenca: lido(corrente) - lido(numeroDoPasso(passo)),
+  };
+}
+const casas = (t: string) => t.split(',')[1]?.length ?? 0;
+
+test('corrente e Iz que arredondam para o mesmo número ganham casas até se distinguirem', () => {
+  const e = comInstalacao({
+    cabo: familia[0], carga: { tipo: 'corrente', a: 11.3805 }, instalacao: instalacao({ circuitos: 4 }),
+  });
+  expect(par(e)).toMatchObject({ corrente: '11,381', iz: '11,375', atende: false });
+});
+
+test('perto do limite, o par impresso nunca contradiz o veredito', () => {
+  const desvios = [0, 1e-12, 5e-10, 2e-9, 1e-7, 1e-5, 4e-4, 1e-3, 4.9e-3, 5e-3, 5.5e-3, 0.01, 0.0123];
+  for (const secao of [0, 1, 2, 3, 4, 5]) {
+    for (const circuitos of [1, 2, 3, 4, 5, 6, 9, 12, 16, 20]) {
+      const base = comInstalacao({ cabo: familia[secao], instalacao: instalacao({ circuitos }) });
+      const iz = resultado(base).ampacidade!.iz;
+      for (const desvio of desvios.flatMap((d) => [d, -d])) {
+        const p = par({ ...base, carga: { tipo: 'corrente', a: iz + desvio } });
+        const onde = `Iz ${iz}, desvio ${desvio}: ${p.corrente} / ${p.iz}`;
+        expect(casas(p.corrente), onde).toBe(casas(p.iz));
+        if (Math.abs(desvio) <= iz * 1e-9) expect([p.atende, p.diferenca], onde).toEqual([true, 0]);
+        else expect([p.atende, Math.sign(p.diferenca)], onde).toEqual([desvio < 0, Math.sign(desvio)]);
+      }
+    }
+  }
+});
+
+test.each<[string, Partial<Entrada>, string, RegExp]>([
+  ['trifásico com 2 carregados', { sistema: 'tri', carga: { tipo: 'corrente', a: 23 } },
+    'instalacao.condutoresCarregados', /trifásico/],
+  ['classe 90 em cabo de PVC', { carga: { tipo: 'corrente', a: 30 }, instalacao: instalacao({ classe: 90 }) },
+    'instalacao.classe', /PVC.*70 °C/],
+])('escolha do lado inseguro é recusada: %s', (_, dados, campo, mensagem) => {
+  expect(erros(comInstalacao(dados))).toEqual([{ campo, mensagem: expect.stringMatching(mensagem) }]);
+  // A seção mínima só pela queda não muda, e nenhuma seção passa pela ampacidade recusada.
+  expect(menorSecao(comInstalacao(dados), familia)).not.toBeNull();
+  expect(secaoMinima(comInstalacao(dados), familia))
+    .toMatchObject({ cabo: null, porAmpacidade: null, criterio: 'ampacidade' });
+});
+
+test('escolhas do lado seguro são aceitas', () => {
+  const ok = (dados: Partial<Entrada>) => expect(calcular(comInstalacao(dados)).ok).toBe(true);
+  ok({ cabo: cabo({ ...familia[1], isolacao: 'HEPR' }), instalacao: instalacao({ classe: 70 }) });
+  ok({ cabo: cabo({ ...familia[1], isolacao: 'outra' }), instalacao: instalacao({ classe: 90 }) });
+  ok({ instalacao: instalacao({ condutoresCarregados: 3 }) });
+  ok({ instalacao: instalacao({ condutoresCarregados: 4 }) });
+  ok({ sistema: 'tri', instalacao: instalacao({ condutoresCarregados: 4 }) });
 });
 
 test('os erros da instalação têm o campo instalacao.<nome>; os da entrada não ganham prefixo', () => {
@@ -103,6 +162,25 @@ describe('secaoMinima', () => {
     expect(resumo(comInstalacao({ comprimento: 90 }))).toEqual([10, 10, 10, 'ambos']);
   });
 
+  test('as duas seções existem e nenhuma atende aos dois: ambos, sem cabo', () => {
+    const catalogo = [...familia, cabo({ id: 'f-25', secao: 25, r: 0.87 })].map((c) => ({ ...c, x: 0.15 }));
+    const e = comInstalacao({
+      cabo: catalogo[1], natureza: 'capacitiva', fp: 0.1, carga: { tipo: 'corrente', a: 50 }, comprimento: 400,
+      limitePct: 1, instalacao: instalacao({ circuitos: 4 }),
+    });
+    expect(resumo(e, catalogo)).toEqual([null, 16, 25, 'ambos']);
+  });
+
+  test('a seção encontrada é maior que as duas: ambos', () => {
+    const catalogo = [...familia, cabo({ id: 'f-25', secao: 25, r: 0.87 }), cabo({ id: 'f-35', secao: 35, r: 1.4 })]
+      .map((c) => ({ ...c, x: 0.15 }));
+    const e = comInstalacao({
+      cabo: catalogo[1], natureza: 'capacitiva', fp: 0.1, carga: { tipo: 'corrente', a: 50 }, comprimento: 400,
+      limitePct: 1, instalacao: instalacao({ circuitos: 4 }),
+    });
+    expect(resumo(e, catalogo)).toEqual([35, 16, 25, 'ambos']);
+  });
+
   test('sem instalação, só a queda', () => {
     expect(resumo(comInstalacao({ instalacao: undefined, comprimento: 150 }))).toEqual([16, 16, null, 'queda']);
   });
@@ -118,7 +196,8 @@ describe('secaoMinima', () => {
   test('seção sem linha na tabela não atende pela ampacidade, mas conta na queda', () => {
     const semLinha = cabo({ id: 'f-12', secao: 12, r: 1.8, x: 0.1 });
     const catalogo = [...familia, semLinha];
-    expect(resumo(comInstalacao({ comprimento: 120 }), catalogo)).toEqual([16, 12, 10, 'queda']);
+    // A seção encontrada (16) não é a de nenhum dos dois critérios isolados.
+    expect(resumo(comInstalacao({ comprimento: 120 }), catalogo)).toEqual([16, 12, 10, 'ambos']);
     expect(menorSecao(comInstalacao({ comprimento: 120 }), catalogo)!.secao).toBe(12);
   });
 

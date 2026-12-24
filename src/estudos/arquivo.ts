@@ -10,16 +10,22 @@ import {
 } from './validacao';
 
 const FORMATO = 'ferramentas-eng';
-const VERSAO = 2; // a mais nova que este app lê
+const VERSOES: Conteudo['versao'][] = [1, 2]; // as que este app lê
+const versaoAceita = um(...VERSOES);
 const MODULO: Estudo['modulo'] = 'queda-tensao';
 const VERSAO_NOVA = 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.';
 
-// A menor versão que leva tudo: sem instalação nem descrições, o arquivo serve também a um app antigo.
-const versaoDe = (estudos: Estudo[], descricoes?: DescricoesMetodos) =>
-  (descricoes || estudos.some((e) => e.cenarios.some((c) => c.entrada?.instalacao)) ? 2 : 1);
+// O que um app que só lê a versão 1 descartaria: a instalação e o Iz já emitido.
+const temAmpacidade = (e: Estudo) => e.cenarios.some((c) => c.entrada?.instalacao)
+  || e.emissoes.some((x) => x.resultados.some((r) => r.iz !== undefined));
 
-function lerConteudo(bruto: Record<string, unknown>): Conteudo {
-  const cabecalho = { formato: FORMATO, versao: um<Conteudo['versao']>(1, 2)(bruto.versao, 'versao') } as const;
+// A menor versão que leva tudo: sem ampacidade nem descrições, o arquivo serve também a um app antigo.
+const versaoDe = (estudos: Estudo[], descricoes?: DescricoesMetodos): Conteudo['versao'] =>
+  (descricoes || estudos.some(temAmpacidade) ? 2 : 1);
+
+// A versão chega já conferida.
+function lerConteudo(bruto: Record<string, unknown>, versao: Conteudo['versao']): Conteudo {
+  const cabecalho = { formato: FORMATO, versao } as const;
   if (um('estudo', 'backup')(bruto.tipo, 'tipo') === 'estudo') {
     return { ...cabecalho, tipo: 'estudo', ...objeto<{ estudo: Estudo }>({ estudo })(bruto, '') };
   }
@@ -58,13 +64,13 @@ export function lerArquivo(conteudo: string): { ok: true; conteudo: Conteudo } |
   const arquivo = bruto as Record<string, unknown> | null;
   if (arquivo?.formato !== FORMATO) return falha(alheio);
   // Antes de tudo o mais: uma versão nova pode ter outros campos.
-  if (typeof arquivo.versao === 'number' && arquivo.versao > VERSAO) {
+  if (typeof arquivo.versao === 'number' && arquivo.versao > Math.max(...VERSOES)) {
     return falha(VERSAO_NOVA);
   }
   try {
-    um<Conteudo['versao']>(1, 2)(arquivo.versao, 'versao');
+    const versao = versaoAceita(arquivo.versao, 'versao');
     if (temModuloDesconhecido(arquivo)) return falha(VERSAO_NOVA);
-    return { ok: true, conteudo: lerConteudo(arquivo) };
+    return { ok: true, conteudo: lerConteudo(arquivo, versao) };
   } catch (erro) {
     if (erro instanceof ValorInvalido) return falha(`O arquivo está danificado: ${erro.message}.`);
     throw erro;
@@ -89,7 +95,7 @@ function problema(c: Conteudo, caminho: string): string {
 function gerar(conteudo: Conteudo): string {
   const json = JSON.stringify(conteudo);
   try {
-    lerConteudo(JSON.parse(json));
+    lerConteudo(JSON.parse(json), conteudo.versao);
   } catch (erro) {
     if (erro instanceof ValorInvalido) {
       throw new Error(`O arquivo não foi gerado. ${problema(conteudo, erro.caminho)}`);

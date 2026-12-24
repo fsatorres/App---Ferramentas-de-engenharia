@@ -112,9 +112,11 @@ iz({metodo:'7',tipoCabo:'unipolar',classe:90,condutoresCarregados:4,agrupamento:
 - Ampacidade atende quando corrente ≤ Iz, com a mesma `TOLERANCIA`. Os passos da ampacidade vêm depois da corrente de projeto e antes da resistência; quando a carga é dada em corrente, eles abrem a memória. O passo de Iz mostra a comparação com a corrente.
 - Erros da instalação têm campo `instalacao.<nome>`.
 - `secaoMinima` testa cada seção da família; seção sem linha na tabela de ampacidade não atende. Sem `instalacao`, `porAmpacidade` é null e o critério é `queda`. `menorSecao*` continua a existir para o critério de queda.
+- `calcular` recusa trifásico com 2 condutores carregados (`instalacao.condutoresCarregados`) e classe 90 em cabo de isolação conhecida de 70 °C (`instalacao.classe`). As escolhas do lado seguro são aceitas.
+- `criterio` acompanha a seção encontrada: igual só à da ampacidade, `ampacidade`; igual só à da queda, `queda`; nos demais casos com as duas seções definidas, `ambos`, inclusive quando nenhuma seção atende aos dois.
 - Comprimento máximo e curva continuam só pela queda.
 - Emissões guardam `iz` e `atende` geral; a divergência avisa quando a ampacidade ou a situação mudar. Emissões antigas sem esses campos não geram aviso novo.
-- Arquivos: `versao: 2` quando algum estudo tem `instalacao` ou quando o backup tem `descricoesMetodos`; senão, 1. O app lê 1 e 2. `instalacao` é validada campo a campo. As descrições seguem a regra do `ultimoLimite` na importação.
+- Arquivos: `versao: 2` quando algum estudo tem `instalacao`, no cenário ou no rascunho, ou `iz` em uma emissão, ou quando o backup tem `descricoesMetodos`; senão, 1. O app lê 1 e 2. `instalacao` é validada campo a campo. As descrições seguem a regra do `ultimoLimite` na importação.
 
 - [ ] Testes: os da etapa 0 passam sem alterar valores esperados; 4000 W, FP 0,92, rendimento 1, 220 V bifásico, 2,5 mm², 15 circuitos: corrente 19,7628 A, Iz 10,8 A, não atende; `secaoMinima` = 10 mm² por ampacidade com comprimento curto e critério `queda` com comprimento longo; ida e volta de arquivo versão 2; arquivo versão 1 sai idêntico ao da etapa 0.
 - [ ] Implementar. `npm test`, `npm run build`, commit.
@@ -124,6 +126,9 @@ iz({metodo:'7',tipoCabo:'unipolar',classe:90,condutoresCarregados:4,agrupamento:
 **Arquivos:** criar `src/telas/FormularioInstalacao.tsx`, `src/telas/DescricoesMetodos.tsx`, `src/catalogo/metodosCsv.ts`; modificar `campos.ts`, `FormularioQueda.tsx`, `ResultadoQueda.tsx`, `App.tsx`, `Relatorio.tsx`, `ListaEstudos.tsx`, `Configuracoes.tsx`, `useLargo.ts`, `estilos.css`; testes ao lado e em `e2e/`.
 
 **Regras:**
+- `campos.ts` preserva `instalacao` na ida e volta e mapeia os erros `instalacao.*`; escolhas de instalação em rascunho elevam o arquivo para a versão 2.
+- Seção mínima com `cabo` null e os dois critérios definidos: "Nenhuma seção desta família atende aos dois critérios."
+- Importação de backup esperando os cabos de fábrica: mostrar "Aguardando os cabos de fábrica…". No aviso de cabos que só coincidem no id, não dizer qual dos dois foi alterado.
 - Grupo "Instalação" depois de "Cabo", na ordem do esboço do projeto. Primeira opção do método: "Não verificar a ampacidade". Lista: "número – rótulo" e a condição, quando houver. Só aparecem métodos possíveis para o tipo de cabo.
 - Abaixo do método: a descrição importada; sem ela, o rótulo. Sempre a referência (ex.: B1).
 - Sugestões que o usuário pode trocar: tipo de cabo (`sugerirTipo`), classe (`classeDaIsolacao`; pergunta só se null), condutores carregados (2; trifásico 3), 1 circuito, 30 °C no ar ou 20 °C e 2,5 K·m/W no solo. Uma escolha feita pelo usuário não é desfeita ao mudar outro campo, salvo se ficar impossível; aí volta à sugestão, com aviso.

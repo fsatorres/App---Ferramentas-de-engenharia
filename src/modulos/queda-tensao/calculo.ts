@@ -1,7 +1,9 @@
 import { familiaDoCabo } from '../../nucleo/cabos';
-import { calculado, dado, formatarContraLimite } from '../../nucleo/numeros';
+import { calculado, casasDoPar, dado, formatar } from '../../nucleo/numeros';
 import type { Cabo, Erro, Passo } from '../../nucleo/tipos';
-import { calcularAmpacidade, type Instalacao, type ResultadoAmpacidade } from '../ampacidade/calculo';
+import {
+  calcularAmpacidade, classeDaIsolacao, type Instalacao, type ResultadoAmpacidade,
+} from '../ampacidade/calculo';
 
 export type Sistema = 'cc' | 'mono' | 'bi' | 'tri';
 
@@ -111,20 +113,46 @@ function errosDaInstalacao(erros: Erro[], daEntrada: Erro[]): Erro[] {
 // A comparação com a corrente vai no passo de Iz, para a tela e o relatório só apresentarem os passos.
 function compararComCorrente(passo: Passo, corrente: number): Passo {
   if (passo.unidade !== 'A') return passo;
-  const atende = atendeAmpacidade(corrente, passo.valor);
+  const iz = passo.valor;
+  const atende = atendeAmpacidade(corrente, iz);
+  // Iguais dentro da folga saem como um número só; diferentes ganham casas até se distinguirem.
+  const iguais = Math.abs(corrente - iz) <= iz * TOLERANCIA;
+  const casas = iguais ? 2 : casasDoPar(corrente, iz);
   return {
     ...passo,
     limite: corrente,
-    referencia: `Corrente de projeto de ${formatarContraLimite(corrente, passo.valor)} A ${atende ? 'menor ou igual à' : 'maior que a'} `
-      + `capacidade Iz: ${atende ? 'atende' : 'não atende'}. ${passo.referencia}`,
+    casas,
+    referencia: `Corrente de projeto de ${formatar(iguais ? iz : corrente, casas)} A `
+      + `${atende ? 'menor ou igual à' : 'maior que a'} capacidade Iz: ${atende ? 'atende' : 'não atende'}. `
+      + passo.referencia,
   };
+}
+
+// Escolhas que dariam uma capacidade maior que a real. As do lado seguro passam.
+function incoerencias(e: Entrada): Erro[] {
+  const i = e.instalacao;
+  if (!i) return [];
+  const erros: Erro[] = [];
+  if (e.sistema === 'tri' && i.condutoresCarregados === 2) {
+    erros.push({
+      campo: 'instalacao.condutoresCarregados',
+      mensagem: 'Um circuito trifásico tem pelo menos 3 condutores carregados: escolha 3 ou 4.',
+    });
+  }
+  if (i.classe === 90 && classeDaIsolacao(e.cabo.isolacao) === 70) {
+    erros.push({
+      campo: 'instalacao.classe',
+      mensagem: `A isolação ${e.cabo.isolacao.trim()} é de 70 °C: não use a capacidade da classe de 90 °C.`,
+    });
+  }
+  return erros;
 }
 
 export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok: false; erros: Erro[] } {
   const erros = validar(e);
   const saida = e.instalacao && calcularAmpacidade(e.instalacao, e.cabo, e.condutoresPorFase);
-  if (saida && !saida.ok) return { ok: false, erros: [...erros, ...errosDaInstalacao(saida.erros, erros)] };
-  if (erros.length > 0) return { ok: false, erros };
+  const daInstalacao = [...incoerencias(e), ...(saida && !saida.ok ? errosDaInstalacao(saida.erros, erros) : [])];
+  if (erros.length > 0 || daInstalacao.length > 0) return { ok: false, erros: [...erros, ...daInstalacao] };
 
   const cc = e.sistema === 'cc';
   const tri = e.sistema === 'tri';
@@ -142,11 +170,11 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
   const quedaPct = quedaV / e.tensao * 100;
   const tensaoCarga = e.tensao - quedaV;
   const atendeQueda = tensaoCarga > 0 && Math.abs(quedaPct) <= e.limitePct * (1 + TOLERANCIA);
-  const ampacidade = saida && {
+  const ampacidade = saida?.ok ? {
     ...saida.resultado,
     passos: saida.resultado.passos.map((p) => compararComCorrente(p, corrente)),
     atende: atendeAmpacidade(corrente, saida.resultado.iz),
-  };
+  } : undefined;
   const atende = atendeQueda && (ampacidade?.atende ?? true);
   const comprimentoMax = quedaV > 0 ? e.comprimento * e.limitePct / quedaPct : null;
 
@@ -246,9 +274,12 @@ export type SecaoMinima = {
   cabo: Cabo | null; // menor seção que atende a todos os critérios verificados
   porQueda: Cabo | null;
   porAmpacidade: Cabo | null; // null também quando não há instalação
-  criterio: 'queda' | 'ampacidade' | 'ambos'; // o que define a seção ou, sem cabo, o que falha
+  // Qual das duas seções é a encontrada; sem a seção de um critério, o que falta.
+  criterio: 'queda' | 'ampacidade' | 'ambos';
 };
 
+// Só faz sentido com uma entrada que `calcular` aceita: com a instalação recusada, nenhuma seção
+// passa pela ampacidade e o critério sai como `ampacidade`.
 export function secaoMinima(e: Entrada, catalogo: Cabo[]): SecaoMinima | undefined {
   if (!temFamilia(e, catalogo)) return undefined;
   const porQueda = menorSecao(e, catalogo);
@@ -259,10 +290,11 @@ export function secaoMinima(e: Entrada, catalogo: Cabo[]): SecaoMinima | undefin
     avaliados.find(({ saida }) => saida.ok && teste(saida.resultado))?.cabo ?? null;
   const cabo = primeiro((r) => r.atende);
   const porAmpacidade = primeiro((r) => r.ampacidade?.atende === true);
-  const criterio = !porAmpacidade ? 'ampacidade'
-    : !porQueda ? 'queda'
-      : porQueda.secao > porAmpacidade.secao ? 'queda'
-        : porQueda.secao < porAmpacidade.secao ? 'ampacidade' : 'ambos';
+  if (!porAmpacidade) return { cabo, porQueda, porAmpacidade, criterio: 'ampacidade' };
+  if (!porQueda) return { cabo, porQueda, porAmpacidade, criterio: 'queda' };
+  const daQueda = cabo?.secao === porQueda.secao;
+  const daAmpacidade = cabo?.secao === porAmpacidade.secao;
+  const criterio = daQueda === daAmpacidade ? 'ambos' : daQueda ? 'queda' : 'ampacidade';
   return { cabo, porQueda, porAmpacidade, criterio };
 }
 
