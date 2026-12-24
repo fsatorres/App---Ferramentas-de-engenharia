@@ -2,6 +2,9 @@ import {
   agrupamentosDoMetodo, classeDaIsolacao, sugerirTipo, type Agrupamento, type Instalacao,
 } from '../modulos/ampacidade/calculo';
 import { METODOS, type Metodo, type Referencia, type TipoCabo } from '../modulos/ampacidade/metodos';
+import {
+  AGRUPAMENTOS, CARREGADOS, CLASSES, comCondicao, DISPOSICOES, DISTANCIAS, TIPOS_CABO,
+} from '../modulos/ampacidade/rotulos';
 import { lerNumero, paraCampo } from '../nucleo/numeros';
 import type { Campos } from './campos';
 
@@ -22,22 +25,8 @@ export const NOMES: Record<CampoInst, string> = {
 };
 
 const ROTULOS: Partial<Record<CampoInst, Record<string, string>>> = {
-  instTipoCabo: { isolado: 'Condutor isolado', unipolar: 'Cabo unipolar', multipolar: 'Cabo multipolar' },
-  instClasse: { 70: '70 °C', 90: '90 °C' },
-  instCarregados: { 2: '2', 3: '3', 4: '4 (com neutro carregado)' },
-  instAgrupamento: {
-    feixe: 'Mesmo eletroduto ou feixe',
-    'camada-parede': 'Camada única em parede, piso ou bandeja sem furos',
-    'camada-teto': 'Camada única no teto',
-    'bandeja-perfurada': 'Camada única em bandeja perfurada',
-    leito: 'Camada única em leito ou suporte',
-    'eletrodutos-enterrados': 'Eletrodutos enterrados',
-    'diretamente-enterrados': 'Diretamente enterrados',
-  } satisfies Record<Agrupamento, string>,
-  instDisposicao: { trifolio: 'Trifólio', plano: 'Plano', horizontal: 'Horizontal', vertical: 'Vertical' },
-  instDistancia: {
-    nula: 'Nula (encostados)', diametro: 'Um diâmetro do cabo', '0,125': '0,125 m', '0,25': '0,25 m', '0,5': '0,5 m', '1,0': '1,0 m',
-  },
+  instTipoCabo: TIPOS_CABO, instClasse: CLASSES, instCarregados: CARREGADOS, instAgrupamento: AGRUPAMENTOS,
+  instDisposicao: DISPOSICOES, instDistancia: DISTANCIAS,
 };
 const NUMERICOS: CampoInst[] = ['instCircuitos', 'instTemperaturaAr', 'instTemperaturaSolo', 'instResistividade'];
 
@@ -125,7 +114,7 @@ export function opcoesInst(campo: CampoInst, c: Campos): [string, string][] {
   ];
 }
 
-const daMetodo = ({ numero, rotulo, condicao }: Metodo) => `${numero} – ${rotulo}${condicao ? ` (${condicao})` : ''}`;
+const daMetodo = (m: Metodo) => comCondicao(`${m.numero} – ${m.rotulo}`, m);
 
 // Só os métodos que preveem o tipo de cabo; um já escolhido que deixou de servir continua à vista, dito como tal.
 export function opcoesDeMetodo(c: Campos): [string, string][] {

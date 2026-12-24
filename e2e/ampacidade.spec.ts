@@ -11,7 +11,11 @@ test('notebook com a janela em 846 px: o relatório aparece e o Word é baixado'
   await expect(page.getByText('O Word é gerado no notebook.')).toHaveCount(0);
   await page.getByRole('button', { name: 'Ir para o relatório' }).click();
   await expect(page.getByRole('button', { name: 'Gerar Word' })).toBeInViewport({ ratio: 1 });
-  await baixarWord(page);
+  const arquivos = await baixarWord(page);
+  const texto = new TextDecoder().decode(arquivos['word/document.xml']);
+  for (const trecho of ['Queda de tensão e ampacidade em baixa tensão', 'NÃO ATENDE (ampacidade)', '10 mm², definida pela ampacidade']) {
+    expect(texto).toContain(trecho);
+  }
 });
 
 test('celular: calcula o caso de 15 circuitos, usa a seção mínima e não mostra o Word', async ({ browser }) => {

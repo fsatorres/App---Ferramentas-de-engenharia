@@ -211,6 +211,8 @@ function memoria(secao: ConteudoRelatorio['memoria']): FileChild[] {
 function passo(p: Passo, ultimo: boolean): Paragraph[] {
   const linha = (componentes: MathComponent[], juntar: boolean) =>
     new Paragraph({ style: 'Formula', keepNext: juntar, children: [new Equacao({ children: componentes })] });
+  // Um valor tirado de tabela não tem conta: a substituição já é o resultado.
+  const deTabela = !p.formula.includes('=');
   const simbolo = p.formula.split('=')[0].trim();
   const resultado = [
     ...equacao(simbolo), new MathRun('='), new MathRun(numeroDoPasso(p)),
@@ -218,9 +220,8 @@ function passo(p: Passo, ultimo: boolean): Paragraph[] {
   ];
   return [
     subtitulo(p.titulo),
-    linha(equacao(p.formula), true),
-    linha(equacao(p.substituicao), true),
-    linha(resultado, ultimo || p.referencia !== undefined),
+    ...(deTabela ? [] : [linha(equacao(p.formula), true), linha(equacao(p.substituicao), true)]),
+    linha(deTabela ? equacao(p.substituicao) : resultado, ultimo || p.referencia !== undefined),
     ...(p.referencia === undefined ? []
       : [paragrafo(`Referência: ${p.referencia}`, { style: 'Nota', keepNext: ultimo })]),
   ];

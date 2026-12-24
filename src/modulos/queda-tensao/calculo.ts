@@ -186,7 +186,9 @@ export function calcular(e: Entrada): { ok: true; resultado: Resultado } | { ok:
   const correnteNum = e.carga.tipo === 'corrente' ? dado(corrente, 2) : calculado(corrente, 2);
   const referencia = e.limiteReferencia.trim() || undefined;
 
-  const passos: Passo[] = [...(passoCorrente ? [passoCorrente] : []), ...(ampacidade?.passos ?? [])];
+  // A corrente sai com as casas com que é comparada à capacidade.
+  const casas = ampacidade && { casas: parComparado(corrente, ampacidade.iz, TOLERANCIA).casas };
+  const passos: Passo[] = [...(passoCorrente ? [{ ...passoCorrente, ...casas }] : []), ...(ampacidade?.passos ?? [])];
   passos.push(
     {
       titulo: 'Resistência corrigida',

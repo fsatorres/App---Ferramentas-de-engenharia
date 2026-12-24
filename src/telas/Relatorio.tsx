@@ -2,8 +2,9 @@ import { useId, useState } from 'react';
 import { emissaoDaRevisao, normalizarRevisao, proximaRevisao } from '../estudos/emissao';
 import type { Estudo } from '../estudos/tipos';
 import {
-  calcularCenarios, conclusaoSugerida, OBJETIVO_SUGERIDO, resumoDosResultados,
+  calcularCenarios, conclusaoSugerida, objetivoSugerido, resumoDosResultados,
 } from '../modulos/queda-tensao/relatorio';
+import type { Cabo } from '../nucleo/tipos';
 import { baixar, mensagemDe } from './arquivos';
 import { Campo } from './Campo';
 import { Dialogo } from './Dialogo';
@@ -34,14 +35,14 @@ function Texto({ rotulo, valor, aoMudar }: { rotulo: string; valor: string; aoMu
 }
 
 // Só em quem pode gerar o Word (usePodeGerarWord): textos do relatório, revisão e o botão do Word.
-export function Relatorio({ aberto, estudo, aoFalhar }: {
-  aberto: EstudoAberto; estudo: Estudo; aoFalhar: (mensagem: string) => void;
+export function Relatorio({ aberto, estudo, catalogo, aoFalhar }: {
+  aberto: EstudoAberto; estudo: Estudo; catalogo: Cabo[]; aoFalhar: (mensagem: string) => void;
 }) {
   const [passo, definirPasso] = useState<Passo>({ tipo: 'fechado' });
   // O rascunho aberto para edição continua sendo rascunho até ser alterado.
   const [mostrarRascunho, definirMostrarRascunho] = useState(false);
   const { objetivo, conclusao } = estudo.textos;
-  const rascunho = conclusaoSugerida(estudo);
+  const rascunho = conclusaoSugerida(estudo, catalogo);
   const revisao = normalizarRevisao(estudo.revisao);
   const emitida = emissaoDaRevisao(estudo);
   const proxima = emitida ? proximaRevisao(revisao) : null;
@@ -51,7 +52,7 @@ export function Relatorio({ aberto, estudo, aoFalhar }: {
 
   // Texto próprio pede conferência, a não ser que se saiba que os resultados não mudaram desde a escrita.
   const proprio = conclusao.trim() !== '' && conclusao.trim() !== rascunho;
-  const resumo = proprio ? resumoDosResultados(estudo) : '';
+  const resumo = proprio ? resumoDosResultados(estudo, catalogo) : '';
   const escrita = aberto.conclusaoEscrita.current.get(estudo.id);
   const precisaConferir = proprio && !(escrita?.texto === conclusao && escrita.resumo === resumo);
 
@@ -60,7 +61,7 @@ export function Relatorio({ aberto, estudo, aoFalhar }: {
     definirMostrarRascunho(valor === rascunho && valor !== '');
     const escritas = aberto.conclusaoEscrita.current;
     if (guardado && !conclusao) {
-      escritas.set(estudo.id, { texto: guardado, resumo: resumoDosResultados(estudo) });
+      escritas.set(estudo.id, { texto: guardado, resumo: resumoDosResultados(estudo, catalogo) });
     } else if (guardado && escrita?.texto === conclusao) {
       // Retocar o texto não quer dizer que os números foram conferidos.
       escritas.set(estudo.id, { ...escrita, texto: guardado });
@@ -107,7 +108,7 @@ export function Relatorio({ aberto, estudo, aoFalhar }: {
     <section id={ID_RELATORIO} className="relatorio" aria-label="Relatório">
       <h3>Relatório</h3>
       <Texto rotulo="Objetivo" valor={objetivo} aoMudar={(v) => aberto.mudarTextos({ objetivo: v })} />
-      {!objetivo.trim() && <p className="ajuda">Em branco, sai o texto sugerido: {OBJETIVO_SUGERIDO}</p>}
+      {!objetivo.trim() && <p className="ajuda">Em branco, sai o texto sugerido: {objetivoSugerido(estudo)}</p>}
       <Texto rotulo="Conclusões" valor={conclusao || (mostrarRascunho ? rascunho : '')} aoMudar={mudarConclusao} />
       {conclusao.trim() ? (
         <p className="ajuda">Texto escrito por você: não muda com os cálculos. Confira os números antes de gerar.</p>

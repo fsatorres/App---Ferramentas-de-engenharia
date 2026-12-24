@@ -137,7 +137,7 @@ export function App() {
       </section>
     );
     const relatorio = podeGerarWord
-      ? <Relatorio key={estudo.id} aberto={aberto} estudo={estudo} aoFalhar={definirErro} />
+      ? <Relatorio key={estudo.id} aberto={aberto} estudo={estudo} catalogo={catalogo} aoFalhar={definirErro} />
       : <p className="ajuda">O Word é gerado no notebook.</p>;
     if (!largo) {
       return (

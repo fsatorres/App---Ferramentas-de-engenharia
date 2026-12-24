@@ -1,9 +1,16 @@
-import type { Cenario, Estudo } from '../../estudos/tipos';
-import { formatar, paraCampo } from '../../nucleo/numeros';
+import type { Cenario, DescricoesMetodos, Estudo } from '../../estudos/tipos';
+import { dado, formatar, paraCampo } from '../../nucleo/numeros';
 import { semIlegais } from '../../nucleo/nomes';
 import type { Cabo } from '../../nucleo/tipos';
 import type { ConteudoRelatorio, Tabela } from '../../relatorio/modelo';
-import { ALFA, calcular, menorSecaoDaFamilia, type Entrada, type Resultado, type Sistema } from './calculo';
+import { citar, doGuia, NORMA, numeroDaTabela, type Instalacao } from '../ampacidade/calculo';
+import { METODOS } from '../ampacidade/metodos';
+import {
+  AGRUPAMENTOS, CARREGADOS, CLASSES, comCondicao, DISPOSICOES, DISTANCIAS, TIPOS_CABO,
+} from '../ampacidade/rotulos';
+import {
+  ALFA, calcular, menorSecaoDaFamilia, secaoMinima, type Entrada, type Resultado, type Sistema,
+} from './calculo';
 import * as formato from './formato';
 
 // Miolo do relatório de queda de tensão. Nenhuma conta é feita aqui: tudo vem de `calcular`.
@@ -16,6 +23,18 @@ const MATERIAIS = { cobre: 'Cobre', aluminio: 'Alumínio' };
 
 export const OBJETIVO_SUGERIDO =
   'Verificar a queda de tensão em baixa tensão dos circuitos descritos neste relatório e compará-la com os limites adotados.';
+
+const OBJETIVO_COM_AMPACIDADE =
+  'Verificar a queda de tensão e a ampacidade, em baixa tensão, dos circuitos descritos neste relatório, comparando a '
+  + 'queda com os limites adotados e a corrente de projeto com a capacidade de condução dos condutores.';
+const OBJETIVO_MISTO = `${OBJETIVO_SUGERIDO.slice(0, -1)}; nos cenários com a instalação informada, verificar também a `
+  + 'ampacidade, comparando a corrente de projeto com a capacidade de condução dos condutores.';
+
+export function objetivoSugerido(e: Estudo): string {
+  const com = e.cenarios.filter((c) => c.entrada?.instalacao).length;
+  if (com === 0) return OBJETIVO_SUGERIDO;
+  return com === e.cenarios.length ? OBJETIVO_COM_AMPACIDADE : OBJETIVO_MISTO;
+}
 
 type Calculado = {
   cenario: Cenario; nome: string; numero: number; entrada: Entrada; resultado: Resultado;
@@ -44,6 +63,43 @@ export function calcularCenarios(e: Estudo): Calculado[] {
   });
 }
 
+const comAmpacidade = (calculos: Calculado[]) => calculos.some((c) => c.resultado.ampacidade);
+
+// A busca percorre o catálogo, e a tela refaz o rascunho a cada tecla: só se repete quando a entrada ou os cabos mudam.
+const secoes = new WeakMap<Entrada, { catalogo: Cabo[]; achada: ReturnType<typeof secaoMinima> }>();
+function secaoGuardada(entrada: Entrada, catalogo: Cabo[]) {
+  const guardada = secoes.get(entrada);
+  if (guardada?.catalogo === catalogo) return guardada.achada;
+  const achada = secaoMinima(entrada, catalogo);
+  secoes.set(entrada, { catalogo, achada });
+  return achada;
+}
+
+// Seção mínima e o critério que a define; vazio quando o catálogo não tem a família do cabo.
+function minima({ entrada }: Calculado, catalogo: Cabo[]): { secao: string; criterio: string } | { nenhuma: string } | null {
+  const achada = secaoGuardada(entrada, catalogo);
+  if (!achada) return null;
+  if (!achada.cabo) return { nenhuma: formato.nenhumaSecao(achada) };
+  return { secao: `${paraCampo(achada.cabo.secao)} mm²`, criterio: formato.DEFINIDA[achada.criterio] };
+}
+
+// Uma frase por critério e a seção mínima; com `verificaAmpacidade`, algum cenário a verifica, e os outros dizem que não.
+function conclusaoDe(c: Calculado, catalogo: Cabo[], verificaAmpacidade: boolean): string {
+  const { corrente, ampacidade } = c.resultado;
+  if (!ampacidade) return verificaAmpacidade ? `${frase(c)} A ampacidade não foi verificada.` : frase(c);
+  const par = formato.parDeAmpacidade(corrente, ampacidade.iz);
+  const m = minima(c, catalogo);
+  return [
+    frase(c),
+    `A corrente de projeto, de ${par.corrente}, é ${ampacidade.atende ? 'inferior ou igual' : 'superior'} à capacidade de `
+      + `condução corrigida, de ${par.capacidade}: ${ampacidade.atende ? 'atende' : 'não atende'} ao critério de ampacidade.`,
+    ...(!m ? [] : ['nenhuma' in m ? m.nenhuma : `A seção mínima pelos dois critérios é de ${m.secao}, ${m.criterio}.`]),
+  ].join(' ');
+}
+
+const rascunho = (calculos: Calculado[], catalogo: Cabo[]) =>
+  calculos.map((c) => conclusaoDe(c, catalogo, comAmpacidade(calculos))).join('\n');
+
 function frase({ nome, citado, confunde, entrada, resultado }: Calculado): string {
   const grandeza = resultado.quedaV < 0 ? 'elevação' : 'queda';
   const sujeito = !formato.jaDizCenario(nome) ? `No cenário ${citado}` : `${confunde ? 'Em' : 'No'} ${citado}`;
@@ -55,20 +111,22 @@ function frase({ nome, citado, confunde, entrada, resultado }: Calculado): strin
     + `${formato.limite(entrada.limitePct)}.`;
 }
 
-// Vazio enquanto houver cenário incompleto.
-export function conclusaoSugerida(e: Estudo): string {
+// Vazio enquanto houver cenário incompleto. `catalogo` só serve para a seção mínima.
+export function conclusaoSugerida(e: Estudo, catalogo: Cabo[] = []): string {
   try {
-    return calcularCenarios(e).map(frase).join('\n');
+    return rascunho(calcularCenarios(e), catalogo);
   } catch {
     return '';
   }
 }
 
 // O que um texto sobre o estudo pode citar: se mudar, o texto precisa ser conferido.
-export function resumoDosResultados(e: Estudo): string {
+export function resumoDosResultados(e: Estudo, catalogo: Cabo[] = []): string {
   try {
-    return JSON.stringify(calcularCenarios(e).map(({ nome, entrada, resultado: { passos: _, ...valores } }) =>
-      [nome, entrada.limitePct, valores]));
+    return JSON.stringify(calcularCenarios(e).map((c) => {
+      const { nome, entrada, resultado: { passos: _, ...valores } } = c;
+      return [nome, entrada.limitePct, valores, ...(entrada.instalacao ? [minima(c, catalogo)] : [])];
+    }));
   } catch {
     return '';
   }
@@ -78,22 +136,22 @@ const enumerar = (itens: (string | number)[]) =>
   (itens.length > 1 ? `${itens.slice(0, -1).join(', ')} e ${itens.at(-1)}` : String(itens[0]));
 
 // Valores distintos, cada um com os cenários em que aparece: pelo número ou, se ele confunde, pelo rótulo
-// (com a posição junto quando o próprio rótulo não basta).
-function porCenario(calculos: Calculado[], texto: (c: Calculado) => string): string[] {
+// (com a posição junto quando o próprio rótulo não basta). Um cenário pode ter vários valores, ou nenhum.
+function porCenario(calculos: Calculado[], textos: (c: Calculado) => string | string[],
+  juntar = (texto: string, cenarios: string) => `${texto} (${cenarios})`): string[] {
   const grupos = new Map<string, Calculado[]>();
   for (const c of calculos) {
-    const chave = texto(c);
-    grupos.set(chave, [...(grupos.get(chave) ?? []), c]);
+    for (const chave of new Set([textos(c)].flat())) grupos.set(chave, [...(grupos.get(chave) ?? []), c]);
   }
   const trocados = numerosTrocados(calculos);
   const palavra = (quantos: number) => (quantos > 1 ? 'cenários' : 'cenário');
   return [...grupos].map(([chave, grupo]) => {
     if (!trocados && !grupo[0].confunde) {
-      return `${chave} (${palavra(grupo.length)} ${enumerar(grupo.map((c) => c.numero))})`;
+      return juntar(chave, `${palavra(grupo.length)} ${enumerar(grupo.map((c) => c.numero))}`);
     }
     const rotulos = enumerar(grupo.map((c) => `“${c.citado}”`));
     const todosDizem = grupo.every((c) => formato.jaDizCenario(c.nome));
-    return `${chave} (${todosDizem ? '' : `${palavra(grupo.length)} `}${rotulos})`;
+    return juntar(chave, `${todosDizem ? '' : `${palavra(grupo.length)} `}${rotulos}`);
   });
 }
 
@@ -102,11 +160,53 @@ function porCenario(calculos: Calculado[], texto: (c: Calculado) => string): str
 const numerado = ({ cenario, nome, numero, confunde }: Calculado, trocados: boolean) =>
   (trocados || confunde || semIlegais(cenario.nome).trim() ? `${numero} – ${nome}` : nome);
 
+// Tabelas da norma que algum cenário usou; a 33 é a do método.
+function tabelasDaNorma(calculos: Calculado[]): string {
+  const usadas = calculos.flatMap(({ entrada: { instalacao }, resultado: { ampacidade } }) => (!instalacao || !ampacidade ? [] : [
+    'Tabela 33', `Tabela ${numeroDaTabela(ampacidade.referencia, instalacao.classe)}`, ...ampacidade.fatores.map((f) => f.tabela),
+  ]));
+  const numeros = usadas.flatMap((t) => /^Tabela (\d+)/.exec(t)?.[1] ?? []);
+  const itens = usadas.filter((t) => t.startsWith('item '));
+  return [`Tabelas ${enumerar([...new Set(numeros)].sort())}`, ...new Set(itens)].join('; ');
+}
+
 const normas = (calculos: Calculado[]) => [
   ...porCenario(calculos, ({ entrada }) =>
     `Limite de queda de tensão adotado: ${formato.limite(entrada.limitePct)} — ${entrada.limiteReferencia.trim() || VAZIO}`),
   ...porCenario(calculos, ({ entrada }) => `Dados do cabo: ${entrada.cabo.fonte.trim() || VAZIO}`),
+  ...(comAmpacidade(calculos) ? [`Ampacidade: ${NORMA}, ${tabelasDaNorma(calculos)}`] : []),
+  ...porCenario(calculos, ({ resultado }) => (resultado.ampacidade?.fatores ?? [])
+    .filter((f) => doGuia(f.tabela)).map((f) => `${f.nome}: ${f.tabela}, que cita a IEC 60364-5-52:2009`)),
 ];
+
+const noSolo = ({ resultado }: Calculado) => resultado.ampacidade?.referencia === 'D';
+const metodoDe = (i: Instalacao) => METODOS.find((m) => m.id === i.metodo)!;
+
+// O que se supôs na ampacidade e o que o cálculo pede para conferir.
+function premissasDaAmpacidade(calculos: Calculado[]): string[] {
+  if (!comAmpacidade(calculos)) return [];
+  const instalacoes = calculos.flatMap((c) => c.entrada.instalacao ?? []);
+  const daInstalacao = (textos: (i: Instalacao, c: Calculado) => string | string[]) =>
+    porCenario(calculos, (c) => (c.entrada.instalacao ? textos(c.entrada.instalacao, c) : []));
+  return [
+    ...porCenario(calculos, (c) =>
+      (c.entrada.instalacao ? [] : 'Ampacidade não verificada, por falta dos dados da instalação')),
+    ...daInstalacao((i, c) => `Temperatura ${noSolo(c) ? 'do solo' : 'ambiente'}: ${paraCampo(i.temperatura)} °C`),
+    ...daInstalacao((i, c) => (noSolo(c) && i.resistividadeSolo !== undefined
+      ? `Resistividade térmica do solo: ${paraCampo(i.resistividadeSolo)} K·m/W` : [])),
+    ...daInstalacao((i) => `Agrupamento: ${AGRUPAMENTOS[i.agrupamento]}, `
+      + (i.circuitos === 1 ? '1 circuito' : `${i.circuitos} circuitos no total`)),
+    'A capacidade de condução é a da tabela multiplicada pelos fatores de correção. Entre duas linhas de uma tabela, '
+      + 'usa-se a mais desfavorável, sem interpolar.',
+    'O agrupamento supõe circuitos de seções semelhantes. Não se consideram harmônicas nem cabos em mais de uma camada.',
+    ...(instalacoes.some((i) => i.condutoresCarregados === 4)
+      ? ['Com 4 condutores carregados, usa-se a capacidade de 3 condutores com o fator 0,86.'] : []),
+    ...(instalacoes.some((i) => metodoDe(i).condicao)
+      ? ['Na descrição do método, V é a altura do vão e De é o diâmetro externo do cabo ou do conduto.'] : []),
+    ...porCenario(calculos, ({ entrada, resultado }) => formato.avisosDoCalculo(entrada, resultado),
+      (aviso, cenarios) => `Atenção (${cenarios}): ${aviso}`),
+  ];
+}
 
 function premissas(calculos: Calculado[]): string[] {
   const algum = (teste: (e: Entrada) => boolean) => calculos.some((c) => teste(c.entrada));
@@ -121,13 +221,18 @@ function premissas(calculos: Calculado[]): string[] {
     ca && 'Em corrente alternada, a queda é calculada pela fórmula aproximada, com R·cos φ + X·sen φ; '
       + 'φ é positivo para carga indutiva e negativo para capacitiva.',
     ca && 'A reatância X é usada como informada para o cabo.',
-    algum((e) => e.sistema === 'tri') && 'Circuitos trifásicos considerados equilibrados.',
-    algum((e) => e.sistema === 'bi') && 'Circuitos bifásicos considerados entre fases, sem neutro carregado.',
+    // Com o neutro carregado na ampacidade, a premissa vale só para a queda.
+    algum((e) => e.sistema === 'tri') && (algum((e) => e.sistema === 'tri' && e.instalacao?.condutoresCarregados === 4)
+      ? 'Na queda de tensão, circuitos trifásicos considerados equilibrados.' : 'Circuitos trifásicos considerados equilibrados.'),
+    algum((e) => e.sistema === 'bi') && (algum((e) => e.sistema === 'bi' && (e.instalacao?.condutoresCarregados ?? 2) > 2)
+      ? 'Na queda de tensão, circuitos bifásicos considerados entre fases, sem corrente no neutro.'
+      : 'Circuitos bifásicos considerados entre fases, sem neutro carregado.'),
     algum((e) => e.sistema === 'cc')
       && 'Em corrente contínua, considera-se apenas a resistência dos condutores de ida e volta.',
     algum((e) => e.condutoresPorFase > 1)
       && 'Com condutores em paralelo, a corrente se divide igualmente entre eles.',
     'A queda percentual é referida à tensão nominal informada.',
+    ...premissasDaAmpacidade(calculos),
   ].filter((t): t is string => typeof t === 'string');
 }
 
@@ -157,14 +262,71 @@ const dados = (calculos: Calculado[]) => comparativa('Dados de entrada', 'Dado',
   ['Limite de queda', ({ entrada }) => formato.limite(entrada.limitePct)],
 ]);
 
+// Só com ampacidade em algum cenário; as linhas que não valem para nenhum ficam de fora.
+function instalacao(calculos: Calculado[], descricoes: DescricoesMetodos): Tabela {
+  const linhas: [string, (i: Instalacao, c: Calculado) => string | undefined][] = [
+    ['Método (Tabela 33)', (i) => metodoDe(i).numero],
+    ['Descrição do método', (i) => {
+      const metodo = metodoDe(i);
+      return comCondicao(descricoes[metodo.numero]?.trim() || metodo.rotulo, metodo);
+    }],
+    ['Método de referência', (_, { resultado }) => resultado.ampacidade?.referencia],
+    ['Tipo de cabo', (i) => TIPOS_CABO[i.tipoCabo]],
+    ['Classe da isolação', (i) => CLASSES[i.classe]],
+    ['Condutores carregados', (i) => CARREGADOS[i.condutoresCarregados]],
+    ['Disposição dos cabos', (i) => i.disposicao && DISPOSICOES[i.disposicao]],
+    ['Agrupamento', (i) => AGRUPAMENTOS[i.agrupamento]],
+    ['Distância entre dutos ou cabos', (i) => i.distancia && DISTANCIAS[i.distancia]],
+    ['Circuitos agrupados (contando este)', (i) => String(i.circuitos)],
+    ['Temperatura', (i, c) => `${paraCampo(i.temperatura)} °C (${noSolo(c) ? 'solo' : 'ambiente'})`],
+    ['Resistividade térmica do solo', (i, c) =>
+      (noSolo(c) && i.resistividadeSolo !== undefined ? `${paraCampo(i.resistividadeSolo)} K·m/W` : undefined)],
+  ];
+  const valor = (texto: (typeof linhas)[number][1], c: Calculado) => c.entrada.instalacao && texto(c.entrada.instalacao, c);
+  return comparativa('Instalação', 'Dado', calculos, linhas
+    .filter(([, texto]) => calculos.some((c) => valor(texto, c)))
+    .map(([nome, texto], i) => [nome, (c) =>
+      valor(texto, c) ?? (i === 0 && !c.entrada.instalacao ? 'ampacidade não verificada' : '—')]));
+}
+
 function menorSecao(entrada: Entrada, catalogo: Cabo[]): string {
   const menor = menorSecaoDaFamilia(entrada, catalogo);
   if (menor === undefined) return 'não avaliada';
   return menor ? `${paraCampo(menor.secao)} mm²` : 'nenhuma da família atende';
 }
 
-const resultados = (calculos: Calculado[], catalogo: Cabo[]) =>
-  comparativa('Comparação dos cenários', 'Resultado', calculos, [
+// Cada critério com a sua situação, e a geral com o nome dela.
+function resultadosComAmpacidade(calculos: Calculado[], catalogo: Cabo[]): Tabela {
+  const par = ({ resultado: { corrente, ampacidade } }: Calculado) =>
+    ampacidade && formato.parDeAmpacidade(corrente, ampacidade.iz);
+  const minimas = new Map(calculos.map((c) => {
+    const m = minima(c, catalogo);
+    if (!m) return [c, null];
+    return [c, 'nenhuma' in m ? m.nenhuma : `${m.secao}${c.resultado.ampacidade ? `, ${m.criterio}` : ' (só queda de tensão)'}`];
+  }));
+  return comparativa('Comparação dos cenários', 'Resultado', calculos, [
+    ['Corrente', (c) => par(c)?.corrente ?? formato.amperes(c.resultado.corrente)],
+    ['Capacidade corrigida (Iz)', (c) => par(c)?.capacidade ?? 'não verificada'],
+    ['Queda de tensão (V)', ({ resultado }) => formato.quedaV(resultado)],
+    ['Queda de tensão (%)', ({ entrada, resultado }) => formato.quedaPct(resultado, entrada.limitePct)],
+    ['Limite adotado', ({ entrada }) => formato.limite(entrada.limitePct)],
+    ['Tensão na carga', ({ resultado }) => formato.volts(resultado.tensaoCarga)],
+    ['Comprimento máximo (só queda de tensão)', ({ resultado }) =>
+      (resultado.comprimentoMax === null ? 'não se aplica' : formato.metros(resultado.comprimentoMax))],
+    ['Situação da queda de tensão', ({ resultado }) => formato.veredito(resultado.atendeQueda)],
+    ['Situação da ampacidade', ({ resultado: { ampacidade } }) =>
+      (ampacidade ? formato.veredito(ampacidade.atende) : 'não verificada')],
+    ['Situação geral', ({ resultado }) =>
+      `${formato.situacaoComMotivo(resultado)}${resultado.ampacidade ? '' : ' (só a queda foi verificada)'}`],
+    // Sem a família de nenhum cabo no catálogo, não há o que dizer da seção mínima.
+    ...([...minimas.values()].some(Boolean)
+      ? [['Seção mínima', (c) => minimas.get(c) ?? 'não avaliada'] as [string, (c: Calculado) => string]] : []),
+  ]);
+}
+
+const resultados = (calculos: Calculado[], catalogo: Cabo[]) => (comAmpacidade(calculos)
+  ? resultadosComAmpacidade(calculos, catalogo)
+  : comparativa('Comparação dos cenários', 'Resultado', calculos, [
     ['Corrente', ({ resultado }) => formato.amperes(resultado.corrente)],
     ['Queda de tensão (V)', ({ resultado }) => formato.quedaV(resultado)],
     ['Queda de tensão (%)', ({ entrada, resultado }) => formato.quedaPct(resultado, entrada.limitePct)],
@@ -174,17 +336,53 @@ const resultados = (calculos: Calculado[], catalogo: Cabo[]) =>
     ['Limite adotado', ({ entrada }) => formato.limite(entrada.limitePct)],
     ['Situação', ({ resultado }) => formato.situacao(resultado)],
     ['Menor seção (só queda de tensão)', ({ entrada }) => menorSecao(entrada, catalogo)],
-  ]);
+  ]));
 
-function verificacao({ entrada, resultado }: Calculado): string {
+// Os símbolos da fórmula de Iz, cada um com o valor e a tabela: um fator igual a 1 não tem passo próprio.
+function fatores({ entrada: { instalacao, condutoresPorFase: n }, resultado: { ampacidade } }: Calculado): string {
+  if (!instalacao || !ampacidade) return '';
+  const { referencia, iTabela } = ampacidade;
+  return `Fatores de Iz: ${[
+    `Itab = ${dado(iTabela, 0)} A, capacidade da tabela (${citar(`Tabela ${numeroDaTabela(referencia, instalacao.classe)}`)})`,
+    ...ampacidade.fatores.map((f) =>
+      `${f.simbolo} = ${dado(f.valor, 2)}, ${f.nome[0].toLowerCase()}${f.nome.slice(1)} (${citar(f.tabela)})`),
+    ...(n > 1 ? [`n = ${n}, condutores por fase`] : []),
+  ].join('; ')}.`;
+}
+
+function verificacao(calculo: Calculado, verificaAmpacidade: boolean): string {
+  const { entrada, resultado } = calculo;
+  const { ampacidade } = resultado;
+  const par = ampacidade && formato.parDeAmpacidade(resultado.corrente, ampacidade.iz);
   const grandeza = resultado.quedaV < 0 ? 'elevação' : 'queda';
   // Com ampacidade, a frase da queda não pode levar a situação geral como se fosse a dela.
-  const situacao = resultado.ampacidade
-    ? `Situação da queda de tensão: ${formato.veredito(resultado.atendeQueda)}. Situação geral: ${formato.situacao(resultado)}.`
+  const situacao = verificaAmpacidade ? `Situação da queda de tensão: ${formato.veredito(resultado.atendeQueda)}.`
     : `Situação: ${formato.situacao(resultado)}.`;
-  return `Verificação: ${grandeza} calculada de ${formato.quedaDe(resultado.quedaPct, entrada.limitePct)}; limite adotado de `
+  const daQueda = `Verificação${verificaAmpacidade ? ' da queda de tensão' : ''}: ${grandeza} calculada de ${formato.quedaDe(resultado.quedaPct, entrada.limitePct)}; limite adotado de `
     + `${formato.limite(entrada.limitePct)} (${entrada.limiteReferencia.trim() || VAZIO}). `
     + situacao;
+  if (!verificaAmpacidade) return daQueda;
+  if (!ampacidade || !par) return `${daQueda}\nAmpacidade não verificada.`;
+  return [
+    fatores(calculo),
+    daQueda,
+    `Verificação da ampacidade: corrente de projeto de ${par.corrente}; capacidade de condução corrigida (Iz) de `
+      + `${par.capacidade}. Situação da ampacidade: ${formato.veredito(ampacidade.atende)}.`,
+    `Situação geral: ${formato.situacaoComMotivo(resultado)}.`,
+  ].join('\n');
+}
+
+// Os avisos que acompanham a conclusão, escrita ou sugerida; o que ela já traz não se repete.
+function comAvisos(conclusao: string, calculos: Calculado[]): string {
+  const verificaAmpacidade = comAmpacidade(calculos);
+  const avisos: [string, string[]][] = [
+    [formato.AVISO_CONCLUSAO, verificaAmpacidade
+      ? porCenario(calculos, (c) => (c.resultado.ampacidade ? [] : formato.AVISO_CONCLUSAO),
+        (aviso, cenarios) => `Sem verificação de ampacidade (${cenarios}): ${aviso}`)
+      : [formato.AVISO_CONCLUSAO]],
+    [formato.AVISO_CONCLUSAO_INSTALACAO, verificaAmpacidade ? [formato.AVISO_CONCLUSAO_INSTALACAO] : []],
+  ];
+  return [conclusao, ...avisos.flatMap(([aviso, linhas]) => (conclusao.includes(aviso) ? [] : linhas))].join('\n');
 }
 
 function anexo(calculo: Calculado, trocados: boolean): Tabela {
@@ -212,28 +410,27 @@ function anexo(calculo: Calculado, trocados: boolean): Tabela {
   };
 }
 
-// `catalogo` só serve para a menor seção; sem ele, ela sai como não avaliada.
+// `catalogo` só serve para a menor seção; sem ele, ela sai como não avaliada. `descricoes` é o que o usuário importou.
 export function montarConteudo(
   e: Estudo, graficos: ConteudoRelatorio['graficos'], catalogo: Cabo[] = [],
+  descricoes: DescricoesMetodos = {},
 ): ConteudoRelatorio {
   const calculos = calcularCenarios(e);
   const trocados = numerosTrocados(calculos);
-  const escrito = e.textos.conclusao.trim();
-  const conclusao = escrito || calculos.map(frase).join('\n');
+  const verificaAmpacidade = comAmpacidade(calculos);
   return {
-    titulo: 'Queda de tensão em baixa tensão',
-    objetivo: e.textos.objetivo.trim() || OBJETIVO_SUGERIDO,
+    titulo: `Queda de tensão${verificaAmpacidade ? ' e ampacidade' : ''} em baixa tensão`,
+    objetivo: e.textos.objetivo.trim() || objetivoSugerido(e),
     normas: normas(calculos),
     premissas: premissas(calculos),
-    dados: [dados(calculos)],
+    dados: [dados(calculos), ...(verificaAmpacidade ? [instalacao(calculos, descricoes)] : [])],
     memoria: calculos.map((c) => ({
       titulo: trocados || c.confunde ? numerado(c, trocados) : c.nome,
-      passos: c.resultado.passos, verificacao: verificacao(c),
+      passos: c.resultado.passos, verificacao: verificacao(c, verificaAmpacidade),
     })),
     resultados: [resultados(calculos, catalogo)],
     graficos,
-    // O aviso acompanha a conclusão, escrita ou sugerida.
-    conclusao: conclusao.includes(formato.AVISO_CONCLUSAO) ? conclusao : `${conclusao}\n${formato.AVISO_CONCLUSAO}`,
+    conclusao: comAvisos(e.textos.conclusao.trim() || rascunho(calculos, catalogo), calculos),
     anexos: calculos.map((c) => anexo(c, trocados)),
   };
 }

@@ -4,7 +4,7 @@ import type { Estudo } from '../estudos/tipos';
 import * as estudos from '../estudos/estudos';
 import * as grafico from '../relatorio/grafico';
 import * as modelo from '../relatorio/modelo';
-import { cabo, entrada, estudo } from '../testes/dados';
+import { cabo, comInstalacao, entrada, estudo, familia } from '../testes/dados';
 import { abrirApp, campo, limparBanco, simularCelular } from '../testes/tela';
 import * as arquivos from './arquivos';
 
@@ -313,4 +313,38 @@ test('a legenda do gráfico separa dois cenários de mesmo nome', async () => {
   const [svg] = vi.mocked(grafico.svgParaPng).mock.calls[0];
   expect(svg).toContain('1 – Bomba');
   expect(svg).toContain('2 – Bomba');
+});
+
+describe('com instalação', () => {
+  const cenarios = [{ id: 'c1', nome: 'A', entrada: comInstalacao({ comprimento: 20 }), rascunho: null }];
+
+  test('o rascunho e o objetivo da tela são os do Word, com a seção mínima e a descrição importada', async () => {
+    await guardar({ cenarios });
+    await banco.cabos.bulkPut(familia);
+    await estudos.salvarDescricoes({ 7: 'Descrição inventada' });
+    const { usuario } = await abrirApp();
+    const rascunho = (await screen.findByText(/definida pela ampacidade\.$/)).textContent!;
+    expect(screen.getByText(/sai o texto sugerido: .*ampacidade/)).toBeInTheDocument();
+    const gerar = vi.spyOn(modelo, 'gerarWord');
+    await usuario.click(gerarWord());
+    await emitir(usuario, 'a');
+    await waitFor(() => expect(arquivos.baixar).toHaveBeenCalled());
+    const conteudo = gerar.mock.calls[0][0];
+    expect(conteudo.conclusao.startsWith(`${rascunho}\n`)).toBe(true);
+    expect(conteudo.dados[1].linhas).toContainEqual(['Descrição do método', 'Descrição inventada']);
+    expect((await um()).emissoes[0].resultados[0].iz).toBeCloseTo(10.8, 10);
+  });
+
+  test('a sugestão antiga, guardada como texto, não é trocada: pede conferência', async () => {
+    const antiga = 'No cenário A, a queda de tensão calculada é de 2,95%, inferior ou igual ao limite adotado de 4%.';
+    await guardar({ cenarios, textos: { objetivo: 'Meu objetivo', conclusao: antiga } });
+    await banco.cabos.bulkPut(familia);
+    const { usuario } = await abrirApp();
+    await usuario.click(gerarWord());
+    expect(botaoGerar()).toBeDisabled();
+    await usuario.click(confirmar()!);
+    await usuario.click(botaoGerar());
+    await waitFor(() => expect(arquivos.baixar).toHaveBeenCalled());
+    expect((await um()).textos).toEqual({ objetivo: 'Meu objetivo', conclusao: antiga });
+  });
 });

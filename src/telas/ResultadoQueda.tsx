@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { curva, menorSecaoDaFamilia, secaoMinima, type Entrada, type Resultado, type SecaoMinima } from '../modulos/queda-tensao/calculo';
+import { curva, menorSecaoDaFamilia, secaoMinima, type Entrada, type Resultado } from '../modulos/queda-tensao/calculo';
 import type { Estudo } from '../estudos/tipos';
 import { detalharDivergencias, type Divergencia } from '../estudos/estudos';
 import { normalizarRevisao } from '../nucleo/nomes';
@@ -59,13 +59,7 @@ const Veredito = ({ atende }: { atende: boolean }) => (
   <span className={atende ? 'criterio sim' : 'criterio nao'}>{formato.veredito(atende)}</span>
 );
 
-const DEFINIDA = { queda: 'definida pela queda de tensão', ampacidade: 'definida pela ampacidade', ambos: 'definida pelos dois critérios' };
 const SEM_FAMILIA = 'Menor seção: não há família de cabos no catálogo para comparar com este cabo.';
-
-function porQueNenhuma({ porQueda, porAmpacidade }: SecaoMinima): string {
-  if (Boolean(porQueda) === Boolean(porAmpacidade)) return 'aos dois critérios';
-  return porQueda ? 'ao critério de ampacidade' : 'ao critério de queda de tensão';
-}
 
 // Pelos dois critérios; `aoUsar` só troca o cabo.
 function SecaoPelosDois({ entrada, resultado, catalogo, aoUsar }: {
@@ -78,26 +72,14 @@ function SecaoPelosDois({ entrada, resultado, catalogo, aoUsar }: {
   return (
     <div className="menor-secao">
       {cabo
-        ? <p>Seção mínima: <strong>{secao(cabo)}</strong>, {DEFINIDA[criterio]}</p>
-        : <p className="aviso">Nenhuma seção desta família atende {porQueNenhuma(minima)}.</p>}
+        ? <p>Seção mínima: <strong>{secao(cabo)}</strong>, {formato.DEFINIDA[criterio]}</p>
+        : <p className="aviso">{formato.nenhumaSecao(minima)}</p>}
       <p className="ajuda">Pela queda de tensão: {secao(porQueda)}. Pela ampacidade: {secao(porAmpacidade)}.</p>
       {cabo && (cabo.secao !== entrada.cabo.secao || !resultado.atende) && (
         <button type="button" onClick={() => aoUsar(cabo)}>Usar {secao(cabo)}</button>
       )}
     </div>
   );
-}
-
-// O que o cálculo da ampacidade pede para conferir.
-function avisosDoCalculo({ instalacao, tempCondutor }: Entrada, { ampacidade }: Resultado): string[] {
-  if (!instalacao || !ampacidade) return [];
-  const subestimada = instalacao.classe === 90 && tempCondutor <= 70;
-  return [
-    ...ampacidade.avisos,
-    ...(subestimada ? [`Isolação de 90 °C com a temperatura do condutor em ${paraCampo(tempCondutor)} °C: a queda de `
-      + 'tensão pode ficar subestimada, se o condutor trabalhar mais quente.'] : []),
-    formato.AVISO_INSTALACAO,
-  ];
 }
 
 function MenorSecao({ avaliacao, catalogo }: { avaliacao: Extract<Avaliacao, { erros: null }>; catalogo: Cabo[] }) {
@@ -198,7 +180,8 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar, 
       {entrada.instalacao ? (
         <SecaoPelosDois entrada={entrada} resultado={r} catalogo={catalogo} aoUsar={(cabo) => aoMudar(escolhaDoCabo(cabo))} />
       ) : <MenorSecao avaliacao={avaliacao} catalogo={catalogo} />}
-      {avisosDoCalculo(entrada, r).map((texto) => <p className="aviso" key={texto}>{texto}</p>)}
+      {[...formato.avisosDoCalculo(entrada, r), ...(r.ampacidade ? [formato.AVISO_INSTALACAO] : [])]
+        .map((texto) => <p className="aviso" key={texto}>{texto}</p>)}
 
       <h3>Gráfico</h3>
       <GraficoQueda series={series} limitePct={entrada.limitePct} />

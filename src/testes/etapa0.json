@@ -1,0 +1,2192 @@
+{
+ "um": {
+  "conteudo": {
+   "titulo": "Queda de tensão em baixa tensão",
+   "objetivo": "Verificar a queda de tensão em baixa tensão dos circuitos descritos neste relatório e compará-la com os limites adotados.",
+   "normas": [
+    "Limite de queda de tensão adotado: 4% — EXEMPLO FICTÍCIO, item 1 (cenário 1)",
+    "Dados do cabo: EXEMPLO FICTÍCIO (cenário 1)"
+   ],
+   "premissas": [
+    "Temperatura do condutor: 70 °C (cenário 1)",
+    "A resistência do cabo é corrigida da temperatura de referência para a do condutor, com o coeficiente 0,00393 por °C (cobre), referido a 20 °C.",
+    "Em corrente alternada, a queda é calculada pela fórmula aproximada, com R·cos φ + X·sen φ; φ é positivo para carga indutiva e negativo para capacitiva.",
+    "A reatância X é usada como informada para o cabo.",
+    "Circuitos trifásicos considerados equilibrados.",
+    "A queda percentual é referida à tensão nominal informada."
+   ],
+   "dados": [
+    {
+     "titulo": "Dados de entrada",
+     "colunas": [
+      "Dado",
+      "1 – Alimentador"
+     ],
+     "linhas": [
+      [
+       "Sistema",
+       "Trifásico"
+      ],
+      [
+       "Tensão",
+       "380 V"
+      ],
+      [
+       "Carga",
+       "80 A"
+      ],
+      [
+       "Rendimento",
+       "—"
+      ],
+      [
+       "Fator de potência",
+       "0,9 (carga indutiva)"
+      ],
+      [
+       "Comprimento",
+       "60 m"
+      ],
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Seção",
+       "25 mm²"
+      ],
+      [
+       "Condutores por fase",
+       "1"
+      ],
+      [
+       "Temperatura do condutor",
+       "70 °C"
+      ],
+      [
+       "Limite de queda",
+       "4%"
+      ]
+     ]
+    }
+   ],
+   "memoria": [
+    {
+     "titulo": "Alimentador",
+     "passos": [
+      {
+       "titulo": "Resistência corrigida",
+       "formula": "R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))",
+       "substituicao": "R = 0,9000 · (1 + 0,00393 · (70,0 - 20)) / (1 + 0,00393 · (70,0 - 20))",
+       "valor": 0.9,
+       "unidade": "Ω/km"
+      },
+      {
+       "titulo": "Queda de tensão",
+       "formula": "ΔV = √3 · I · (L / 1000) · (R · cos φ + X · sen φ)",
+       "substituicao": "ΔV = √3 · 80,00 · (60,00 / 1000) · (0,900000 · 0,900 + 0,0800 · 0,435890)",
+       "valor": 7.024127182142192,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Queda percentual",
+       "formula": "ΔV% = ΔV / V · 100",
+       "substituicao": "ΔV% = 7,02413 / 380,00 · 100",
+       "valor": 1.8484545216163666,
+       "unidade": "%",
+       "limite": 4,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      },
+      {
+       "titulo": "Tensão na carga",
+       "formula": "Vc = V - ΔV",
+       "substituicao": "Vc = 380,00 - 7,02413",
+       "valor": 372.9758728178578,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Comprimento máximo",
+       "formula": "Lmax = L · ΔVlim% / ΔV%",
+       "substituicao": "Lmax = 60,00 · 4,00 / 1,84845",
+       "valor": 129.83819574318434,
+       "unidade": "m",
+       "paraBaixo": true,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      }
+     ],
+     "verificacao": "Verificação: queda calculada de 1,85%; limite adotado de 4% (EXEMPLO FICTÍCIO, item 1). Situação: ATENDE."
+    }
+   ],
+   "resultados": [
+    {
+     "titulo": "Comparação dos cenários",
+     "colunas": [
+      "Resultado",
+      "1 – Alimentador"
+     ],
+     "linhas": [
+      [
+       "Corrente",
+       "80,00 A"
+      ],
+      [
+       "Queda de tensão (V)",
+       "7,02 V"
+      ],
+      [
+       "Queda de tensão (%)",
+       "1,85%"
+      ],
+      [
+       "Tensão na carga",
+       "372,98 V"
+      ],
+      [
+       "Comprimento máximo",
+       "129,8 m"
+      ],
+      [
+       "Limite adotado",
+       "4%"
+      ],
+      [
+       "Situação",
+       "ATENDE"
+      ],
+      [
+       "Menor seção (só queda de tensão)",
+       "16 mm²"
+      ]
+     ]
+    }
+   ],
+   "graficos": [],
+   "conclusao": "No cenário Alimentador, a queda de tensão calculada é de 1,85%, inferior ou igual ao limite adotado de 4%.\nVerificação restrita ao critério de queda de tensão. Verifique ampacidade e proteção.",
+   "anexos": [
+    {
+     "titulo": "Cabo do cenário 1 – Alimentador",
+     "colunas": [
+      "Item",
+      "Dado"
+     ],
+     "proporcoes": [
+      1,
+      1
+     ],
+     "linhas": [
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Origem",
+       "Fabricante X"
+      ],
+      [
+       "Material",
+       "Cobre"
+      ],
+      [
+       "Isolação",
+       "PVC"
+      ],
+      [
+       "Arranjo",
+       "trifólio"
+      ],
+      [
+       "Seção",
+       "25 mm²"
+      ],
+      [
+       "Resistência (R)",
+       "0,9 Ω/km"
+      ],
+      [
+       "Temperatura de referência de R",
+       "70 °C"
+      ],
+      [
+       "Reatância (X)",
+       "0,08 Ω/km"
+      ],
+      [
+       "Fonte",
+       "EXEMPLO FICTÍCIO"
+      ]
+     ]
+    }
+   ]
+  },
+  "rascunho": "No cenário Alimentador, a queda de tensão calculada é de 1,85%, inferior ou igual ao limite adotado de 4%."
+ },
+ "quatro": {
+  "conteudo": {
+   "titulo": "Queda de tensão em baixa tensão",
+   "objetivo": "Verificar a queda de tensão em baixa tensão dos circuitos descritos neste relatório e compará-la com os limites adotados.",
+   "normas": [
+    "Limite de queda de tensão adotado: 4% — EXEMPLO FICTÍCIO, item 1 (cenários 1, 2 e 3)",
+    "Limite de queda de tensão adotado: 5% — [preencher] (cenário 4)",
+    "Dados do cabo: EXEMPLO FICTÍCIO (cenários 1, 2 e 3)",
+    "Dados do cabo: [preencher] (cenário 4)"
+   ],
+   "premissas": [
+    "Temperatura do condutor: 70 °C (cenários 1, 3 e 4)",
+    "Temperatura do condutor: 90 °C (cenário 2)",
+    "A resistência do cabo é corrigida da temperatura de referência para a do condutor, com o coeficiente 0,00393 por °C (cobre) e 0,00403 por °C (alumínio), referido a 20 °C.",
+    "Em corrente alternada, a queda é calculada pela fórmula aproximada, com R·cos φ + X·sen φ; φ é positivo para carga indutiva e negativo para capacitiva.",
+    "A reatância X é usada como informada para o cabo.",
+    "Circuitos trifásicos considerados equilibrados.",
+    "Circuitos bifásicos considerados entre fases, sem neutro carregado.",
+    "Em corrente contínua, considera-se apenas a resistência dos condutores de ida e volta.",
+    "Com condutores em paralelo, a corrente se divide igualmente entre eles.",
+    "A queda percentual é referida à tensão nominal informada."
+   ],
+   "dados": [
+    {
+     "titulo": "Dados de entrada",
+     "colunas": [
+      "Dado",
+      "1 – Bombas",
+      "2 – Recalque <reserva>",
+      "Cenário 3",
+      "4 – Painel CC"
+     ],
+     "linhas": [
+      [
+       "Sistema",
+       "Trifásico",
+       "Bifásico (fase-fase)",
+       "Monofásico",
+       "CC"
+      ],
+      [
+       "Tensão",
+       "380 V",
+       "380 V",
+       "220 V",
+       "48 V"
+      ],
+      [
+       "Carga",
+       "80 A",
+       "18.500 W",
+       "32 A",
+       "12,5 A"
+      ],
+      [
+       "Rendimento",
+       "—",
+       "0,88",
+       "—",
+       "—"
+      ],
+      [
+       "Fator de potência",
+       "0,92 (carga indutiva)",
+       "0,9 (carga indutiva)",
+       "0,2 (carga capacitiva)",
+       "—"
+      ],
+      [
+       "Comprimento",
+       "60 m",
+       "210 m",
+       "140 m",
+       "25 m"
+      ],
+      [
+       "Cabo",
+       "Cabo A",
+       "Cabo A",
+       "Cabo A",
+       "Cabo A"
+      ],
+      [
+       "Seção",
+       "25 mm²",
+       "16 mm²",
+       "10 mm²",
+       "6 mm²"
+      ],
+      [
+       "Condutores por fase",
+       "1",
+       "1",
+       "2",
+       "1"
+      ],
+      [
+       "Temperatura do condutor",
+       "70 °C",
+       "90 °C",
+       "70 °C",
+       "70 °C"
+      ],
+      [
+       "Limite de queda",
+       "4%",
+       "4%",
+       "4%",
+       "5%"
+      ]
+     ]
+    }
+   ],
+   "memoria": [
+    {
+     "titulo": "Bombas",
+     "passos": [
+      {
+       "titulo": "Resistência corrigida",
+       "formula": "R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))",
+       "substituicao": "R = 0,9000 · (1 + 0,00393 · (70,0 - 20)) / (1 + 0,00393 · (70,0 - 20))",
+       "valor": 0.9,
+       "unidade": "Ω/km"
+      },
+      {
+       "titulo": "Queda de tensão",
+       "formula": "ΔV = √3 · I · (L / 1000) · (R · cos φ + X · sen φ)",
+       "substituicao": "ΔV = √3 · 80,00 · (60,00 / 1000) · (0,900000 · 0,920 + 0,0800 · 0,391918)",
+       "valor": 7.144530573418355,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Queda percentual",
+       "formula": "ΔV% = ΔV / V · 100",
+       "substituicao": "ΔV% = 7,14453 / 380,00 · 100",
+       "valor": 1.8801396245837776,
+       "unidade": "%",
+       "limite": 4,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      },
+      {
+       "titulo": "Tensão na carga",
+       "formula": "Vc = V - ΔV",
+       "substituicao": "Vc = 380,00 - 7,14453",
+       "valor": 372.85546942658164,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Comprimento máximo",
+       "formula": "Lmax = L · ΔVlim% / ΔV%",
+       "substituicao": "Lmax = 60,00 · 4,00 / 1,88014",
+       "valor": 127.65009410039471,
+       "unidade": "m",
+       "paraBaixo": true,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      }
+     ],
+     "verificacao": "Verificação: queda calculada de 1,88%; limite adotado de 4% (EXEMPLO FICTÍCIO, item 1). Situação: ATENDE."
+    },
+    {
+     "titulo": "Recalque <reserva>",
+     "passos": [
+      {
+       "titulo": "Corrente de projeto",
+       "formula": "I = P / (V · cos φ · η)",
+       "substituicao": "I = 18.500,00 / (380,00 · 0,900 · 0,880)",
+       "valor": 61.469962785752266,
+       "unidade": "A"
+      },
+      {
+       "titulo": "Resistência corrigida",
+       "formula": "R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))",
+       "substituicao": "R = 1,4000 · (1 + 0,00393 · (90,0 - 20)) / (1 + 0,00393 · (70,0 - 20))",
+       "valor": 1.4919682407020478,
+       "unidade": "Ω/km"
+      },
+      {
+       "titulo": "Queda de tensão",
+       "formula": "ΔV = 2 · I · (L / 1000) · (R · cos φ + X · sen φ)",
+       "substituicao": "ΔV = 2 · 61,4700 · (210,00 / 1000) · (1,49197 · 0,900 + 0,0800 · 0,435890)",
+       "valor": 35.567128739898685,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Queda percentual",
+       "formula": "ΔV% = ΔV / V · 100",
+       "substituicao": "ΔV% = 35,5671 / 380,00 · 100",
+       "valor": 9.35977072102597,
+       "unidade": "%",
+       "limite": 4,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      },
+      {
+       "titulo": "Tensão na carga",
+       "formula": "Vc = V - ΔV",
+       "substituicao": "Vc = 380,00 - 35,5671",
+       "valor": 344.4328712601013,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Comprimento máximo",
+       "formula": "Lmax = L · ΔVlim% / ΔV%",
+       "substituicao": "Lmax = 210,00 · 4,00 / 9,35977",
+       "valor": 89.7457881220325,
+       "unidade": "m",
+       "paraBaixo": true,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      }
+     ],
+     "verificacao": "Verificação: queda calculada de 9,36%; limite adotado de 4% (EXEMPLO FICTÍCIO, item 1). Situação: NÃO ATENDE."
+    },
+    {
+     "titulo": "Cenário 3",
+     "passos": [
+      {
+       "titulo": "Resistência corrigida",
+       "formula": "R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))",
+       "substituicao": "R = 0,0900 · (1 + 0,00403 · (70,0 - 20)) / (1 + 0,00403 · (20,0 - 20))",
+       "valor": 0.108135,
+       "unidade": "Ω/km"
+      },
+      {
+       "titulo": "Queda de tensão",
+       "formula": "ΔV = 2 · I · (L / 1000) · (R / n · cos φ + X / n · sen φ)",
+       "substituicao": "ΔV = 2 · 32,00 · (140,00 / 1000) · (0,108135 / 2 · 0,200 + 0,3500 / 2 · (-0,979796))",
+       "valor": -1.4394310066736091,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Queda percentual",
+       "formula": "ΔV% = ΔV / V · 100",
+       "substituicao": "ΔV% = (-1,43943) / 220,00 · 100",
+       "valor": -0.6542868212152769,
+       "unidade": "%",
+       "limite": 4,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      },
+      {
+       "titulo": "Tensão na carga",
+       "formula": "Vc = V - ΔV",
+       "substituicao": "Vc = 220,00 - (-1,43943)",
+       "valor": 221.4394310066736,
+       "unidade": "V"
+      }
+     ],
+     "verificacao": "Verificação: elevação calculada de 0,65%; limite adotado de 4% (EXEMPLO FICTÍCIO, item 1). Situação: ATENDE."
+    },
+    {
+     "titulo": "Painel CC",
+     "passos": [
+      {
+       "titulo": "Resistência corrigida",
+       "formula": "R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))",
+       "substituicao": "R = 3,1000 · (1 + 0,00393 · (70,0 - 20)) / (1 + 0,00393 · (70,0 - 20))",
+       "valor": 3.1,
+       "unidade": "Ω/km"
+      },
+      {
+       "titulo": "Queda de tensão",
+       "formula": "ΔV = 2 · I · (L / 1000) · R",
+       "substituicao": "ΔV = 2 · 12,50 · (25,00 / 1000) · 3,10000",
+       "valor": 1.9375,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Queda percentual",
+       "formula": "ΔV% = ΔV / V · 100",
+       "substituicao": "ΔV% = 1,93750 / 48,00 · 100",
+       "valor": 4.036458333333334,
+       "unidade": "%",
+       "limite": 5
+      },
+      {
+       "titulo": "Tensão na carga",
+       "formula": "Vc = V - ΔV",
+       "substituicao": "Vc = 48,00 - 1,93750",
+       "valor": 46.0625,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Comprimento máximo",
+       "formula": "Lmax = L · ΔVlim% / ΔV%",
+       "substituicao": "Lmax = 25,00 · 5,00 / 4,03646",
+       "valor": 30.967741935483865,
+       "unidade": "m",
+       "paraBaixo": true
+      }
+     ],
+     "verificacao": "Verificação: queda calculada de 4,04%; limite adotado de 5% ([preencher]). Situação: ATENDE."
+    }
+   ],
+   "resultados": [
+    {
+     "titulo": "Comparação dos cenários",
+     "colunas": [
+      "Resultado",
+      "1 – Bombas",
+      "2 – Recalque <reserva>",
+      "Cenário 3",
+      "4 – Painel CC"
+     ],
+     "linhas": [
+      [
+       "Corrente",
+       "80,00 A",
+       "61,47 A",
+       "32,00 A",
+       "12,50 A"
+      ],
+      [
+       "Queda de tensão (V)",
+       "7,14 V",
+       "35,57 V",
+       "Elevação 1,44 V",
+       "1,94 V"
+      ],
+      [
+       "Queda de tensão (%)",
+       "1,88%",
+       "9,36%",
+       "Elevação 0,65%",
+       "4,04%"
+      ],
+      [
+       "Tensão na carga",
+       "372,86 V",
+       "344,43 V",
+       "221,44 V",
+       "46,06 V"
+      ],
+      [
+       "Comprimento máximo",
+       "127,6 m",
+       "89,7 m",
+       "não se aplica",
+       "30,9 m"
+      ],
+      [
+       "Limite adotado",
+       "4%",
+       "4%",
+       "4%",
+       "5%"
+      ],
+      [
+       "Situação",
+       "ATENDE",
+       "NÃO ATENDE",
+       "ATENDE",
+       "ATENDE"
+      ],
+      [
+       "Menor seção (só queda de tensão)",
+       "16 mm²",
+       "nenhuma da família atende",
+       "não avaliada",
+       "não avaliada"
+      ]
+     ]
+    }
+   ],
+   "graficos": [],
+   "conclusao": "No cenário Bombas, a queda de tensão calculada é de 1,88%, inferior ou igual ao limite adotado de 4%.\nNo cenário Recalque <reserva>, a queda de tensão calculada é de 9,36%, superior ao limite adotado de 4%.\nNo Cenário 3, a elevação de tensão calculada é de 0,65%, inferior ou igual ao limite adotado de 4%.\nNo cenário Painel CC, a queda de tensão calculada é de 4,04%, inferior ou igual ao limite adotado de 5%.\nVerificação restrita ao critério de queda de tensão. Verifique ampacidade e proteção.",
+   "anexos": [
+    {
+     "titulo": "Cabo do cenário 1 – Bombas",
+     "colunas": [
+      "Item",
+      "Dado"
+     ],
+     "proporcoes": [
+      1,
+      1
+     ],
+     "linhas": [
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Origem",
+       "Fabricante X"
+      ],
+      [
+       "Material",
+       "Cobre"
+      ],
+      [
+       "Isolação",
+       "PVC"
+      ],
+      [
+       "Arranjo",
+       "trifólio"
+      ],
+      [
+       "Seção",
+       "25 mm²"
+      ],
+      [
+       "Resistência (R)",
+       "0,9 Ω/km"
+      ],
+      [
+       "Temperatura de referência de R",
+       "70 °C"
+      ],
+      [
+       "Reatância (X)",
+       "0,08 Ω/km"
+      ],
+      [
+       "Fonte",
+       "EXEMPLO FICTÍCIO"
+      ]
+     ]
+    },
+    {
+     "titulo": "Cabo do cenário 2 – Recalque <reserva>",
+     "colunas": [
+      "Item",
+      "Dado"
+     ],
+     "proporcoes": [
+      1,
+      1
+     ],
+     "linhas": [
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Origem",
+       "Fabricante X"
+      ],
+      [
+       "Material",
+       "Cobre"
+      ],
+      [
+       "Isolação",
+       "PVC"
+      ],
+      [
+       "Arranjo",
+       "trifólio"
+      ],
+      [
+       "Seção",
+       "16 mm²"
+      ],
+      [
+       "Resistência (R)",
+       "1,4 Ω/km"
+      ],
+      [
+       "Temperatura de referência de R",
+       "70 °C"
+      ],
+      [
+       "Reatância (X)",
+       "0,08 Ω/km"
+      ],
+      [
+       "Fonte",
+       "EXEMPLO FICTÍCIO"
+      ]
+     ]
+    },
+    {
+     "titulo": "Cabo do Cenário 3",
+     "colunas": [
+      "Item",
+      "Dado"
+     ],
+     "proporcoes": [
+      1,
+      1
+     ],
+     "linhas": [
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Origem",
+       "Fabricante X"
+      ],
+      [
+       "Material",
+       "Alumínio"
+      ],
+      [
+       "Isolação",
+       "XLPE"
+      ],
+      [
+       "Arranjo",
+       "justapostos"
+      ],
+      [
+       "Seção",
+       "10 mm²"
+      ],
+      [
+       "Resistência (R)",
+       "0,09 Ω/km"
+      ],
+      [
+       "Temperatura de referência de R",
+       "20 °C"
+      ],
+      [
+       "Reatância (X)",
+       "0,35 Ω/km"
+      ],
+      [
+       "Fonte",
+       "EXEMPLO FICTÍCIO"
+      ]
+     ]
+    },
+    {
+     "titulo": "Cabo do cenário 4 – Painel CC",
+     "colunas": [
+      "Item",
+      "Dado"
+     ],
+     "proporcoes": [
+      1,
+      1
+     ],
+     "linhas": [
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Origem",
+       "não informada"
+      ],
+      [
+       "Material",
+       "Cobre"
+      ],
+      [
+       "Isolação",
+       "não informada"
+      ],
+      [
+       "Arranjo",
+       "não informado"
+      ],
+      [
+       "Seção",
+       "6 mm²"
+      ],
+      [
+       "Resistência (R)",
+       "3,1 Ω/km"
+      ],
+      [
+       "Temperatura de referência de R",
+       "70 °C"
+      ],
+      [
+       "Reatância (X)",
+       "não informada (não entra no cálculo em CC)"
+      ],
+      [
+       "Fonte",
+       "[preencher]"
+      ]
+     ]
+    }
+   ]
+  },
+  "rascunho": "No cenário Bombas, a queda de tensão calculada é de 1,88%, inferior ou igual ao limite adotado de 4%.\nNo cenário Recalque <reserva>, a queda de tensão calculada é de 9,36%, superior ao limite adotado de 4%.\nNo Cenário 3, a elevação de tensão calculada é de 0,65%, inferior ou igual ao limite adotado de 4%.\nNo cenário Painel CC, a queda de tensão calculada é de 4,04%, inferior ou igual ao limite adotado de 5%."
+ },
+ "trocados": {
+  "conteudo": {
+   "titulo": "Queda de tensão em baixa tensão",
+   "objetivo": "Verificar a queda de tensão em baixa tensão dos circuitos descritos neste relatório e compará-la com os limites adotados.",
+   "normas": [
+    "Limite de queda de tensão adotado: 4% — EXEMPLO FICTÍCIO, item 1 (cenários “1 – Cenário 2”, “2 – Cenário 3” e “3 – Bomba”)",
+    "Limite de queda de tensão adotado: 5% — [preencher] (cenário “4 – bomba”)",
+    "Dados do cabo: EXEMPLO FICTÍCIO (cenários “1 – Cenário 2”, “2 – Cenário 3” e “3 – Bomba”)",
+    "Dados do cabo: [preencher] (cenário “4 – bomba”)"
+   ],
+   "premissas": [
+    "Temperatura do condutor: 70 °C (cenários “1 – Cenário 2”, “3 – Bomba” e “4 – bomba”)",
+    "Temperatura do condutor: 90 °C (“2 – Cenário 3”)",
+    "A resistência do cabo é corrigida da temperatura de referência para a do condutor, com o coeficiente 0,00393 por °C (cobre) e 0,00403 por °C (alumínio), referido a 20 °C.",
+    "Em corrente alternada, a queda é calculada pela fórmula aproximada, com R·cos φ + X·sen φ; φ é positivo para carga indutiva e negativo para capacitiva.",
+    "A reatância X é usada como informada para o cabo.",
+    "Circuitos trifásicos considerados equilibrados.",
+    "Circuitos bifásicos considerados entre fases, sem neutro carregado.",
+    "Em corrente contínua, considera-se apenas a resistência dos condutores de ida e volta.",
+    "Com condutores em paralelo, a corrente se divide igualmente entre eles.",
+    "A queda percentual é referida à tensão nominal informada."
+   ],
+   "dados": [
+    {
+     "titulo": "Dados de entrada",
+     "colunas": [
+      "Dado",
+      "1 – Cenário 2",
+      "2 – Cenário 3",
+      "3 – Bomba",
+      "4 – bomba"
+     ],
+     "linhas": [
+      [
+       "Sistema",
+       "Trifásico",
+       "Bifásico (fase-fase)",
+       "Monofásico",
+       "CC"
+      ],
+      [
+       "Tensão",
+       "380 V",
+       "380 V",
+       "220 V",
+       "48 V"
+      ],
+      [
+       "Carga",
+       "80 A",
+       "18.500 W",
+       "32 A",
+       "12,5 A"
+      ],
+      [
+       "Rendimento",
+       "—",
+       "0,88",
+       "—",
+       "—"
+      ],
+      [
+       "Fator de potência",
+       "0,92 (carga indutiva)",
+       "0,9 (carga indutiva)",
+       "0,2 (carga capacitiva)",
+       "—"
+      ],
+      [
+       "Comprimento",
+       "60 m",
+       "210 m",
+       "140 m",
+       "25 m"
+      ],
+      [
+       "Cabo",
+       "Cabo A",
+       "Cabo A",
+       "Cabo A",
+       "Cabo A"
+      ],
+      [
+       "Seção",
+       "25 mm²",
+       "16 mm²",
+       "10 mm²",
+       "6 mm²"
+      ],
+      [
+       "Condutores por fase",
+       "1",
+       "1",
+       "2",
+       "1"
+      ],
+      [
+       "Temperatura do condutor",
+       "70 °C",
+       "90 °C",
+       "70 °C",
+       "70 °C"
+      ],
+      [
+       "Limite de queda",
+       "4%",
+       "4%",
+       "4%",
+       "5%"
+      ]
+     ]
+    }
+   ],
+   "memoria": [
+    {
+     "titulo": "1 – Cenário 2",
+     "passos": [
+      {
+       "titulo": "Resistência corrigida",
+       "formula": "R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))",
+       "substituicao": "R = 0,9000 · (1 + 0,00393 · (70,0 - 20)) / (1 + 0,00393 · (70,0 - 20))",
+       "valor": 0.9,
+       "unidade": "Ω/km"
+      },
+      {
+       "titulo": "Queda de tensão",
+       "formula": "ΔV = √3 · I · (L / 1000) · (R · cos φ + X · sen φ)",
+       "substituicao": "ΔV = √3 · 80,00 · (60,00 / 1000) · (0,900000 · 0,920 + 0,0800 · 0,391918)",
+       "valor": 7.144530573418355,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Queda percentual",
+       "formula": "ΔV% = ΔV / V · 100",
+       "substituicao": "ΔV% = 7,14453 / 380,00 · 100",
+       "valor": 1.8801396245837776,
+       "unidade": "%",
+       "limite": 4,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      },
+      {
+       "titulo": "Tensão na carga",
+       "formula": "Vc = V - ΔV",
+       "substituicao": "Vc = 380,00 - 7,14453",
+       "valor": 372.85546942658164,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Comprimento máximo",
+       "formula": "Lmax = L · ΔVlim% / ΔV%",
+       "substituicao": "Lmax = 60,00 · 4,00 / 1,88014",
+       "valor": 127.65009410039471,
+       "unidade": "m",
+       "paraBaixo": true,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      }
+     ],
+     "verificacao": "Verificação: queda calculada de 1,88%; limite adotado de 4% (EXEMPLO FICTÍCIO, item 1). Situação: ATENDE."
+    },
+    {
+     "titulo": "2 – Cenário 3",
+     "passos": [
+      {
+       "titulo": "Corrente de projeto",
+       "formula": "I = P / (V · cos φ · η)",
+       "substituicao": "I = 18.500,00 / (380,00 · 0,900 · 0,880)",
+       "valor": 61.469962785752266,
+       "unidade": "A"
+      },
+      {
+       "titulo": "Resistência corrigida",
+       "formula": "R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))",
+       "substituicao": "R = 1,4000 · (1 + 0,00393 · (90,0 - 20)) / (1 + 0,00393 · (70,0 - 20))",
+       "valor": 1.4919682407020478,
+       "unidade": "Ω/km"
+      },
+      {
+       "titulo": "Queda de tensão",
+       "formula": "ΔV = 2 · I · (L / 1000) · (R · cos φ + X · sen φ)",
+       "substituicao": "ΔV = 2 · 61,4700 · (210,00 / 1000) · (1,49197 · 0,900 + 0,0800 · 0,435890)",
+       "valor": 35.567128739898685,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Queda percentual",
+       "formula": "ΔV% = ΔV / V · 100",
+       "substituicao": "ΔV% = 35,5671 / 380,00 · 100",
+       "valor": 9.35977072102597,
+       "unidade": "%",
+       "limite": 4,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      },
+      {
+       "titulo": "Tensão na carga",
+       "formula": "Vc = V - ΔV",
+       "substituicao": "Vc = 380,00 - 35,5671",
+       "valor": 344.4328712601013,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Comprimento máximo",
+       "formula": "Lmax = L · ΔVlim% / ΔV%",
+       "substituicao": "Lmax = 210,00 · 4,00 / 9,35977",
+       "valor": 89.7457881220325,
+       "unidade": "m",
+       "paraBaixo": true,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      }
+     ],
+     "verificacao": "Verificação: queda calculada de 9,36%; limite adotado de 4% (EXEMPLO FICTÍCIO, item 1). Situação: NÃO ATENDE."
+    },
+    {
+     "titulo": "3 – Bomba",
+     "passos": [
+      {
+       "titulo": "Resistência corrigida",
+       "formula": "R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))",
+       "substituicao": "R = 0,0900 · (1 + 0,00403 · (70,0 - 20)) / (1 + 0,00403 · (20,0 - 20))",
+       "valor": 0.108135,
+       "unidade": "Ω/km"
+      },
+      {
+       "titulo": "Queda de tensão",
+       "formula": "ΔV = 2 · I · (L / 1000) · (R / n · cos φ + X / n · sen φ)",
+       "substituicao": "ΔV = 2 · 32,00 · (140,00 / 1000) · (0,108135 / 2 · 0,200 + 0,3500 / 2 · (-0,979796))",
+       "valor": -1.4394310066736091,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Queda percentual",
+       "formula": "ΔV% = ΔV / V · 100",
+       "substituicao": "ΔV% = (-1,43943) / 220,00 · 100",
+       "valor": -0.6542868212152769,
+       "unidade": "%",
+       "limite": 4,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      },
+      {
+       "titulo": "Tensão na carga",
+       "formula": "Vc = V - ΔV",
+       "substituicao": "Vc = 220,00 - (-1,43943)",
+       "valor": 221.4394310066736,
+       "unidade": "V"
+      }
+     ],
+     "verificacao": "Verificação: elevação calculada de 0,65%; limite adotado de 4% (EXEMPLO FICTÍCIO, item 1). Situação: ATENDE."
+    },
+    {
+     "titulo": "4 – bomba",
+     "passos": [
+      {
+       "titulo": "Resistência corrigida",
+       "formula": "R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))",
+       "substituicao": "R = 3,1000 · (1 + 0,00393 · (70,0 - 20)) / (1 + 0,00393 · (70,0 - 20))",
+       "valor": 3.1,
+       "unidade": "Ω/km"
+      },
+      {
+       "titulo": "Queda de tensão",
+       "formula": "ΔV = 2 · I · (L / 1000) · R",
+       "substituicao": "ΔV = 2 · 12,50 · (25,00 / 1000) · 3,10000",
+       "valor": 1.9375,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Queda percentual",
+       "formula": "ΔV% = ΔV / V · 100",
+       "substituicao": "ΔV% = 1,93750 / 48,00 · 100",
+       "valor": 4.036458333333334,
+       "unidade": "%",
+       "limite": 5
+      },
+      {
+       "titulo": "Tensão na carga",
+       "formula": "Vc = V - ΔV",
+       "substituicao": "Vc = 48,00 - 1,93750",
+       "valor": 46.0625,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Comprimento máximo",
+       "formula": "Lmax = L · ΔVlim% / ΔV%",
+       "substituicao": "Lmax = 25,00 · 5,00 / 4,03646",
+       "valor": 30.967741935483865,
+       "unidade": "m",
+       "paraBaixo": true
+      }
+     ],
+     "verificacao": "Verificação: queda calculada de 4,04%; limite adotado de 5% ([preencher]). Situação: ATENDE."
+    }
+   ],
+   "resultados": [
+    {
+     "titulo": "Comparação dos cenários",
+     "colunas": [
+      "Resultado",
+      "1 – Cenário 2",
+      "2 – Cenário 3",
+      "3 – Bomba",
+      "4 – bomba"
+     ],
+     "linhas": [
+      [
+       "Corrente",
+       "80,00 A",
+       "61,47 A",
+       "32,00 A",
+       "12,50 A"
+      ],
+      [
+       "Queda de tensão (V)",
+       "7,14 V",
+       "35,57 V",
+       "Elevação 1,44 V",
+       "1,94 V"
+      ],
+      [
+       "Queda de tensão (%)",
+       "1,88%",
+       "9,36%",
+       "Elevação 0,65%",
+       "4,04%"
+      ],
+      [
+       "Tensão na carga",
+       "372,86 V",
+       "344,43 V",
+       "221,44 V",
+       "46,06 V"
+      ],
+      [
+       "Comprimento máximo",
+       "127,6 m",
+       "89,7 m",
+       "não se aplica",
+       "30,9 m"
+      ],
+      [
+       "Limite adotado",
+       "4%",
+       "4%",
+       "4%",
+       "5%"
+      ],
+      [
+       "Situação",
+       "ATENDE",
+       "NÃO ATENDE",
+       "ATENDE",
+       "ATENDE"
+      ],
+      [
+       "Menor seção (só queda de tensão)",
+       "16 mm²",
+       "nenhuma da família atende",
+       "não avaliada",
+       "não avaliada"
+      ]
+     ]
+    }
+   ],
+   "graficos": [],
+   "conclusao": "Em 1 – Cenário 2, a queda de tensão calculada é de 1,88%, inferior ou igual ao limite adotado de 4%.\nEm 2 – Cenário 3, a queda de tensão calculada é de 9,36%, superior ao limite adotado de 4%.\nNo cenário 3 – Bomba, a elevação de tensão calculada é de 0,65%, inferior ou igual ao limite adotado de 4%.\nNo cenário 4 – bomba, a queda de tensão calculada é de 4,04%, inferior ou igual ao limite adotado de 5%.\nVerificação restrita ao critério de queda de tensão. Verifique ampacidade e proteção.",
+   "anexos": [
+    {
+     "titulo": "Cabo: 1 – Cenário 2",
+     "colunas": [
+      "Item",
+      "Dado"
+     ],
+     "proporcoes": [
+      1,
+      1
+     ],
+     "linhas": [
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Origem",
+       "Fabricante X"
+      ],
+      [
+       "Material",
+       "Cobre"
+      ],
+      [
+       "Isolação",
+       "PVC"
+      ],
+      [
+       "Arranjo",
+       "trifólio"
+      ],
+      [
+       "Seção",
+       "25 mm²"
+      ],
+      [
+       "Resistência (R)",
+       "0,9 Ω/km"
+      ],
+      [
+       "Temperatura de referência de R",
+       "70 °C"
+      ],
+      [
+       "Reatância (X)",
+       "0,08 Ω/km"
+      ],
+      [
+       "Fonte",
+       "EXEMPLO FICTÍCIO"
+      ]
+     ]
+    },
+    {
+     "titulo": "Cabo: 2 – Cenário 3",
+     "colunas": [
+      "Item",
+      "Dado"
+     ],
+     "proporcoes": [
+      1,
+      1
+     ],
+     "linhas": [
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Origem",
+       "Fabricante X"
+      ],
+      [
+       "Material",
+       "Cobre"
+      ],
+      [
+       "Isolação",
+       "PVC"
+      ],
+      [
+       "Arranjo",
+       "trifólio"
+      ],
+      [
+       "Seção",
+       "16 mm²"
+      ],
+      [
+       "Resistência (R)",
+       "1,4 Ω/km"
+      ],
+      [
+       "Temperatura de referência de R",
+       "70 °C"
+      ],
+      [
+       "Reatância (X)",
+       "0,08 Ω/km"
+      ],
+      [
+       "Fonte",
+       "EXEMPLO FICTÍCIO"
+      ]
+     ]
+    },
+    {
+     "titulo": "Cabo: 3 – Bomba",
+     "colunas": [
+      "Item",
+      "Dado"
+     ],
+     "proporcoes": [
+      1,
+      1
+     ],
+     "linhas": [
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Origem",
+       "Fabricante X"
+      ],
+      [
+       "Material",
+       "Alumínio"
+      ],
+      [
+       "Isolação",
+       "XLPE"
+      ],
+      [
+       "Arranjo",
+       "justapostos"
+      ],
+      [
+       "Seção",
+       "10 mm²"
+      ],
+      [
+       "Resistência (R)",
+       "0,09 Ω/km"
+      ],
+      [
+       "Temperatura de referência de R",
+       "20 °C"
+      ],
+      [
+       "Reatância (X)",
+       "0,35 Ω/km"
+      ],
+      [
+       "Fonte",
+       "EXEMPLO FICTÍCIO"
+      ]
+     ]
+    },
+    {
+     "titulo": "Cabo: 4 – bomba",
+     "colunas": [
+      "Item",
+      "Dado"
+     ],
+     "proporcoes": [
+      1,
+      1
+     ],
+     "linhas": [
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Origem",
+       "não informada"
+      ],
+      [
+       "Material",
+       "Cobre"
+      ],
+      [
+       "Isolação",
+       "não informada"
+      ],
+      [
+       "Arranjo",
+       "não informado"
+      ],
+      [
+       "Seção",
+       "6 mm²"
+      ],
+      [
+       "Resistência (R)",
+       "3,1 Ω/km"
+      ],
+      [
+       "Temperatura de referência de R",
+       "70 °C"
+      ],
+      [
+       "Reatância (X)",
+       "não informada (não entra no cálculo em CC)"
+      ],
+      [
+       "Fonte",
+       "[preencher]"
+      ]
+     ]
+    }
+   ]
+  },
+  "rascunho": "Em 1 – Cenário 2, a queda de tensão calculada é de 1,88%, inferior ou igual ao limite adotado de 4%.\nEm 2 – Cenário 3, a queda de tensão calculada é de 9,36%, superior ao limite adotado de 4%.\nNo cenário 3 – Bomba, a elevação de tensão calculada é de 0,65%, inferior ou igual ao limite adotado de 4%.\nNo cenário 4 – bomba, a queda de tensão calculada é de 4,04%, inferior ou igual ao limite adotado de 5%."
+ },
+ "escrito": {
+  "conteudo": {
+   "titulo": "Queda de tensão em baixa tensão",
+   "objetivo": "Objetivo",
+   "normas": [
+    "Limite de queda de tensão adotado: 4% — EXEMPLO FICTÍCIO, item 1 (cenários 1 e 2)",
+    "Dados do cabo: EXEMPLO FICTÍCIO (cenários 1 e 2)"
+   ],
+   "premissas": [
+    "Temperatura do condutor: 70 °C (cenário 1)",
+    "Temperatura do condutor: 90 °C (cenário 2)",
+    "A resistência do cabo é corrigida da temperatura de referência para a do condutor, com o coeficiente 0,00393 por °C (cobre), referido a 20 °C.",
+    "Em corrente alternada, a queda é calculada pela fórmula aproximada, com R·cos φ + X·sen φ; φ é positivo para carga indutiva e negativo para capacitiva.",
+    "A reatância X é usada como informada para o cabo.",
+    "Circuitos trifásicos considerados equilibrados.",
+    "Circuitos bifásicos considerados entre fases, sem neutro carregado.",
+    "A queda percentual é referida à tensão nominal informada."
+   ],
+   "dados": [
+    {
+     "titulo": "Dados de entrada",
+     "colunas": [
+      "Dado",
+      "1 – A",
+      "2 – B"
+     ],
+     "linhas": [
+      [
+       "Sistema",
+       "Trifásico",
+       "Bifásico (fase-fase)"
+      ],
+      [
+       "Tensão",
+       "380 V",
+       "380 V"
+      ],
+      [
+       "Carga",
+       "80 A",
+       "18.500 W"
+      ],
+      [
+       "Rendimento",
+       "—",
+       "0,88"
+      ],
+      [
+       "Fator de potência",
+       "0,92 (carga indutiva)",
+       "0,9 (carga indutiva)"
+      ],
+      [
+       "Comprimento",
+       "60 m",
+       "210 m"
+      ],
+      [
+       "Cabo",
+       "Cabo A",
+       "Cabo A"
+      ],
+      [
+       "Seção",
+       "25 mm²",
+       "16 mm²"
+      ],
+      [
+       "Condutores por fase",
+       "1",
+       "1"
+      ],
+      [
+       "Temperatura do condutor",
+       "70 °C",
+       "90 °C"
+      ],
+      [
+       "Limite de queda",
+       "4%",
+       "4%"
+      ]
+     ]
+    }
+   ],
+   "memoria": [
+    {
+     "titulo": "A",
+     "passos": [
+      {
+       "titulo": "Resistência corrigida",
+       "formula": "R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))",
+       "substituicao": "R = 0,9000 · (1 + 0,00393 · (70,0 - 20)) / (1 + 0,00393 · (70,0 - 20))",
+       "valor": 0.9,
+       "unidade": "Ω/km"
+      },
+      {
+       "titulo": "Queda de tensão",
+       "formula": "ΔV = √3 · I · (L / 1000) · (R · cos φ + X · sen φ)",
+       "substituicao": "ΔV = √3 · 80,00 · (60,00 / 1000) · (0,900000 · 0,920 + 0,0800 · 0,391918)",
+       "valor": 7.144530573418355,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Queda percentual",
+       "formula": "ΔV% = ΔV / V · 100",
+       "substituicao": "ΔV% = 7,14453 / 380,00 · 100",
+       "valor": 1.8801396245837776,
+       "unidade": "%",
+       "limite": 4,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      },
+      {
+       "titulo": "Tensão na carga",
+       "formula": "Vc = V - ΔV",
+       "substituicao": "Vc = 380,00 - 7,14453",
+       "valor": 372.85546942658164,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Comprimento máximo",
+       "formula": "Lmax = L · ΔVlim% / ΔV%",
+       "substituicao": "Lmax = 60,00 · 4,00 / 1,88014",
+       "valor": 127.65009410039471,
+       "unidade": "m",
+       "paraBaixo": true,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      }
+     ],
+     "verificacao": "Verificação: queda calculada de 1,88%; limite adotado de 4% (EXEMPLO FICTÍCIO, item 1). Situação: ATENDE."
+    },
+    {
+     "titulo": "B",
+     "passos": [
+      {
+       "titulo": "Corrente de projeto",
+       "formula": "I = P / (V · cos φ · η)",
+       "substituicao": "I = 18.500,00 / (380,00 · 0,900 · 0,880)",
+       "valor": 61.469962785752266,
+       "unidade": "A"
+      },
+      {
+       "titulo": "Resistência corrigida",
+       "formula": "R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))",
+       "substituicao": "R = 1,4000 · (1 + 0,00393 · (90,0 - 20)) / (1 + 0,00393 · (70,0 - 20))",
+       "valor": 1.4919682407020478,
+       "unidade": "Ω/km"
+      },
+      {
+       "titulo": "Queda de tensão",
+       "formula": "ΔV = 2 · I · (L / 1000) · (R · cos φ + X · sen φ)",
+       "substituicao": "ΔV = 2 · 61,4700 · (210,00 / 1000) · (1,49197 · 0,900 + 0,0800 · 0,435890)",
+       "valor": 35.567128739898685,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Queda percentual",
+       "formula": "ΔV% = ΔV / V · 100",
+       "substituicao": "ΔV% = 35,5671 / 380,00 · 100",
+       "valor": 9.35977072102597,
+       "unidade": "%",
+       "limite": 4,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      },
+      {
+       "titulo": "Tensão na carga",
+       "formula": "Vc = V - ΔV",
+       "substituicao": "Vc = 380,00 - 35,5671",
+       "valor": 344.4328712601013,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Comprimento máximo",
+       "formula": "Lmax = L · ΔVlim% / ΔV%",
+       "substituicao": "Lmax = 210,00 · 4,00 / 9,35977",
+       "valor": 89.7457881220325,
+       "unidade": "m",
+       "paraBaixo": true,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      }
+     ],
+     "verificacao": "Verificação: queda calculada de 9,36%; limite adotado de 4% (EXEMPLO FICTÍCIO, item 1). Situação: NÃO ATENDE."
+    }
+   ],
+   "resultados": [
+    {
+     "titulo": "Comparação dos cenários",
+     "colunas": [
+      "Resultado",
+      "1 – A",
+      "2 – B"
+     ],
+     "linhas": [
+      [
+       "Corrente",
+       "80,00 A",
+       "61,47 A"
+      ],
+      [
+       "Queda de tensão (V)",
+       "7,14 V",
+       "35,57 V"
+      ],
+      [
+       "Queda de tensão (%)",
+       "1,88%",
+       "9,36%"
+      ],
+      [
+       "Tensão na carga",
+       "372,86 V",
+       "344,43 V"
+      ],
+      [
+       "Comprimento máximo",
+       "127,6 m",
+       "89,7 m"
+      ],
+      [
+       "Limite adotado",
+       "4%",
+       "4%"
+      ],
+      [
+       "Situação",
+       "ATENDE",
+       "NÃO ATENDE"
+      ],
+      [
+       "Menor seção (só queda de tensão)",
+       "16 mm²",
+       "nenhuma da família atende"
+      ]
+     ]
+    }
+   ],
+   "graficos": [],
+   "conclusao": "Conclusão\nVerificação restrita ao critério de queda de tensão. Verifique ampacidade e proteção.",
+   "anexos": [
+    {
+     "titulo": "Cabo do cenário 1 – A",
+     "colunas": [
+      "Item",
+      "Dado"
+     ],
+     "proporcoes": [
+      1,
+      1
+     ],
+     "linhas": [
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Origem",
+       "Fabricante X"
+      ],
+      [
+       "Material",
+       "Cobre"
+      ],
+      [
+       "Isolação",
+       "PVC"
+      ],
+      [
+       "Arranjo",
+       "trifólio"
+      ],
+      [
+       "Seção",
+       "25 mm²"
+      ],
+      [
+       "Resistência (R)",
+       "0,9 Ω/km"
+      ],
+      [
+       "Temperatura de referência de R",
+       "70 °C"
+      ],
+      [
+       "Reatância (X)",
+       "0,08 Ω/km"
+      ],
+      [
+       "Fonte",
+       "EXEMPLO FICTÍCIO"
+      ]
+     ]
+    },
+    {
+     "titulo": "Cabo do cenário 2 – B",
+     "colunas": [
+      "Item",
+      "Dado"
+     ],
+     "proporcoes": [
+      1,
+      1
+     ],
+     "linhas": [
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Origem",
+       "Fabricante X"
+      ],
+      [
+       "Material",
+       "Cobre"
+      ],
+      [
+       "Isolação",
+       "PVC"
+      ],
+      [
+       "Arranjo",
+       "trifólio"
+      ],
+      [
+       "Seção",
+       "16 mm²"
+      ],
+      [
+       "Resistência (R)",
+       "1,4 Ω/km"
+      ],
+      [
+       "Temperatura de referência de R",
+       "70 °C"
+      ],
+      [
+       "Reatância (X)",
+       "0,08 Ω/km"
+      ],
+      [
+       "Fonte",
+       "EXEMPLO FICTÍCIO"
+      ]
+     ]
+    }
+   ]
+  },
+  "rascunho": "No cenário A, a queda de tensão calculada é de 1,88%, inferior ou igual ao limite adotado de 4%.\nNo cenário B, a queda de tensão calculada é de 9,36%, superior ao limite adotado de 4%."
+ },
+ "extremos": {
+  "conteudo": {
+   "titulo": "Queda de tensão em baixa tensão",
+   "objetivo": "Verificar a queda de tensão em baixa tensão dos circuitos descritos neste relatório e compará-la com os limites adotados.",
+   "normas": [
+    "Limite de queda de tensão adotado: 500% — EXEMPLO FICTÍCIO, item 1 (cenário 1)",
+    "Limite de queda de tensão adotado: 4% — EXEMPLO FICTÍCIO, item 1 (cenários 2 e 3)",
+    "Dados do cabo: EXEMPLO FICTÍCIO (cenários 1, 2 e 3)"
+   ],
+   "premissas": [
+    "Temperatura do condutor: 70 °C (cenários 1, 2 e 3)",
+    "A resistência do cabo é corrigida da temperatura de referência para a do condutor, com o coeficiente 0,00393 por °C (cobre), referido a 20 °C.",
+    "Em corrente alternada, a queda é calculada pela fórmula aproximada, com R·cos φ + X·sen φ; φ é positivo para carga indutiva e negativo para capacitiva.",
+    "A reatância X é usada como informada para o cabo.",
+    "Circuitos trifásicos considerados equilibrados.",
+    "A queda percentual é referida à tensão nominal informada."
+   ],
+   "dados": [
+    {
+     "titulo": "Dados de entrada",
+     "colunas": [
+      "Dado",
+      "1 – Longe",
+      "2 – Nenhuma",
+      "3 – Quase"
+     ],
+     "linhas": [
+      [
+       "Sistema",
+       "Trifásico",
+       "Trifásico",
+       "Trifásico"
+      ],
+      [
+       "Tensão",
+       "380 V",
+       "380 V",
+       "380 V"
+      ],
+      [
+       "Carga",
+       "80 A",
+       "80 A",
+       "173,3 A"
+      ],
+      [
+       "Rendimento",
+       "—",
+       "—",
+       "—"
+      ],
+      [
+       "Fator de potência",
+       "0,9 (carga indutiva)",
+       "0,9 (carga indutiva)",
+       "0,9 (carga indutiva)"
+      ],
+      [
+       "Comprimento",
+       "5000 m",
+       "100000 m",
+       "60 m"
+      ],
+      [
+       "Cabo",
+       "Cabo A",
+       "Cabo A",
+       "Cabo A"
+      ],
+      [
+       "Seção",
+       "25 mm²",
+       "25 mm²",
+       "25 mm²"
+      ],
+      [
+       "Condutores por fase",
+       "1",
+       "1",
+       "1"
+      ],
+      [
+       "Temperatura do condutor",
+       "70 °C",
+       "70 °C",
+       "70 °C"
+      ],
+      [
+       "Limite de queda",
+       "500%",
+       "4%",
+       "4%"
+      ]
+     ]
+    }
+   ],
+   "memoria": [
+    {
+     "titulo": "Longe",
+     "passos": [
+      {
+       "titulo": "Resistência corrigida",
+       "formula": "R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))",
+       "substituicao": "R = 0,9000 · (1 + 0,00393 · (70,0 - 20)) / (1 + 0,00393 · (70,0 - 20))",
+       "valor": 0.9,
+       "unidade": "Ω/km"
+      },
+      {
+       "titulo": "Queda de tensão",
+       "formula": "ΔV = √3 · I · (L / 1000) · (R · cos φ + X · sen φ)",
+       "substituicao": "ΔV = √3 · 80,00 · (5.000,00 / 1000) · (0,900000 · 0,900 + 0,0800 · 0,435890)",
+       "valor": 585.3439318451826,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Queda percentual",
+       "formula": "ΔV% = ΔV / V · 100",
+       "substituicao": "ΔV% = 585,344 / 380,00 · 100",
+       "valor": 154.03787680136384,
+       "unidade": "%",
+       "limite": 500,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      },
+      {
+       "titulo": "Tensão na carga",
+       "formula": "Vc = V - ΔV",
+       "substituicao": "Vc = 380,00 - 585,344",
+       "valor": -205.34393184518262,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Comprimento máximo",
+       "formula": "Lmax = L · ΔVlim% / ΔV%",
+       "substituicao": "Lmax = 5.000,00 · 500,00 / 154,0379",
+       "valor": 16229.774467898049,
+       "unidade": "m",
+       "paraBaixo": true,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      }
+     ],
+     "verificacao": "Verificação: queda calculada de 154,04%; limite adotado de 500% (EXEMPLO FICTÍCIO, item 1). Situação: NÃO ATENDE."
+    },
+    {
+     "titulo": "Nenhuma",
+     "passos": [
+      {
+       "titulo": "Resistência corrigida",
+       "formula": "R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))",
+       "substituicao": "R = 0,9000 · (1 + 0,00393 · (70,0 - 20)) / (1 + 0,00393 · (70,0 - 20))",
+       "valor": 0.9,
+       "unidade": "Ω/km"
+      },
+      {
+       "titulo": "Queda de tensão",
+       "formula": "ΔV = √3 · I · (L / 1000) · (R · cos φ + X · sen φ)",
+       "substituicao": "ΔV = √3 · 80,00 · (100.000,00 / 1000) · (0,900000 · 0,900 + 0,0800 · 0,435890)",
+       "valor": 11706.878636903653,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Queda percentual",
+       "formula": "ΔV% = ΔV / V · 100",
+       "substituicao": "ΔV% = 11.706,88 / 380,00 · 100",
+       "valor": 3080.757536027277,
+       "unidade": "%",
+       "limite": 4,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      },
+      {
+       "titulo": "Tensão na carga",
+       "formula": "Vc = V - ΔV",
+       "substituicao": "Vc = 380,00 - 11.706,88",
+       "valor": -11326.878636903653,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Comprimento máximo",
+       "formula": "Lmax = L · ΔVlim% / ΔV%",
+       "substituicao": "Lmax = 100.000,00 · 4,00 / 3.080,7575",
+       "valor": 129.83819574318437,
+       "unidade": "m",
+       "paraBaixo": true,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      }
+     ],
+     "verificacao": "Verificação: queda calculada de 3.080,76%; limite adotado de 4% (EXEMPLO FICTÍCIO, item 1). Situação: NÃO ATENDE."
+    },
+    {
+     "titulo": "Quase",
+     "passos": [
+      {
+       "titulo": "Resistência corrigida",
+       "formula": "R = Rref · (1 + α · (θ - 20)) / (1 + α · (θref - 20))",
+       "substituicao": "R = 0,9000 · (1 + 0,00393 · (70,0 - 20)) / (1 + 0,00393 · (70,0 - 20))",
+       "valor": 0.9,
+       "unidade": "Ω/km"
+      },
+      {
+       "titulo": "Queda de tensão",
+       "formula": "ΔV = √3 · I · (L / 1000) · (R · cos φ + X · sen φ)",
+       "substituicao": "ΔV = √3 · 173,30 · (60,00 / 1000) · (0,900000 · 0,900 + 0,0800 · 0,435890)",
+       "valor": 15.216015508315524,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Queda percentual",
+       "formula": "ΔV% = ΔV / V · 100",
+       "substituicao": "ΔV% = 15,2160 / 380,00 · 100",
+       "valor": 4.004214607451454,
+       "unidade": "%",
+       "limite": 4,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      },
+      {
+       "titulo": "Tensão na carga",
+       "formula": "Vc = V - ΔV",
+       "substituicao": "Vc = 380,00 - 15,2160",
+       "valor": 364.78398449168446,
+       "unidade": "V"
+      },
+      {
+       "titulo": "Comprimento máximo",
+       "formula": "Lmax = L · ΔVlim% / ΔV%",
+       "substituicao": "Lmax = 60,00 · 4,00 / 4,00421",
+       "valor": 59.936847429052214,
+       "unidade": "m",
+       "paraBaixo": true,
+       "referencia": "EXEMPLO FICTÍCIO, item 1"
+      }
+     ],
+     "verificacao": "Verificação: queda calculada de 4,004%; limite adotado de 4% (EXEMPLO FICTÍCIO, item 1). Situação: NÃO ATENDE."
+    }
+   ],
+   "resultados": [
+    {
+     "titulo": "Comparação dos cenários",
+     "colunas": [
+      "Resultado",
+      "1 – Longe",
+      "2 – Nenhuma",
+      "3 – Quase"
+     ],
+     "linhas": [
+      [
+       "Corrente",
+       "80,00 A",
+       "80,00 A",
+       "173,30 A"
+      ],
+      [
+       "Queda de tensão (V)",
+       "585,34 V",
+       "11.706,88 V",
+       "15,22 V"
+      ],
+      [
+       "Queda de tensão (%)",
+       "154,04%",
+       "3.080,76%",
+       "4,004%"
+      ],
+      [
+       "Tensão na carga",
+       "-205,34 V",
+       "-11.326,88 V",
+       "364,78 V"
+      ],
+      [
+       "Comprimento máximo",
+       "16.229,7 m",
+       "129,8 m",
+       "59,9 m"
+      ],
+      [
+       "Limite adotado",
+       "500%",
+       "4%",
+       "4%"
+      ],
+      [
+       "Situação",
+       "NÃO ATENDE",
+       "NÃO ATENDE",
+       "NÃO ATENDE"
+      ],
+      [
+       "Menor seção (só queda de tensão)",
+       "nenhuma da família atende",
+       "nenhuma da família atende",
+       "35 mm²"
+      ]
+     ]
+    }
+   ],
+   "graficos": [],
+   "conclusao": "No cenário Longe, a queda de tensão calculada é de 154,04%, e a tensão na carga é nula ou negativa.\nNo cenário Nenhuma, a queda de tensão calculada é de 3.080,76%, e a tensão na carga é nula ou negativa.\nNo cenário Quase, a queda de tensão calculada é de 4,004%, superior ao limite adotado de 4%.\nVerificação restrita ao critério de queda de tensão. Verifique ampacidade e proteção.",
+   "anexos": [
+    {
+     "titulo": "Cabo do cenário 1 – Longe",
+     "colunas": [
+      "Item",
+      "Dado"
+     ],
+     "proporcoes": [
+      1,
+      1
+     ],
+     "linhas": [
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Origem",
+       "Fabricante X"
+      ],
+      [
+       "Material",
+       "Cobre"
+      ],
+      [
+       "Isolação",
+       "PVC"
+      ],
+      [
+       "Arranjo",
+       "trifólio"
+      ],
+      [
+       "Seção",
+       "25 mm²"
+      ],
+      [
+       "Resistência (R)",
+       "0,9 Ω/km"
+      ],
+      [
+       "Temperatura de referência de R",
+       "70 °C"
+      ],
+      [
+       "Reatância (X)",
+       "0,08 Ω/km"
+      ],
+      [
+       "Fonte",
+       "EXEMPLO FICTÍCIO"
+      ]
+     ]
+    },
+    {
+     "titulo": "Cabo do cenário 2 – Nenhuma",
+     "colunas": [
+      "Item",
+      "Dado"
+     ],
+     "proporcoes": [
+      1,
+      1
+     ],
+     "linhas": [
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Origem",
+       "Fabricante X"
+      ],
+      [
+       "Material",
+       "Cobre"
+      ],
+      [
+       "Isolação",
+       "PVC"
+      ],
+      [
+       "Arranjo",
+       "trifólio"
+      ],
+      [
+       "Seção",
+       "25 mm²"
+      ],
+      [
+       "Resistência (R)",
+       "0,9 Ω/km"
+      ],
+      [
+       "Temperatura de referência de R",
+       "70 °C"
+      ],
+      [
+       "Reatância (X)",
+       "0,08 Ω/km"
+      ],
+      [
+       "Fonte",
+       "EXEMPLO FICTÍCIO"
+      ]
+     ]
+    },
+    {
+     "titulo": "Cabo do cenário 3 – Quase",
+     "colunas": [
+      "Item",
+      "Dado"
+     ],
+     "proporcoes": [
+      1,
+      1
+     ],
+     "linhas": [
+      [
+       "Cabo",
+       "Cabo A"
+      ],
+      [
+       "Origem",
+       "Fabricante X"
+      ],
+      [
+       "Material",
+       "Cobre"
+      ],
+      [
+       "Isolação",
+       "PVC"
+      ],
+      [
+       "Arranjo",
+       "trifólio"
+      ],
+      [
+       "Seção",
+       "25 mm²"
+      ],
+      [
+       "Resistência (R)",
+       "0,9 Ω/km"
+      ],
+      [
+       "Temperatura de referência de R",
+       "70 °C"
+      ],
+      [
+       "Reatância (X)",
+       "0,08 Ω/km"
+      ],
+      [
+       "Fonte",
+       "EXEMPLO FICTÍCIO"
+      ]
+     ]
+    }
+   ]
+  },
+  "rascunho": "No cenário Longe, a queda de tensão calculada é de 154,04%, e a tensão na carga é nula ou negativa.\nNo cenário Nenhuma, a queda de tensão calculada é de 3.080,76%, e a tensão na carga é nula ou negativa.\nNo cenário Quase, a queda de tensão calculada é de 4,004%, superior ao limite adotado de 4%."
+ }
+}

@@ -222,7 +222,7 @@ test('a seção mínima não é recalculada quando nada do cálculo muda', async
   await usuario.type(campo('Cliente'), 'abc');
   expect(conta).not.toHaveBeenCalled();
   await usuario.type(campo('Comprimento'), '0');
-  expect(conta).toHaveBeenCalledOnce();
+  expect(conta).toHaveBeenCalledTimes(2); // uma pela tela e uma pelo rascunho do relatório
 });
 
 describe('avisos do resultado', () => {

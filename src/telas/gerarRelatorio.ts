@@ -1,6 +1,6 @@
 import { listarCabos } from '../catalogo/catalogo';
 import { comEmissao, novaEmissao } from '../estudos/emissao';
-import { lerPerfil } from '../estudos/estudos';
+import { lerDescricoes, lerPerfil } from '../estudos/estudos';
 import type { Estudo } from '../estudos/tipos';
 import { curva } from '../modulos/queda-tensao/calculo';
 import { calcularCenarios, montarConteudo } from '../modulos/queda-tensao/relatorio';
@@ -25,7 +25,9 @@ export async function gerarRelatorio(estudo: Estudo, descricao: string) {
   const legenda = `Queda de tensão em função da distância${eleva ? ' (valores negativos indicam elevação)' : ''}`;
   // Sem conseguir ler o catálogo, como na tela, a menor seção fica sem avaliação.
   const catalogo = await listarCabos().catch(() => []);
-  const conteudo = montarConteudo(estudo, [{ legenda, png: await svgParaPng(svg, LARGURA_PNG) }], catalogo);
+  // Sem as descrições importadas, valem os rótulos do app.
+  const descricoes = await lerDescricoes().catch(() => undefined);
+  const conteudo = montarConteudo(estudo, [{ legenda, png: await svgParaPng(svg, LARGURA_PNG) }], catalogo, descricoes);
   const emissao = novaEmissao(estudo, descricao, new Date());
   const blob = await gerarWord(conteudo, comEmissao(estudo, emissao), await lerPerfil());
   return { blob, emissao, nome: nomeArquivo(estudo) };

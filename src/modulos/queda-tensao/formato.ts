@@ -1,6 +1,6 @@
 import { formatar, formatarAbaixo, formatarContraLimite, paraCampo, parComparado } from '../../nucleo/numeros';
 import { semCaixa, semIlegais } from '../../nucleo/nomes';
-import { TOLERANCIA, type Resultado } from './calculo';
+import { TOLERANCIA, type Entrada, type Resultado, type SecaoMinima } from './calculo';
 
 // Como os resultados aparecem, na tela e no relatório.
 export const volts = (valor: number) => `${formatar(valor, 2)} V`;
@@ -17,15 +17,43 @@ export const quedaV = (r: Resultado) => `${r.quedaV < 0 ? 'Elevação ' : ''}${v
 export const veredito = (atende: boolean) => (atende ? 'ATENDE' : 'NÃO ATENDE');
 export const situacao = (r: Resultado) => veredito(r.atende);
 // Com as mesmas casas do passo de Iz na memória.
-export function correnteECapacidade(corrente: number, iz: number): string {
+export function parDeAmpacidade(corrente: number, iz: number): { corrente: string; capacidade: string } {
   const par = parComparado(corrente, iz, TOLERANCIA);
-  return `Corrente ${par.a} A / Capacidade ${par.b} A`;
+  return { corrente: `${par.a} A`, capacidade: `${par.b} A` };
+}
+export function correnteECapacidade(corrente: number, iz: number): string {
+  const par = parDeAmpacidade(corrente, iz);
+  return `Corrente ${par.corrente} / Capacidade ${par.capacidade}`;
 }
 // A situação geral e, com a ampacidade verificada, o critério que não atende.
 export function situacaoComMotivo(r: Resultado): string {
   if (r.atende || !r.ampacidade) return situacao(r);
   const motivos = [!r.atendeQueda && 'queda', !r.ampacidade.atende && 'ampacidade'].filter(Boolean);
   return `${situacao(r)} (${motivos.join(' e ')})`;
+}
+
+export const DEFINIDA: Record<SecaoMinima['criterio'], string> = {
+  queda: 'definida pela queda de tensão', ampacidade: 'definida pela ampacidade', ambos: 'definida pelos dois critérios',
+};
+// Quando não há seção mínima: o critério a que nenhuma seção atende.
+export function nenhumaSecao({ porQueda, porAmpacidade, criterio }: SecaoMinima): string {
+  const nenhuma = 'Nenhuma seção desta família atende';
+  if (porQueda && porAmpacidade) return `${nenhuma} aos dois critérios.`;
+  if (porQueda) return `${nenhuma} ao critério de ampacidade.`;
+  // Sem instalação, o único critério é a queda.
+  const tambem = !porAmpacidade && criterio === 'ampacidade' ? ' nem ao de ampacidade' : '';
+  return `${nenhuma} ao critério de queda de tensão${tambem}.`;
+}
+
+// O que o cálculo da ampacidade pede para conferir, sem o aviso do que nunca é verificado.
+export function avisosDoCalculo({ instalacao, tempCondutor }: Entrada, { ampacidade }: Resultado): string[] {
+  if (!instalacao || !ampacidade) return [];
+  const subestimada = instalacao.classe === 90 && tempCondutor <= 70;
+  return [
+    ...ampacidade.avisos,
+    ...(subestimada ? [`Isolação de 90 °C com a temperatura do condutor em ${paraCampo(tempCondutor)} °C: a queda de `
+      + 'tensão pode ficar subestimada, se o condutor trabalhar mais quente.'] : []),
+  ];
 }
 
 // Um cenário sem nome é chamado pela posição; se outro já se chama assim, pelo número livre seguinte.
@@ -61,3 +89,4 @@ export const AVISO_CRITERIO = 'Atende somente ao critério de queda de tensão. 
 export const AVISO_INSTALACAO = 'Não verifica proteção, curto-circuito nem seção mínima por tipo de circuito.';
 // Na conclusão do relatório o texto não pode afirmar que atende: há cenários que não atendem.
 export const AVISO_CONCLUSAO = 'Verificação restrita ao critério de queda de tensão. Verifique ampacidade e proteção.';
+export const AVISO_CONCLUSAO_INSTALACAO = 'Não foram verificados proteção, curto-circuito e seção mínima por tipo de circuito.';

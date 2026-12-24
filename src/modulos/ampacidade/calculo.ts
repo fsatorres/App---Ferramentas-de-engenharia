@@ -25,7 +25,7 @@ export type Instalacao = {
 export type ResultadoAmpacidade = {
   referencia: Referencia;
   iTabela: number;
-  fatores: { nome: string; valor: number; tabela: string }[];
+  fatores: { simbolo: string; nome: string; valor: number; tabela: string }[];
   iz: number;
   avisos: string[];
   passos: Passo[];
@@ -34,7 +34,7 @@ export type ResultadoAmpacidade = {
 type CaboDaTabela = { material: 'cobre' | 'aluminio'; secao: number };
 type Fator = { simbolo: string; nome: string; valor: number; tabela: string; detalhe: string; aviso?: string };
 
-const NORMA = 'ABNT NBR 5410:2004';
+export const NORMA = 'ABNT NBR 5410:2004';
 // No lugar da tabela quando não há fator a consultar.
 const SEM_AGRUPAMENTO = '1 circuito, sem agrupamento';
 const GUIA = 'Guia Prysmian BT Rev. 9';
@@ -76,6 +76,10 @@ export function sugerirTipo(cabo: Pick<Cabo, 'origem' | 'arranjo'>): TipoCabo | 
   return origem.startsWith('prysmian') || origem.startsWith('corfio') ? 'unipolar' : null;
 }
 
+// A tabela do guia já diz a fonte; a da norma, não. Sem agrupamento, não há tabela a citar.
+export const doGuia = (tabela: string) => tabela.startsWith(GUIA);
+export const citar = (tabela: string) => (doGuia(tabela) || tabela === SEM_AGRUPAMENTO ? tabela : `${NORMA}, ${tabela}`);
+
 // Coluna da linha da tabela (0 é a primeira depois da seção); null se a disposição não serve.
 function coluna(referencia: Referencia, i: Instalacao): number | null {
   const dois = i.condutoresCarregados === 2;
@@ -89,7 +93,8 @@ function coluna(referencia: Referencia, i: Instalacao): number | null {
   }
 }
 
-const numeroDaTabela = (referencia: Referencia, classe: 70 | 90) =>
+// A tabela de onde sai a capacidade, antes dos fatores.
+export const numeroDaTabela = (referencia: Referencia, classe: 70 | 90) =>
   ['E', 'F', 'G'].includes(referencia) ? (classe === 70 ? 38 : 39) : (classe === 70 ? 36 : 37);
 const TABELAS = { 36: TABELA_36, 37: TABELA_37, 38: TABELA_38, 39: TABELA_39 };
 
@@ -264,19 +269,17 @@ export function calcularAmpacidade(
     avisos.push('No método G, a norma só traz a coluna de 3 condutores carregados: usada também para 2.');
   }
 
-  const citar = (f: Fator) => (f.tabela.startsWith(GUIA) ? f.tabela : `${NORMA}, ${f.tabela}`);
-  const passos: Passo[] = aplicados.filter((f) => f.valor !== 1).map((f) => ({
+    const passos: Passo[] = aplicados.filter((f) => f.valor !== 1).map((f) => ({
     titulo: f.nome,
     formula: f.simbolo,
     substituicao: `${f.simbolo} = ${dado(f.valor, 2)}`,
     valor: f.valor,
     unidade: '',
-    referencia: `${citar(f)}: ${f.detalhe}`,
+    referencia: `${citar(f.tabela)}: ${f.detalhe}`,
   }));
 
   const carregados = i.condutoresCarregados === 2 && referencia !== 'G' ? 2 : 3;
-  const daNorma = aplicados.filter((f) => !f.tabela.startsWith(GUIA)).map((f) => f.tabela);
-  const doGuia = aplicados.filter((f) => f.tabela.startsWith(GUIA)).map((f) => f.tabela);
+  const tabelas = aplicados.map((f) => f.tabela);
   passos.push({
     titulo: 'Capacidade de condução corrigida',
     formula: ['Iz = Itab', ...aplicados.map((f) => f.simbolo), ...(n > 1 ? ['n'] : [])].join(' · '),
@@ -286,8 +289,8 @@ export function calcularAmpacidade(
     referencia: [
       `${NORMA}: Tabela 33 (método ${metodo.numero}, referência ${referencia})`,
       `Tabela ${numeroDaTabela(referencia, i.classe)} (${carregados} condutores carregados)`,
-      ...daNorma,
-      ...doGuia,
+      ...tabelas.filter((t) => !doGuia(t)),
+      ...tabelas.filter(doGuia),
     ].join('; '),
   });
 
@@ -295,7 +298,7 @@ export function calcularAmpacidade(
     ok: true,
     resultado: {
       referencia, iTabela, iz, avisos, passos,
-      fatores: aplicados.map(({ nome, valor, tabela }) => ({ nome, valor, tabela })),
+      fatores: aplicados.map(({ simbolo, nome, valor, tabela }) => ({ simbolo, nome, valor, tabela })),
     },
   };
 }

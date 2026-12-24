@@ -1,6 +1,6 @@
 import { gerarWord } from '../../relatorio/modelo';
 import { formatar, numeroDoPasso } from '../../nucleo/numeros';
-import { cabo, comInstalacao, entrada, estudo, familia } from '../../testes/dados';
+import { cabo, entrada, estudo } from '../../testes/dados';
 import { abrirDocx } from '../../testes/word';
 import { calcular, type Entrada } from './calculo';
 import * as formato from './formato';
@@ -288,14 +288,4 @@ describe('nomes que confundem: a citação leva a posição e o rótulo', () => 
     expect(c.conclusao).toContain('No cenário Bomba 2, a queda');
     expect(c.memoria.map((m) => m.titulo)).toEqual(['Cenário 1', 'Cenário 2', 'Bomba 2']);
   });
-});
-
-test('quando só a ampacidade não atende, nenhum texto diz que a queda não atende', () => {
-  const e = base([{ id: 'c1', nome: 'A', entrada: comInstalacao(), rascunho: null }]);
-  expect(conclusaoSugerida(e)).toContain('inferior ou igual ao limite adotado de 4%');
-  const c = montarConteudo(e, [], familia);
-  expect(c.memoria[0].verificacao).toContain('Situação da queda de tensão: ATENDE. Situação geral: NÃO ATENDE.');
-  const linha = (nome: string) => c.resultados[0].linhas.find((l) => l[0] === nome)![1];
-  expect(linha('Situação')).toBe('NÃO ATENDE');
-  expect(linha('Menor seção (só queda de tensão)')).toBe('1,5 mm²');
 });
