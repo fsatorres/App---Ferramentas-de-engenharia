@@ -23,7 +23,7 @@ Reunir cálculos, análises e verificações de norma em um app de uso pessoal, 
 | 6 | Aterramento | NBR 7117, 15749, 16527, 15751 |
 | 7 | SPDA | NBR 5419:2026 |
 
-A etapa 1 começa em duas entregas (aprovado em 24/12/2026): **1)** ampacidade com método de instalação e agrupamento, cabos já carregados e botão do Word ([projeto](projeto-etapa-1a.md)); **2)** módulo de quadros e demanda: relação de carga, demanda, quadros, circuitos, proteção, queda acumulada e balanceamento de fases, com base na planilha Relação de Carga. Os demais itens da etapa 1 vêm depois.
+A etapa 1 começa em duas entregas (aprovado em 24/12/2026): **1)** ampacidade com método de instalação e agrupamento, cabos já carregados e botão do Word ([projeto](projeto-etapa-1a.md)); **2)** módulo de quadros e demanda: relação de carga, demanda, quadros, circuitos, proteção, queda acumulada e balanceamento de fases, com base na planilha Relação de Carga ([projeto](projeto-etapa-1b.md), aguardando aprovação). Os demais itens da etapa 1 vêm depois.
 
 O curto-circuito básico foi antecipado porque a verificação da proteção e a ressonância dependem dele.
 
