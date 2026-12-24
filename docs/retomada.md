@@ -25,7 +25,31 @@ Construída e aprovada na revisão final (0d4a47b, versão 0.2.0), com 827 teste
 - Páginas do Word não foram vistas no Word: quebras, equações e descrições longas.
 
 ## Próximo: entrega 2, quadros e demanda
-Precisa de projeto próprio e aprovação. Fontes: planilha "Relação de Carga" e NDU 001 v7.0 (Energisa). Fatores de demanda vêm da tabela e são editáveis. Inclui trechos em série.
+Projeto **aprovado em 24/12/2026**: [projeto-etapa-1b.md](projeto-etapa-1b.md). Execução: subagentes, um faz e outro revisa. **Falta escrever o plano (`plano-etapa-1b.md`) e construir**, no ramo novo `etapa-1b`, a partir de `etapa-1a`. Nenhum código da entrega 2 existe.
+
+Norma conferida: 5.3.4.1 (Ib <= In <= Iz; I2 <= 1,45 Iz) e Tabela 58 (terra).
+
+### Tarefas previstas
+1. Tabelas da NDU 001 e cálculo da demanda.
+2. Dimensionamento de um circuito: seção mínima, ampacidade, disjuntor, queda, neutro e terra.
+3. Projeto inteiro: árvore de quadros, alimentadores, eletrodutos, queda acumulada e fases.
+4. Novo tipo de estudo, arquivo versão 3 e um registro por módulo. Resolver antes: "Substituir" passa por fora da guarda, e um estudo ilegível bloqueia o backup.
+5. Telas de cargas, demanda e quadros (notebook) e consulta (celular).
+6. Colar do Excel e sugestão de fases.
+7. Relatório Word.
+
+### Decisões para o plano
+- Corrente do alimentador: em cada fase, soma aritmética das correntes das cargas abaixo, cada uma vezes o fator do seu grupo; vale a maior fase, nunca abaixo do maior circuito.
+- Fator alterado no grupo do projeto vale também nos quadros. Equipamento específico tem fator por carga.
+- Motores mono e trifásicos são contados em separado nas Tabelas 12 e 13.
+- Queda: o quadro tem como meta (não exigência) o limite total menos 4%, repartida entre os alimentadores do caminho pelo comprimento; passar da meta só avisa.
+- Regra dos 30%, em duas passagens: dimensiona com a contagem cheia, marca os circuitos leves e recalcula só os demais.
+- O projeto guarda cópia das famílias de cabo usadas, para calcular igual em outro aparelho.
+- Disjuntores iniciais: 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 320, 400, 500, 630 e 800 A.
+- Atividade inicial: escritório, editável.
+
+## Depois: entrega 3, diagramas
+Diagrama de blocos editável e unifilar, pedidos em 24/12/2026. A lista está no [planejamento.md](planejamento.md). Precisa de projeto próprio e aprovação.
 
 ## Etapa 0
 

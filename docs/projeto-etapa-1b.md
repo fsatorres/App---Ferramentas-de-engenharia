@@ -1,6 +1,6 @@
 # Projeto da etapa 1, entrega 2: quadros e demanda
 
-Situação: **aguardando aprovação** (24/12/2026). Itens marcados com (P) são propostas minhas.
+Situação: **aprovado em 24/12/2026**. Itens marcados com (P) são propostas minhas.
 
 ## Objetivo
 Montar o projeto elétrico de uma edificação em um só estudo: cargas, demanda, quadros e circuitos, com seção, disjuntor e queda acumulada calculados. Substitui a planilha de relação de carga e quadros.
@@ -69,11 +69,11 @@ A seção é a menor que atende a todos os critérios, e o app informa qual mand
 
 1. **Seção mínima** (Tabela 47): 1,5 mm² em iluminação e 2,5 mm² em força e tomadas, em cobre; 16 mm² em alumínio.
 2. **Ampacidade:** Ib <= Iz, com o cálculo da entrega 1.
-3. **Disjuntor:** Ib <= In <= Iz. O app escolhe o menor In comercial que atende a Ib e aumenta a seção se faltar Iz. Com I2 de até 1,45 In, a condição I2 <= 1,45 Iz fica atendida.
+3. **Disjuntor:** Ib <= In <= Iz. O app escolhe o menor In comercial que atende a Ib e aumenta a seção se faltar Iz. Com I2 de até 1,45 In, a condição I2 <= 1,45 Iz também fica atendida (5.3.4.1), desde que a sobrecarga não passe de 100 h em 12 meses nem de 500 h na vida do cabo.
 4. **Queda de tensão:** até 4% no circuito terminal e, no total, 5% ou 7%, conforme a origem (6.2.7).
 
 - **Neutro:** igual à fase. A redução da Tabela 48 só aparece em circuito trifásico acima de 25 mm², se você confirmar as três condições de 6.2.6.2.6.
-- **Terra:** S até 16 mm²; 16 mm² para 25 e 35 mm²; metade da fase acima disso, na seção comercial igual ou maior.
+- **Terra** (Tabela 58): S até 16 mm²; 16 mm² para 25 e 35 mm²; metade da fase acima disso. A norma aceita a seção padronizada mais próxima; o app usa a igual ou maior (P).
 - **Disjuntores:** lista comercial inicial editável, com polos, curva e tipo. A curva é registrada, não verificada.
 
 ### Eletrodutos e agrupamento
@@ -111,9 +111,9 @@ Avisado na tela e no relatório: curto-circuito, capacidade de interrupção, se
 
 ## Fontes
 - NBR 5410:2004, Tabelas 33 e 36 a 48 e itens 6.2.5 a 6.2.7: conferidos na cópia recebida.
-- Terra: Tabela 4 do guia da Prysmian. **A regra do disjuntor (item 5.3.4) não está nas páginas recebidas**; usei a forma conhecida e falta conferir na norma.
+- Disjuntor (5.3.4.1) e terra (6.4.3.1.3, Tabela 58): conferidos nas páginas recebidas em 24/12/2026.
 - Demanda: NDU 001, versão 7.0, novembro/2024, seção 9 e Tabelas 5 a 14.
 
-## Preciso de você
-1. Páginas da NBR 5410 com os itens 5.3.4 (sobrecarga) e 6.4.3 (condutor de proteção). Não impede a aprovação.
-2. Atividade usual dos seus projetos, para o valor inicial da Tabela 5. Sem resposta, o app pergunta em cada projeto.
+## Decisões depois da aprovação
+- **Atividade inicial:** escritório (86% até 20 kW e 70% no que exceder), à vista e editável em cada projeto.
+- **Diagrama de blocos e unifilar:** entram na entrega 3, com projeto próprio, porque usam os quadros desta entrega. Aqui, quadros e circuitos já nascem com identificação fixa para o diagrama se ligar a eles.
