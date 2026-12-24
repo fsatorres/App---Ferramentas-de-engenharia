@@ -113,6 +113,38 @@ test('substituir: id e chave apontando cabos diferentes não duplicam a chave ne
   expect(cabos.find((c) => c.secao === 10)!.id).toBe('um');
 });
 
+test.each(['substituir', 'manter-ambos'] as const)(
+  '%s: um cabo do arquivo que coincide com dois locais, um pelo id e outro pela chave',
+  async (conflito) => {
+    const porId = cabo({ id: 'um', secao: 10 });
+    const porChave = cabo({ id: 'dois', secao: 16 });
+    await banco.cabos.bulkPut([porId, porChave]);
+    await importar(ler(backup({ cabos: [cabo({ id: 'um', secao: 16, r: 2 })] })), conflito);
+    expect(await banco.cabos.orderBy('id').toArray()).toEqual([
+      conflito === 'substituir' ? { ...porChave, r: 2 } : porChave,
+      porId,
+    ]);
+  },
+);
+
+const semPerfil: Perfil = { responsavel: '', registro: '', logotipo: null };
+
+test.each(['substituir', 'manter-ambos'] as const)('%s: perfil vazio no arquivo é ignorado', async (conflito) => {
+  await importar(ler(backup({ perfil: semPerfil })), conflito);
+  expect(await banco.config.toArray()).toEqual([]);
+
+  await salvarPerfil(perfil);
+  await importar(ler(backup({ perfil: semPerfil })), conflito);
+  expect(await lerPerfil()).toEqual(perfil);
+});
+
+test('substituir: um perfil parcialmente preenchido substitui o local por inteiro', async () => {
+  await salvarPerfil(perfil);
+  const parcial = { ...semPerfil, registro: 'CREA 2' };
+  await importar(ler(backup({ perfil: parcial })), 'substituir');
+  expect(await lerPerfil()).toEqual(parcial);
+});
+
 test('manter-ambos: duplica o estudo coincidente e preserva cabos e perfil locais', async () => {
   const local = estudo({ nome: 'Local' });
   const perfilLocal = { responsavel: 'Outro', registro: '', logotipo: null };
@@ -236,6 +268,31 @@ describe('arquivos recusados', () => {
     expect(mensagem(alterado(mudar, backup()))).toContain(`em "${caminho}"`);
   });
 
+  test.each(['1', 'cenario 5', '2026-02-31', '2026-02-31T00:00:00.000Z', '2026-01-10', '2026-01-10T12:00:00Z'])(
+    'data que o app não escreve: %j',
+    (valor) => {
+      for (const campo of ['criadoEm', 'alteradoEm']) {
+        expect(mensagem(alterado((a) => { a.estudo[campo] = valor; }))).toContain(`"estudo.${campo}"`);
+      }
+      expect(mensagem(alterado((a) => { a.criadoEm = valor; }, backup()))).toContain('"criadoEm"');
+    },
+  );
+
+  test.each<[string, () => string]>([
+    ['versão 2', () => alterado((a) => { a.versao = 2; })],
+    ['JSON truncado', () => texto().slice(0, -20)],
+    ['tensão em texto', () => alterado((a) => { a.estudo.cenarios[0].entrada.tensao = '380'; })],
+  ])('%s: recusado e o banco fica igual', async (_, arquivo) => {
+    await banco.estudos.put(estudo({ nome: 'Local' }));
+    await banco.cabos.put(cabo());
+    await salvarPerfil(perfil);
+    const antes = await retrato();
+    const lido = lerArquivo(arquivo());
+    if (lido.ok) await importar(lido.conteudo, 'substituir');
+    expect(lido.ok).toBe(false);
+    expect(await retrato()).toEqual(antes);
+  });
+
   test('campos desconhecidos são descartados', () => {
     const t = alterado((a) => {
       a.extra = 1;
@@ -250,10 +307,31 @@ describe('arquivos recusados', () => {
   });
 });
 
-test('não gera arquivo que não possa ser lido de volta', async () => {
-  const ruim = estudo();
-  ruim.cenarios[0].entrada!.fp = NaN;
-  expect(() => exportarEstudo(ruim)).toThrow('estudo.cenarios[0].entrada.fp');
-  await banco.estudos.put(ruim);
-  await expect(exportarBackup()).rejects.toThrow('estudos[0].cenarios[0].entrada.fp');
+describe('não gera arquivo que não possa ser lido de volta, e diz onde está o problema', () => {
+  const erro = (onde: string) => new Error(`O arquivo não foi gerado. ${onde}`);
+  const doEstudo = erro('O estudo "Alimentador QGBT" tem um valor inválido no cenário "Cenário 2", campo entrada.fp.');
+  const ruim = () => {
+    const e = estudo({ id: 'ruim' });
+    e.cenarios[1].entrada!.fp = NaN;
+    return e;
+  };
+
+  test('estudo', () => {
+    expect(() => exportarEstudo(ruim())).toThrow(doEstudo);
+  });
+
+  test('backup: nomeia o estudo afetado', async () => {
+    await banco.estudos.bulkPut([estudo({ id: 'bom', nome: 'Bom' }), ruim()]);
+    await expect(exportarBackup()).rejects.toThrow(doEstudo);
+  });
+
+  test('backup: nomeia o cabo afetado', async () => {
+    await banco.cabos.put(cabo({ r: NaN }));
+    await expect(exportarBackup()).rejects.toThrow(erro('O cabo "Cabo A" tem um valor inválido no campo r.'));
+  });
+
+  test('backup: aponta o perfil', async () => {
+    await banco.config.put({ chave: 'perfil', valor: { ...perfil, logotipo: 'x' } });
+    await expect(exportarBackup()).rejects.toThrow(erro('O perfil tem um valor inválido no campo logotipo.'));
+  });
 });

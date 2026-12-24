@@ -74,6 +74,48 @@ test('editar um cabo do catálogo não muda o estudo', async () => {
   expect((await abrirEstudo('estudo-1'))!.cenarios[0].entrada!.cabo).toEqual(cabo());
 });
 
+describe('salvar recusa o que não poderia voltar de um arquivo, sem gravar nada', () => {
+  const com = (mudar: (e: any) => void) => {
+    const e = estudo();
+    mudar(e);
+    return e;
+  };
+  const cc = (mudar: (entrada: any) => void) => com((e) => {
+    e.cenarios[0].entrada.sistema = 'cc';
+    mudar(e.cenarios[0].entrada);
+  });
+  const noCenario = (nome: string, campo: string) =>
+    `Não foi possível salvar. O estudo "Alimentador QGBT" tem um valor inválido no cenário "${nome}", campo ${campo}.`;
+  const quantidade =
+    'Não foi possível salvar. O estudo "Alimentador QGBT" precisa ter no mínimo 1 e no máximo 4 cenários.';
+
+  test.each([
+    ['nenhum cenário', com((e) => { e.cenarios = []; }), quantidade],
+    ['ids de cenário repetidos', com((e) => { e.cenarios[1].id = 'c1'; }), noCenario('Cenário 2', 'id')],
+    ['NaN', com((e) => { e.cenarios[1].entrada.tensao = NaN; }), noCenario('Cenário 2', 'entrada.tensao')],
+    ['infinito', com((e) => { e.cenarios[0].entrada.comprimento = Infinity; }), noCenario('Cenário 1', 'entrada.comprimento')],
+    ['fp NaN em CC', cc((x) => { x.fp = NaN; }), noCenario('Cenário 1', 'entrada.fp')],
+    ['X NaN em CC', cc((x) => { x.cabo.x = NaN; }), noCenario('Cenário 1', 'entrada.cabo.x')],
+    [
+      'quedaPct emitida NaN', com((e) => { e.emissoes[0].resultados[0].quedaPct = NaN; }),
+      'Não foi possível salvar. O estudo "Alimentador QGBT" tem um valor inválido no campo emissoes[0].resultados[0].quedaPct.',
+    ],
+  ])('%s', async (_, ruim, mensagem) => {
+    await banco.estudos.put(estudo());
+    await expect(salvarEstudo(ruim)).rejects.toThrow(new Error(mensagem));
+    expect(await banco.estudos.toArray()).toEqual([estudo()]);
+  });
+
+  test('logotipo que não é PNG nem JPEG', async () => {
+    const bom = { responsavel: 'Ana', registro: '', logotipo: null };
+    await salvarPerfil(bom);
+    await expect(salvarPerfil({ ...bom, logotipo: 'data:image/svg+xml;base64,AAAA' })).rejects.toThrow(
+      new Error('Não foi possível salvar o perfil: o logotipo precisa ser uma imagem PNG ou JPEG.'),
+    );
+    expect(await lerPerfil()).toEqual(bom);
+  });
+});
+
 describe('divergencias', () => {
   const saida = calcular(entrada());
   const pct = saida.ok ? saida.resultado.quedaPct : NaN;
@@ -130,6 +172,13 @@ describe('backupPendente', () => {
     ]);
     expect(await backupPendente(dia(30))).toBe(false);
     expect(await backupPendente(dia(30, 1))).toBe(true);
+  });
+
+  test('último backup no futuro vale como nenhum', async () => {
+    await banco.estudos.put(estudo({ criadoEm: dia(0).toISOString() }));
+    await registrarBackup(dia(400));
+    expect(await backupPendente(dia(31))).toBe(true);
+    expect(await backupPendente(dia(30))).toBe(false);
   });
 
   test('com backup, conta do último', async () => {

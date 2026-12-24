@@ -1,96 +1,15 @@
 import { chaveCabo } from '../catalogo/csv';
-import type { Entrada, Sistema } from '../modulos/queda-tensao/calculo';
 import type { Cabo } from '../nucleo/tipos';
 import { banco } from './banco';
 import { lerPerfil } from './estudos';
-import type { Cenario, Conteudo, Emissao, Estudo, Perfil } from './tipos';
+import type { Conteudo, Estudo, Perfil } from './tipos';
+import {
+  cabo, comIdsUnicos, data, estudo, lista, objeto, perfil, problemaNoEstudo, recusar, um,
+  ValorInvalido,
+} from './validacao';
 
 const FORMATO = 'ferramentas-eng';
 const VERSAO = 1;
-
-// --- Leitura: cada leitor confere um valor e devolve um novo, só com os campos conhecidos. ---
-
-type Leitor<T> = (valor: unknown, caminho: string) => T;
-
-class Danificado extends Error {}
-
-function recusar(caminho: string): never {
-  throw new Danificado(`O arquivo está danificado: valor inválido em "${caminho}".`);
-}
-
-const texto: Leitor<string> = (v, c) => (typeof v === 'string' ? v : recusar(c));
-const numero: Leitor<number> = (v, c) => (typeof v === 'number' && Number.isFinite(v) ? v : recusar(c));
-const id: Leitor<string> = (v, c) => texto(v, c) || recusar(c);
-const data: Leitor<string> = (v, c) => (Number.isNaN(Date.parse(texto(v, c))) ? recusar(c) : (v as string));
-
-const um = <T extends string>(...opcoes: T[]): Leitor<T> => (v, c) =>
-  opcoes.includes(v as T) ? (v as T) : recusar(c);
-
-const ouNulo = <T>(ler: Leitor<T>): Leitor<T | null> => (v, c) => (v === null ? null : ler(v, c));
-
-const registro: Leitor<Record<string, unknown>> = (v, c) =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : recusar(c);
-
-const objeto = <T>(campos: { [K in keyof T]-?: Leitor<T[K]> }): Leitor<T> => (v, c) => {
-  const origem = registro(v, c);
-  return Object.fromEntries(
-    Object.entries<Leitor<unknown>>(campos).map(([nome, ler]) => [nome, ler(origem[nome], c ? `${c}.${nome}` : nome)]),
-  ) as T;
-};
-
-const lista = <T>(ler: Leitor<T>, min = 0, max = Infinity): Leitor<T[]> => (v, c) =>
-  Array.isArray(v) && v.length >= min && v.length <= max ? v.map((item, i) => ler(item, `${c}[${i}]`)) : recusar(c);
-
-const comIdsUnicos = <T extends { id: string }>(ler: Leitor<T[]>): Leitor<T[]> => (v, c) => {
-  const itens = ler(v, c);
-  const vistos = new Set<string>();
-  itens.forEach((item, i) => {
-    if (vistos.has(item.id)) recusar(`${c}[${i}].id`);
-    vistos.add(item.id);
-  });
-  return itens;
-};
-
-const textos: Leitor<Record<string, string>> = (v, c) =>
-  Object.fromEntries(Object.entries(registro(v, c)).map(([nome, valor]) => [nome, texto(valor, `${c}.${nome}`)]));
-
-const cabo = objeto<Cabo>({
-  id, nome: texto, origem: texto, material: um('cobre', 'aluminio'), isolacao: texto, arranjo: texto,
-  secao: numero, r: numero, tempRef: numero, x: numero, fonte: texto,
-});
-
-const carga: Leitor<Entrada['carga']> = (v, c) =>
-  um('corrente', 'potencia')(registro(v, c).tipo, `${c}.tipo`) === 'corrente'
-    ? objeto<Extract<Entrada['carga'], { tipo: 'corrente' }>>({ tipo: um('corrente'), a: numero })(v, c)
-    : objeto<Extract<Entrada['carga'], { tipo: 'potencia' }>>({
-      tipo: um('potencia'), w: numero, rendimento: numero,
-    })(v, c);
-
-const entrada = objeto<Entrada>({
-  sistema: um<Sistema>('cc', 'mono', 'bi', 'tri'), tensao: numero, carga, fp: numero,
-  natureza: um('indutiva', 'capacitiva'), comprimento: numero, cabo, condutoresPorFase: numero,
-  tempCondutor: numero, limitePct: numero, limiteReferencia: texto,
-});
-
-const cenario = objeto<Cenario>({ id, nome: texto, entrada: ouNulo(entrada), rascunho: ouNulo(textos) });
-
-const emissao = objeto<Emissao>({
-  revisao: texto, data: texto, descricao: texto, versaoApp: texto,
-  resultados: lista(objeto<Emissao['resultados'][number]>({ cenarioId: id, quedaPct: numero })),
-});
-
-const estudo = objeto<Estudo>({
-  id, modulo: um('queda-tensao'), nome: texto, cliente: texto, local: texto, responsavel: texto,
-  registro: texto, art: texto, revisao: texto, criadoEm: data, alteradoEm: data, versaoApp: texto,
-  cenarios: comIdsUnicos(lista(cenario, 1, 4)),
-  textos: objeto<Estudo['textos']>({ objetivo: texto, conclusao: texto }),
-  emissoes: lista(emissao),
-});
-
-const logotipo: Leitor<string> = (v, c) =>
-  /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(texto(v, c)) ? (v as string) : recusar(c);
-
-const perfil = objeto<Perfil>({ responsavel: texto, registro: texto, logotipo: ouNulo(logotipo) });
 
 function lerConteudo(bruto: Record<string, unknown>): Conteudo {
   const cabecalho = { formato: FORMATO, versao: VERSAO } as const;
@@ -129,18 +48,36 @@ export function lerArquivo(conteudo: string): { ok: true; conteudo: Conteudo } |
     if (arquivo.versao !== VERSAO) recusar('versao');
     return { ok: true, conteudo: lerConteudo(arquivo) };
   } catch (erro) {
-    if (erro instanceof Danificado) return falha(erro.message);
+    if (erro instanceof ValorInvalido) return falha(`O arquivo está danificado: ${erro.message}.`);
     throw erro;
   }
 }
 
 // --- Escrita ---
 
-// Nunca entrega um arquivo que depois seria recusado (um NaN, por exemplo, vira null no JSON).
+// Traduz o caminho recusado ("estudos[2].cenarios[0]...") para o nome do estudo, do cabo ou o perfil.
+function problema(c: Conteudo, caminho: string): string {
+  const [, grupo, indice, resto] = /^(estudos?|cabos|perfil)(?:\[(\d+)\])?\.(.+)$/.exec(caminho) ?? [];
+  if (c.tipo === 'estudo' && grupo === 'estudo') return problemaNoEstudo(c.estudo, resto);
+  if (c.tipo === 'backup') {
+    if (grupo === 'estudos') return problemaNoEstudo(c.estudos[Number(indice)], resto);
+    if (grupo === 'cabos') return `O cabo "${c.cabos[Number(indice)].nome}" tem um valor inválido no campo ${resto}.`;
+    if (grupo === 'perfil') return `O perfil tem um valor inválido no campo ${resto}.`;
+  }
+  return `Há um valor inválido em "${caminho}".`;
+}
+
+// Última defesa: relê o que gerou e nunca entrega um arquivo que seria recusado.
 function gerar(conteudo: Conteudo): string {
   const json = JSON.stringify(conteudo);
-  const lido = lerArquivo(json);
-  if (!lido.ok) throw new Error(`O arquivo não foi gerado. ${lido.mensagem}`);
+  try {
+    lerConteudo(JSON.parse(json));
+  } catch (erro) {
+    if (erro instanceof ValorInvalido) {
+      throw new Error(`O arquivo não foi gerado. ${problema(conteudo, erro.caminho)}`);
+    }
+    throw erro;
+  }
   return json;
 }
 
@@ -162,7 +99,7 @@ export async function exportarBackup(): Promise<string> {
 
 type Conflito = 'substituir' | 'manter-ambos';
 
-async function importarEstudos(estudos: Estudo[], conflito: Conflito): Promise<void> {
+async function gravarEstudos(estudos: Estudo[], conflito: Conflito): Promise<void> {
   const existentes = new Set(await banco.estudos.toCollection().primaryKeys());
   await banco.estudos.bulkPut(estudos.map((e) =>
     conflito === 'manter-ambos' && existentes.has(e.id)
@@ -171,7 +108,7 @@ async function importarEstudos(estudos: Estudo[], conflito: Conflito): Promise<v
   ));
 }
 
-async function importarCabos(doArquivo: Cabo[], conflito: Conflito): Promise<void> {
+async function gravarCabos(doArquivo: Cabo[], conflito: Conflito): Promise<void> {
   // Chave repetida dentro do arquivo: vale o último, como um só cabo.
   const cabos = [...new Map(doArquivo.map((c) => [chaveCabo(c), c])).values()];
   const locais = await banco.cabos.toArray();
@@ -207,11 +144,14 @@ async function importarCabos(doArquivo: Cabo[], conflito: Conflito): Promise<voi
 export async function importar(c: Conteudo, conflito: Conflito): Promise<void> {
   await banco.transaction('rw', banco.estudos, banco.cabos, banco.config, async () => {
     if (c.tipo === 'estudo') {
-      await importarEstudos([c.estudo], conflito);
+      await gravarEstudos([c.estudo], conflito);
       return;
     }
-    await importarEstudos(c.estudos, conflito);
-    await importarCabos(c.cabos, conflito);
+    await gravarEstudos(c.estudos, conflito);
+    await gravarCabos(c.cabos, conflito);
+    // Um perfil todo vazio não apaga nem ocupa o lugar de um perfil de verdade.
+    const { responsavel, registro, logotipo } = c.perfil;
+    if (!responsavel && !registro && logotipo === null) return;
     if (conflito === 'substituir' || !(await banco.config.get('perfil'))) {
       await banco.config.put({ chave: 'perfil', valor: c.perfil });
     }

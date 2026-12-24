@@ -2,8 +2,8 @@ import { calcular } from '../modulos/queda-tensao/calculo';
 import { versaoApp } from '../nucleo/versao';
 import { banco } from './banco';
 import type { Estudo, Perfil } from './tipos';
+import { conferir, estudo, perfil, problemaNoEstudo, problemaNoPerfil } from './validacao';
 
-const MAX_CENARIOS = 4;
 const PRAZO_BACKUP = 30 * 24 * 60 * 60 * 1000; // ms
 
 export function novoEstudo(): Estudo {
@@ -17,11 +17,11 @@ export function novoEstudo(): Estudo {
   };
 }
 
+// Só grava o que poderia voltar de um arquivo: um registro ruim impediria o backup de todos.
+// Nenhuma edição se perde: número por terminar fica em `rascunho`, com `entrada` null.
 export async function salvarEstudo(e: Estudo): Promise<Estudo> {
-  if (e.cenarios.length > MAX_CENARIOS) {
-    throw new Error(`Um estudo tem no máximo ${MAX_CENARIOS} cenários.`);
-  }
   const salvo = { ...structuredClone(e), alteradoEm: new Date().toISOString(), versaoApp };
+  conferir(estudo, salvo, (caminho) => `Não foi possível salvar. ${problemaNoEstudo(salvo, caminho)}`);
   await banco.estudos.put(salvo);
   return salvo;
 }
@@ -58,6 +58,7 @@ export async function lerPerfil(): Promise<Perfil> {
 }
 
 export async function salvarPerfil(p: Perfil): Promise<void> {
+  conferir(perfil, p, (caminho) => `Não foi possível salvar o perfil: ${problemaNoPerfil(caminho)}`);
   await banco.config.put({ chave: 'perfil', valor: p });
 }
 
@@ -69,6 +70,7 @@ export async function backupPendente(agora: Date): Promise<boolean> {
   const estudos = await banco.estudos.toArray();
   if (estudos.length === 0) return false;
   const ultimo = (await banco.config.get('ultimoBackup'))?.valor as string | undefined;
-  const desde = ultimo ? Date.parse(ultimo) : Math.min(...estudos.map((e) => Date.parse(e.criadoEm)));
+  // Uma data no futuro (relógio errado) calaria o lembrete: vale como nenhum backup.
+  const desde = ultimo && Date.parse(ultimo) <= agora.getTime() ? Date.parse(ultimo) : Math.min(...estudos.map((e) => Date.parse(e.criadoEm)));
   return agora.getTime() - desde > PRAZO_BACKUP;
 }

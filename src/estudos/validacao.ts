@@ -1,0 +1,127 @@
+import type { Entrada, Sistema } from '../modulos/queda-tensao/calculo';
+import type { Cabo } from '../nucleo/tipos';
+import type { Cenario, Emissao, Estudo, Perfil } from './tipos';
+
+// Cada leitor confere um valor e devolve um novo, só com os campos conhecidos.
+// Vale para o que entra por arquivo e para o que é gravado no aparelho.
+
+type Leitor<T> = (valor: unknown, caminho: string) => T;
+
+export class ValorInvalido extends Error {
+  readonly caminho: string;
+  constructor(caminho: string) {
+    super(`valor inválido em "${caminho}"`);
+    this.caminho = caminho;
+  }
+}
+
+export function recusar(caminho: string): never {
+  throw new ValorInvalido(caminho);
+}
+
+const texto: Leitor<string> = (v, c) => (typeof v === 'string' ? v : recusar(c));
+const numero: Leitor<number> = (v, c) => (typeof v === 'number' && Number.isFinite(v) ? v : recusar(c));
+const id: Leitor<string> = (v, c) => texto(v, c) || recusar(c);
+// Exatamente o formato que o app escreve (Date#toISOString).
+export const data: Leitor<string> = (v, c) => {
+  const t = texto(v, c);
+  const d = new Date(t);
+  return !Number.isNaN(d.getTime()) && d.toISOString() === t ? t : recusar(c);
+};
+
+export const um = <T extends string>(...opcoes: T[]): Leitor<T> => (v, c) =>
+  opcoes.includes(v as T) ? (v as T) : recusar(c);
+
+const ouNulo = <T>(ler: Leitor<T>): Leitor<T | null> => (v, c) => (v === null ? null : ler(v, c));
+
+const registro: Leitor<Record<string, unknown>> = (v, c) =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : recusar(c);
+
+export const objeto = <T>(campos: { [K in keyof T]-?: Leitor<T[K]> }): Leitor<T> => (v, c) => {
+  const origem = registro(v, c);
+  return Object.fromEntries(
+    Object.entries<Leitor<unknown>>(campos).map(([nome, ler]) => [nome, ler(origem[nome], c ? `${c}.${nome}` : nome)]),
+  ) as T;
+};
+
+export const lista = <T>(ler: Leitor<T>, min = 0, max = Infinity): Leitor<T[]> => (v, c) =>
+  Array.isArray(v) && v.length >= min && v.length <= max ? v.map((item, i) => ler(item, `${c}[${i}]`)) : recusar(c);
+
+export const comIdsUnicos = <T extends { id: string }>(ler: Leitor<T[]>): Leitor<T[]> => (v, c) => {
+  const itens = ler(v, c);
+  const vistos = new Set<string>();
+  itens.forEach((item, i) => {
+    if (vistos.has(item.id)) recusar(`${c}[${i}].id`);
+    vistos.add(item.id);
+  });
+  return itens;
+};
+
+const textos: Leitor<Record<string, string>> = (v, c) =>
+  Object.fromEntries(Object.entries(registro(v, c)).map(([nome, valor]) => [nome, texto(valor, `${c}.${nome}`)]));
+
+export const cabo = objeto<Cabo>({
+  id, nome: texto, origem: texto, material: um('cobre', 'aluminio'), isolacao: texto, arranjo: texto,
+  secao: numero, r: numero, tempRef: numero, x: numero, fonte: texto,
+});
+
+const carga: Leitor<Entrada['carga']> = (v, c) =>
+  um('corrente', 'potencia')(registro(v, c).tipo, `${c}.tipo`) === 'corrente'
+    ? objeto<Extract<Entrada['carga'], { tipo: 'corrente' }>>({ tipo: um('corrente'), a: numero })(v, c)
+    : objeto<Extract<Entrada['carga'], { tipo: 'potencia' }>>({
+      tipo: um('potencia'), w: numero, rendimento: numero,
+    })(v, c);
+
+const entrada = objeto<Entrada>({
+  sistema: um<Sistema>('cc', 'mono', 'bi', 'tri'), tensao: numero, carga, fp: numero,
+  natureza: um('indutiva', 'capacitiva'), comprimento: numero, cabo, condutoresPorFase: numero,
+  tempCondutor: numero, limitePct: numero, limiteReferencia: texto,
+});
+
+const cenario = objeto<Cenario>({ id, nome: texto, entrada: ouNulo(entrada), rascunho: ouNulo(textos) });
+
+const emissao = objeto<Emissao>({
+  revisao: texto, data: texto, descricao: texto, versaoApp: texto,
+  resultados: lista(objeto<Emissao['resultados'][number]>({ cenarioId: id, quedaPct: numero })),
+});
+
+export const estudo = objeto<Estudo>({
+  id, modulo: um('queda-tensao'), nome: texto, cliente: texto, local: texto, responsavel: texto,
+  registro: texto, art: texto, revisao: texto, criadoEm: data, alteradoEm: data, versaoApp: texto,
+  cenarios: comIdsUnicos(lista(cenario, 1, 4)),
+  textos: objeto<Estudo['textos']>({ objetivo: texto, conclusao: texto }),
+  emissoes: lista(emissao),
+});
+
+const logotipo: Leitor<string> = (v, c) =>
+  /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(texto(v, c)) ? (v as string) : recusar(c);
+
+export const perfil = objeto<Perfil>({ responsavel: texto, registro: texto, logotipo: ouNulo(logotipo) });
+
+// --- Mensagens: dizem onde está o valor recusado, pelo nome do que o usuário vê. ---
+
+export function problemaNoEstudo(e: Estudo, caminho: string): string {
+  const estudoDito = `O estudo "${e.nome}"`;
+  if (caminho === 'cenarios') return `${estudoDito} precisa ter no mínimo 1 e no máximo 4 cenários.`;
+  const [, indice, campo] = /^cenarios\[(\d+)\]\.(.+)$/.exec(caminho) ?? [];
+  const onde = indice === undefined
+    ? `no campo ${caminho}`
+    : `no cenário "${e.cenarios[Number(indice)].nome}", campo ${campo}`;
+  return `${estudoDito} tem um valor inválido ${onde}.`;
+}
+
+export function problemaNoPerfil(caminho: string): string {
+  return caminho === 'logotipo'
+    ? 'o logotipo precisa ser uma imagem PNG ou JPEG.'
+    : `valor inválido no campo ${caminho}.`;
+}
+
+// Confere com os mesmos leitores da importação; o que passa aqui volta inteiro de um arquivo.
+export function conferir<T>(ler: Leitor<T>, valor: T, mensagem: (caminho: string) => string): void {
+  try {
+    ler(valor, '');
+  } catch (erro) {
+    if (erro instanceof ValorInvalido) throw new Error(mensagem(erro.caminho));
+    throw erro;
+  }
+}
