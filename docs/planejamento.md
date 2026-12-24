@@ -1,6 +1,6 @@
 # Planejamento: app de ferramentas de engenharia elétrica
 
-Atualizado em 24/12/2026. Nada foi construído ainda.
+Atualizado em 24/12/2026. Etapa 0 construída; falta a validação com dados reais.
 
 ## Objetivo
 Reunir cálculos, análises e verificações de norma em um app de uso pessoal, com possibilidade de abrir para outras pessoas depois.
@@ -23,6 +23,8 @@ Reunir cálculos, análises e verificações de norma em um app de uso pessoal, 
 | 6 | Aterramento | NBR 7117, 15749, 16527, 15751 |
 | 7 | SPDA | NBR 5419:2026 |
 
+A etapa 1 começa em duas entregas (aprovado em 24/12/2026): **1)** ampacidade com método de instalação e agrupamento, cabos já carregados e botão do Word ([projeto](projeto-etapa-1a.md)); **2)** módulo de quadros e demanda: relação de carga, demanda, quadros, circuitos, proteção, queda acumulada e balanceamento de fases, com base na planilha Relação de Carga. Os demais itens da etapa 1 vêm depois.
+
 O curto-circuito básico foi antecipado porque a verificação da proteção e a ressonância dependem dele.
 
 ## Relatórios em Word (proposta)
@@ -41,9 +43,10 @@ Modelo único e editável: capa, objetivo, normas e premissas, dados de entrada,
 ## Normas
 - NBR 5410 (em revisão), 14039, 5419:2026, 7117, 15749, 15751, 16527.
 - Energia incidente: a definir (candidatas: NBR 17227 e IEEE 1584).
+- Fatores de demanda: Energisa (falta o número e a edição da norma).
 - As tabelas devem vir das cópias das normas do Fernando e ser fáceis de atualizar.
 
 ## Pendências
 - Logotipo, identidade visual e, se houver, um relatório Word existente como referência.
 - Edições das normas disponíveis.
-- Plano de construção da etapa 0 ([projeto aprovado](projeto-etapa-0.md)).
+- Validação da etapa 0 ([projeto](projeto-etapa-0.md)) e aprovação do projeto da entrega 1.
