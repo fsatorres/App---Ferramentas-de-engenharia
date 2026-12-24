@@ -42,6 +42,7 @@ test('caso de 15 circuitos: escolhe o método, vê os dois critérios e usa a se
   const { usuario } = await abrirApp();
   await usuario.selectOptions(campo(METODO), '7');
   await escrever(usuario, 'Circuitos agrupados', '15');
+  await usuario.click(screen.getByRole('button', { name: 'Conferi: Circuitos agrupados' }));
   expect(resultado()).toHaveTextContent('Corrente 19,76 A / Capacidade 10,80 A');
   expect(linha('Situação geral')).toHaveTextContent(/^Situação geral NÃO ATENDE$/);
   expect(linha('Queda')).toHaveTextContent(/^Queda [\d,]+% [\d,]+ V ATENDE$/);
@@ -170,6 +171,20 @@ describe('campos', () => {
     await usuario.click(screen.getByRole('button', { name: 'Conferi: Condutores carregados' }));
     expect(screen.queryByText(/o app trocou/)).not.toBeInTheDocument();
     expect(campo('Condutores carregados')).toHaveFocus();
+  });
+
+  test('estudo antigo: ao escolher o método, falta conferir o que o arquivo não tem', async () => {
+    await guardar({ instalacao: undefined });
+    const { usuario } = await abrirApp();
+    expect(resultado()).toHaveTextContent('ATENDE');
+    expect(screen.queryByRole('button', { name: /^Conferi/ })).not.toBeInTheDocument();
+    await usuario.selectOptions(campo('Método (Tabela 33)'), '7');
+    expect(resultado()).toHaveTextContent('Sem resultado');
+    await escrever(usuario, 'Circuitos agrupados', '2');
+    expect(resultado()).toHaveTextContent('Sem resultado');
+    await usuario.click(screen.getByRole('button', { name: 'Conferi: Circuitos agrupados' }));
+    expect(linha('Situação geral')).toBeInTheDocument();
+    expect(campo('Circuitos agrupados')).toHaveFocus();
   });
 
   test('o aviso faz parte da descrição do campo', async () => {

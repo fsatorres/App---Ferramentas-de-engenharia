@@ -179,9 +179,10 @@ export function instalacaoDosCampos(c: Campos): Instalacao | undefined {
 }
 
 // A instalação gravada não diz o que foi escolha: é do usuário o que não coincide com a sugestão. Também não traz os
-// números que estavam ocultos ao salvar: se reaparecerem, pede-se para conferir (`…Ausente`).
+// números que estavam ocultos ao salvar: se reaparecerem, não há resultado até conferir (`…Ausente`). Sem instalação
+// gravada, falta tudo, e um aviso só vale por todos (`instNaoGravada`).
 export function comInstalacaoGravada(c: Campos, i: Instalacao | undefined): Campos {
-  if (!i) return { ...c, [ausente('instCircuitos')]: 'sim' };
+  if (!i) return { ...c, instNaoGravada: 'sim', ...Object.fromEntries(NUMERICOS.map((campo) => [ausente(campo), 'sim'])) };
   const gravados: Partial<Record<CampoInst, string>> = {
     instTipoCabo: i.tipoCabo, instClasse: String(i.classe), instCarregados: String(i.condutoresCarregados),
     instAgrupamento: i.agrupamento, instDisposicao: i.disposicao, instDistancia: i.distancia,
@@ -203,36 +204,48 @@ const escolher = (c: Campos, campo: CampoInst, valor: string): Campos =>
   ({ ...c, [campo]: valor, instEscolhas: [...escolhas(c).add(campo)].join(' ') });
 
 // O aviso guarda só o valor de antes e o motivo; o de agora é lido na hora, para nunca dizer um que o cálculo não usa.
-const trocado = (campo: CampoInst) => `${campo}Trocado`;
+const trocou = (campo: CampoInst) => `${campo}Trocou`;
+const anterior = (campo: CampoInst) => `${campo}Anterior`;
 const motivoDaTroca = (campo: CampoInst) => `${campo}Motivo`;
 const ausente = (campo: CampoInst) => `${campo}Ausente`;
 
+const semAviso = (campo: CampoInst): Campos =>
+  ({ [trocou(campo)]: '', [anterior(campo)]: '', [motivoDaTroca(campo)]: '', [ausente(campo)]: '' });
+
+// O “Conferi” de um campo. O aviso da instalação que não estava no arquivo fica no dos circuitos.
 export const dispensarAviso = (campo: CampoInst): Campos =>
-  ({ [trocado(campo)]: '', [motivoDaTroca(campo)]: '', [ausente(campo)]: '' });
+  ({ ...semAviso(campo), ...(campo === 'instCircuitos' && { instNaoGravada: '' }) });
 
 // De volta ao valor de antes, não há troca a avisar.
 const temTroca = (campo: CampoInst, c: Campos) =>
-  Boolean(c[motivoDaTroca(campo)]) && c[trocado(campo)] !== valorInst(campo, c);
+  Boolean(c[trocou(campo)]) && c[anterior(campo)] !== valorInst(campo, c);
+
+const faltaNoArquivo = (campo: CampoInst, c: Campos) =>
+  Boolean(c.instNaoGravada ? campo === 'instCircuitos' : c[ausente(campo)]);
 
 // Os avisos que saem com “Conferi”; os outros só saem quando o campo muda.
-export const podeConferir = (campo: CampoInst, c: Campos) => temTroca(campo, c) || Boolean(c[ausente(campo)]);
+export const podeConferir = (campo: CampoInst, c: Campos) => temTroca(campo, c) || faltaNoArquivo(campo, c);
+
+function avisoDoArquivo(campo: CampoInst, c: Campos): string {
+  const valor = c[ausente(campo)] ? `${NOMES[campo]}: está em ${rotuloDe(campo, valorInst(campo, c))}. ` : '';
+  if (!c.instNaoGravada) return `${valor}O valor anterior, se havia, não está no arquivo. Confira antes de usar o resultado.`;
+  const outros = noSolo(c) ? 'o agrupamento, a temperatura e a resistividade do solo' : 'o agrupamento e a temperatura';
+  return `${valor}A instalação não está no arquivo deste estudo. Confira ${valor && 'também '}os condutores carregados, ${outros}.`;
+}
 
 // O que o app trocou no campo, o que não estava no arquivo ou a escolha que não é a sugerida.
 export function avisoDe(campo: CampoInst, c: Campos): string {
   if (!metodoEscolhido(c) || (!visivel(campo, c) && campo !== 'instClasse')) return '';
   const nome = NOMES[campo];
   const valor = rotuloDe(campo, valorInst(campo, c));
+  const partes: string[] = [];
   if (temTroca(campo, c)) {
-    const antes = rotuloDe(campo, c[trocado(campo)]) || 'o campo vazio';
+    const antes = rotuloDe(campo, c[anterior(campo)]) || 'o campo vazio';
     const troca = valor ? `o app trocou ${antes} por ${valor}` : `o app desfez a escolha ${antes}`;
-    return `${nome}: ${troca}. ${c[motivoDaTroca(campo)]} Confira antes de usar o resultado.`;
+    partes.push(`${nome}: ${troca}.`, c[motivoDaTroca(campo)], 'Confira antes de usar o resultado.');
   }
-  if (c[ausente(campo)]) {
-    return campo === 'instCircuitos'
-      ? `${nome}: está em ${valor}. A instalação não está no arquivo deste estudo. Confira também os condutores `
-        + 'carregados, o agrupamento e a temperatura.'
-      : `${nome}: está em ${valor}. O valor anterior, se havia, não está no arquivo. Confira antes de usar o resultado.`;
-  }
+  if (faltaNoArquivo(campo, c)) partes.push(avisoDoArquivo(campo, c));
+  if (partes.length) return partes.filter(Boolean).join(' ');
   const sugerido = sugestao(campo, c);
   if (campo === 'instCarregados' && c.instReaberta && Number(valorInst(campo, c)) > Number(sugerido)) {
     return `${nome}: está em ${valor}. A sugestão para o sistema escolhido é ${sugerido}, menor. Confira.`;
@@ -241,10 +254,16 @@ export function avisoDe(campo: CampoInst, c: Campos): string {
     ? `${nome}: está em ${valor}. A sugestão para o cabo escolhido é “${rotuloDe(campo, sugerido)}”. Confira.` : '';
 }
 
-// Um número digitado que o app trocou: a sugestão pode ser menos segura que o dado real, e não há resultado até o
-// usuário conferir ou digitar outro. Assim a troca também não se perde ao reabrir o estudo.
-export const porConferir = (c: Campos): CampoInst[] =>
-  NUMERICOS.filter((campo) => visivel(campo, c) && temTroca(campo, c));
+// Um número que o app trocou ou que não estava no arquivo: a sugestão pode ser menos segura que o dado real, e não há
+// resultado até o usuário conferir ou digitar outro. Assim o aviso também não se perde ao reabrir o estudo.
+export const porConferir = (c: Campos): Record<string, string> => Object.fromEntries(
+  NUMERICOS.filter((campo) => visivel(campo, c) && podeConferir(campo, c)).map((campo) => {
+    if (temTroca(campo, c)) return [campo, `${NOMES[campo]}: confira o valor trocado pelo app e escolha “Conferi”, ou digite outro.`];
+    return [campo, c.instNaoGravada
+      ? 'A instalação não está no arquivo deste estudo: confira os campos dela e escolha “Conferi”.'
+      : `${NOMES[campo]}: o valor não está no arquivo. Confira e escolha “Conferi”, ou digite outro.`];
+  }),
+);
 
 export const avisosDaInstalacao = (c: Campos): CampoInst[] => CAMPOS_INST.filter((campo) => avisoDe(campo, c));
 
@@ -253,7 +272,8 @@ function voltar(c: Campos, campo: CampoInst, motivo: string): Campos {
   return {
     ...c,
     instEscolhas: [...escolhas(c)].filter((e) => e !== campo).join(' '),
-    [trocado(campo)]: valorInst(campo, c),
+    [trocou(campo)]: 'sim',
+    [anterior(campo)]: valorInst(campo, c),
     [motivoDaTroca(campo)]: motivo,
   };
 }
@@ -268,11 +288,15 @@ export function comMudancaNaInstalacao(
 ): Campos {
   let c: Campos = { ...antes, ...mudanca };
   const mexidos = CAMPOS_INST.filter((campo) => campo in mudanca);
-  for (const campo of mexidos) c = { ...escolher(c, campo, mudanca[campo]), ...dispensarAviso(campo) };
+  for (const campo of mexidos) c = { ...escolher(c, campo, mudanca[campo]), ...semAviso(campo) };
+  // Conferida a instalação toda, estão conferidos os números à vista; os ocultos, só quando aparecerem.
+  if (antes.instNaoGravada && !c.instNaoGravada) {
+    for (const campo of NUMERICOS) if (visivel(campo, c)) c = { ...c, [ausente(campo)]: '' };
+  }
   // Reaberto, não se sabe se os carregados eram escolha ou sugestão. Diminuir aumentaria a capacidade: só o usuário o faz.
   const eram = valorInst('instCarregados', antes);
   if (c.instReaberta && !mexidos.includes('instCarregados') && Number(valorInst('instCarregados', c)) < Number(eram)) {
-    c = { ...escolher(c, 'instCarregados', eram), ...dispensarAviso('instCarregados') };
+    c = { ...escolher(c, 'instCarregados', eram), ...semAviso('instCarregados') };
   }
   if (!metodoEscolhido(c)) return c;
 
@@ -296,6 +320,10 @@ export function comMudancaNaInstalacao(
       && !diminuiria(k, c) && motivo(k));
     if (!campo) break;
     c = voltar(c, campo, motivo(campo));
+  }
+  // O motivo só é dito enquanto o valor de antes continuar recusado.
+  for (const campo of CAMPOS_INST) {
+    if (temTroca(campo, c)) c = { ...c, [motivoDaTroca(campo)]: recusado(escolher(c, campo, c[anterior(campo)]))(campo) };
   }
   return c;
 }

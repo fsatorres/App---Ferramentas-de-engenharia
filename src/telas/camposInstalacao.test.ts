@@ -5,7 +5,7 @@ import { cabo, comInstalacao, entrada, estudo, instalacao } from '../testes/dado
 import {
   avaliar, camposDoCabo, camposDoCenario, cenarioComCampos, comMudanca, escolhaDoCabo, PADROES, trocaDeSistema, type Campos,
 } from './campos';
-import { avisoDe, avisosDaInstalacao, CAMPOS_INST, dispensarAviso, instalacaoDosCampos, rotuloDe, valorInst, type CampoInst } from './camposInstalacao';
+import { avisoDe, avisosDaInstalacao, CAMPOS_INST, dispensarAviso, instalacaoDosCampos, podeConferir, rotuloDe, valorInst, visivel, type CampoInst } from './camposInstalacao';
 import { exportarEstudo } from '../estudos/arquivo';
 
 const cenario = (e: Entrada) => ({ id: 'c1', nome: 'C', entrada: e, rascunho: null });
@@ -195,20 +195,70 @@ describe('sugestões', () => {
     expect(avisoDe('instAgrupamento', c)).toMatch(/trocou Camada única em bandeja perfurada por Diretamente enterrados/);
   });
 
-  test('campo que não estava no arquivo pede conferência ao reaparecer', () => {
-    let c = novo({ ...escolhaDoCabo(hepr), instMetodo: '3', instTemperaturaAr: '50' });
+  test('campo que não estava no arquivo: sem resultado até conferir ou digitar, por mais que se reabra', () => {
+    let c = novo({ ...escolhaDoCabo({ ...hepr, secao: 2.5 }), corrente: '26', instMetodo: '3', instTemperaturaAr: '50' });
+    expect(avaliar(c).resultado).toMatchObject({ atende: false });
     c = comMudanca(reabrir(comMudanca(c, { instMetodo: '61A' })), { instMetodo: '3' });
-    expect(avisoDe('instTemperaturaAr', c)).toMatch(/está em 30.*não está no arquivo/);
-    expect(avaliar(c).resultado).not.toBeNull();
-    expect(avisoDe('instTemperaturaAr', comMudanca(c, dispensarAviso('instTemperaturaAr')))).toBe('');
+    for (let i = 0; i < 3; i++, c = reabrir(c)) {
+      expect(avisoDe('instTemperaturaAr', c)).toMatch(/está em 30.*não está no arquivo/);
+      expect(avaliar(c)).toMatchObject({ resultado: null, erros: { instTemperaturaAr: expect.stringMatching(/não está no arquivo.*Conferi/) } });
+      expect(cenarioComCampos(cenario(entrada()), c).entrada).toBeNull();
+    }
+    for (const mudanca of [dispensarAviso('instTemperaturaAr'), { instTemperaturaAr: '30' }]) {
+      const conferido = comMudanca(c, mudanca);
+      expect(avisosDaInstalacao(conferido)).toEqual([]);
+      expect(avaliar(conferido).resultado).toMatchObject({ atende: true });
+    }
+  });
 
-    c = ([{ instMetodo: '7' }, { instCircuitos: '15' }, { instMetodo: '' }] as Campos[]).reduce(comMudanca, novo());
+  test('instalação que não estava no arquivo: um aviso só, que digitar os circuitos não dispensa', () => {
+    let c = novo({ ...escolhaDoCabo({ ...pvc, secao: 2.5 }), corrente: '22', instMetodo: '7' });
+    c = ([{ instCircuitos: '15' }, { instCarregados: '3' }, { instMetodo: '' }] as Campos[]).reduce(comMudanca, c);
     expect(avisosDaInstalacao(comMudanca(c, { instMetodo: '7' }))).toEqual([]); // na mesma sessão nada se perdeu
     c = reabrir(c);
     expect(avisosDaInstalacao(c)).toEqual([]);
-    c = comMudanca(c, { instMetodo: '7' });
-    expect(avisoDe('instCircuitos', c)).toMatch(/está em 1\..*não está no arquivo.*condutores carregados/);
-    expect(avisosDaInstalacao(comMudanca(c, { instCircuitos: '15' }))).not.toContain('instCircuitos');
+    expect(avaliar(c).resultado).not.toBeNull();
+    c = reabrir(comMudanca(c, { instMetodo: '7' }));
+    expect(avisosDaInstalacao(c)).toEqual(['instCircuitos']);
+    expect(avisoDe('instCircuitos', c)).toMatch(/está em 1\..*não está no arquivo.*condutores carregados, o agrupamento e a temperatura/);
+    expect(avaliar(c).resultado).toBeNull();
+
+    c = reabrir(comMudanca(c, { instCircuitos: '1' }));
+    expect(avisoDe('instCircuitos', c)).toMatch(/^A instalação não está no arquivo.*condutores carregados, o agrupamento e a temperatura/);
+    expect(avaliar(c)).toMatchObject({ resultado: null, erros: { instCircuitos: expect.stringMatching(/Conferi/) } });
+
+    c = comMudanca(c, dispensarAviso('instCircuitos'));
+    expect(avisosDaInstalacao(c)).toEqual([]);
+    expect(avaliar(c).resultado).not.toBeNull();
+    // Conferido no ar: os dados do solo ainda não foram vistos.
+    c = comMudanca(c, { instMetodo: '61A' });
+    expect(avisosDaInstalacao(c)).toEqual(['instTemperaturaSolo', 'instResistividade']);
+    expect(avaliar(c).resultado).toBeNull();
+  });
+
+  test('no solo, o aviso da instalação que não estava no arquivo inclui a resistividade', () => {
+    const c = comMudanca(reabrir(novo(escolhaDoCabo(hepr))), { instMetodo: '61A' });
+    expect(avisosDaInstalacao(c)).toEqual(['instCircuitos']);
+    expect(avisoDe('instCircuitos', c)).toMatch(/a temperatura e a resistividade do solo/);
+    expect(avaliar(comMudanca(c, dispensarAviso('instCircuitos'))).resultado).not.toBeNull();
+  });
+
+  test('o motivo só é dito enquanto vale', () => {
+    let c = ([{ instCircuitos: '3' }, { instMetodo: '18' }] as Campos[]).reduce(comMudanca, novo({ ...escolhaDoCabo(hepr), instMetodo: '15' }));
+    expect(avisoDe('instCircuitos', c)).toMatch(/trocou 3 por 1\..*método G/);
+    c = comMudanca(c, { instMetodo: '15' });
+    expect(avisoDe('instCircuitos', c)).toBe('Circuitos agrupados: o app trocou 3 por 1. Confira antes de usar o resultado.');
+    expect(avaliar(c).resultado).toBeNull();
+    expect(avisoDe('instCircuitos', comMudanca(c, { instMetodo: '18' }))).toMatch(/método G/);
+
+    c = comMudanca(novo({ ...escolhaDoCabo(hepr), instMetodo: '7', instTemperaturaAr: '65' }), escolhaDoCabo(pvc));
+    expect(avisoDe('instTemperaturaAr', c)).toMatch(/trocou 65 por 30\..*60/);
+    c = comMudanca(c, escolhaDoCabo(hepr));
+    expect(avisoDe('instTemperaturaAr', c)).toBe('Temperatura ambiente: o app trocou 65 por 30. Confira antes de usar o resultado.');
+
+    const xpto = escolhaDoCabo(cabo({ id: 's', origem: BWF, isolacao: 'XPTO' }));
+    c = ([escolhaDoCabo(pvc), xpto] as Campos[]).reduce(comMudanca, novo({ ...xpto, instMetodo: '7', instClasse: '90' }));
+    expect(avisoDe('instClasse', c)).toBe('Classe da isolação: o app desfez a escolha 90 °C. Confira antes de usar o resultado.');
   });
 
   test.each([undefined, 0])('resistividade gravada como %s no solo abre vazia, com o erro', (resistividadeSolo) => {
@@ -218,7 +268,7 @@ describe('sugestões', () => {
     expect(avaliar(c).erros).toHaveProperty('instResistividade');
   });
 
-  test('sequências ao acaso: todo aviso que diz um valor diz o do cálculo, e reaberto os carregados não diminuem', () => {
+  test('sequências ao acaso: todo aviso que diz um valor diz o do cálculo, e nenhum resultado fica menos seguro que o último dado digitado', () => {
     let semente = 7;
     const sorteio = (n: number) => { semente = (semente * 48271) % 2147483647; return semente % n; };
     const um = <T,>(lista: T[]) => lista[sorteio(lista.length)];
@@ -240,10 +290,17 @@ describe('sugestões', () => {
         instResistividade: String(i.resistividadeSolo).replace('.', ','),
       }[campo]);
     };
+    // Em todos estes, o número menor dá mais capacidade.
+    const numericos = ['instCircuitos', 'instTemperaturaAr', 'instTemperaturaSolo', 'instResistividade'] as const;
+    const vigiados: CampoInst[] = [...numericos, 'instCarregados'];
+    const numero = (texto: string) => Number(texto.replace(',', '.'));
     let vistos = 0;
+    let conferidos = 0;
+    let resultados = 0;
     for (let rodada = 0; rodada < 150; rodada++) {
       let c = novo(um(cabos));
       let reaberto = false;
+      const digitado: Partial<Record<CampoInst, string>> = {}; // o último que o usuário digitou ou confirmou
       for (let passo = 0; passo < 14; passo++) {
         const antes = c;
         const campo = um([...CAMPOS_INST]);
@@ -254,20 +311,36 @@ describe('sugestões', () => {
         if (sorteio(8) === 0) {
           c = reabrir(c);
           reaberto ||= Boolean(c.instReaberta);
-        } else c = comMudanca(c, mudanca);
+        } else if (sorteio(6) === 0 && avisosDaInstalacao(c).some((k) => podeConferir(k, c))) {
+          const k = um(avisosDaInstalacao(c).filter((f) => podeConferir(f, c)));
+          // O aviso da instalação toda pede para conferir os outros campos à vista.
+          const lidos = /instalação não está no arquivo/.test(avisoDe(k, c)) ? vigiados.filter((f) => visivel(f, c)) : [k];
+          for (const f of lidos) delete digitado[f];
+          c = comMudanca(c, dispensarAviso(k));
+          conferidos++;
+        } else {
+          c = comMudanca(c, mudanca);
+          if (campo in mudanca) digitado[campo] = mudanca[campo];
+        }
         if (reaberto && !('instCarregados' in mudanca)) {
           expect(Number(valorInst('instCarregados', c))).toBeGreaterThanOrEqual(Number(valorInst('instCarregados', antes)));
         }
         reaberto &&= Boolean(c.instMetodo);
         for (const k of avisosDaInstalacao(c)) {
           const dito = /(?:trocou .+? por|está em) (.+?)\. /.exec(avisoDe(k, c))?.[1];
-          if (dito === undefined) expect(avisoDe(k, c)).toMatch(/desfez/);
-          expect(dito ?? '').toBe(rotuloDe(k, doCalculo(k, c)));
+          if (dito === undefined) expect(avisoDe(k, c)).toMatch(/desfez|^A instalação/);
+          if (dito !== undefined || /desfez/.test(avisoDe(k, c))) expect(dito ?? '').toBe(rotuloDe(k, doCalculo(k, c)));
           vistos++;
+        }
+        if (inst(c)) {
+          resultados++;
+          const menosSeguros = vigiados.filter((f) => digitado[f] && visivel(f, c) && numero(valorInst(f, c)) < numero(digitado[f]));
+          expect(menosSeguros).toEqual([]);
         }
       }
     }
-    expect(vistos).toBeGreaterThan(500);
+    expect(Math.min(vistos, resultados)).toBeGreaterThan(200);
+    expect(conferidos).toBeGreaterThan(50);
   });
 
   test('cabo trocado por um tipo que o método não prevê: erro, sem calcular com outra tabela', () => {

@@ -6,7 +6,7 @@ import { lerNumero, paraCampo } from '../nucleo/numeros';
 import type { Cabo, Erro } from '../nucleo/tipos';
 import {
   campoDaInstalacao, comInstalacaoGravada, comMudancaNaInstalacao, ehNumerico, instalacaoDosCampos,
-  NOMES, porConferir, valorInst, type CampoInst,
+  porConferir, valorInst, type CampoInst,
 } from './camposInstalacao';
 
 // Texto de cada campo do formulário, exatamente como foi digitado.
@@ -193,11 +193,10 @@ export function avaliar(c: Campos, temCatalogo = false): Avaliacao {
   const entrada = candidata(c);
   const saida = calcular(entrada);
   const conferir = porConferir(c);
-  if (saida.ok && conferir.length === 0) return { entrada, resultado: saida.resultado, erros: null };
+  if (saida.ok && Object.keys(conferir).length === 0) return { entrada, resultado: saida.resultado, erros: null };
 
   const erros = {
-    ...Object.fromEntries(conferir.map((nome) =>
-      [nome, `${NOMES[nome]}: confira o valor trocado pelo app e escolha “Conferi”, ou digite outro.`])),
+    ...conferir,
     ...errosDosCampos(c, saida.ok ? [] : saida.erros),
   };
   const modo = c.caboModo || (temCatalogo ? 'catalogo' : 'manual');
