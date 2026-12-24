@@ -1,5 +1,5 @@
 import { familiaDoCabo } from '../../nucleo/cabos';
-import { formatar, paraCampo } from '../../nucleo/numeros';
+import { calculado, dado } from '../../nucleo/numeros';
 import type { Cabo, Erro, Passo } from '../../nucleo/tipos';
 
 export type Sistema = 'cc' | 'mono' | 'bi' | 'tri';
@@ -69,21 +69,6 @@ function validar(e: Entrada): Erro[] {
   exigir(positivo(e.limitePct), 'limitePct', 'Informe o limite de queda, em %, maior que zero.');
   return erros;
 }
-
-// Números das substituições; negativos entre parênteses para não encostar no operador.
-// O máximo de 100 casas é o limite do Intl.
-function num(valor: number, casas: number): string {
-  const texto = formatar(valor, Math.min(casas, 100));
-  return texto.startsWith('-') ? `(${texto})` : texto;
-}
-
-// Dado de entrada: sem perda, com pelo menos `minimo` casas.
-const dado = (valor: number, minimo: number) =>
-  num(valor, Math.max(minimo, paraCampo(valor).split(',')[1]?.length ?? 0));
-
-// Valor intermediário: pelo menos 6 algarismos significativos e `minimo` casas.
-const calculado = (valor: number, minimo: number) =>
-  num(valor, valor === 0 ? minimo : Math.max(minimo, 5 - Math.floor(Math.log10(Math.abs(valor)))));
 
 function correnteDeProjeto(e: Entrada): { corrente: number; passo?: Passo } {
   if (e.carga.tipo === 'corrente') return { corrente: e.carga.a };

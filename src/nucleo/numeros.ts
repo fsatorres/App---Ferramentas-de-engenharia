@@ -69,3 +69,18 @@ export function paraCampo(valor: number): string {
     ? `${sinal}0,${'0'.repeat(-casaDecimal)}${digitos}`
     : `${sinal}${digitos.padEnd(casaDecimal, '0')}`;
 }
+
+// Números das substituições; negativos entre parênteses para não encostar no operador.
+// O máximo de 100 casas é o limite do Intl.
+function num(valor: number, casas: number): string {
+  const texto = formatar(valor, Math.min(casas, 100));
+  return texto.startsWith('-') ? `(${texto})` : texto;
+}
+
+// Dado de entrada: sem perda, com pelo menos `minimo` casas.
+export const dado = (valor: number, minimo: number) =>
+  num(valor, Math.max(minimo, paraCampo(valor).split(',')[1]?.length ?? 0));
+
+// Valor intermediário: pelo menos 6 algarismos significativos e `minimo` casas.
+export const calculado = (valor: number, minimo: number) =>
+  num(valor, valor === 0 ? minimo : Math.max(minimo, 5 - Math.floor(Math.log10(Math.abs(valor)))));
