@@ -1,0 +1,72 @@
+import { useState } from 'react';
+import type { Estudo } from '../estudos/tipos';
+import { formatar, paraCampo } from '../nucleo/numeros';
+import { Campo, Selecao } from './Campo';
+import { avaliar, type Campos } from './campos';
+import { Dialogo } from './Dialogo';
+
+type Props = {
+  estudo: Estudo;
+  cenarioId: string;
+  campos: Record<string, Campos>;
+  aoEscolher: (id: string) => void;
+  aoRenomear: (nome: string) => void;
+  aoAdicionar: () => void;
+  aoExcluir: () => void;
+};
+
+export function SeletorCenario({ estudo, cenarioId, aoEscolher }: Pick<Props, 'estudo' | 'cenarioId' | 'aoEscolher'>) {
+  return (
+    <Selecao rotulo="Cenário aberto" valor={cenarioId} aoMudar={aoEscolher}
+      opcoes={estudo.cenarios.map((c): [string, string] => [c.id, c.nome])} />
+  );
+}
+
+// Só no notebook: até 4 cenários lado a lado.
+export function Cenarios(props: Props) {
+  const { estudo, cenarioId, campos, aoEscolher, aoRenomear, aoAdicionar, aoExcluir } = props;
+  const [excluindo, definirExcluindo] = useState(false);
+  const aberto = estudo.cenarios.find((c) => c.id === cenarioId)!;
+  const varios = estudo.cenarios.length > 1;
+
+  return (
+    <section className="cenarios" aria-label="Cenários">
+      <h3>Cenários</h3>
+      <div className="grade">
+        {varios && <SeletorCenario estudo={estudo} cenarioId={cenarioId} aoEscolher={aoEscolher} />}
+        <Campo rotulo="Nome do cenário" valor={aberto.nome} aoMudar={aoRenomear} />
+      </div>
+      <div className="botoes">
+        <button type="button" onClick={aoAdicionar} disabled={estudo.cenarios.length >= 4}>Adicionar cenário</button>
+        {varios && <button type="button" onClick={() => definirExcluindo(true)}>Excluir cenário</button>}
+      </div>
+      {varios && (
+        <table aria-label="Comparação de cenários">
+          <thead>
+            <tr><th>Cenário</th><th>Seção</th><th>Comp.</th><th>Queda</th><th>Situação</th></tr>
+          </thead>
+          <tbody>
+            {estudo.cenarios.map((c) => {
+              const { entrada, resultado } = avaliar(campos[c.id]);
+              return (
+                <tr key={c.id} className={c.id === cenarioId ? 'atual' : undefined}>
+                  <th scope="row"><button type="button" className="elo" onClick={() => aoEscolher(c.id)}>{c.nome}</button></th>
+                  <td>{entrada ? `${paraCampo(entrada.cabo.secao)} mm²` : '—'}</td>
+                  <td>{entrada ? `${paraCampo(entrada.comprimento)} m` : '—'}</td>
+                  <td>{resultado ? `${formatar(resultado.quedaPct, 2)}%` : '—'}</td>
+                  <td>{resultado ? (resultado.atende ? 'ATENDE' : 'NÃO ATENDE') : 'Incompleto'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {excluindo && (
+        <Dialogo titulo="Excluir cenário" aoCancelar={() => definirExcluindo(false)}
+          acoes={[{ texto: 'Excluir', perigo: true, aoEscolher: () => { definirExcluindo(false); aoExcluir(); } }]}>
+          <p>Excluir o cenário “{aberto.nome}”? Não há como desfazer.</p>
+        </Dialogo>
+      )}
+    </section>
+  );
+}

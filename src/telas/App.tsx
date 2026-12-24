@@ -1,7 +1,158 @@
+import { useState } from 'react';
+import { listarCabos } from '../catalogo/catalogo';
+import { exportarBackup, exportarEstudo } from '../estudos/arquivo';
+import { backupPendente, registrarBackup } from '../estudos/estudos';
+import { entregarArquivo, mensagemDe, nomeBackup, nomeEstudo } from './arquivos';
+import { avaliar } from './campos';
+import { Catalogo } from './Catalogo';
+import { Cenarios, SeletorCenario } from './Cenarios';
+import { Configuracoes } from './Configuracoes';
+import { FormularioQueda } from './FormularioQueda';
+import { ListaEstudos } from './ListaEstudos';
+import { Destaque, ResultadoQueda } from './ResultadoQueda';
+import { useConsulta } from './useConsulta';
+import { useEstudoAberto } from './useEstudoAberto';
+import { useLargo } from './useLargo';
+import './estilos.css';
+
+type Tela = 'estudo' | 'estudos' | 'catalogo' | 'config';
+
+const TELAS: [Tela, string][] = [
+  ['estudo', 'Queda de tensão'], ['estudos', 'Estudos'], ['catalogo', 'Cabos'], ['config', 'Configurações'],
+];
+
+const semBackup = () => backupPendente(new Date());
+
 export function App() {
+  const largo = useLargo();
+  const aberto = useEstudoAberto();
+  const { salvamento, estudo, campos, cenarioId } = aberto;
+  const catalogo = useConsulta(listarCabos);
+  const lembrar = useConsulta(semBackup);
+  const [telaEscolhida, definirTela] = useState<Tela>('estudo');
+  const [erro, definirErro] = useState('');
+  // No notebook a lista de estudos fica sempre ao lado.
+  const tela = largo && telaEscolhida === 'estudos' ? 'estudo' : telaEscolhida;
+
+  function ir(destino: Tela) {
+    void salvamento.descarregar();
+    definirTela(destino);
+  }
+
+  async function fazerBackup() {
+    definirErro('');
+    try {
+      await salvamento.descarregar();
+      const quando = new Date();
+      if (await entregarArquivo(nomeBackup(quando), await exportarBackup()) === 'entregue') {
+        await registrarBackup(quando);
+      }
+    } catch (e) {
+      definirErro(mensagemDe(e));
+    }
+  }
+
+  async function enviar() {
+    definirErro('');
+    try {
+      await salvamento.descarregar();
+      const atual = (await salvamento.abrir(estudo!.id)) ?? estudo!;
+      await entregarArquivo(nomeEstudo(atual.nome), exportarEstudo(atual));
+    } catch (e) {
+      definirErro(mensagemDe(e));
+    }
+  }
+
+  function salvar() {
+    salvamento.agendar(estudo!);
+    void salvamento.descarregar();
+  }
+
+  const lista = <ListaEstudos aberto={aberto} aoAbrir={() => ir('estudo')} aoFazerBackup={() => void fazerBackup()} />;
+
+  function editor() {
+    if (aberto.erroAbertura) return <p className="alerta" role="alert">{aberto.erroAbertura}</p>;
+    if (!estudo || !campos || !cenarioId || !catalogo) return <p>Carregando…</p>;
+    const avaliacao = avaliar(campos[cenarioId]);
+    const destaque = (
+      <Destaque avaliacao={avaliacao} situacao={salvamento.situacao} aoSalvar={salvar} aoEnviar={() => void enviar()} />
+    );
+    const detalhes = <ResultadoQueda estudo={estudo} cenarioId={cenarioId} campos={campos} catalogo={catalogo} />;
+    const entradas = (
+      <section className="entradas">
+        <h2>Entradas</h2>
+        {!largo && estudo.cenarios.length > 1 && (
+          <SeletorCenario estudo={estudo} cenarioId={cenarioId} aoEscolher={aberto.escolherCenario} />
+        )}
+        <FormularioQueda
+          key={`${estudo.id}/${cenarioId}`} estudo={estudo} campos={campos[cenarioId]} catalogo={catalogo}
+          aoMudar={aberto.mudarCampos} aoMudarMeta={aberto.mudarMeta}
+        />
+      </section>
+    );
+    if (!largo) {
+      return (
+        <div className="editor">
+          {entradas}
+          {destaque}
+          {detalhes}
+        </div>
+      );
+    }
+    return (
+      <div className="editor">
+        {entradas}
+        <section className="resultados">
+          <h2>Resultados</h2>
+          {destaque}
+          {detalhes}
+          <Cenarios
+            estudo={estudo} cenarioId={cenarioId} campos={campos} aoEscolher={aberto.escolherCenario}
+            aoRenomear={aberto.renomearCenario} aoAdicionar={aberto.adicionarCenario} aoExcluir={aberto.excluirCenario}
+          />
+          {/* Tarefa 6: o botão "Gerar Word" entra aqui, só no notebook. */}
+        </section>
+      </div>
+    );
+  }
+
   return (
-    <main>
-      <h1>Ferramentas de Engenharia</h1>
-    </main>
+    <div className="app">
+      <header className="lateral">
+        <h1>Ferramentas de Engenharia</h1>
+        <nav aria-label="Telas">
+          {TELAS.filter(([t]) => !largo || t !== 'estudos').map(([t, nome]) => (
+            <button key={t} type="button" aria-current={t === tela ? 'page' : undefined} onClick={() => ir(t)}>
+              {nome}
+            </button>
+          ))}
+        </nav>
+        {largo && lista}
+      </header>
+      <main>
+        {salvamento.falhas.map((f) => (
+          <div className="alerta" role="alert" key={f.id}>
+            Não salvo: “{f.nome}”. {f.mensagem}
+            <button type="button" onClick={salvamento.tentarDeNovo}>Tentar novamente</button>
+          </div>
+        ))}
+        {erro && (
+          <div className="alerta" role="alert">
+            {erro}
+            <button type="button" onClick={() => definirErro('')}>Fechar</button>
+          </div>
+        )}
+        {lembrar && (
+          <div className="lembrete" role="status">
+            Há mais de 30 dias sem backup. Limpar o navegador apaga os estudos.
+            <button type="button" onClick={() => void fazerBackup()}>Fazer backup agora</button>
+          </div>
+        )}
+        {tela === 'estudo' && editor()}
+        {tela === 'estudos' && lista}
+        {tela === 'catalogo' && <Catalogo cabos={catalogo ?? []} />}
+        {tela === 'config' && <Configuracoes />}
+      </main>
+    </div>
   );
 }

@@ -152,7 +152,8 @@ export async function importar(c: Conteudo, conflito: Conflito): Promise<void> {
     // Um perfil todo vazio não apaga nem ocupa o lugar de um perfil de verdade.
     const { responsavel, registro, logotipo } = c.perfil;
     if (!responsavel && !registro && logotipo === null) return;
-    if (conflito === 'substituir' || !(await banco.config.get('perfil'))) {
+    const local = await lerPerfil();
+    if (conflito === 'substituir' || (!local.responsavel && !local.registro && local.logotipo === null)) {
       await banco.config.put({ chave: 'perfil', valor: c.perfil });
     }
   });

@@ -1,0 +1,82 @@
+import { useId, type InputHTMLAttributes, type ReactNode } from 'react';
+
+type Base = { rotulo: string; unidade?: string; erro?: string; ajuda?: string };
+
+// Rótulo, unidade ao lado e erro junto ao campo, anunciado pelo leitor de tela.
+function Moldura({ rotulo, unidade, erro, ajuda, id, children }: Base & { id: string; children: ReactNode }) {
+  return (
+    <div className="campo">
+      <label htmlFor={id}>{rotulo}</label>
+      <div className="controle">
+        {children}
+        {unidade && <span className="unidade" id={`${id}-u`}>{unidade}</span>}
+      </div>
+      {ajuda && <span className="ajuda" id={`${id}-a`}>{ajuda}</span>}
+      <span className="erro" id={`${id}-e`} aria-live="polite">{erro}</span>
+    </div>
+  );
+}
+
+const descricao = (id: string, { unidade, erro, ajuda }: Base) =>
+  [erro && `${id}-e`, unidade && `${id}-u`, ajuda && `${id}-a`].filter(Boolean).join(' ') || undefined;
+
+type Entrada = Base & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
+  valor: string;
+  aoMudar: (valor: string) => void;
+  numerico?: boolean;
+};
+
+export function Campo({ rotulo, unidade, erro, ajuda, valor, aoMudar, numerico, ...resto }: Entrada) {
+  const id = useId();
+  const base = { rotulo, unidade, erro, ajuda };
+  return (
+    <Moldura {...base} id={id}>
+      <input
+        id={id} type="text" inputMode={numerico ? 'decimal' : undefined} autoComplete="off"
+        value={valor} onChange={(e) => aoMudar(e.target.value)}
+        aria-invalid={erro ? true : undefined} aria-describedby={descricao(id, base)} {...resto}
+      />
+    </Moldura>
+  );
+}
+
+type Lista = Base & {
+  valor: string;
+  aoMudar: (valor: string) => void;
+  opcoes: [string, string][];
+  disabled?: boolean;
+};
+
+export function Selecao({ rotulo, unidade, erro, ajuda, valor, aoMudar, opcoes, disabled }: Lista) {
+  const id = useId();
+  const base = { rotulo, unidade, erro, ajuda };
+  return (
+    <Moldura {...base} id={id}>
+      <select
+        id={id} value={valor} disabled={disabled} onChange={(e) => aoMudar(e.target.value)}
+        aria-invalid={erro ? true : undefined} aria-describedby={descricao(id, base)}
+      >
+        {opcoes.map(([v, texto]) => <option key={v} value={v}>{texto}</option>)}
+      </select>
+    </Moldura>
+  );
+}
+
+// Botão que abre o seletor de arquivo; o rótulo é o que o leitor de tela anuncia.
+export function Arquivo({ rotulo, aceita, aoEscolher }: {
+  rotulo: string; aceita: string; aoEscolher: (arquivo: File) => void;
+}) {
+  return (
+    <label className="botao arquivo">
+      {rotulo}
+      <input
+        type="file" accept={aceita}
+        onChange={(e) => {
+          const arquivo = e.target.files?.[0];
+          e.target.value = ''; // o mesmo arquivo pode ser escolhido de novo
+          if (arquivo) aoEscolher(arquivo);
+        }}
+      />
+    </label>
+  );
+}

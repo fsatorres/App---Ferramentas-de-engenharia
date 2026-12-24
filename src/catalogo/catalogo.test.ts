@@ -108,3 +108,11 @@ test('falha na gravação não deixa importação parcial', async () => {
   await expect(importarCabos([cabo(), semChave])).rejects.toThrow();
   expect(await listarCabos()).toEqual([]);
 });
+
+test('gravar e importar recusam cabo inválido, sem gravar nada', async () => {
+  const antes = await banco.cabos.toArray();
+  await expect(salvarCabo(cabo({ id: 'ruim', r: NaN }))).rejects.toThrow('valor inválido no campo r');
+  await expect(importarCabos([cabo({ id: 'bom', secao: 999 }), cabo({ id: 'ruim', secao: 998, x: Infinity })]))
+    .rejects.toThrow('valor inválido no campo x');
+  expect(await banco.cabos.toArray()).toEqual(antes);
+});

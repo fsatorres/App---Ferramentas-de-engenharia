@@ -1,0 +1,133 @@
+import type { Cenario } from '../estudos/tipos';
+import { calcular, type Entrada, type Resultado, type Sistema } from '../modulos/queda-tensao/calculo';
+import { lerNumero, paraCampo } from '../nucleo/numeros';
+import type { Cabo, Erro } from '../nucleo/tipos';
+
+// Texto de cada campo do formulário, exatamente como foi digitado.
+export type Campos = Record<string, string>;
+
+export const ID_MANUAL = 'manual';
+const NOME_MANUAL = 'Cabo informado';
+
+export const PADROES: Campos = {
+  sistema: 'tri', tensao: '380', cargaTipo: 'corrente', corrente: '', potencia: '', rendimento: '',
+  fp: '0,92', natureza: 'indutiva', comprimento: '', condutores: '1', tempCondutor: '70',
+  limitePct: '', limiteReferencia: '',
+  caboModo: '', caboId: '', caboNome: '', origem: '', material: 'cobre', isolacao: '', arranjo: '',
+  secao: '', r: '', tempRef: '', x: '', fonte: '',
+};
+
+export function camposDoCabo(c: Cabo): Campos {
+  return {
+    caboId: c.id, caboNome: c.nome, origem: c.origem, material: c.material, isolacao: c.isolacao,
+    arranjo: c.arranjo, secao: paraCampo(c.secao), r: paraCampo(c.r), tempRef: paraCampo(c.tempRef),
+    x: paraCampo(c.x), fonte: c.fonte,
+  };
+}
+
+// Sem cabo escolhido (ao trocar a origem ou o arranjo).
+export const SEM_CABO: Campos = {
+  caboId: '', caboNome: '', isolacao: '', secao: '', r: '', tempRef: '', x: '', fonte: '',
+};
+
+function camposDaEntrada(e: Entrada): Campos {
+  return {
+    ...PADROES,
+    sistema: e.sistema,
+    tensao: paraCampo(e.tensao),
+    cargaTipo: e.carga.tipo,
+    ...(e.carga.tipo === 'corrente'
+      ? { corrente: paraCampo(e.carga.a) }
+      : { potencia: paraCampo(e.carga.w), rendimento: paraCampo(e.carga.rendimento) }),
+    fp: paraCampo(e.fp),
+    natureza: e.natureza,
+    comprimento: paraCampo(e.comprimento),
+    condutores: paraCampo(e.condutoresPorFase),
+    tempCondutor: paraCampo(e.tempCondutor),
+    limitePct: paraCampo(e.limitePct),
+    limiteReferencia: e.limiteReferencia,
+    ...camposDoCabo(e.cabo),
+    caboModo: e.cabo.id === ID_MANUAL ? 'manual' : 'catalogo',
+    // Em CC, o que não foi digitado foi gravado com um valor neutro: volta vazio, para não valer em CA.
+    ...(e.sistema === 'cc' && e.cabo.id === ID_MANUAL && e.cabo.x === 0 ? { x: '' } : {}),
+    ...(e.sistema === 'cc' && e.fp === 1 ? { fp: '' } : {}),
+  };
+}
+
+export function camposDoCenario(c: Cenario): Campos {
+  return c.entrada ? camposDaEntrada(c.entrada) : { ...PADROES, ...c.rascunho };
+}
+
+// Campo vazio ou ilegível vira NaN, que o cálculo recusa apontando o campo.
+const n = (texto: string) => lerNumero(texto) ?? NaN;
+
+function caboDosCampos(c: Campos): Cabo {
+  const manual = c.caboModo === 'manual' || c.caboId === ID_MANUAL;
+  return {
+    id: manual ? ID_MANUAL : c.caboId || ID_MANUAL,
+    nome: c.caboNome || NOME_MANUAL,
+    origem: c.origem,
+    material: c.material === 'aluminio' ? 'aluminio' : 'cobre',
+    isolacao: c.isolacao,
+    arranjo: c.arranjo,
+    secao: n(c.secao),
+    r: n(c.r),
+    tempRef: n(c.tempRef),
+    x: n(c.x),
+    fonte: c.fonte,
+  };
+}
+
+function candidata(c: Campos): Entrada {
+  const cc = c.sistema === 'cc';
+  const cabo = caboDosCampos(c);
+  // Em CC, fp e X não entram na conta nem aparecem na tela; só precisam ser números para gravar.
+  if (cc && !Number.isFinite(cabo.x)) cabo.x = 0;
+  const fp = n(c.fp);
+  return {
+    sistema: c.sistema as Sistema,
+    tensao: n(c.tensao),
+    carga: c.cargaTipo === 'potencia'
+      ? { tipo: 'potencia', w: n(c.potencia), rendimento: n(c.rendimento) }
+      : { tipo: 'corrente', a: n(c.corrente) },
+    fp: cc && !Number.isFinite(fp) ? 1 : fp,
+    natureza: c.natureza === 'capacitiva' ? 'capacitiva' : 'indutiva',
+    comprimento: n(c.comprimento),
+    cabo,
+    condutoresPorFase: n(c.condutores),
+    tempCondutor: n(c.tempCondutor),
+    limitePct: n(c.limitePct),
+    limiteReferencia: c.limiteReferencia,
+  };
+}
+
+// Nome do campo do formulário para cada campo apontado pelo cálculo.
+const DO_FORMULARIO: Record<string, (c: Campos) => string> = {
+  carga: (c) => (c.cargaTipo === 'potencia' ? 'potencia' : 'corrente'),
+  condutoresPorFase: () => 'condutores',
+};
+
+export type Avaliacao =
+  | { entrada: Entrada; resultado: Resultado; erros: null }
+  | { entrada: null; resultado: null; erros: Record<string, string> };
+
+export function avaliar(c: Campos): Avaliacao {
+  const entrada = candidata(c);
+  const saida = calcular(entrada);
+  if (saida.ok) return { entrada, resultado: saida.resultado, erros: null };
+
+  const erros = Object.fromEntries(saida.erros.map(({ campo, mensagem }: Erro) => {
+    const nome = DO_FORMULARIO[campo]?.(c) ?? campo;
+    const texto = (c[nome] ?? '').trim();
+    return [nome, texto && lerNumero(texto) === null
+      ? `"${texto}" não é um número claro. Use vírgula nas casas decimais (ex.: 2,5 ou 1250).`
+      : mensagem];
+  }));
+  return { entrada: null, resultado: null, erros };
+}
+
+// Como o cenário é gravado: a entrada só quando completa; senão, o texto digitado.
+export function cenarioComCampos(cenario: Cenario, c: Campos): Cenario {
+  const { entrada } = avaliar(c);
+  return { ...cenario, entrada, rascunho: entrada ? null : c };
+}

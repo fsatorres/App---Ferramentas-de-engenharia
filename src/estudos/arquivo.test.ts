@@ -335,3 +335,9 @@ describe('não gera arquivo que não possa ser lido de volta, e diz onde está o
     await expect(exportarBackup()).rejects.toThrow(erro('O perfil tem um valor inválido no campo logotipo.'));
   });
 });
+
+test('manter-ambos: um perfil local todo vazio vale como ausente', async () => {
+  await salvarPerfil({ responsavel: '', registro: '', logotipo: null });
+  await importar(ler(backup()), 'manter-ambos');
+  expect(await lerPerfil()).toEqual(perfil);
+});

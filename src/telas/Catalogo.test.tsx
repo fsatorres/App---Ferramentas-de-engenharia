@@ -1,0 +1,73 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { banco } from '../estudos/banco';
+import { cabo } from '../testes/dados';
+import { abrirApp, campo, escrever, limparBanco } from '../testes/tela';
+
+beforeEach(async () => {
+  await limparBanco();
+});
+
+async function abrirCatalogo() {
+  const saida = await abrirApp();
+  await saida.usuario.click(screen.getByRole('button', { name: 'Cabos' }));
+  return saida;
+}
+
+const CABECALHO = 'nome;origem;material;isolacao;arranjo;secao_mm2;r_ohm_km;temp_ref_c;x_ohm_km;fonte';
+const csv = (...linhas: string[]) => new File([[CABECALHO, ...linhas].join('\r\n')], 'c.csv', { type: 'text/csv' });
+const linha = (secao: string, r: string) => `Cabo;Origem T;cobre;PVC;plano;${secao};${r};70;0,1;EXEMPLO FICTÍCIO`;
+
+test('CSV com erro aponta a linha e não importa nada', async () => {
+  const { usuario } = await abrirCatalogo();
+  await usuario.upload(campo('Importar CSV'), csv(linha('10', '2,2'), linha('16', 'abc')));
+  const alerta = await screen.findByRole('alert');
+  expect(alerta).toHaveTextContent('Linha 3: coluna r_ohm_km: "abc" não é um número válido');
+  expect(await banco.cabos.count()).toBe(0);
+});
+
+test('CSV em Windows-1252 importa e a lista só aparece depois do filtro', async () => {
+  const { usuario } = await abrirCatalogo();
+  const texto = [CABECALHO, 'Cabo;Origem T;alumínio;PVC;plano;10;3;70;0,1;EXEMPLO FICTÍCIO'].join('\n');
+  const bytes = Uint8Array.from(texto, (c) => c.charCodeAt(0));
+  await usuario.upload(campo('Importar CSV'), new File([bytes], 'c.csv'));
+  expect(await screen.findByText('1 cabo importado.')).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  await usuario.selectOptions(campo('Filtrar por origem'), 'Origem T');
+  await usuario.selectOptions(campo('Filtrar por arranjo'), 'plano');
+  expect(screen.getByRole('table')).toHaveTextContent('alumínio');
+});
+
+test('cadastra cabo com vírgula decimal e exclui com confirmação', async () => {
+  const { usuario } = await abrirCatalogo();
+  await usuario.click(screen.getByRole('button', { name: 'Novo cabo' }));
+  for (const [rotulo, texto] of [
+    ['Nome', 'Meu cabo'], ['Origem', 'Origem T'], ['Isolação', 'PVC'], ['Arranjo', 'plano'], ['Seção', '2,5'],
+    ['Resistência (R)', '8,87'], ['Temperatura de referência', '70'], ['Reatância (X)', '0'], ['Fonte', 'EXEMPLO FICTÍCIO'],
+  ]) await escrever(usuario, rotulo, texto);
+  await usuario.click(screen.getByRole('button', { name: 'Salvar cabo' }));
+  await waitFor(async () => expect(await banco.cabos.toArray()).toMatchObject([{ secao: 2.5, r: 8.87 }]));
+  const tabela = await screen.findByRole('table');
+  await usuario.click(within(tabela).getByRole('button', { name: /^Excluir/ }));
+  await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Excluir' }));
+  await waitFor(async () => expect(await banco.cabos.count()).toBe(0));
+});
+
+test('cabo incompleto não é salvo e diz o campo', async () => {
+  const { usuario } = await abrirCatalogo();
+  await usuario.click(screen.getByRole('button', { name: 'Novo cabo' }));
+  await usuario.click(screen.getByRole('button', { name: 'Salvar cabo' }));
+  expect(campo('Seção')).toBeInvalid();
+  expect(await banco.cabos.count()).toBe(0);
+});
+
+test('duplicata mostra o erro do catálogo', async () => {
+  await banco.cabos.put(cabo());
+  const { usuario } = await abrirCatalogo();
+  await usuario.click(screen.getByRole('button', { name: 'Novo cabo' }));
+  for (const [rotulo, texto] of [
+    ['Nome', 'Outro'], ['Origem', 'Fabricante X'], ['Isolação', 'PVC'], ['Arranjo', 'trifólio'], ['Seção', '25'],
+    ['Resistência (R)', '1'], ['Temperatura de referência', '70'], ['Reatância (X)', '0'], ['Fonte', 'EXEMPLO FICTÍCIO'],
+  ]) await escrever(usuario, rotulo, texto);
+  await usuario.click(screen.getByRole('button', { name: 'Salvar cabo' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Já existe outro cabo');
+});
