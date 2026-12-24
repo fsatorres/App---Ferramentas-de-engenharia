@@ -8,11 +8,17 @@ import { useSalvamento } from './useSalvamento';
 
 export type Meta = Partial<Pick<Estudo, 'nome' | 'cliente' | 'local' | 'responsavel' | 'registro' | 'art' | 'revisao'>>;
 
-type Aberto = { estudo: Estudo; cenarioId: string; campos: Record<string, Campos> };
+type Aberto = {
+  estudo: Estudo;
+  cenarioId: string;
+  campos: Record<string, Campos>;
+  intocado: boolean; // estudo novo em que o usuário ainda não mexeu
+};
 
-function montar(estudo: Estudo): Aberto {
+function montar(estudo: Estudo, intocado: boolean): Aberto {
   return {
     estudo,
+    intocado,
     cenarioId: estudo.cenarios[0].id,
     campos: Object.fromEntries(estudo.cenarios.map((c) => [c.id, camposDoCenario(c)])),
   };
@@ -32,7 +38,7 @@ async function criar(): Promise<Estudo> {
 // O estudo que está na tela. O texto dos campos vive aqui; gravar nunca o reescreve.
 export function useEstudoAberto() {
   const salvamento = useSalvamento();
-  const { abrir: ler, agendar, descarregar, descartar, recuperar, zerar } = salvamento;
+  const { abrir: ler, agendar, descarregar, excluir: apagar, recuperar, zerar } = salvamento;
   const [aberto, definir] = useState<Aberto>();
   // Sempre a versão mais nova, mesmo entre duas renderizações.
   const atual = useRef<Aberto>(undefined);
@@ -48,12 +54,14 @@ export function useEstudoAberto() {
   const carregar = useCallback(async (buscar: () => Promise<Estudo | undefined>) => {
     const meu = ++pedido.current;
     try {
-      const estudo = (await buscar()) ?? (await criar());
+      const achado = await buscar();
+      const estudo = achado ?? (await criar());
       if (meu !== pedido.current) return;
       definirErroAbertura('');
       zerar();
-      mostrar(montar(estudo));
+      mostrar(montar(estudo, !achado));
     } catch (erro) {
+      if (meu !== pedido.current) return; // já se pediu outro estudo
       definirErroAbertura(`Não foi possível abrir os dados guardados neste navegador. ${mensagemDe(erro)}`);
     }
   }, [mostrar, zerar]);
@@ -72,7 +80,7 @@ export function useEstudoAberto() {
 
   const alterar = useCallback((mudar: (a: Aberto) => Aberto) => {
     if (!atual.current) return;
-    const novo = mudar(atual.current);
+    const novo = { ...mudar(atual.current), intocado: false };
     mostrar(novo);
     agendar(novo.estudo);
   }, [mostrar, agendar]);
@@ -119,6 +127,7 @@ export function useEstudoAberto() {
         { id: crypto.randomUUID(), nome: `Cenário ${numero}`, entrada: null, rascunho: null }, campos,
       );
       return {
+        ...a,
         cenarioId: cenario.id,
         campos: { ...a.campos, [cenario.id]: campos },
         estudo: { ...a.estudo, cenarios: [...a.estudo.cenarios, cenario] },
@@ -134,30 +143,51 @@ export function useEstudoAberto() {
     });
   }, [alterar]);
 
-  const abrir = useCallback(async (id: string) => {
+  // Grava o pendente antes de trocar; o último pedido é o que vale, mesmo que seja ficar onde está.
+  const trocar = useCallback(async (id: string | null, buscar: () => Promise<Estudo | undefined>) => {
+    const meu = ++pedido.current;
     await descarregar();
-    if (atual.current?.estudo.id !== id) await carregar(() => ler(id));
-  }, [descarregar, carregar, ler]);
-
-  const novo = useCallback(async () => {
-    await descarregar();
-    await carregar(async () => undefined);
+    if (meu !== pedido.current) return;
+    if (id !== null && atual.current?.estudo.id === id) definirErroAbertura('');
+    else await carregar(buscar);
   }, [descarregar, carregar]);
 
+  const abrir = useCallback((id: string) => trocar(id, () => ler(id)), [trocar, ler]);
+
+  const novo = useCallback(() => trocar(null, async () => undefined), [trocar]);
+
   const excluir = useCallback(async (id: string) => {
-    descartar(id);
-    await excluirEstudo(id);
-    if (atual.current?.estudo.id === id) await carregar(maisRecente);
-  }, [descartar, carregar, maisRecente]);
+    await apagar(id, () => excluirEstudo(id));
+    if (atual.current?.estudo.id !== id) return;
+    // Sai da tela já: o que se digitar nela não pode recriar o estudo excluído.
+    atual.current = undefined;
+    definir(undefined);
+    await carregar(maisRecente);
+  }, [apagar, carregar, maisRecente]);
 
   // Depois de importar: mostra o estudo pedido como está no banco.
   const recarregar = useCallback(async (id: string) => {
     await carregar(() => ler(id));
   }, [carregar, ler]);
 
+  const salvar = useCallback(() => {
+    if (!atual.current) return;
+    mostrar({ ...atual.current, intocado: false });
+    agendar(atual.current.estudo);
+    void descarregar();
+  }, [mostrar, agendar, descarregar]);
+
+  // Um estudo novo ainda intocado recebe o perfil preenchido depois de ele ter sido criado.
+  const atualizarPerfil = useCallback(async () => {
+    if (!atual.current?.intocado) return;
+    const { responsavel, registro } = await lerPerfil();
+    const a = atual.current;
+    if (a?.intocado) mostrar({ ...a, estudo: { ...a.estudo, responsavel, registro } });
+  }, [mostrar]);
+
   return {
     ...aberto, erroAbertura, salvamento, mudarCampos, mudarMeta, escolherCenario, renomearCenario,
-    adicionarCenario, excluirCenario, abrir, novo, excluir, recarregar,
+    adicionarCenario, excluirCenario, abrir, novo, excluir, recarregar, salvar, atualizarPerfil,
   };
 }
 

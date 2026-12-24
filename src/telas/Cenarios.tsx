@@ -53,7 +53,9 @@ export function Cenarios(props: Props) {
                   <th scope="row"><button type="button" className="elo" onClick={() => aoEscolher(c.id)}>{c.nome}</button></th>
                   <td>{entrada ? `${paraCampo(entrada.cabo.secao)} mm²` : '—'}</td>
                   <td>{entrada ? `${paraCampo(entrada.comprimento)} m` : '—'}</td>
-                  <td>{resultado ? `${formatar(resultado.quedaPct, 2)}%` : '—'}</td>
+                  <td>{resultado
+                    ? `${resultado.quedaV < 0 ? 'Elevação ' : ''}${formatar(Math.abs(resultado.quedaPct), 2)}%`
+                    : '—'}</td>
                   <td>{resultado ? (resultado.atende ? 'ATENDE' : 'NÃO ATENDE') : 'Incompleto'}</td>
                 </tr>
               );

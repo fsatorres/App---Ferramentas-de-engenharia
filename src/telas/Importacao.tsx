@@ -27,17 +27,30 @@ async function haConflito(c: Conteudo): Promise<boolean> {
   return preenchido(local) && preenchido(c.perfil) && JSON.stringify(local) !== JSON.stringify(c.perfil);
 }
 
-export function Importacao({ aberto, aoImportar }: { aberto: EstudoAberto; aoImportar: () => void }) {
+type Props = {
+  aberto: EstudoAberto;
+  aoImportar: () => void; // um estudo entrou: mostrar o editor
+  aoGravar: () => void; // os dados do aparelho mudaram
+};
+
+export function Importacao({ aberto, aoImportar, aoGravar }: Props) {
   const [erro, definirErro] = useState('');
   const [feito, definirFeito] = useState('');
   const [pendente, definirPendente] = useState<Conteudo>();
 
   async function gravar(c: Conteudo, conflito: Conflito) {
     definirPendente(undefined);
+    let antes: Set<string>;
     try {
       await aberto.salvamento.descarregar();
-      const antes = new Set(await banco.estudos.toCollection().primaryKeys());
+      antes = new Set(await banco.estudos.toCollection().primaryKeys());
       await importar(c, conflito);
+    } catch (e) {
+      definirErro(`A importação falhou e nada foi alterado. ${mensagemDe(e)}`);
+      return;
+    }
+    aoGravar();
+    try {
       // Uma versão local que não pôde ser gravada não vale mais que a que acabou de entrar.
       const doArquivo = c.tipo === 'estudo' ? [c.estudo] : c.estudos;
       if (conflito === 'substituir') doArquivo.forEach((e) => aberto.salvamento.descartar(e.id));
@@ -50,7 +63,7 @@ export function Importacao({ aberto, aoImportar }: { aberto: EstudoAberto; aoImp
         definirFeito('Backup importado.');
       }
     } catch (e) {
-      definirErro(`A importação falhou e nada foi alterado. ${mensagemDe(e)}`);
+      definirErro(`O arquivo foi importado, mas a tela não pôde ser atualizada; recarregue o app. ${mensagemDe(e)}`);
     }
   }
 

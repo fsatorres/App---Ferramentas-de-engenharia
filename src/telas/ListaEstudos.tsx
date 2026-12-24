@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { listarEstudos } from '../estudos/estudos';
 import type { Estudo } from '../estudos/tipos';
+import { mensagemDe } from './arquivos';
 import { Dialogo } from './Dialogo';
 import { Importacao } from './Importacao';
 import { useConsulta } from './useConsulta';
@@ -8,10 +9,11 @@ import type { EstudoAberto } from './useEstudoAberto';
 
 const dataCurta = (iso: string) => new Date(iso).toLocaleDateString('pt-BR');
 
-export function ListaEstudos({ aberto, aoAbrir, aoFazerBackup }: {
+export function ListaEstudos({ aberto, aoAbrir, aoFazerBackup, aoImportar, aoFalhar }: {
   aberto: EstudoAberto; aoAbrir: () => void; aoFazerBackup: () => void;
+  aoImportar: () => void; aoFalhar: (mensagem: string) => void;
 }) {
-  const estudos = useConsulta(listarEstudos);
+  const { valor: estudos, erro } = useConsulta(listarEstudos);
   const [excluindo, definirExcluindo] = useState<Estudo>();
 
   return (
@@ -20,6 +22,7 @@ export function ListaEstudos({ aberto, aoAbrir, aoFazerBackup }: {
       <button type="button" className="principal" onClick={() => { void aberto.novo(); aoAbrir(); }}>
         Novo estudo
       </button>
+      {erro && <p className="alerta" role="alert">{erro}</p>}
       {estudos?.length === 0 && <p className="ajuda">Nenhum estudo salvo neste aparelho.</p>}
       <ul>
         {estudos?.map((e) => (
@@ -36,13 +39,17 @@ export function ListaEstudos({ aberto, aoAbrir, aoFazerBackup }: {
           </li>
         ))}
       </ul>
-      <Importacao aberto={aberto} aoImportar={aoAbrir} />
+      <Importacao aberto={aberto} aoImportar={aoAbrir} aoGravar={aoImportar} />
       <button type="button" onClick={aoFazerBackup}>Fazer backup</button>
       {excluindo && (
         <Dialogo titulo="Excluir estudo" aoCancelar={() => definirExcluindo(undefined)}
           acoes={[{
             texto: 'Excluir', perigo: true,
-            aoEscolher: () => { definirExcluindo(undefined); void aberto.excluir(excluindo.id); },
+            aoEscolher: () => {
+              definirExcluindo(undefined);
+              aberto.excluir(excluindo.id).catch((e) =>
+                aoFalhar(`Não foi possível excluir “${excluindo.nome}”. ${mensagemDe(e)}`));
+            },
           }]}>
           <p>Excluir “{excluindo.nome}” deste aparelho? Não há como desfazer.</p>
         </Dialogo>

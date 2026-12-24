@@ -15,11 +15,14 @@ export const nomeMaterial = (m: string) => (m === 'aluminio' ? 'alumínio' : 'co
 
 const distintos = (valores: string[]) => [...new Set(valores)];
 
+const COMPARADOS = ['nome', 'origem', 'material', 'isolacao', 'arranjo', 'secao', 'r', 'tempRef', 'x', 'fonte'] as const;
+const ordem = new Intl.Collator('pt-BR');
+
 // O cabo do catálogo que corresponde à cópia do estudo, se os valores dele mudaram.
 function atualizado(copia: Cabo | null, catalogo: Cabo[]): Cabo | undefined {
   if (!copia) return undefined;
   const atual = catalogo.find((c) => c.id === copia.id) ?? catalogo.find((c) => chaveCabo(c) === chaveCabo(copia));
-  const mudou = atual && (['material', 'secao', 'r', 'x', 'tempRef'] as const).some((k) => atual[k] !== copia[k]);
+  const mudou = atual && COMPARADOS.some((k) => atual[k] !== copia[k]);
   return mudou ? atual : undefined;
 }
 
@@ -35,7 +38,7 @@ export function SeletorCabo({ campos, catalogo, erros, aoMudar }: Props) {
         {catalogo.length === 0 ? (
           <p className="ajuda">Catálogo vazio: informe os dados do cabo ou importe em “Cabos”.</p>
         ) : (
-          <button type="button" onClick={() => aoMudar({ ...SEM_CABO, caboModo: 'catalogo', origem: '', arranjo: '' })}>
+          <button type="button" onClick={() => aoMudar({ caboModo: 'catalogo', filtroOrigem: '', filtroArranjo: '' })}>
             Escolher no catálogo
           </button>
         )}
@@ -58,28 +61,39 @@ export function SeletorCabo({ campos, catalogo, erros, aoMudar }: Props) {
     );
   }
 
-  // O cabo copiado no estudo aparece mesmo que o catálogo deste aparelho não o tenha.
+  // Com um cabo escolhido, tudo o que se mostra é a cópia do estudo, mesmo que o catálogo tenha
+  // mudado ou perdido esse cabo; sem cabo, valem os filtros.
+  const temCabo = campos.caboId !== '' && campos.caboId !== ID_MANUAL;
   const escolhido = copiaDoCabo(campos);
-  const opcoes = escolhido && !catalogo.some((c) => c.id === escolhido.id) ? [...catalogo, escolhido] : catalogo;
-  const daOrigem = opcoes.filter((c) => c.origem === campos.origem);
-  const doArranjo = daOrigem.filter((c) => c.arranjo === campos.arranjo);
+  const origem = (temCabo ? campos.origem : campos.filtroOrigem) ?? '';
+  const arranjo = (temCabo ? campos.arranjo : campos.filtroArranjo) ?? '';
+  const opcoes = escolhido
+    ? [...catalogo.filter((c) => c.id !== escolhido.id && chaveCabo(c) !== chaveCabo(escolhido)), escolhido]
+      .sort((a, b) => ordem.compare(a.origem, b.origem) || ordem.compare(a.arranjo, b.arranjo) || a.secao - b.secao)
+    : catalogo;
+  const daOrigem = opcoes.filter((c) => c.origem === origem);
+  const doArranjo = daOrigem.filter((c) => c.arranjo === arranjo);
   const novo = atualizado(escolhido, catalogo);
-  const erroCabo = erros.secao || erros.r;
+
+  // Trocar um filtro desfaz a escolha; o que foi digitado à mão permanece.
+  const filtrar = (filtroOrigem: string, filtroArranjo: string) => aoMudar({
+    caboModo: 'catalogo', filtroOrigem, filtroArranjo, ...(temCabo ? { ...SEM_CABO, origem: '', arranjo: '' } : {}),
+  });
 
   return (
     <>
       <div className="grade larga">
-        <Selecao rotulo="Origem" valor={campos.origem}
-          aoMudar={(origem) => aoMudar({ ...SEM_CABO, caboModo: 'catalogo', origem, arranjo: '' })}
+        <Selecao rotulo="Origem" valor={origem} aoMudar={(o) => filtrar(o, '')}
           opcoes={[['', 'Escolha…'], ...distintos(opcoes.map((c) => c.origem)).map((o): [string, string] => [o, o])]} />
-        <Selecao rotulo="Arranjo" valor={campos.arranjo} disabled={!campos.origem}
-          aoMudar={(arranjo) => aoMudar({ ...SEM_CABO, caboModo: 'catalogo', arranjo })}
+        <Selecao rotulo="Arranjo" valor={arranjo} disabled={!origem} aoMudar={(a) => filtrar(origem, a)}
           opcoes={[['', 'Escolha…'], ...distintos(daOrigem.map((c) => c.arranjo)).map((a): [string, string] => [a, a])]} />
       </div>
-      <Selecao rotulo="Seção" valor={campos.caboId} disabled={!campos.arranjo} erro={campos.caboId ? undefined : erroCabo}
+      <Selecao rotulo="Seção" valor={temCabo ? campos.caboId : ''} disabled={!arranjo}
+        erro={temCabo ? erros.secao || erros.r || erros.x || erros.tempRef : undefined}
         aoMudar={(id) => {
           const cabo = opcoes.find((c) => c.id === id);
-          aoMudar(cabo ? { ...camposDoCabo(cabo), caboModo: 'catalogo' } : SEM_CABO);
+          if (!cabo) return filtrar(origem, arranjo);
+          aoMudar({ ...camposDoCabo(cabo), caboModo: 'catalogo', filtroOrigem: cabo.origem, filtroArranjo: cabo.arranjo });
         }}
         opcoes={[['', 'Escolha…'], ...doArranjo.map((c): [string, string] =>
           [c.id, `${paraCampo(c.secao)} mm² · ${nomeMaterial(c.material)}, ${c.isolacao} · ${c.nome}`])]} />
@@ -91,14 +105,17 @@ export function SeletorCabo({ campos, catalogo, erros, aoMudar }: Props) {
       )}
       {novo && (
         <div className="aviso" role="status">
-          O catálogo tem valores diferentes para este cabo. O estudo mantém os que foram copiados.
-          <button type="button" onClick={() => aoMudar(camposDoCabo(novo))}>Atualizar e recalcular</button>
+          Este cabo foi alterado no catálogo. O estudo mantém a própria cópia, mostrada acima.
+          <button type="button" onClick={() => aoMudar({
+            ...camposDoCabo(novo), filtroOrigem: novo.origem, filtroArranjo: novo.arranjo,
+          })}>Atualizar e recalcular</button>
         </div>
       )}
       <button type="button" onClick={() => aoMudar({
         caboModo: 'manual', caboId: ID_MANUAL,
-        // Os valores deixam de ser os do catálogo quando editados à mão.
-        ...(escolhido ? { origem: '', arranjo: '', isolacao: '', caboNome: '', fonte: '' } : {}),
+        // Nada que veio do catálogo ou dos filtros acompanha um cabo informado à mão.
+        origem: '', arranjo: '', isolacao: '', filtroOrigem: '', filtroArranjo: '',
+        ...(temCabo ? { caboNome: '', fonte: '' } : {}),
       })}>
         Informar R e X à mão
       </button>

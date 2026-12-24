@@ -19,8 +19,14 @@ export function useSalvamento() {
   // Número da versão mais nova de cada estudo: uma gravação antiga que termine depois não vale.
   const versoes = useRef(new Map<string, number>());
   const ultima = useRef(0);
+  // Estudos em exclusão: nada deles é gravado até se saber se ela deu certo.
+  const emExclusao = useRef(new Set<string>());
 
   const gravar = useCallback(async (estudo: Estudo) => {
+    if (emExclusao.current.has(estudo.id)) {
+      naoGravados.current.set(estudo.id, estudo);
+      return;
+    }
     const versao = ++ultima.current;
     versoes.current.set(estudo.id, versao);
     const vigente = () => versoes.current.get(estudo.id) === versao;
@@ -58,7 +64,7 @@ export function useSalvamento() {
     relogio.current = setTimeout(() => void descarregar(), ESPERA);
   }, [descarregar]);
 
-  // Para excluir: o que estava por gravar não pode voltar.
+  // Esquece o que houver por gravar de um estudo que deixou de valer (excluído ou substituído).
   const descartar = useCallback((id: string) => {
     if (pendente.current?.id === id) {
       clearTimeout(relogio.current);
@@ -71,6 +77,22 @@ export function useSalvamento() {
     definirSituacao('');
   }, []);
 
+  // O que estava por gravar só é descartado se a exclusão der certo; se falhar, é gravado.
+  const excluir = useCallback(async (id: string, apagar: () => Promise<void>) => {
+    emExclusao.current.add(id);
+    try {
+      await apagar();
+    } catch (erro) {
+      emExclusao.current.delete(id);
+      const retido = naoGravados.current.get(id);
+      if (pendente.current?.id === id) void descarregar();
+      else if (retido) void gravar(retido);
+      throw erro;
+    }
+    descartar(id);
+    emExclusao.current.delete(id);
+  }, [descarregar, descartar, gravar]);
+
   // A versão que não pôde ser gravada vale mais que a do banco.
   const abrir = useCallback(async (id: string) => naoGravados.current.get(id) ?? abrirEstudo(id), []);
 
@@ -78,9 +100,13 @@ export function useSalvamento() {
     for (const estudo of naoGravados.current.values()) void gravar(estudo);
   }, [gravar]);
 
-  // Na abertura: grava o que ficou por gravar da vez anterior.
+  // Na abertura: grava o que ficou por gravar da vez anterior, sem passar por cima de algo mais novo.
   const recuperar = useCallback(async () => {
-    for (const estudo of lerPendentes()) await gravar(estudo);
+    for (const { quando, estudo } of lerPendentes()) {
+      const guardado = await abrirEstudo(estudo.id);
+      if (guardado && guardado.alteradoEm > quando) esquecerPendente(estudo.id);
+      else await gravar(estudo);
+    }
   }, [gravar]);
 
   const zerar = useCallback(() => definirSituacao(''), []);
@@ -100,7 +126,7 @@ export function useSalvamento() {
   }, [descarregar]);
 
   return useMemo(
-    () => ({ situacao, falhas, agendar, descarregar, descartar, abrir, recuperar, tentarDeNovo, zerar }),
-    [situacao, falhas, agendar, descarregar, descartar, abrir, recuperar, tentarDeNovo, zerar],
+    () => ({ situacao, falhas, agendar, descarregar, descartar, excluir, abrir, recuperar, tentarDeNovo, zerar }),
+    [situacao, falhas, agendar, descarregar, descartar, excluir, abrir, recuperar, tentarDeNovo, zerar],
   );
 }

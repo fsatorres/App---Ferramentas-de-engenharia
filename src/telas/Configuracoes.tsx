@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { banco } from '../estudos/banco';
 import { lerPerfil, salvarPerfil } from '../estudos/estudos';
 import type { Perfil } from '../estudos/tipos';
 import { mensagemDe } from './arquivos';
@@ -28,11 +29,14 @@ export function Configuracoes() {
 
   useEffect(() => {
     let vivo = true;
-    lerPerfil().then((p) => {
-      if (!vivo) return;
-      atual.current = p;
-      definir(p);
-    });
+    lerPerfil().then(
+      (p) => {
+        if (!vivo) return;
+        atual.current = p;
+        definir(p);
+      },
+      (e) => vivo && definirFalha(`Não foi possível ler o perfil. ${mensagemDe(e)}`),
+    );
     return () => { vivo = false; };
   }, []);
 
@@ -44,7 +48,8 @@ export function Configuracoes() {
     definirFalha('');
     const minha = ++gravacao.current;
     try {
-      await salvarPerfil(novo);
+      // Só o campo alterado vai por cima do que está gravado: o resto pode ter mudado (importação).
+      await banco.transaction('rw', banco.config, async () => salvarPerfil({ ...(await lerPerfil()), ...mudanca }));
       pedirPersistencia();
       if (minha === gravacao.current) definirSituacao('Perfil salvo');
     } catch (e) {
@@ -63,7 +68,7 @@ export function Configuracoes() {
     }
   }
 
-  if (!perfil) return <p>Carregando…</p>;
+  if (!perfil) return falha ? <p className="alerta" role="alert">{falha}</p> : <p>Carregando…</p>;
 
   return (
     <section className="pagina estreita">

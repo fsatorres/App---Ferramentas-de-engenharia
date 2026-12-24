@@ -107,3 +107,44 @@ describe('conflito', () => {
     expect((await banco.estudos.get('estudo-1'))!.nome).toBe('Local');
   });
 });
+
+describe('mensagem de falha na importação', () => {
+  test('quando a gravação falha, diz que nada foi alterado', async () => {
+    const { usuario } = await abrirApp();
+    vi.spyOn(banco.estudos, 'bulkPut').mockRejectedValue(new Error('Sem espaço.'));
+    await usuario.upload(campo('Importar arquivo'), arquivo(valido()));
+    expect(await screen.findByRole('alert')).toHaveTextContent('nada foi alterado');
+  });
+
+  test('quando o erro vem depois de gravar, não diz isso', async () => {
+    const { usuario } = await abrirApp();
+    const original = banco.estudos.toCollection.bind(banco.estudos);
+    let chamadas = 0;
+    // 1ª: antes de importar; 2ª: dentro da importação; 3ª: depois de gravado.
+    vi.spyOn(banco.estudos, 'toCollection').mockImplementation(() => {
+      if (++chamadas === 3) throw new Error('Leitura falhou.');
+      return original();
+    });
+    await usuario.upload(campo('Importar arquivo'), arquivo(valido()));
+    const alerta = await screen.findByRole('alert');
+    expect(alerta).toHaveTextContent('Leitura falhou.');
+    expect(alerta).not.toHaveTextContent('nada foi alterado');
+    expect(await banco.estudos.count()).toBe(1);
+  });
+});
+
+test('o diálogo prende o foco e fecha com Esc', async () => {
+  await banco.estudos.put(valido({ nome: 'Atual' }));
+  const { usuario } = await abrirApp();
+  await usuario.click(await screen.findByRole('button', { name: /^Excluir Atual/ }));
+  const dialogo = screen.getByRole('dialog');
+  for (let i = 0; i < 4; i++) {
+    await usuario.tab();
+    expect(dialogo).toContainElement(document.activeElement as HTMLElement);
+  }
+  await usuario.tab({ shift: true });
+  expect(dialogo).toContainElement(document.activeElement as HTMLElement);
+  (document.activeElement as HTMLElement).blur(); // clique fora
+  await usuario.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});

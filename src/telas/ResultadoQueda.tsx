@@ -44,22 +44,28 @@ function MenorSecao({ avaliacao, catalogo }: { avaliacao: Extract<Avaliacao, { e
     return <p className="ajuda">Menor seção: não há família de cabos no catálogo para comparar com este cabo.</p>;
   }
   const menor = menorSecao(avaliacao.entrada, catalogo);
+  if (!menor) {
+    return <p className="aviso">Nenhuma seção desta família atende ao critério de queda de tensão.</p>;
+  }
   return (
     <div className="menor-secao">
       <p>
         <span>Menor seção pelo critério de queda: </span>
-        <strong>{menor ? `${paraCampo(menor.secao)} mm²` : 'nenhuma seção desta família atende'}</strong>
+        <strong>{paraCampo(menor.secao)} mm²</strong>
       </p>
       <p className="aviso">Atende somente ao critério de queda de tensão. Verifique ampacidade e proteção.</p>
     </div>
   );
 }
 
-type Props = { estudo: Estudo; cenarioId: string; campos: Record<string, Campos>; catalogo: Cabo[] };
+type Props = {
+  estudo: Estudo; cenarioId: string; campos: Record<string, Campos>; catalogo: Cabo[];
+  comparar: boolean; // no celular, só o cenário aberto
+};
 
 // Detalhes do cenário aberto: números complementares, gráfico e memória de cálculo.
-export function ResultadoQueda({ estudo, cenarioId, campos, catalogo }: Props) {
-  const avaliacao = avaliar(campos[cenarioId]);
+export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar }: Props) {
+  const avaliacao = avaliar(campos[cenarioId], catalogo.length > 0);
   const divergentes = divergencias(estudo);
   const emissao = estudo.emissoes.at(-1);
   const avisos = estudo.cenarios.filter((c) => divergentes.includes(c.id)).map((c) => (
@@ -81,11 +87,12 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo }: Props) {
   }
 
   const { resultado: r, entrada } = avaliacao;
-  const series = estudo.cenarios.flatMap((c) => {
+  const noGrafico = estudo.cenarios.filter((c) => comparar || c.id === cenarioId);
+  const series = noGrafico.flatMap((c) => {
     const e = avaliar(campos[c.id]).entrada;
     return e ? [{ nome: c.nome, pontos: curva(e) }] : [];
   });
-  const limitesDiferentes = estudo.cenarios.some((c) => {
+  const limitesDiferentes = noGrafico.some((c) => {
     const e = avaliar(campos[c.id]).entrada;
     return e !== null && e.limitePct !== entrada.limitePct;
   });

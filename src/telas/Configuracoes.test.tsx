@@ -1,11 +1,13 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { exportarBackup } from '../estudos/arquivo';
 import { banco } from '../estudos/banco';
-import { lerPerfil } from '../estudos/estudos';
+import { lerPerfil, salvarPerfil } from '../estudos/estudos';
 import { abrirApp, campo, escrever, limparBanco } from '../testes/tela';
 
 beforeEach(async () => {
   await limparBanco();
 });
+afterEach(() => vi.restoreAllMocks());
 
 async function abrirConfig() {
   const saida = await abrirApp();
@@ -46,4 +48,33 @@ test.each([
   enviar(bytes, tipo, tamanho);
   expect(await screen.findByRole('alert')).toHaveTextContent(mensagem);
   expect((await lerPerfil()).logotipo).toBeNull();
+});
+
+test('importar backup com Substituir atualiza a tela, e a digitação não devolve o perfil antigo', async () => {
+  await salvarPerfil({ responsavel: 'Do arquivo', registro: 'CREA 9', logotipo: null });
+  const backup = new File([await exportarBackup()], 'b.fengs.json');
+  await salvarPerfil({ responsavel: 'Antigo', registro: 'CREA 1', logotipo: null });
+  const { usuario } = await abrirConfig();
+  await usuario.upload(campo('Importar arquivo'), backup);
+  await usuario.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Substituir' }));
+  await waitFor(() => expect(campo('Responsável técnico').value).toBe('Do arquivo'));
+  await usuario.type(campo('Registro profissional'), '0');
+  await waitFor(async () => expect(await lerPerfil())
+    .toEqual({ responsavel: 'Do arquivo', registro: 'CREA 90', logotipo: null }));
+});
+
+test('cada alteração grava só o seu campo', async () => {
+  const { usuario } = await abrirConfig();
+  await salvarPerfil({ responsavel: 'De outro lugar', registro: '', logotipo: null });
+  await usuario.type(campo('Registro profissional'), '7');
+  await waitFor(async () => expect(await lerPerfil())
+    .toEqual({ responsavel: 'De outro lugar', registro: '7', logotipo: null }));
+});
+
+test('falha ao ler o perfil é mostrada, sem “Carregando…” para sempre', async () => {
+  const { usuario } = await abrirApp();
+  vi.spyOn(banco.config, 'get').mockRejectedValue(new Error('Banco fechado.'));
+  await usuario.click(screen.getByRole('button', { name: 'Configurações' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Banco fechado.');
+  expect(screen.queryByText('Carregando…')).not.toBeInTheDocument();
 });

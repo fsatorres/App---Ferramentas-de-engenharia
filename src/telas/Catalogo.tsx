@@ -42,6 +42,15 @@ export function Catalogo({ cabos }: { cabos: Cabo[] }) {
     }
   }
 
+  async function exportarCsv() {
+    definirFalha('');
+    try {
+      await entregarArquivo('cabos.csv', gerarCsv(cabos), 'text/csv');
+    } catch (e) {
+      definirFalha(mensagemDe(e));
+    }
+  }
+
   return (
     <section className="pagina">
       <h2>Catálogo de cabos</h2>
@@ -52,7 +61,7 @@ export function Catalogo({ cabos }: { cabos: Cabo[] }) {
       <div className="botoes">
         <button type="button" className="principal" onClick={() => definirEditando(null)}>Novo cabo</button>
         <Arquivo rotulo="Importar CSV" aceita=".csv,text/csv,text/comma-separated-values" aoEscolher={importarCsv} />
-        <button type="button" onClick={() => void entregarArquivo('cabos.csv', gerarCsv(cabos), 'text/csv')}>
+        <button type="button" onClick={() => void exportarCsv()}>
           Exportar CSV
         </button>
       </div>

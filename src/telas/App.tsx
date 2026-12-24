@@ -27,8 +27,12 @@ export function App() {
   const largo = useLargo();
   const aberto = useEstudoAberto();
   const { salvamento, estudo, campos, cenarioId } = aberto;
-  const catalogo = useConsulta(listarCabos);
-  const lembrar = useConsulta(semBackup);
+  const cabos = useConsulta(listarCabos);
+  // Sem conseguir ler o catálogo, ainda se pode calcular com o cabo informado à mão.
+  const catalogo = cabos.erro ? [] : cabos.valor;
+  const { valor: lembrar, erro: erroLembrete } = useConsulta(semBackup);
+  // Importar pode trocar o perfil: a tela de configurações é remontada.
+  const [importacoes, definirImportacoes] = useState(0);
   const [telaEscolhida, definirTela] = useState<Tela>('estudo');
   const [erro, definirErro] = useState('');
   // No notebook a lista de estudos fica sempre ao lado.
@@ -37,6 +41,7 @@ export function App() {
   function ir(destino: Tela) {
     void salvamento.descarregar();
     definirTela(destino);
+    if (destino === 'estudo') aberto.atualizarPerfil().catch((e) => definirErro(mensagemDe(e)));
   }
 
   async function fazerBackup() {
@@ -63,21 +68,23 @@ export function App() {
     }
   }
 
-  function salvar() {
-    salvamento.agendar(estudo!);
-    void salvamento.descarregar();
-  }
-
-  const lista = <ListaEstudos aberto={aberto} aoAbrir={() => ir('estudo')} aoFazerBackup={() => void fazerBackup()} />;
+  const lista = (
+    <ListaEstudos
+      aberto={aberto} aoAbrir={() => ir('estudo')} aoFazerBackup={() => void fazerBackup()}
+      aoImportar={() => definirImportacoes((n) => n + 1)} aoFalhar={definirErro}
+    />
+  );
 
   function editor() {
     if (aberto.erroAbertura) return <p className="alerta" role="alert">{aberto.erroAbertura}</p>;
     if (!estudo || !campos || !cenarioId || !catalogo) return <p>Carregando…</p>;
-    const avaliacao = avaliar(campos[cenarioId]);
+    const avaliacao = avaliar(campos[cenarioId], catalogo.length > 0);
     const destaque = (
-      <Destaque avaliacao={avaliacao} situacao={salvamento.situacao} aoSalvar={salvar} aoEnviar={() => void enviar()} />
+      <Destaque avaliacao={avaliacao} situacao={salvamento.situacao} aoSalvar={aberto.salvar} aoEnviar={() => void enviar()} />
     );
-    const detalhes = <ResultadoQueda estudo={estudo} cenarioId={cenarioId} campos={campos} catalogo={catalogo} />;
+    const detalhes = (
+      <ResultadoQueda estudo={estudo} cenarioId={cenarioId} campos={campos} catalogo={catalogo} comparar={largo} />
+    );
     const entradas = (
       <section className="entradas">
         <h2>Entradas</h2>
@@ -142,6 +149,9 @@ export function App() {
             <button type="button" onClick={() => definirErro('')}>Fechar</button>
           </div>
         )}
+        {[cabos.erro, erroLembrete].filter(Boolean).map((mensagem, i) => (
+          <div className="alerta" role="alert" key={i}>{mensagem}</div>
+        ))}
         {lembrar && (
           <div className="lembrete" role="status">
             Há mais de 30 dias sem backup. Limpar o navegador apaga os estudos.
@@ -151,7 +161,7 @@ export function App() {
         {tela === 'estudo' && editor()}
         {tela === 'estudos' && lista}
         {tela === 'catalogo' && <Catalogo cabos={catalogo ?? []} />}
-        {tela === 'config' && <Configuracoes />}
+        {tela === 'config' && <Configuracoes key={importacoes} />}
       </main>
     </div>
   );

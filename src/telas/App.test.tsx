@@ -284,3 +284,232 @@ test('em CC, o X que ninguém digitou não vira zero ao reabrir e voltar para tr
   expect(campo('Reatância (X)').value).toBe('');
   expect(screen.queryByText('ATENDE')).not.toBeInTheDocument();
 });
+
+const adiado = () => {
+  let resolver!: (v?: unknown) => void;
+  let rejeitar!: (e: Error) => void;
+  const promessa = new Promise((ok, falhou) => { resolver = ok; rejeitar = falhou; });
+  return { promessa, resolver, rejeitar };
+};
+const pausa = (ms: number) => new Promise((fim) => setTimeout(fim, ms));
+const pendencias = () => within(screen.getByRole('heading', { name: 'O que falta corrigir' }).parentElement!);
+
+describe('a seleção do cabo é a da cópia do estudo', () => {
+  test.each([
+    ['seção', { secao: 95 }],
+    ['origem', { origem: 'Outra origem' }],
+    ['arranjo', { arranjo: 'plano' }],
+    ['fonte', { fonte: 'EXEMPLO FICTÍCIO, revisado' }],
+    ['nome', { nome: 'Cabo renomeado' }],
+    ['isolação', { isolacao: 'XLPE' }],
+  ])('cabo editado no catálogo (%s): mostra a cópia e oferece atualizar', async (_, mudanca) => {
+    await banco.cabos.put(cabo(mudanca));
+    await banco.estudos.put(valido());
+    const { usuario } = await abrirApp();
+    expect(campo('Origem').value).toBe('Fabricante X');
+    expect(campo('Arranjo').value).toBe('trifólio');
+    expect(campo('Seção')).toHaveDisplayValue(/^25 mm² · cobre, PVC · Cabo A$/);
+    expect(resultado().getByText('1,85%')).toBeInTheDocument();
+    expect(screen.getByText(/O estudo mantém a própria cópia/)).toBeInTheDocument();
+    await usuario.click(screen.getByRole('button', { name: 'Atualizar e recalcular' }));
+    expect(screen.queryByRole('button', { name: 'Atualizar e recalcular' })).not.toBeInTheDocument();
+  });
+
+  test('cabo excluído do catálogo continua valendo', async () => {
+    await banco.cabos.put(cabo({ id: 'z', origem: 'Outra origem' }));
+    await banco.estudos.put(valido());
+    await abrirApp();
+    expect(campo('Origem').value).toBe('Fabricante X');
+    expect(campo('Seção')).toHaveDisplayValue(/^25 mm²/);
+    expect(resultado().getByText('1,85%')).toBeInTheDocument();
+  });
+});
+
+test('escolher no catálogo não apaga o cabo digitado antes de outro ser escolhido', async () => {
+  await banco.cabos.put(cabo({ id: 'b', secao: 35 }));
+  const primeira = await abrirApp();
+  const { usuario } = primeira;
+  await usuario.click(screen.getByRole('button', { name: 'Informar R e X à mão' }));
+  await preencher(usuario);
+  await usuario.click(screen.getByRole('button', { name: 'Escolher no catálogo' }));
+  expect(screen.queryByText('1,85%')).not.toBeInTheDocument();
+  await usuario.selectOptions(campo('Origem'), 'Fabricante X');
+  await usuario.selectOptions(campo('Arranjo'), 'trifólio');
+  expect(screen.queryByText('ATENDE')).not.toBeInTheDocument();
+  expect(await screen.findByText('Salvo')).toBeInTheDocument();
+  primeira.unmount();
+
+  const segunda = await abrirApp();
+  await segunda.usuario.click(screen.getByRole('button', { name: 'Informar R e X à mão' }));
+  expect(campo('Seção').value).toBe('25');
+  expect(campo('Resistência (R)').value).toBe('0,9');
+  expect(resultado().getByText('1,85%')).toBeInTheDocument();
+});
+
+test('passar para cabo à mão não leva a origem escondida do filtro', async () => {
+  await banco.cabos.put(cabo());
+  const { usuario } = await abrirApp();
+  await usuario.selectOptions(campo('Origem'), 'Fabricante X');
+  await usuario.click(screen.getByRole('button', { name: 'Informar R e X à mão' }));
+  await preencher(usuario);
+  await waitFor(async () => expect((await um()).cenarios[0].entrada?.cabo)
+    .toMatchObject({ id: 'manual', origem: '', arranjo: '', isolacao: '' }));
+});
+
+test('no modo catálogo, o que falta é escolher o cabo', async () => {
+  await banco.cabos.put(cabo());
+  await abrirApp();
+  expect(pendencias().getByText(/Escolha o cabo no catálogo/)).toBeInTheDocument();
+  expect(pendencias().queryByText(/resistência|reatância|temperatura de referência|seção do cabo/i))
+    .not.toBeInTheDocument();
+});
+
+test('sem seção que atenda, não diz “Atende somente”', async () => {
+  await banco.cabos.put(cabo());
+  await banco.estudos.put(valido({
+    cenarios: [{ id: 'c1', nome: 'C', entrada: entrada({ limitePct: 0.1 }), rascunho: null }],
+  }));
+  await abrirApp();
+  expect(await screen.findByText(/Nenhuma seção desta família atende/)).toBeInTheDocument();
+  expect(screen.queryByText(/Atende somente/)).not.toBeInTheDocument();
+});
+
+test('a comparação identifica a elevação', async () => {
+  const capacitiva = entrada({ fp: 0.2, natureza: 'capacitiva', cabo: cabo({ r: 0.1, x: 0.3 }) });
+  await banco.estudos.put(valido({ cenarios: [
+    { id: 'c1', nome: 'Base', entrada: entrada(), rascunho: null },
+    { id: 'c2', nome: 'Capacitivo', entrada: capacitiva, rascunho: null },
+  ] }));
+  await abrirApp();
+  const tabela = screen.getByRole('table', { name: 'Comparação de cenários' });
+  expect(within(tabela).getByText('Elevação 0,60%')).toBeInTheDocument();
+});
+
+test('no celular o gráfico desenha só o cenário aberto', async () => {
+  simularCelular();
+  await banco.estudos.put(valido({ cenarios: [
+    { id: 'c1', nome: 'Base', entrada: entrada(), rascunho: null },
+    { id: 'c2', nome: 'Longo', entrada: entrada({ comprimento: 200 }), rascunho: null },
+  ] }));
+  const { container } = await abrirApp();
+  expect(container.querySelectorAll('path.serie')).toHaveLength(1);
+});
+
+test('estudo novo ainda intocado recebe o perfil preenchido depois', async () => {
+  const { usuario } = await abrirApp();
+  await usuario.click(screen.getByRole('button', { name: 'Configurações' }));
+  await usuario.type(await screen.findByLabelText('Responsável técnico'), 'Ana');
+  await usuario.click(screen.getByRole('button', { name: 'Queda de tensão' }));
+  await waitFor(() => expect(campo('Responsável').value).toBe('Ana'));
+  expect(await gravados()).toEqual([]);
+});
+
+describe('excluir', () => {
+  test('se falhar, mostra o erro e não perde a edição', async () => {
+    await banco.estudos.put(valido({ nome: 'Atual' }));
+    const { usuario } = await abrirApp();
+    vi.spyOn(banco.estudos, 'delete').mockRejectedValue(new Error('Disco cheio.'));
+    await escrever(usuario, 'Comprimento', '75');
+    await usuario.click(await screen.findByRole('button', { name: /^Excluir Atual/ }));
+    await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Excluir' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Não foi possível excluir “Atual”.*Disco cheio/);
+    await waitFor(async () => expect((await um()).cenarios[0].entrada!.comprimento).toBe(75));
+    await pausa(600);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(campo('Comprimento').value).toBe('75');
+  });
+
+  test('exclusão lenta: a gravação pendente não ressuscita o estudo', async () => {
+    await banco.estudos.put(valido({ nome: 'Atual' }));
+    const { usuario } = await abrirApp();
+    const apagar = banco.estudos.delete.bind(banco.estudos);
+    vi.spyOn(banco.estudos, 'delete').mockImplementation(((id: string) => pausa(800).then(() => apagar(id))) as never);
+    await escrever(usuario, 'Comprimento', '75');
+    await usuario.click(await screen.findByRole('button', { name: /^Excluir Atual/ }));
+    await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Excluir' }));
+    await escrever(usuario, 'Comprimento', '76'); // ainda na tela enquanto exclui
+    await waitFor(async () => expect(await gravados()).toEqual([]), { timeout: 2000 });
+    await pausa(700);
+    expect(await gravados()).toEqual([]);
+    expect(localStorage.length).toBe(0);
+  });
+});
+
+describe('leituras fora de ordem', () => {
+  async function doisEstudos() {
+    await banco.estudos.put(valido({ id: 'velho', nome: 'Velho', alteradoEm: '2026-01-01T00:00:00.000Z' }));
+    await banco.estudos.put(valido({ id: 'atual', nome: 'Atual' }));
+    const saida = await abrirApp();
+    await screen.findByRole('button', { name: /^Abrir Velho/ });
+    const lenta = adiado();
+    const ler = banco.estudos.get.bind(banco.estudos);
+    vi.spyOn(banco.estudos, 'get').mockImplementation(((id: string) =>
+      id === 'velho' ? lenta.promessa : ler(id)) as never);
+    await saida.usuario.click(screen.getByRole('button', { name: /^Abrir Velho/ }));
+    await saida.usuario.click(screen.getByRole('button', { name: /^Abrir Atual/ }));
+    return lenta;
+  }
+
+  test('voltar ao estudo atual cancela a abertura em curso', async () => {
+    const lenta = await doisEstudos();
+    lenta.resolver(await banco.estudos.where('id').equals('velho').first());
+    await pausa(100);
+    expect(campo('Nome do estudo').value).toBe('Atual');
+  });
+
+  test('o erro de uma abertura já abandonada não aparece', async () => {
+    const lenta = await doisEstudos();
+    lenta.rejeitar(new Error('falhou'));
+    await pausa(100);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(campo('Nome do estudo').value).toBe('Atual');
+  });
+});
+
+describe('cópia de segurança das edições', () => {
+  const PREFIXO = 'ferramentas-eng:pendente:';
+
+  test('entradas malformadas são ignoradas e apagadas', async () => {
+    await banco.estudos.put(valido({ nome: 'Atual' }));
+    localStorage.setItem(`${PREFIXO}a`, 'null');
+    localStorage.setItem(`${PREFIXO}b`, '{quebrado');
+    localStorage.setItem(`${PREFIXO}c`, JSON.stringify({ quando: '2026-12-01T00:00:00.000Z', estudo: { id: 'c' } }));
+    await abrirApp();
+    expect(campo('Nome do estudo').value).toBe('Atual');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(localStorage.length).toBe(0);
+  });
+
+  test('não passa por cima de uma versão gravada depois dela', async () => {
+    await banco.estudos.put(valido({ nome: 'Gravado depois', alteradoEm: '2026-05-02T00:00:00.000Z' }));
+    localStorage.setItem(`${PREFIXO}estudo-1`,
+      JSON.stringify({ quando: '2026-05-01T00:00:00.000Z', estudo: valido({ nome: 'Antigo' }) }));
+    await abrirApp();
+    expect(campo('Nome do estudo').value).toBe('Gravado depois');
+    expect(localStorage.length).toBe(0);
+  });
+
+  test('com o localStorage bloqueado, abre e salva normalmente', async () => {
+    await banco.estudos.put(valido({ nome: 'Atual' }));
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')!;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() { throw new DOMException('bloqueado', 'SecurityError'); },
+    });
+    try {
+      const { usuario, unmount } = await abrirApp();
+      await escrever(usuario, 'Comprimento', '75');
+      expect(await screen.findByText('Salvo')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      unmount();
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', original);
+    }
+  });
+});
+
+test('falha ao ler o catálogo é mostrada', async () => {
+  vi.spyOn(banco.cabos, 'toArray').mockRejectedValue(new Error('Banco fechado.'));
+  await abrirApp();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Banco fechado.');
+});

@@ -83,6 +83,8 @@ function candidata(c: Campos): Entrada {
   const cabo = caboDosCampos(c);
   // Em CC, fp e X não entram na conta nem aparecem na tela; só precisam ser números para gravar.
   if (cc && !Number.isFinite(cabo.x)) cabo.x = 0;
+  // No catálogo sem cabo escolhido, o que ficou digitado à mão não está na tela e não vale.
+  if (c.caboModo === 'catalogo' && c.caboId === ID_MANUAL) Object.assign(cabo, { secao: NaN, r: NaN, tempRef: NaN, x: NaN });
   const fp = n(c.fp);
   return {
     sistema: c.sistema as Sistema,
@@ -111,7 +113,10 @@ export type Avaliacao =
   | { entrada: Entrada; resultado: Resultado; erros: null }
   | { entrada: null; resultado: null; erros: Record<string, string> };
 
-export function avaliar(c: Campos): Avaliacao {
+const DADOS_DO_CABO = ['secao', 'r', 'x', 'tempRef'];
+
+// `temCatalogo` decide o modo de um formulário que ainda não escolheu um.
+export function avaliar(c: Campos, temCatalogo = false): Avaliacao {
   const entrada = candidata(c);
   const saida = calcular(entrada);
   if (saida.ok) return { entrada, resultado: saida.resultado, erros: null };
@@ -123,6 +128,12 @@ export function avaliar(c: Campos): Avaliacao {
       ? `"${texto}" não é um número claro. Use vírgula nas casas decimais (ex.: 2,5 ou 1250).`
       : mensagem];
   }));
+  const modo = c.caboModo || (temCatalogo ? 'catalogo' : 'manual');
+  if (modo === 'catalogo' && (!c.caboId || c.caboId === ID_MANUAL)) {
+    // O que falta é escolher o cabo, não digitar os dados dele.
+    for (const nome of DADOS_DO_CABO) delete erros[nome];
+    erros.cabo = 'Escolha o cabo no catálogo (origem, arranjo e seção).';
+  }
   return { entrada: null, resultado: null, erros };
 }
 

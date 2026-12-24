@@ -16,8 +16,8 @@ type Props = {
 
 // Erro só onde há o que corrigir: texto digitado, ou campo que tinha um padrão e foi apagado.
 // Os campos obrigatórios ainda em branco são listados junto ao resultado.
-function errosVisiveis(campos: Campos, tocados: Set<string>): Record<string, string> {
-  const { erros } = avaliar(campos);
+function errosVisiveis(campos: Campos, tocados: Set<string>, temCatalogo: boolean): Record<string, string> {
+  const { erros } = avaliar(campos, temCatalogo);
   return Object.fromEntries(Object.entries(erros ?? {}).filter(
     ([nome]) => campos[nome]?.trim() || PADROES[nome] || tocados.has(nome),
   ));
@@ -25,7 +25,7 @@ function errosVisiveis(campos: Campos, tocados: Set<string>): Record<string, str
 
 export function FormularioQueda({ estudo, campos, catalogo, aoMudar, aoMudarMeta }: Props) {
   const [tocados, definirTocados] = useState(() => new Set<string>());
-  const erros = errosVisiveis(campos, tocados);
+  const erros = errosVisiveis(campos, tocados, catalogo.length > 0);
   const cc = campos.sistema === 'cc';
   const potencia = campos.cargaTipo === 'potencia';
   const mudar = (mudanca: Campos) => {

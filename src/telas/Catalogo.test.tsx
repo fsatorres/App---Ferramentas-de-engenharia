@@ -6,6 +6,7 @@ import { abrirApp, campo, escrever, limparBanco } from '../testes/tela';
 beforeEach(async () => {
   await limparBanco();
 });
+afterEach(() => vi.restoreAllMocks());
 
 async function abrirCatalogo() {
   const saida = await abrirApp();
@@ -70,4 +71,11 @@ test('duplicata mostra o erro do catálogo', async () => {
   ]) await escrever(usuario, rotulo, texto);
   await usuario.click(screen.getByRole('button', { name: 'Salvar cabo' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Já existe outro cabo');
+});
+
+test('falha ao exportar o CSV é mostrada', async () => {
+  URL.createObjectURL = () => { throw new Error('Sem permissão.'); };
+  const { usuario } = await abrirCatalogo();
+  await usuario.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Sem permissão.');
 });

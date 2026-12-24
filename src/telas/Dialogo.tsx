@@ -7,14 +7,31 @@ export function Dialogo({ titulo, children, acoes, aoCancelar }: {
 }) {
   const id = useId();
   const caixa = useRef<HTMLDivElement>(null);
-  // O foco começa no diálogo, em "Cancelar", e volta para onde estava.
+  const cancelar = useRef(aoCancelar);
+  cancelar.current = aoCancelar;
+  // O foco começa em "Cancelar", não sai do diálogo e depois volta para onde estava.
+  // No documento, para valer mesmo depois de um clique fora. Os diálogos só têm botões.
   useEffect(() => {
     const antes = document.activeElement as HTMLElement | null;
-    caixa.current?.querySelector('button')?.focus();
-    return () => antes?.focus();
+    const botoes = () => [...caixa.current!.querySelectorAll('button')];
+    const teclar = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') cancelar.current();
+      if (e.key !== 'Tab') return;
+      e.preventDefault();
+      const itens = botoes();
+      const i = itens.indexOf(document.activeElement as HTMLButtonElement);
+      const proximo = i < 0 ? 0 : (i + (e.shiftKey ? -1 : 1) + itens.length) % itens.length;
+      itens[proximo].focus();
+    };
+    botoes()[0].focus();
+    document.addEventListener('keydown', teclar);
+    return () => {
+      document.removeEventListener('keydown', teclar);
+      antes?.focus();
+    };
   }, []);
   return (
-    <div className="fundo" onKeyDown={(e) => e.key === 'Escape' && aoCancelar()}>
+    <div className="fundo">
       <div className="dialogo" role="dialog" aria-modal="true" aria-labelledby={id} ref={caixa}>
         <h2 id={id}>{titulo}</h2>
         {children}
