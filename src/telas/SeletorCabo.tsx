@@ -7,6 +7,7 @@ import { camposDoCabo, ID_MANUAL, SEM_CABO, type Campos } from './campos';
 type Props = {
   campos: Campos;
   catalogo: Cabo[];
+  carregando: boolean;
   erros: Record<string, string>;
   aoMudar: (mudanca: Campos) => void;
 };
@@ -26,7 +27,7 @@ function atualizado(copia: Cabo | null, catalogo: Cabo[]): Cabo | undefined {
   return mudou ? atual : undefined;
 }
 
-export function SeletorCabo({ campos, catalogo, erros, aoMudar }: Props) {
+export function SeletorCabo({ campos, catalogo, carregando, erros, aoMudar }: Props) {
   const manual = (campos.caboModo || (catalogo.length ? 'catalogo' : 'manual')) === 'manual';
   const cc = campos.sistema === 'cc';
 
@@ -36,7 +37,11 @@ export function SeletorCabo({ campos, catalogo, erros, aoMudar }: Props) {
     return (
       <>
         {catalogo.length === 0 ? (
-          <p className="ajuda">Catálogo vazio: informe os dados do cabo ou importe em “Cabos”.</p>
+          <p className="ajuda">
+            {carregando
+              ? 'Carregando os cabos de fábrica… Se preferir, informe os dados do cabo à mão.'
+              : 'Catálogo vazio: informe os dados do cabo ou importe em “Cabos”.'}
+          </p>
         ) : (
           <button type="button" onClick={() => aoMudar({ caboModo: 'catalogo', filtroOrigem: '', filtroArranjo: '' })}>
             Escolher no catálogo
@@ -65,13 +70,17 @@ export function SeletorCabo({ campos, catalogo, erros, aoMudar }: Props) {
   // mudado ou perdido esse cabo; sem cabo, valem os filtros.
   const temCabo = campos.caboId !== '' && campos.caboId !== ID_MANUAL;
   const escolhido = copiaDoCabo(campos);
-  const origem = (temCabo ? campos.origem : campos.filtroOrigem) ?? '';
-  const arranjo = (temCabo ? campos.arranjo : campos.filtroArranjo) ?? '';
+  const chave = escolhido && chaveCabo(escolhido);
   const opcoes = escolhido
-    ? [...catalogo.filter((c) => c.id !== escolhido.id && chaveCabo(c) !== chaveCabo(escolhido)), escolhido]
+    ? [...catalogo.filter((c) => c.id !== escolhido.id && chaveCabo(c) !== chave), escolhido]
       .sort((a, b) => ordem.compare(a.origem, b.origem) || ordem.compare(a.arranjo, b.arranjo) || a.secao - b.secao)
     : catalogo;
+  // Um filtro sem cabos (o padrão de um estudo novo, antes de eles chegarem) fica em "Escolha…".
+  const origem = temCabo ? campos.origem
+    : opcoes.some((c) => c.origem === campos.filtroOrigem) ? campos.filtroOrigem : '';
   const daOrigem = opcoes.filter((c) => c.origem === origem);
+  const arranjo = temCabo ? campos.arranjo
+    : daOrigem.some((c) => c.arranjo === campos.filtroArranjo) ? campos.filtroArranjo : '';
   const doArranjo = daOrigem.filter((c) => c.arranjo === arranjo);
   const novo = atualizado(escolhido, catalogo);
 

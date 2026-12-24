@@ -1,3 +1,5 @@
+import { chaveCabo } from '../catalogo/csv';
+import { ORIGEM_PADRAO } from '../catalogo/fabrica';
 import type { Cenario } from '../estudos/tipos';
 import { calcular, type Entrada, type Resultado, type Sistema } from '../modulos/queda-tensao/calculo';
 import { lerNumero, paraCampo } from '../nucleo/numeros';
@@ -29,6 +31,38 @@ export function camposDoCabo(c: Cabo): Campos {
 export const SEM_CABO: Campos = {
   caboId: '', caboNome: '', isolacao: '', secao: '', r: '', tempRef: '', x: '', fonte: '',
 };
+
+const TRIFOLIO = '3 condutores em trifólio';
+const JUSTAPOSTOS = '2 condutores justapostos';
+
+// O arranjo de partida de cada sistema; em CC não há.
+const arranjoDo = (sistema: string) =>
+  sistema === 'tri' ? TRIFOLIO : sistema === 'mono' || sistema === 'bi' ? JUSTAPOSTOS : '';
+
+// Os filtros do catálogo num estudo novo: falta só escolher a seção.
+export const filtrosDoEstudoNovo = (): Campos => ({
+  filtroOrigem: ORIGEM_PADRAO, filtroArranjo: arranjoDo(PADROES.sistema),
+});
+
+// Trocar o sistema leva o arranjo de partida ao equivalente, com a mesma origem e a mesma seção.
+export function trocaDeSistema(c: Campos, sistema: string, catalogo: Cabo[]): Campos {
+  const temCabo = c.caboId !== '' && c.caboId !== ID_MANUAL;
+  const atual = temCabo ? c.arranjo : c.filtroArranjo;
+  const novo = arranjoDo(sistema);
+  if (!novo || atual === novo || (atual !== TRIFOLIO && atual !== JUSTAPOSTOS)) return { sistema };
+  if (temCabo) {
+    const chave = chaveCabo({ ...caboDosCampos(c), arranjo: novo });
+    const equivalente = catalogo.find((cabo) => chaveCabo(cabo) === chave);
+    return equivalente
+      ? { sistema, ...camposDoCabo(equivalente), filtroOrigem: equivalente.origem, filtroArranjo: novo }
+      : { sistema };
+  }
+  // Sem nenhum cabo da origem (ainda carregando), o filtro acompanha o sistema.
+  const daOrigem = catalogo.filter((cabo) => cabo.origem === c.filtroOrigem);
+  return daOrigem.length === 0 || daOrigem.some((cabo) => cabo.arranjo === novo)
+    ? { sistema, filtroArranjo: novo }
+    : { sistema };
+}
 
 function camposDaEntrada(e: Entrada): Campos {
   return {

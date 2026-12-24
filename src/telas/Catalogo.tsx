@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { excluirCabo, importarCabos } from '../catalogo/catalogo';
 import { decodificarCsv, gerarCsv, lerCsv, type ErroCsv } from '../catalogo/csv';
+import { restaurarCabosDeFabrica } from '../catalogo/fabrica';
 import { formatar, paraCampo } from '../nucleo/numeros';
 import type { Cabo } from '../nucleo/tipos';
 import { entregarArquivo, mensagemDe } from './arquivos';
@@ -52,6 +53,19 @@ export function Catalogo({ cabos }: { cabos: Cabo[] }) {
     }
   }
 
+  async function restaurar() {
+    definirErros([]);
+    definirFalha('');
+    definirFeito('');
+    try {
+      const n = await restaurarCabosDeFabrica();
+      definirFeito(n === 0 ? 'Nenhum cabo de fábrica estava faltando.'
+        : n === 1 ? '1 cabo restaurado.' : `${n} cabos restaurados.`);
+    } catch (e) {
+      definirFalha(mensagemDe(e));
+    }
+  }
+
   async function exportarCsv() {
     definirFalha('');
     try {
@@ -74,6 +88,7 @@ export function Catalogo({ cabos }: { cabos: Cabo[] }) {
         <button type="button" onClick={() => void exportarCsv()}>
           Exportar CSV
         </button>
+        <button type="button" onClick={() => void restaurar()}>Restaurar cabos de fábrica</button>
       </div>
       {feito && <p className="ajuda" role="status">{feito}</p>}
       {falha && <p className="alerta" role="alert">{falha}</p>}

@@ -3,7 +3,7 @@ import { comEmissao } from '../estudos/emissao';
 import { excluirEstudo, lerPerfil, listarEstudos, novoEstudo, salvarEstudo } from '../estudos/estudos';
 import type { Cenario, Emissao, Estudo } from '../estudos/tipos';
 import { mensagemDe } from './arquivos';
-import { camposDoCenario, cenarioComCampos, PADROES, type Campos } from './campos';
+import { camposDoCenario, cenarioComCampos, filtrosDoEstudoNovo, PADROES, type Campos } from './campos';
 import { guardarLimite, lerUltimoLimite } from './preferencias';
 import { useSalvamento } from './useSalvamento';
 
@@ -32,7 +32,7 @@ async function criar(): Promise<Estudo> {
     ...estudo,
     responsavel: perfil.responsavel,
     registro: perfil.registro,
-    cenarios: [{ ...estudo.cenarios[0], rascunho: { ...PADROES, ...limite } }],
+    cenarios: [{ ...estudo.cenarios[0], rascunho: { ...PADROES, ...filtrosDoEstudoNovo(), ...limite } }],
   };
 }
 

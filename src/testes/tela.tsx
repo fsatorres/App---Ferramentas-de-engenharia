@@ -1,13 +1,16 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { VERSAO_DADOS } from '../catalogo/fabrica';
 import { banco } from '../estudos/banco';
 import { App } from '../telas/App';
 import { esquecerPerfilPendente } from '../telas/perfilPendente';
 
-export function limparBanco() {
+// Os cabos de fábrica ficam marcados como já carregados: cada teste monta o catálogo que quiser.
+export async function limparBanco() {
   localStorage.clear();
   esquecerPerfilPendente();
-  return Promise.all(banco.tables.map((t) => t.clear()));
+  await Promise.all(banco.tables.map((t) => t.clear()));
+  await banco.config.put({ chave: 'cabosDeFabrica', valor: VERSAO_DADOS });
 }
 
 // jsdom não tem matchMedia; sem ele o app assume o notebook.

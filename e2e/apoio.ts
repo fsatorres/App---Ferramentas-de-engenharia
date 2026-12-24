@@ -9,6 +9,8 @@ export const campo = (page: Page, rotulo: string) => page.getByLabel(rotulo, { e
 
 export async function preencher(page: Page) {
   const escrever = (rotulo: string, texto: string) => campo(page, rotulo).fill(texto);
+  // O estudo novo abre no catálogo de fábrica; aqui o cabo é informado à mão.
+  await page.getByRole('button', { name: 'Informar R e X à mão' }).click();
   await escrever('Nome do estudo', 'Alimentador de teste');
   await escrever('Corrente', '80');
   await escrever('Fator de potência', '0,9');

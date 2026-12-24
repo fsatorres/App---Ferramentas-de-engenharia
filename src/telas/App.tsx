@@ -14,6 +14,7 @@ import { ListaEstudos } from './ListaEstudos';
 import { gravarPendencias, haRascunho } from './pendencias';
 import { Relatorio } from './Relatorio';
 import { Destaque, ResultadoQueda } from './ResultadoQueda';
+import { useCabosDeFabrica } from './useCabosDeFabrica';
 import { useConsulta } from './useConsulta';
 import { useEstudoAberto } from './useEstudoAberto';
 import { useLargo } from './useLargo';
@@ -35,6 +36,7 @@ export function App() {
   const aberto = useEstudoAberto();
   const { salvamento, estudo, campos, cenarioId } = aberto;
   const cabos = useConsulta(listarCabos);
+  const fabrica = useCabosDeFabrica();
   // Sem conseguir ler o catálogo, ainda se pode calcular com o cabo informado à mão.
   const catalogo = cabos.erro ? [] : cabos.valor;
   const { valor: lembrar, erro: erroLembrete } = useConsulta(semBackup);
@@ -127,7 +129,7 @@ export function App() {
         )}
         <FormularioQueda
           key={`${estudo.id}/${cenarioId}`} estudo={estudo} campos={campos[cenarioId]} catalogo={catalogo}
-          aoMudar={aberto.mudarCampos} aoMudarMeta={aberto.mudarMeta}
+          carregando={fabrica.carregando} aoMudar={aberto.mudarCampos} aoMudarMeta={aberto.mudarMeta}
         />
       </section>
     );
@@ -200,7 +202,7 @@ export function App() {
             </div>
           )}
         </div>
-        {[cabos.erro, erroLembrete].filter(Boolean).map((mensagem, i) => (
+        {[cabos.erro, fabrica.erro, erroLembrete].filter(Boolean).map((mensagem, i) => (
           <div className="alerta" role="alert" key={i}>{mensagem}</div>
         ))}
         {lembrar && (

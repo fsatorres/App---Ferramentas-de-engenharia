@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Cabo } from '../nucleo/tipos';
 import { Campo, Selecao } from './Campo';
-import { avaliar, PADROES, type Campos } from './campos';
+import { avaliar, PADROES, trocaDeSistema, type Campos } from './campos';
 import { SeletorCabo } from './SeletorCabo';
 import type { Meta } from './useEstudoAberto';
 import type { Estudo } from '../estudos/tipos';
@@ -10,6 +10,7 @@ type Props = {
   estudo: Estudo;
   campos: Campos;
   catalogo: Cabo[];
+  carregando: boolean; // os cabos de fábrica ainda estão chegando
   aoMudar: (mudanca: Campos) => void;
   aoMudarMeta: (meta: Meta) => void;
 };
@@ -23,7 +24,7 @@ function errosVisiveis(campos: Campos, tocados: Set<string>, temCatalogo: boolea
   ));
 }
 
-export function FormularioQueda({ estudo, campos, catalogo, aoMudar, aoMudarMeta }: Props) {
+export function FormularioQueda({ estudo, campos, catalogo, carregando, aoMudar, aoMudarMeta }: Props) {
   const [tocados, definirTocados] = useState(() => new Set<string>());
   const erros = errosVisiveis(campos, tocados, catalogo.length > 0);
   const cc = campos.sistema === 'cc';
@@ -58,7 +59,7 @@ export function FormularioQueda({ estudo, campos, catalogo, aoMudar, aoMudarMeta
       <fieldset>
         <legend>Sistema</legend>
         <div className="grade">
-          <Selecao rotulo="Sistema" valor={campos.sistema} aoMudar={(sistema) => mudar({ sistema })}
+          <Selecao rotulo="Sistema" valor={campos.sistema} aoMudar={(sistema) => mudar(trocaDeSistema(campos, sistema, catalogo))}
             opcoes={[['tri', 'Trifásico'], ['bi', 'Bifásico (fase-fase)'], ['mono', 'Monofásico'], ['cc', 'CC']]} />
           {numero('tensao', 'Tensão', 'V')}
         </div>
@@ -86,7 +87,7 @@ export function FormularioQueda({ estudo, campos, catalogo, aoMudar, aoMudarMeta
           {numero('condutores', 'Condutores por fase')}
           {numero('tempCondutor', 'Temperatura do condutor', '°C')}
         </div>
-        <SeletorCabo campos={campos} catalogo={catalogo} erros={erros} aoMudar={mudar} />
+        <SeletorCabo campos={campos} catalogo={catalogo} carregando={carregando} erros={erros} aoMudar={mudar} />
       </fieldset>
 
       <fieldset>

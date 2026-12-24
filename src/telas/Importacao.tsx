@@ -5,12 +5,15 @@ import { importar, lerArquivo, type Conflito } from '../estudos/arquivo';
 import { banco } from '../estudos/banco';
 import { lerPerfil } from '../estudos/estudos';
 import type { Conteudo } from '../estudos/tipos';
+import type { Cabo } from '../nucleo/tipos';
 import { mensagemDe } from './arquivos';
 import { Arquivo } from './Campo';
 import { Dialogo } from './Dialogo';
 import { esquecerPerfilPendente } from './perfilPendente';
 import { ResumoDoBackup, ResumoDoEstudo, type Par } from './ResumoConflito';
 import type { EstudoAberto } from './useEstudoAberto';
+
+const COMPARADOS = ['nome', 'origem', 'material', 'isolacao', 'arranjo', 'secao', 'r', 'tempRef', 'x', 'fonte'] as const;
 
 type Pendencia = { conteudo: Conteudo; pares: Par[] };
 
@@ -27,9 +30,12 @@ async function conflitoCom(conteudo: Conteudo): Promise<Pendencia | null> {
   if (conteudo.tipo === 'estudo') return null;
 
   const cabos = await banco.cabos.toArray();
-  const ids = new Set(cabos.map((l) => l.id));
-  const chaves = new Set(cabos.map(chaveCabo));
-  if (conteudo.cabos.some((n) => ids.has(n.id) || chaves.has(chaveCabo(n)))) return pendencia;
+  // Os cabos de fábrica estão em todo aparelho: só pede decisão o que coincide e é diferente.
+  const porId = new Map(cabos.map((l) => [l.id, l]));
+  const porChave = new Map(cabos.map((l) => [chaveCabo(l), l]));
+  const difere = (n: Cabo) => [porId.get(n.id), porChave.get(chaveCabo(n))]
+    .some((l) => l && COMPARADOS.some((campo) => l[campo] !== n[campo]));
+  if (conteudo.cabos.some(difere)) return pendencia;
 
   const local = await lerPerfil();
   const preenchido = (p: typeof local) => Boolean(p.responsavel || p.registro || p.logotipo);
