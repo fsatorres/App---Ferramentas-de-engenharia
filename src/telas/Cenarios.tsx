@@ -19,7 +19,7 @@ type Props = {
 export function SeletorCenario({ estudo, cenarioId, aoEscolher }: Pick<Props, 'estudo' | 'cenarioId' | 'aoEscolher'>) {
   return (
     <Selecao rotulo="Cenário aberto" valor={cenarioId} aoMudar={aoEscolher}
-      opcoes={estudo.cenarios.map((c, i): [string, string] => [c.id, formato.nomeDoCenario(c, i)])} />
+      opcoes={estudo.cenarios.map((c, i): [string, string] => [c.id, formato.nomeDoCenario(estudo.cenarios, i)])} />
   );
 }
 
@@ -52,7 +52,7 @@ export function Cenarios(props: Props) {
               return (
                 <tr key={c.id} className={c.id === cenarioId ? 'atual' : undefined}>
                   <th scope="row"><button type="button" className="elo" onClick={() => aoEscolher(c.id)}>
-                    {formato.nomeDoCenario(c, i)}
+                    {formato.nomeDoCenario(estudo.cenarios, i)}
                   </button></th>
                   <td>{entrada ? `${paraCampo(entrada.cabo.secao)} mm²` : '—'}</td>
                   <td>{entrada ? `${paraCampo(entrada.comprimento)} m` : '—'}</td>
@@ -67,7 +67,10 @@ export function Cenarios(props: Props) {
       {excluindo && (
         <Dialogo titulo="Excluir cenário" aoCancelar={() => definirExcluindo(false)}
           acoes={[{ texto: 'Excluir', perigo: true, aoEscolher: () => { definirExcluindo(false); aoExcluir(); } }]}>
-          <p>Excluir o cenário “{formato.nomeDoCenario(aberto, estudo.cenarios.indexOf(aberto))}”? Não há como desfazer.</p>
+          <p>
+            Excluir o {formato.citarCenario(formato.nomeDoCenario(estudo.cenarios, estudo.cenarios.indexOf(aberto)))}?
+            {' '}Não há como desfazer.
+          </p>
         </Dialogo>
       )}
     </section>

@@ -309,7 +309,7 @@ describe('arquivos recusados', () => {
 
 describe('não gera arquivo que não possa ser lido de volta, e diz onde está o problema', () => {
   const erro = (onde: string) => new Error(`O arquivo não foi gerado. ${onde}`);
-  const doEstudo = erro('O estudo "Alimentador QGBT" tem um valor inválido no cenário "Cenário 2", campo entrada.fp.');
+  const doEstudo = erro('O estudo "Alimentador QGBT" tem um valor inválido no "Cenário 2", campo entrada.fp.');
   const ruim = () => {
     const e = estudo({ id: 'ruim' });
     e.cenarios[1].entrada!.fp = NaN;

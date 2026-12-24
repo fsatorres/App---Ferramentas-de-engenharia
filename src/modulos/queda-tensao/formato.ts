@@ -16,9 +16,26 @@ export const quedaPct = (r: Resultado, limitePct: number) =>
 export const quedaV = (r: Resultado) => `${r.quedaV < 0 ? 'Elevação ' : ''}${volts(Math.abs(r.quedaV))}`;
 export const situacao = (r: Resultado) => (r.atende ? 'ATENDE' : 'NÃO ATENDE');
 
-// Um cenário sem nome é chamado pela posição.
-export const nomeDoCenario = ({ nome }: { nome: string }, indice: number) =>
-  semIlegais(nome).trim() || `Cenário ${indice + 1}`;
+const semCaixa = (texto: string) => texto.normalize('NFC').toLowerCase().replace(/\s+/g, ' ');
+
+// Um cenário sem nome é chamado pela posição; se outro já se chama assim, pelo número livre seguinte.
+export function nomesDosCenarios(cenarios: { nome: string }[]): string[] {
+  const escritos = cenarios.map(({ nome }) => semIlegais(nome).trim());
+  const usados = new Set(escritos.filter(Boolean).map(semCaixa));
+  return escritos.map((nome, i) => {
+    if (nome) return nome;
+    let numero = i + 1;
+    while (usados.has(semCaixa(`Cenário ${numero}`))) numero += 1;
+    usados.add(semCaixa(`Cenário ${numero}`));
+    return `Cenário ${numero}`;
+  });
+}
+export const nomeDoCenario = (cenarios: { nome: string }[], indice: number) => nomesDosCenarios(cenarios)[indice];
+
+// "Cenário 3" já diz o que é: nenhuma frase põe "cenário" antes dele.
+export const jaDizCenario = (rotulo: string) => /^cenário(?!\p{L})/iu.test(rotulo.normalize('NFC'));
+export const citarCenario = (rotulo: string, abre = '“', fecha = '”') =>
+  `${jaDizCenario(rotulo) ? '' : 'cenário '}${abre}${rotulo}${fecha}`;
 
 export const AVISO_CRITERIO = 'Atende somente ao critério de queda de tensão. Verifique ampacidade e proteção.';
 // Na conclusão do relatório o texto não pode afirmar que atende: há cenários que não atendem.

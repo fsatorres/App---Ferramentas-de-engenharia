@@ -23,13 +23,14 @@ type Calculado = {
 
 // Um cenário incompleto bloqueia a emissão, e a mensagem o nomeia.
 export function calcularCenarios(e: Estudo): Calculado[] {
+  const nomes = formato.nomesDosCenarios(e.cenarios);
   return e.cenarios.map((cenario, i) => {
     const { entrada } = cenario;
-    const nome = formato.nomeDoCenario(cenario, i);
+    const nome = nomes[i];
     const saida = entrada ? calcular(entrada) : null;
     if (!entrada || !saida?.ok) {
       const motivo = saida && !saida.ok ? ` ${saida.erros[0].mensagem}` : '';
-      throw new Error(`O cenário “${nome}” está incompleto e impede o relatório.${motivo}`);
+      throw new Error(`O ${formato.citarCenario(nome)} está incompleto e impede o relatório.${motivo}`);
     }
     return { cenario, nome, numero: i + 1, entrada, resultado: saida.resultado };
   });
@@ -37,7 +38,7 @@ export function calcularCenarios(e: Estudo): Calculado[] {
 
 function frase({ nome, entrada, resultado }: Calculado): string {
   const grandeza = resultado.quedaV < 0 ? 'elevação' : 'queda';
-  const inicio = `No cenário ${nome}, a ${grandeza} de tensão calculada é de `
+  const inicio = `No ${formato.jaDizCenario(nome) ? '' : 'cenário '}${nome}, a ${grandeza} de tensão calculada é de `
     + formato.quedaDe(resultado.quedaPct, entrada.limitePct);
   // Com o limite em 100% ou mais, "dentro do limite" e "não atende" se contradiriam.
   if (resultado.tensaoCarga <= 0) return `${inicio}, e a tensão na carga é nula ou negativa.`;
@@ -169,7 +170,7 @@ function anexo(calculo: Calculado): Tabela {
   // Em CC, o X não digitado num cabo manual foi gravado como zero.
   const semX = entrada.sistema === 'cc' && cabo.id === 'manual' && cabo.x === 0;
   return {
-    titulo: semIlegais(calculo.cenario.nome).trim() ? `Cabo do cenário ${numerado(calculo)}` : `Cabo do ${calculo.nome}`,
+    titulo: formato.jaDizCenario(calculo.nome) ? `Cabo do ${calculo.nome}` : `Cabo do cenário ${numerado(calculo)}`,
     colunas: ['Item', 'Dado'],
     proporcoes: [1, 1],
     linhas: [

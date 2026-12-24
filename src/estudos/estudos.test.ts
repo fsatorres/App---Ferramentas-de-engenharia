@@ -85,7 +85,7 @@ describe('salvar recusa o que não poderia voltar de um arquivo, sem gravar nada
     mudar(e.cenarios[0].entrada);
   });
   const noCenario = (nome: string, campo: string) =>
-    `Não foi possível salvar. O estudo "Alimentador QGBT" tem um valor inválido no cenário "${nome}", campo ${campo}.`;
+    `Não foi possível salvar. O estudo "Alimentador QGBT" tem um valor inválido no "${nome}", campo ${campo}.`;
   const quantidade =
     'Não foi possível salvar. O estudo "Alimentador QGBT" precisa ter no mínimo 1 e no máximo 4 cenários.';
 
@@ -188,4 +188,12 @@ describe('backupPendente', () => {
     expect(await backupPendente(dia(70))).toBe(false);
     expect(await backupPendente(dia(70, 1))).toBe(true);
   });
+});
+
+test('a mensagem de erro chama o cenário sem nome pelo mesmo rótulo da tela', async () => {
+  const c = (id: string, nome: string, tensao = 380): Cenario => ({ id, nome, entrada: entrada({ tensao }), rascunho: null });
+  await expect(salvarEstudo(estudo({ cenarios: [c('a', 'Cenário 2'), c('b', '', NaN)] })))
+    .rejects.toThrow('no "Cenário 3", campo entrada.tensao');
+  await expect(salvarEstudo(estudo({ cenarios: [c('a', 'Bomba', NaN)] })))
+    .rejects.toThrow('no cenário "Bomba", campo entrada.tensao');
 });

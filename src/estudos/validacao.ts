@@ -1,6 +1,7 @@
 import type { Entrada, Sistema } from '../modulos/queda-tensao/calculo';
 import type { Cabo } from '../nucleo/tipos';
 import type { Cenario, Emissao, Estudo, Perfil } from './tipos';
+import { citarCenario, nomeDoCenario } from '../modulos/queda-tensao/formato';
 
 // Cada leitor confere um valor e devolve um novo, só com os campos conhecidos.
 // Vale para o que entra por arquivo e para o que é gravado no aparelho.
@@ -100,13 +101,17 @@ export const perfil = objeto<Perfil>({ responsavel: texto, registro: texto, logo
 
 // --- Mensagens: dizem onde está o valor recusado, pelo nome do que o usuário vê. ---
 
+// O estudo pode ter justamente um nome que não é texto.
+const rotuloNaMensagem = (e: Estudo, indice: number) =>
+  nomeDoCenario(e.cenarios.map((c) => ({ nome: typeof c?.nome === 'string' ? c.nome : '' })), indice);
+
 export function problemaNoEstudo(e: Estudo, caminho: string): string {
   const estudoDito = `O estudo "${e.nome}"`;
   if (caminho === 'cenarios') return `${estudoDito} precisa ter no mínimo 1 e no máximo 4 cenários.`;
   const [, indice, campo] = /^cenarios\[(\d+)\]\.(.+)$/.exec(caminho) ?? [];
   const onde = indice === undefined
     ? `no campo ${caminho}`
-    : `no cenário "${e.cenarios[Number(indice)].nome}", campo ${campo}`;
+    : `no ${citarCenario(rotuloNaMensagem(e, Number(indice)), '"', '"')}, campo ${campo}`;
   return `${estudoDito} tem um valor inválido ${onde}.`;
 }
 

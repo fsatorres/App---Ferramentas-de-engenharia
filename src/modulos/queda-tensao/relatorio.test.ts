@@ -167,13 +167,13 @@ test('com tensão na carga nula ou negativa, a frase não diz que está dentro d
 test('cenário sem nome é chamado pelo número, em toda parte', () => {
   const e = base([cenario('c1', 'A'), cenario('c2', '  \u0001 ')]);
   const c = montarConteudo(e, []);
-  expect(c.conclusao).toContain('No cenário Cenário 2, a queda');
+  expect(c.conclusao).toContain('No Cenário 2, a queda');
   expect(c.memoria[1].titulo).toBe('Cenário 2');
   expect(c.resultados[0].colunas).toEqual(['Resultado', '1 – A', 'Cenário 2']);
   expect(c.dados[0].colunas).toEqual(['Dado', '1 – A', 'Cenário 2']);
   expect(c.anexos[1].titulo).toBe('Cabo do Cenário 2');
   const incompleto = base([cenario('c1', 'A'), { id: 'c2', nome: ' ', entrada: null as unknown as Entrada, rascunho: null }]);
-  expect(() => montarConteudo(incompleto, [])).toThrow('O cenário “Cenário 2”');
+  expect(() => montarConteudo(incompleto, [])).toThrow('O “Cenário 2” está incompleto');
 });
 
 test('premissas citam os cenários pelo número, e a entrada mostra potência e fator de potência', () => {
@@ -188,4 +188,25 @@ test('premissas citam os cenários pelo número, e a entrada mostra potência e 
   expect(c.anexos.map((a) => a.proporcoes)).toEqual([[1, 1], [1, 1], [1, 1]]);
   expect(tabelaDe(c.dados[0], 'Carga')[1]).toBe('18.500 W');
   expect(tabelaDe(c.dados[0], 'Fator de potência').slice(0, 2)).toEqual(['0,92 (carga indutiva)', '0,92 (carga capacitiva)']);
+});
+
+test('rótulo que já começa com "Cenário" não repete a palavra, em qualquer caixa', () => {
+  const e = base([cenario('c1', 'CENÁRIO de pico'), cenario('c2', 'Cenários')]);
+  const c = montarConteudo(e, []);
+  expect(c.conclusao).toContain('No CENÁRIO de pico, a queda');
+  expect(c.conclusao).toContain('No cenário Cenários, a queda');
+  expect(c.anexos.map((a) => a.titulo)).toEqual(['Cabo do CENÁRIO de pico', 'Cabo do cenário 2 – Cenários']);
+});
+
+test('o rótulo de um cenário sem nome não repete o de outro cenário do estudo', () => {
+  const e = base([cenario('c1', 'cenário 2'), cenario('c2', ' '), cenario('c3', ''), cenario('c4', 'Cenário 4')]);
+  const c = montarConteudo(e, []);
+  expect(c.memoria.map((m) => m.titulo)).toEqual(['cenário 2', 'Cenário 3', 'Cenário 5', 'Cenário 4']);
+  expect(c.anexos[1].titulo).toBe('Cabo do Cenário 3');
+  expect(formato.nomeDoCenario(e.cenarios, 2)).toBe('Cenário 5');
+});
+
+test('a citação do cenário entre aspas não repete a palavra', () => {
+  expect(formato.citarCenario('Bomba')).toBe('cenário “Bomba”');
+  expect(formato.citarCenario('Cenário 3')).toBe('“Cenário 3”');
 });

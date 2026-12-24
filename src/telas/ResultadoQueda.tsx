@@ -67,7 +67,8 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar }
   const emissao = estudo.emissoes.at(-1);
   const avisos = estudo.cenarios.filter((c) => divergentes.includes(c.id)).map((c) => (
     <p className="aviso" role="status" key={c.id}>
-      O resultado do cenário “{formato.nomeDoCenario(c, estudo.cenarios.indexOf(c))}” difere do emitido na revisão{' '}
+      O resultado do {formato.citarCenario(formato.nomeDoCenario(estudo.cenarios, estudo.cenarios.indexOf(c)))}
+      {' '}difere do emitido na revisão{' '}
       {normalizarRevisao(emissao!.revisao)}.
     </p>
   ));
@@ -88,7 +89,7 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar }
   const noGrafico = estudo.cenarios.filter((c) => comparar || c.id === cenarioId);
   const series = noGrafico.flatMap((c) => {
     const e = avaliar(campos[c.id]).entrada;
-    return e ? [{ nome: formato.nomeDoCenario(c, estudo.cenarios.indexOf(c)), pontos: curva(e) }] : [];
+    return e ? [{ nome: formato.nomeDoCenario(estudo.cenarios, estudo.cenarios.indexOf(c)), pontos: curva(e) }] : [];
   });
   const limitesDiferentes = noGrafico.some((c) => {
     const e = avaliar(campos[c.id]).entrada;
