@@ -15,7 +15,7 @@ Reunir cálculos, análises e verificações de norma em um app de uso pessoal, 
 | Etapa | Módulo | Entregas |
 |---|---|---|
 | 0 | Base | Telas para celular e notebook, unidades, catálogo de cabos, salvar estudos, gerador de relatório Word. Layout validado com a queda de tensão em BT |
-| 1 | Condutores e carga | Queda de tensão CC e CA (BT, depois MT), ampacidade, **curto-circuito básico**, proteção, demanda provável, transformadores |
+| 1 | Condutores e carga | Queda de tensão com **trechos em série** (origem → QG → QT → carga: queda por trecho e total, comparados ao limite do circuito terminal e ao total), CC e CA (BT, depois MT), ampacidade, **curto-circuito básico**, proteção, demanda provável, transformadores |
 | 2 | Fator de potência | Banco de capacitores e ressonância harmônica |
 | 3 | Faturas e solar | BT e GD; MT (verde x azul, demanda ótima, sazonalidade, reativos); ACL; dimensionamento e retorno fotovoltaico |
 | 4 | Curto-circuito completo | Estudo por barra e seletividade |
