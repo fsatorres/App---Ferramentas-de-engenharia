@@ -149,7 +149,7 @@ export function App() {
       if (!catalogo) return <p>Carregando…</p>;
       return (
         <Projeto key={estudo.id} aberto={aberto} estudo={estudo} catalogo={catalogo} edita={notebook}
-          visao={visao?.estudo === estudo.id ? visao : undefined} aoVer={definirVisao} aoEnviar={() => void enviar()} />
+          visao={visao?.estudo === estudo.id ? visao : undefined} aoVer={definirVisao} aoEnviar={() => void enviar()} aoFalhar={definirErro} />
       );
     }
     if (!estudo || !campos || !cenarioId || !catalogo) return <p>Carregando…</p>;

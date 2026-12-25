@@ -64,6 +64,7 @@ test('sem instalação, a emissão não ganha o campo iz', () => {
 
 describe('projeto de quadros', () => {
   const base = () => estudoQuadros({
+    rascunhos: {},
     emissoes: [],
     projeto: projeto({
       quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG' })],
@@ -140,5 +141,18 @@ describe('projeto de quadros', () => {
     expect(emissaoDaRevisao(e)).toBe(e.emissoes[0]);
     const doArquivo = [{ ...e.emissoes[0], descricao: 'arquivo' }, { ...e.emissoes[0], revisao: '01' }];
     expect(juntarEmissoes(doArquivo, e.emissoes)).toEqual([e.emissoes[0], doArquivo[1]]);
+  });
+
+  test('campo por terminar não sai como calculado na emissão', () => {
+    const e = base();
+    e.rascunhos = { c1: { comprimento: '12,' } };
+    const emissao = novaEmissaoQuadros(e, '', new Date(2026, 0, 5));
+    expect(emissao.atende).toBe(false);
+    expect(emissao.resultados.find((x) => x.alvoId === 'c1')).toMatchObject({ secao: 0, atende: false });
+  });
+
+  test('o texto por terminar diverge do que se emitiu', () => {
+    const d = depois((e) => { e.rascunhos = { c1: { comprimento: '12,' } }; });
+    expect(d.find((x) => x.alvoId === 'c1')).toMatchObject({ situacao: { emitida: true, atual: false } });
   });
 });

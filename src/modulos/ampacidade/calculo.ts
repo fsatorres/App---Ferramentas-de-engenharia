@@ -1,4 +1,4 @@
-import { dado } from '../../nucleo/numeros';
+import { computado, dado } from '../../nucleo/numeros';
 import type { Cabo, Erro, Passo } from '../../nucleo/tipos';
 import { METODOS, type Referencia, type TipoCabo } from './metodos';
 import {
@@ -187,12 +187,13 @@ export const avisoDosParalelos = (circuitos: number, condutoresPorFase: number) 
   + 'no mesmo grupo, cada conjunto em paralelo conta como um circuito, e a capacidade é menor. '
   + 'O cálculo supõe que há conjuntos fora do grupo, separados.';
 
+const ITEM_ESPALHADAS = 'item 6.2.5.5.5';
 // 6.2.5.5.5: com seções fora de três tamanhos consecutivos, 1/√n no lugar de um fator de tabela maior.
 function comSecoesEspalhadas(fator: Fator, n: number): Fator {
   const valor = 1 / Math.sqrt(n);
   if (fator.valor <= valor) return fator;
   return {
-    simbolo: fator.simbolo, nome: fator.nome, valor, tabela: 'item 6.2.5.5.5',
+    simbolo: fator.simbolo, nome: fator.nome, valor, tabela: ITEM_ESPALHADAS,
     detalhe: `1/√${n}, para ${n} circuitos com seções fora de três tamanhos consecutivos`,
   };
 }
@@ -286,10 +287,12 @@ export function calcularAmpacidade(
     avisos.push('No método G, a norma só traz a coluna de 3 condutores carregados: usada também para 2.');
   }
 
+  // O único fator que é conta, 1/√n, sai sem as casas todas; os demais são das tabelas.
+  const escrito = (f: Fator) => (f.tabela === ITEM_ESPALHADAS ? computado(f.valor) : dado(f.valor, 2));
   const passos: Passo[] = aplicados.filter((f) => f.valor !== 1).map((f) => ({
     titulo: f.nome,
     formula: f.simbolo,
-    substituicao: `${f.simbolo} = ${dado(f.valor, 2)}`,
+    substituicao: `${f.simbolo} = ${escrito(f)}`,
     valor: f.valor,
     unidade: '',
     referencia: `${citar(f.tabela)}: ${f.detalhe}`,
@@ -300,7 +303,7 @@ export function calcularAmpacidade(
   passos.push({
     titulo: 'Capacidade de condução corrigida',
     formula: ['Iz = Itab', ...aplicados.map((f) => f.simbolo), ...(n > 1 ? ['n'] : [])].join(' · '),
-    substituicao: [`Iz = ${dado(iTabela, 0)}`, ...aplicados.map((f) => dado(f.valor, 2)), ...(n > 1 ? [String(n)] : [])].join(' · '),
+    substituicao: [`Iz = ${dado(iTabela, 0)}`, ...aplicados.map(escrito), ...(n > 1 ? [String(n)] : [])].join(' · '),
     valor: iz,
     unidade: 'A',
     referencia: [

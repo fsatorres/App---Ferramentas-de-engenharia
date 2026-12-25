@@ -1,10 +1,21 @@
 // O que a tela (e o relatório) mostra além do resultado do cálculo, para que nenhuma conta fique nela.
-import type { Cabo } from '../../nucleo/tipos';
+import type { Cabo, Passo } from '../../nucleo/tipos';
 import { circuitosAbaixo, type ResultadoProjeto, type ResultadoTrecho } from './calculo';
 import { calcularDemanda, potenciaDaCarga } from './demanda';
+import type { Dimensionado } from './dimensionamento';
 import { cabosEmUso, ordemDosQuadros, type Circuito, type Projeto, type Trecho } from './projeto';
 import { faltasDaCarga } from './sanear';
-import type { Carga } from './tiposDeCarga';
+import type { Atividade, Carga } from './tiposDeCarga';
+
+// Como a atividade e a origem se escrevem na tela e no relatório.
+export const ATIVIDADES: Record<Atividade, string> = {
+  escritorio: 'Escritório', residencia: 'Residência', 'area-comum': 'Área comum de condomínio', auditorio: 'Auditório ou cinema',
+  banco: 'Banco', clube: 'Clube', escola: 'Escola', hospital: 'Hospital ou clínica', hotel: 'Hotel ou motel', igreja: 'Igreja',
+  loja: 'Loja', obra: 'Canteiro de obra', quartel: 'Quartel', restaurante: 'Restaurante', salao: 'Salão de beleza ou barbearia',
+};
+export const ORIGENS: Record<Projeto['origem'], string> = {
+  'entrega-bt': 'Ponto de entrega em baixa tensão', 'trafo-ou-gerador': 'Transformador ou gerador próprio',
+};
 
 const soma = (valores: number[]) => valores.reduce((total, v) => total + v, 0);
 const valida = (kw: number, kva: number) => kw > 0 && kva > 0 && Number.isFinite(kva);
@@ -96,4 +107,33 @@ export function nomeDoAlvo(p: Projeto, alvoId: string | null): string {
   if (!circuito) return 'Projeto';
   const dono = p.quadros.find((q) => q.id === circuito.quadroId);
   return `${dono ? `${nomeDoQuadro(dono)}, ` : ''}${nomeDoCircuito(circuito)}`;
+}
+
+// Os avisos do projeto, dos quadros e dos circuitos; sem `alvoId`, é do projeto.
+export function avisosDo(p: Projeto, r: ResultadoProjeto): { alvoId: string | null; mensagem: string }[] {
+  // Só os da demanda que vale: com uma carga por terminar, os do que está gravado são de valores antigos.
+  const { demanda } = r;
+  const doProjeto = [
+    ...(demanda?.avisos ?? []),
+    ...(demanda?.parcelas.filter((x) => x.tabelaMudou)
+      .map((x) => `${x.descricao || 'Carga específica'}: o fator da tabela mudou desde a alteração.`) ?? []),
+  ];
+  return [
+    ...doProjeto.map((mensagem) => ({ alvoId: null, mensagem })),
+    ...[...p.quadros, ...p.circuitos].flatMap(({ id }) => ((r.quadros[id] ?? r.circuitos[id])?.avisos ?? [])
+      .map((mensagem) => ({ alvoId: id, mensagem }))),
+  ];
+}
+
+export const NAO_VERIFICA = [
+  'Curto-circuito e capacidade de interrupção dos disjuntores', 'Seletividade entre proteções (a curva é só registrada)',
+  'Partida de motores', 'Proteção contra choques e escolha de dispositivo DR', 'Dimensionamento do eletroduto',
+  'Harmônicas', 'Categoria de atendimento da concessionária',
+];
+
+// A memória como a tela e o relatório a mostram: a queda entre fase e neutro é dita no nome do passo.
+export function passosDaMemoria({ calculo }: Dimensionado): Passo[] {
+  if (!calculo.faseNeutro) return calculo.passos;
+  const daQueda = ['Queda de tensão', 'Queda percentual', 'Tensão na carga'];
+  return calculo.passos.map((p) => (daQueda.includes(p.titulo) ? { ...p, titulo: `${p.titulo} (fase-neutro)` } : p));
 }

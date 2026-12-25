@@ -21,6 +21,7 @@ export type ResultadoTrecho = {
   dimensionado: Dimensionado | null;
   pendencias: string[]; // já com as de `dimensionado`
   avisos: string[]; // idem
+  desprezado?: true; // pouco carregado: não contou para os demais do eletroduto (6.2.5.5.2)
 };
 export type ResultadoQuadro = ResultadoTrecho & {
   demanda: Demanda | null; // sem a reserva para crescimento
@@ -50,6 +51,12 @@ export const QUEDA_TOTAL: Record<Projeto['origem'], number> = { 'entrega-bt': 5,
 
 const FASES: Fase[] = ['A', 'B', 'C'];
 const SEM_ACUMULADA = 'Queda acumulada não calculada: falta o resultado de um alimentador acima.';
+
+// Condutores carregados de um trecho; o alimentador é sempre de três fases.
+export function carregadosDe(fases: number, comNeutro: boolean, neutroCarregado: boolean): 2 | 3 | 4 {
+  if (fases === 3) return neutroCarregado ? 4 : 3;
+  return fases === 2 && comNeutro ? 3 : 2;
+}
 
 const positivo = (v: number | null): v is number => v !== null && Number.isFinite(v) && v > 0;
 const inteiro = (v: number | null): v is number => Number.isInteger(v) && v! >= 1;
@@ -219,7 +226,7 @@ function casoDoCircuito(
   const cargas = ativas(c.cargas);
   const n = c.fases.length;
   const validas = fasesValidas(c.fases);
-  const carregados = n === 3 ? (c.trecho.neutroCarregado ? 4 : 3) : n === 2 && c.comNeutro ? 3 : 2;
+  const carregados = carregadosDe(n, c.comNeutro, c.trecho.neutroCarregado);
   const pendencias = [...errosDasCargas];
   // Só com reservas, o circuito não é dimensionado, mas continua contando no eletroduto.
   if (c.cargas.length && !cargas.length) {
@@ -280,7 +287,7 @@ function casoDoQuadro(
   const pendencias: string[] = [];
   const avisos: string[] = [];
   const doQuadro: DoQuadro = { demanda: null, correntePorFase: { A: 0, B: 0, C: 0 }, desequilibrioPct: 0 };
-  const carregados = q.alimentador.neutroCarregado ? 4 : 3;
+  const carregados = carregadosDe(3, true, q.alimentador.neutroCarregado);
   const cargas = circuitos.flatMap((c) => ativas(c.cargas));
   const saida = demandaDoQuadro(p, q, circuitos);
   if (saida.ok) doQuadro.demanda = saida.demanda;
@@ -546,6 +553,7 @@ function calcularTrechos(
       quedaPct: dimensionado?.calculo.quedaPct ?? 0, quedaAcumuladaPct: acumulada ?? 0, dimensionado,
       pendencias: [...caso.pendencias, ...pendencias, ...(dimensionado && acumulada === null ? [SEM_ACUMULADA] : [])],
       avisos: [...caso.avisos, ...(dimensionado?.avisos ?? []), ...eletrodutos.avisos(caso, final.leves, espalhados, p.desprezarLeves)],
+      ...(final.leves.has(caso) && { desprezado: true as const }),
     };
   }
 

@@ -8,21 +8,24 @@ import { ConsultaDaDemanda, ConsultaDosQuadros } from './Consulta';
 import { Demanda } from './Demanda';
 import { Verificacoes } from './Pendencias';
 import { Quadros } from './Quadros';
+import { RelatorioQuadros } from './RelatorioQuadros';
 import { useProjeto } from './useProjeto';
 
-const ABAS = { demanda: 'Cargas e demanda', quadros: 'Quadros', verificacoes: 'Verificações' };
+const ABAS = { demanda: 'Cargas e demanda', quadros: 'Quadros', verificacoes: 'Verificações', relatorio: 'Relatório' };
 type Aba = keyof typeof ABAS;
 // Onde se estava no projeto. Quem guarda é o App, que continua na tela quando este sai.
 export type Visao = { estudo: string; aba: Aba; quadro: string };
 
-export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnviar }: {
+export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnviar, aoFalhar }: {
   aberto: EstudoAberto; estudo: EstudoQuadros; catalogo: Cabo[];
   edita: boolean; // no celular é só consulta
-  visao: Visao | undefined; aoVer: (visao: Visao) => void; aoEnviar: () => void;
+  visao: Visao | undefined; aoVer: (visao: Visao) => void; aoEnviar: () => void; aoFalhar: (mensagem: string) => void;
 }) {
   const { resultado, editar } = useProjeto(aberto, estudo);
   const { projeto } = estudo;
-  const aba = visao?.aba ?? 'demanda';
+  // O relatório é do notebook, como o Word.
+  const abas = (Object.keys(ABAS) as Aba[]).filter((a) => edita || a !== 'relatorio');
+  const aba = visao && abas.includes(visao.aba) ? visao.aba : 'demanda';
   const quadroEscolhido = visao?.quadro ?? '';
   const ver = (novaAba: Aba, quadro = quadroEscolhido) => aoVer({ estudo: estudo.id, aba: novaAba, quadro });
   const [detalhado, definirDetalhado] = useState<string | null>(null);
@@ -80,7 +83,7 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
         <span className="situacao" aria-live="polite">{aberto.salvamento.situacao}</span>
       </div>
       <div className="abas" role="group" aria-label="Partes do projeto">
-        {(Object.keys(ABAS) as Aba[]).map((a) => (
+        {abas.map((a) => (
           <button key={a} type="button" aria-pressed={a === aba} onClick={() => ver(a)}>{ABAS[a]}</button>
         ))}
       </div>
@@ -93,6 +96,7 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
           aoEscolher={escolherQuadro} detalhado={detalhado} aoDetalhar={definirDetalhado} />
       ) : <ConsultaDosQuadros estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} />)}
       {aba === 'verificacoes' && <Verificacoes projeto={projeto} resultado={resultado} aoIr={edita ? irPara : undefined} />}
+      {aba === 'relatorio' && <RelatorioQuadros aberto={aberto} estudo={estudo} resultado={resultado} aoFalhar={aoFalhar} />}
     </section>
   );
 }

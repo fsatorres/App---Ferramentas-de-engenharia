@@ -1,4 +1,4 @@
-import { formatar, lerNumero, paraCampo } from './numeros';
+import { computado, formatar, lerNumero, paraCampo } from './numeros';
 
 test.each([["2,5",2.5],["1.250,5",1250.5],["2.5",2.5],["-3",-3],[" 80 ",80]])("lê %s",(t,v)=>expect(lerNumero(t)).toBe(v));
 test.each(["","abc","1,2,3","1.250","2,5 m"])("recusa %s",t=>expect(lerNumero(t)).toBeNull());
@@ -18,3 +18,8 @@ test.each([
   expect(lerNumero(t)).toBe(v);
 });
 test.each([Number.MAX_VALUE,-Number.MAX_VALUE,Number.MIN_VALUE,-1.2345e-10,1.2345e25,123456.789])("ida e volta de %s",v=>expect(lerNumero(paraCampo(v))).toBe(v));
+
+test.each([
+  [24.82026703183841,"24,8203"],[2.7654331234,"2,76543"],[4,"4"],[0.92,"0,92"],[0,"0"],[1234567.89,"1.234.568"],[-0.4358898944,"(-0,43589)"],
+  [100,"100"],[0.000012345678,"0,0000123457"],
+])("computado(%s) = %s",(v,t)=>expect(computado(v)).toBe(t));

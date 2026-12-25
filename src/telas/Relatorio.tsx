@@ -1,6 +1,6 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { emissaoDaRevisao, normalizarRevisao, proximaRevisao } from '../estudos/emissao';
-import type { EstudoQueda } from '../estudos/tipos';
+import type { Emissao, EmissaoQuadros, Estudo, EstudoQueda } from '../estudos/tipos';
 import {
   avisoDaAmpacidade, calcularCenarios, conclusaoSugerida, objetivoSugerido, resumoDosResultados,
 } from '../modulos/queda-tensao/relatorio';
@@ -34,15 +34,27 @@ function Texto({ rotulo, valor, aoMudar }: { rotulo: string; valor: string; aoMu
   );
 }
 
+// O que muda de um módulo para outro.
+type Modulo = {
+  rascunho: string; // a conclusão sugerida; vazia: ainda não há
+  resumo: () => string; // o que um texto sobre o estudo pode citar
+  objetivo: string; // o sugerido
+  semRascunho: string;
+  antesDoRascunho: string;
+  conferir: () => void; // lança quando o estudo não pode ser emitido
+  avisoAoConferir: string;
+  gerar: (descricao: string) => Promise<{ blob: Blob; emissao: Emissao | EmissaoQuadros; nome: string }>;
+};
+
 // Só em quem pode gerar o Word (useNotebook): textos do relatório, revisão e o botão do Word.
-export function Relatorio({ aberto, estudo, catalogo, aoFalhar }: {
-  aberto: EstudoAberto; estudo: EstudoQueda; catalogo: Cabo[]; aoFalhar: (mensagem: string) => void;
+export function PainelRelatorio({ aberto, estudo, modelo, aoFalhar, children }: {
+  aberto: EstudoAberto; estudo: Estudo; modelo: Modulo; aoFalhar: (mensagem: string) => void; children?: ReactNode;
 }) {
   const [passo, definirPasso] = useState<Passo>({ tipo: 'fechado' });
   // O rascunho aberto para edição continua sendo rascunho até ser alterado.
   const [mostrarRascunho, definirMostrarRascunho] = useState(false);
   const { objetivo, conclusao } = estudo.textos;
-  const rascunho = conclusaoSugerida(estudo, catalogo);
+  const { rascunho } = modelo;
   const revisao = normalizarRevisao(estudo.revisao);
   const emitida = emissaoDaRevisao(estudo);
   const proxima = emitida ? proximaRevisao(revisao) : null;
@@ -52,7 +64,7 @@ export function Relatorio({ aberto, estudo, catalogo, aoFalhar }: {
 
   // Texto próprio pede conferência, a não ser que se saiba que os resultados não mudaram desde a escrita.
   const proprio = conclusao.trim() !== '' && conclusao.trim() !== rascunho;
-  const resumo = proprio ? resumoDosResultados(estudo, catalogo) : '';
+  const resumo = proprio ? modelo.resumo() : '';
   const escrita = aberto.conclusaoEscrita.current.get(estudo.id);
   const precisaConferir = proprio && !(escrita?.texto === conclusao && escrita.resumo === resumo);
 
@@ -61,7 +73,7 @@ export function Relatorio({ aberto, estudo, catalogo, aoFalhar }: {
     definirMostrarRascunho(valor === rascunho && valor !== '');
     const escritas = aberto.conclusaoEscrita.current;
     if (guardado && !conclusao) {
-      escritas.set(estudo.id, { texto: guardado, resumo: resumoDosResultados(estudo, catalogo) });
+      escritas.set(estudo.id, { texto: guardado, resumo: modelo.resumo() });
     } else if (guardado && escrita?.texto === conclusao) {
       // Retocar o texto não quer dizer que os números foram conferidos.
       escritas.set(estudo.id, { ...escrita, texto: guardado });
@@ -74,7 +86,7 @@ export function Relatorio({ aberto, estudo, catalogo, aoFalhar }: {
   function comecar() {
     aoFalhar('');
     try {
-      calcularCenarios(estudo);
+      modelo.conferir();
       if (!revisao) throw new Error('Informe a revisão em “Dados do estudo” antes de gerar o relatório.');
     } catch (e) {
       aoFalhar(mensagemDe(e));
@@ -92,8 +104,7 @@ export function Relatorio({ aberto, estudo, catalogo, aoFalhar }: {
       // Texto igual ao rascunho não é do usuário: guardado, ficaria para trás quando os números mudassem.
       if (conclusao && !proprio) aberto.mudarTextos({ conclusao: '' });
       await aberto.salvamento.descarregar();
-      const { gerarRelatorio } = await import('./gerarRelatorio');
-      const { blob, emissao, nome } = await gerarRelatorio(estudo, descricao);
+      const { blob, emissao, nome } = await modelo.gerar(descricao);
       await aberto.gravarEmissao(estudo.id, emissao);
       if (proprio) aberto.conclusaoEscrita.current.set(estudo.id, { texto: conclusao, resumo });
       baixar(new File([blob], nome, { type: WORD }));
@@ -107,18 +118,19 @@ export function Relatorio({ aberto, estudo, catalogo, aoFalhar }: {
   return (
     <section id={ID_RELATORIO} className="relatorio" aria-label="Relatório">
       <h3>Relatório</h3>
+      {children}
       <Texto rotulo="Objetivo" valor={objetivo} aoMudar={(v) => aberto.mudarTextos({ objetivo: v })} />
-      {!objetivo.trim() && <p className="ajuda">Em branco, sai o texto sugerido: {objetivoSugerido(estudo)}</p>}
+      {!objetivo.trim() && <p className="ajuda">Em branco, sai o texto sugerido: {modelo.objetivo}</p>}
       <Texto rotulo="Conclusões" valor={conclusao || (mostrarRascunho ? rascunho : '')} aoMudar={mudarConclusao} />
       {conclusao.trim() ? (
         <p className="ajuda">Texto escrito por você: não muda com os cálculos. Confira os números antes de gerar.</p>
       ) : !rascunho ? (
-        <p className="ajuda">O rascunho da conclusão aparece quando todos os cenários estiverem completos.</p>
+        <p className="ajuda">{modelo.semRascunho}</p>
       ) : mostrarRascunho ? (
         <p className="ajuda">Este é o rascunho: acompanha os cálculos enquanto não for alterado.</p>
       ) : (
         <>
-          <p className="ajuda">Em branco, sai este rascunho, seguido do aviso sobre o critério:</p>
+          <p className="ajuda">{modelo.antesDoRascunho}</p>
           <p className="ajuda rascunho">{rascunho}</p>
           <button type="button" onClick={() => definirMostrarRascunho(true)}>
             Editar o rascunho da conclusão
@@ -167,7 +179,7 @@ export function Relatorio({ aberto, estudo, catalogo, aoFalhar }: {
               </div>
             </>
           )}
-          {precisaConferir && avisoDaAmpacidade(estudo) && <p className="aviso">{avisoDaAmpacidade(estudo)}</p>}
+          {precisaConferir && modelo.avisoAoConferir && <p className="aviso">{modelo.avisoAoConferir}</p>}
           {precisaConferir && (
             <label className="confirmacao">
               <input type="checkbox" checked={passo.conferido}
@@ -181,5 +193,22 @@ export function Relatorio({ aberto, estudo, catalogo, aoFalhar }: {
         <div className="fundo"><p className="gerando" role="status">Gerando o relatório…</p></div>
       )}
     </section>
+  );
+}
+
+export function Relatorio({ aberto, estudo, catalogo, aoFalhar }: {
+  aberto: EstudoAberto; estudo: EstudoQueda; catalogo: Cabo[]; aoFalhar: (mensagem: string) => void;
+}) {
+  return (
+    <PainelRelatorio aberto={aberto} estudo={estudo} aoFalhar={aoFalhar} modelo={{
+      rascunho: conclusaoSugerida(estudo, catalogo),
+      resumo: () => resumoDosResultados(estudo, catalogo),
+      objetivo: objetivoSugerido(estudo),
+      semRascunho: 'O rascunho da conclusão aparece quando todos os cenários estiverem completos.',
+      antesDoRascunho: 'Em branco, sai este rascunho, seguido do aviso sobre o critério:',
+      conferir: () => void calcularCenarios(estudo),
+      avisoAoConferir: avisoDaAmpacidade(estudo),
+      gerar: async (descricao) => (await import('./gerarRelatorio')).gerarRelatorio(estudo, descricao),
+    }} />
   );
 }

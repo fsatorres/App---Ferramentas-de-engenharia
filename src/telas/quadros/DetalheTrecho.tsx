@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import { lerDescricoes } from '../../estudos/estudos';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { Instalacao } from '../../modulos/ampacidade/calculo';
-import type { ResultadoProjeto } from '../../modulos/quadros/calculo';
+import { carregadosDe, type ResultadoProjeto } from '../../modulos/quadros/calculo';
 import { cabosEmUso, chaveDeTexto, type Circuito, type Fase, type Trecho } from '../../modulos/quadros/projeto';
-import { secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
+import { passosDaMemoria, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
@@ -196,7 +196,7 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
   if (!trecho || !r) return null;
 
   const fases = circuito ? circuito.fases.length : 3;
-  const carregados = fases === 3 ? (trecho.neutroCarregado ? 4 : 3) : fases === 2 && circuito?.comNeutro ? 3 : 2;
+  const carregados = carregadosDe(fases, circuito?.comNeutro ?? true, trecho.neutroCarregado);
   const d = r.dimensionado;
   const sugestao = d?.sugestao;
   const situacao = situacaoDoTrecho(r);
@@ -269,7 +269,7 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
           </dl>
           <p className="ajuda">{CRITERIOS[d.criterio]}</p>
           <h3>Memória de cálculo</h3>
-          <Memoria passos={d.calculo.passos} />
+          <Memoria passos={passosDaMemoria(d)} />
         </>
       )}
     </section>

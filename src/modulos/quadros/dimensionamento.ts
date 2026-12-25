@@ -123,6 +123,7 @@ function avaliarSecao(p: Pedido, cabos: Cabo[]): Avaliacao {
     const neutro = neutroUsado(p, cabo.secao);
     const saida = calcular(entrada, {
       secoesEspalhadas: p.secoesEspalhadas,
+      calculados: true, // Ib, FP e limite saem das cargas e da árvore
       ...(p.casosDeCarga && neutro !== null && {
         desequilibrio: { casos: p.casosDeCarga, neutro: Math.max(1, cabo.secao / neutro) },
       }),

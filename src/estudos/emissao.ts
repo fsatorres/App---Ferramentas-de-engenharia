@@ -1,5 +1,4 @@
-import { calcularProjeto } from '../modulos/quadros/calculo';
-import type { Projeto } from '../modulos/quadros/projeto';
+import { calcularComRascunhos } from '../modulos/quadros/rascunhos';
 import { calcular } from '../modulos/queda-tensao/calculo';
 import { normalizarRevisao } from '../nucleo/nomes';
 import { versaoApp } from '../nucleo/versao';
@@ -32,8 +31,11 @@ export function novaEmissao(e: EstudoQueda, descricao: string, quando: Date): Em
   };
 }
 
-function resultadosDosQuadros(p: Projeto): Pick<EmissaoQuadros, 'atende' | 'demandaKva' | 'resultados'> {
-  const r = calcularProjeto(p);
+// Com o que está por terminar na tela: nada se guarda como calculado a partir do último valor válido.
+function resultadosDosQuadros(
+  { projeto: p, rascunhos }: EstudoQuadros,
+): Pick<EmissaoQuadros, 'atende' | 'demandaKva' | 'resultados'> {
+  const r = calcularComRascunhos(p, rascunhos);
   const alvos = [
     ...p.quadros.map(({ id, nome }) => ({ id, nome: nome.trim() || 'Quadro sem nome', trecho: r.quadros[id] })),
     ...p.circuitos.map(({ id, nome, numero }) => ({ id, nome: nome.trim() || `Circuito ${numero}`.trim(), trecho: r.circuitos[id] })),
@@ -49,7 +51,7 @@ function resultadosDosQuadros(p: Projeto): Pick<EmissaoQuadros, 'atende' | 'dema
 }
 
 export const novaEmissaoQuadros = (e: EstudoQuadros, descricao: string, quando: Date): EmissaoQuadros =>
-  ({ ...cabecalho(e, descricao, quando), ...resultadosDosQuadros(e.projeto) });
+  ({ ...cabecalho(e, descricao, quando), ...resultadosDosQuadros(e) });
 
 type EmissaoDe<E extends Estudo> = E['emissoes'][number];
 type Datada = Pick<Emissao, 'revisao' | 'data'>;
@@ -138,7 +140,7 @@ export type DivergenciaQuadros = {
 export function detalharDivergenciasQuadros(e: EstudoQuadros): DivergenciaQuadros[] {
   const ultima = e.emissoes.at(-1);
   if (!ultima) return [];
-  const agora = resultadosDosQuadros(e.projeto);
+  const agora = resultadosDosQuadros(e);
   const mudou = (antes: number, depois: number) => !(Math.abs(antes - depois) <= 1e-9);
   const situacao = (emitida: boolean, atual: boolean) => (emitida === atual ? null : { emitida, atual });
   const emitidos = new Map(ultima.resultados.map((r) => [r.alvoId, r]));

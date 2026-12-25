@@ -1,0 +1,92 @@
+// O relatório Word do projeto de quadros: situação, revisões emitidas, o que mudou desde a última e os textos.
+import { useState } from 'react';
+import { detalharDivergenciasQuadros, normalizarRevisao, type DivergenciaQuadros } from '../../estudos/emissao';
+import type { EstudoQuadros } from '../../estudos/tipos';
+import { conclusaoSugerida, OBJETIVO_SUGERIDO, resumoDosResultados, situacaoDoProjeto } from '../../modulos/quadros/relatorio';
+import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
+import { PainelRelatorio } from '../Relatorio';
+import type { EstudoAberto } from '../useEstudoAberto';
+import { Marca } from './Entradas';
+import { nomeDoAlvo } from './rotulos';
+
+const CAMPOS: Record<DivergenciaQuadros['campos'][number], string> = {
+  secao: 'seção', in: 'disjuntor', ib: 'corrente de projeto', iz: 'capacidade do cabo', quedaAcumuladaPct: 'queda acumulada',
+  demandaKva: 'demanda',
+};
+
+function textoDaDivergencia({ presenca, campos, situacao }: DivergenciaQuadros): string {
+  if (presenca === 'novo') return 'incluído depois da emissão.';
+  if (presenca === 'excluido') return 'excluído depois da emissão.';
+  return [
+    campos.length > 0 && `mudou ${campos.map((c) => CAMPOS[c]).join(', ')}.`,
+    situacao && (situacao.atual ? 'Passou a atender.' : 'Deixou de atender: há pendência ou reprovação.'),
+  ].filter(Boolean).join(' ');
+}
+
+function Revisoes({ estudo }: { estudo: EstudoQuadros }) {
+  const ultima = estudo.emissoes.at(-1);
+  if (!ultima) return <p className="ajuda">Nenhuma revisão emitida.</p>;
+  const mudancas = detalharDivergenciasQuadros(estudo);
+  return (
+    <>
+      <div className="rolagem">
+        <table aria-label="Revisões emitidas">
+          <thead><tr><th scope="col">Revisão</th><th scope="col">Data</th><th scope="col">Descrição</th></tr></thead>
+          <tbody>
+            {estudo.emissoes.map((x) => (
+              <tr key={x.revisao}>
+                <th scope="row">{normalizarRevisao(x.revisao)}</th>
+                <td>{x.data.split('-').reverse().join('/')}</td>
+                <td>{x.descricao || '–'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {mudancas.length > 0 && (
+        <div className="aviso">
+          Desde a revisão {normalizarRevisao(ultima.revisao)}:
+          <ul aria-label="Mudou desde a última emissão">
+            {mudancas.map((d) => (
+              <li key={d.alvoId ?? 'projeto'}>
+                <strong>{d.alvoId === null || d.presenca === 'excluido' ? d.nome : nomeDoAlvo(estudo.projeto, d.alvoId)}:</strong>{' '}
+                {textoDaDivergencia(d)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function RelatorioQuadros({ aberto, estudo, resultado, aoFalhar }: {
+  aberto: EstudoAberto; estudo: EstudoQuadros; resultado: ResultadoNaTela; aoFalhar: (mensagem: string) => void;
+}) {
+  const [memoriaCompleta, definirMemoriaCompleta] = useState(false);
+  const { texto } = situacaoDoProjeto(estudo.projeto, resultado);
+  return (
+    <PainelRelatorio aberto={aberto} estudo={estudo} aoFalhar={aoFalhar} modelo={{
+      rascunho: conclusaoSugerida(estudo),
+      resumo: () => resumoDosResultados(estudo),
+      objetivo: OBJETIVO_SUGERIDO,
+      semRascunho: '',
+      antesDoRascunho: 'Em branco, sai este rascunho:',
+      conferir: () => {
+        if (!normalizarRevisao(estudo.revisao)) throw new Error('Informe a revisão em “Dados do estudo” antes de gerar o relatório.');
+      },
+      avisoAoConferir: `Situação calculada: ${texto}.`,
+      gerar: async (descricao) =>
+        (await import('../gerarRelatorio')).gerarRelatorioQuadros(estudo, descricao, memoriaCompleta),
+    }}>
+      {texto !== 'ATENDE' && (
+        <p className="aviso">O documento sai como {texto}{resultado.pendencias.length > 0 && ', com as pendências listadas'}.</p>
+      )}
+      <Revisoes estudo={estudo} />
+      <Marca rotulo="Memória completa, de todos os circuitos" marcada={memoriaCompleta} aoMudar={definirMemoriaCompleta} />
+      <p className="ajuda">
+        Sem marcar, saem os alimentadores e um circuito de cada tipo. Com a memória completa o documento fica longo.
+      </p>
+    </PainelRelatorio>
+  );
+}

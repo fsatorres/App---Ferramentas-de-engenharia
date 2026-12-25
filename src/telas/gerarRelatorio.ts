@@ -1,7 +1,8 @@
 import { listarCabos } from '../catalogo/catalogo';
-import { comEmissao, novaEmissao } from '../estudos/emissao';
+import { comEmissao, novaEmissao, novaEmissaoQuadros } from '../estudos/emissao';
 import { lerDescricoes, lerPerfil } from '../estudos/estudos';
-import type { EstudoQueda } from '../estudos/tipos';
+import type { EstudoQuadros, EstudoQueda } from '../estudos/tipos';
+import { montarConteudo as conteudoDosQuadros } from '../modulos/quadros/relatorio';
 import { curva } from '../modulos/queda-tensao/calculo';
 import { calcularCenarios, montarConteudo } from '../modulos/queda-tensao/relatorio';
 import { svgParaPng } from '../relatorio/grafico';
@@ -27,6 +28,13 @@ export async function gerarRelatorio(estudo: EstudoQueda, descricao: string) {
   const [catalogo, descricoes] = await Promise.all([listarCabos(), lerDescricoes()]);
   const conteudo = montarConteudo(estudo, [{ legenda, png: await svgParaPng(svg, LARGURA_PNG) }], catalogo, descricoes);
   const emissao = novaEmissao(estudo, descricao, new Date());
+  const blob = await gerarWord(conteudo, comEmissao(estudo, emissao), await lerPerfil());
+  return { blob, emissao, nome: nomeArquivo(estudo) };
+}
+
+export async function gerarRelatorioQuadros(estudo: EstudoQuadros, descricao: string, memoriaCompleta: boolean) {
+  const emissao = novaEmissaoQuadros(estudo, descricao, new Date());
+  const conteudo = conteudoDosQuadros(estudo, { memoriaCompleta });
   const blob = await gerarWord(conteudo, comEmissao(estudo, emissao), await lerPerfil());
   return { blob, emissao, nome: nomeArquivo(estudo) };
 }

@@ -74,3 +74,36 @@ export const estudoQuadros = (dados: Partial<EstudoQuadros> = {}): EstudoQuadros
   }],
   ...dados,
 });
+
+// Três quadros e 40 circuitos, tudo preenchido e atendendo, para o relatório. Nomes fictícios.
+export function estudoDeExemplo(): EstudoQuadros {
+  const DO_QUADRO = [
+    { id: 'QDG', circuitos: 14 }, { id: 'QD1', circuitos: 14 }, { id: 'QD2', circuitos: 12 },
+  ];
+  const MODELOS = [
+    { nome: 'Iluminação', uso: 'iluminacao', fases: 1, carga: { tipo: 'iluminacao', quantidade: 12, potencia: 40, fp: 0.92 } },
+    { nome: 'Tomadas', uso: 'forca', fases: 1, carga: { tipo: 'tug', quantidade: 8, potencia: 100, fp: 0.92 } },
+    { nome: 'Chuveiro', uso: 'forca', fases: 2, carga: { tipo: 'agua', potencia: 4400 } },
+    { nome: 'Ar-condicionado', uso: 'forca', fases: 1, carga: { tipo: 'ar-unitario', potencia: 1100, fp: 0.92 } },
+    { nome: 'Motor da bomba', uso: 'forca', fases: 3, carga: { tipo: 'motor-tri', cv: '3' } },
+  ] as const;
+  const circuitos = DO_QUADRO.flatMap(({ id, circuitos: quantos }) => Array.from({ length: quantos }, (_, i) => {
+    const { nome, uso, fases, carga: dados } = MODELOS[i % MODELOS.length];
+    const ligadas = fases === 3 ? 'ABC' : fases === 2 ? ['AB', 'BC', 'AC'][i % 3] : 'ABC'[i % 3];
+    const chave = `${id}-${i + 1}`;
+    return circuito(chave, id, ligadas, [carga({ id: `carga-${chave}`, descricao: nome, ...dados })], {
+      numero: String(i + 1), nome: `${nome} ${i + 1}`, uso, trecho: { comprimento: 12 },
+    });
+  }));
+  return estudoQuadros({
+    id: 'exemplo', nome: 'Edificação de exemplo', rascunhos: {}, emissoes: [], textos: { objetivo: '', conclusao: '' },
+    projeto: projeto({
+      quadros: [
+        quadro('QDG', { local: 'Térreo', alimentador: { comprimento: 15 } }),
+        quadro('QD1', { local: '1º pavimento', paiId: 'QDG', reservaPct: 20, alimentador: { comprimento: 10 } }),
+        quadro('QD2', { local: 'Cobertura', paiId: 'QD1', alimentador: { comprimento: 8 } }),
+      ],
+      circuitos,
+    }),
+  });
+}

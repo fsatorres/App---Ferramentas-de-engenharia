@@ -112,3 +112,7 @@ export const dado = (valor: number, minimo: number) =>
 // Valor intermediário: pelo menos 6 algarismos significativos e `minimo` casas.
 export const calculado = (valor: number, minimo: number) =>
   num(valor, valor === 0 ? minimo : Math.max(minimo, 5 - Math.floor(Math.log10(Math.abs(valor)))));
+
+// Valor que veio de conta, mostrado como dado: pelo menos 6 algarismos significativos, sem zeros à direita.
+export const computado = (valor: number) =>
+  calculado(valor, 0).replace(/(,\d*?)0+(?=\)?$)/, '$1').replace(/,(?=\)?$)/, '');

@@ -1,9 +1,9 @@
 import {
   AlignmentType, BorderStyle, Document, Footer, HeadingLevel, ImageRun, Math as Equacao, MathRun, Packer,
-  PageNumber, Paragraph, ShadingType, Table, TableCell, TableLayoutType, TableOfContents, TableRow, TextRun, WidthType,
+  PageNumber, PageOrientation, Paragraph, ShadingType, Table, TableCell, TableLayoutType, TableOfContents, TableRow, TextRun, WidthType,
   type FileChild, type MathComponent,
 } from 'docx';
-import type { Emissao, EstudoQueda, Perfil } from '../estudos/tipos';
+import type { Estudo, Perfil } from '../estudos/tipos';
 import { nomeSeguro, normalizarRevisao, semIlegais } from '../nucleo/nomes';
 import { numeroDoPasso, sufixoDaUnidade } from '../nucleo/numeros';
 import type { Passo } from '../nucleo/tipos';
@@ -12,14 +12,17 @@ import { equacao } from './equacao';
 
 // Modelo Word comum a todos os módulos: aqui não se sabe o que foi calculado.
 
-// `proporcoes` fixa as larguras relativas; sem ela, seguem o texto.
-export type Tabela = { titulo: string; colunas: string[]; linhas: string[][]; proporcoes?: number[] };
-export type ConteudoRelatorio = {
-  titulo: string; objetivo: string; normas: string[]; premissas: string[]; dados: Tabela[];
-  memoria: { titulo: string; passos: Passo[]; verificacao: string }[];
-  resultados: Tabela[]; graficos: { legenda: string; png: Uint8Array }[];
-  conclusao: string; anexos: Tabela[];
+// `proporcoes` fixa as larguras relativas; sem ela, seguem o texto. `compacta`: letra de 8 pt.
+export type Tabela = { titulo: string; colunas: string[]; linhas: string[][]; proporcoes?: number[]; compacta?: boolean };
+export type Memoria = { titulo: string; passos: Passo[]; verificacao: string }[];
+type Comum = { titulo: string; objetivo: string; normas: string[]; premissas: string[]; conclusao: string; anexos: Tabela[] };
+export type ConteudoRelatorio = Comum & {
+  dados: Tabela[]; memoria: Memoria; resultados: Tabela[]; graficos: { legenda: string; png: Uint8Array }[];
 };
+export type Bloco = { subtitulo: string } | { texto: string } | { topicos: string[] } | { tabela: Tabela } | { memoria: Memoria };
+export type Secao = { titulo: string; deitada?: boolean; blocos: Bloco[] };
+// O miolo livre, entre as premissas e as conclusões; `deitada` põe a seção em página deitada.
+export type ConteudoEmSecoes = Comum & { secoes: Secao[] };
 
 const VAZIO = '[preencher]';
 const APP = 'Ferramentas de Engenharia';
@@ -27,10 +30,13 @@ const APP = 'Ferramentas de Engenharia';
 const PAGINA = { width: 11906, height: 16838 };
 const MARGEM = 1417;
 const LARGURA = PAGINA.width - 2 * MARGEM;
+// Página deitada, com margens de 2 cm para caberem as colunas.
+const MARGEM_DEITADA = 1134;
+const LARGURA_DEITADA = PAGINA.height - 2 * MARGEM_DEITADA;
 // A mesma largura útil em pixels de 96 ppp, para as imagens.
 const LARGURA_PX = Math.floor(LARGURA / 15);
 
-export function nomeArquivo(e: EstudoQueda): string {
+export function nomeArquivo(e: Pick<Estudo, 'nome' | 'revisao'>): string {
   const revisao = nomeSeguro(normalizarRevisao(e.revisao), 20);
   return `${nomeSeguro(e.nome) || 'estudo'}_R${revisao}.docx`;
 }
@@ -119,11 +125,11 @@ const deDataUrl = (url: string) => Uint8Array.from(atob(url.slice(url.indexOf(',
 const POR_LETRA = 110; // twips por letra no corpo das tabelas
 const FOLGA = 220; // margens da célula
 
-function larguras({ colunas, linhas, proporcoes }: Tabela): number[] {
+function larguras({ colunas, linhas, proporcoes }: Tabela, largura: number): number[] {
   if (proporcoes) {
     const soma = proporcoes.reduce((a, b) => a + b, 0);
-    const fixas = proporcoes.map((p) => Math.floor((LARGURA * p) / soma));
-    fixas[fixas.length - 1] += LARGURA - fixas.reduce((a, b) => a + b, 0);
+    const fixas = proporcoes.map((p) => Math.floor((largura * p) / soma));
+    fixas[fixas.length - 1] += largura - fixas.reduce((a, b) => a + b, 0);
     return fixas;
   }
   const textos = colunas.map((c, i) => [c, ...linhas.map((l) => l[i] ?? '')]);
@@ -131,14 +137,16 @@ function larguras({ colunas, linhas, proporcoes }: Tabela): number[] {
     * Math.min(14, Math.max(...coluna.flatMap((t) => t.split(/\s+/)).map((p) => p.length))));
   const pesos = textos.map((coluna) => Math.min(34, Math.max(9, ...coluna.map((t) => t.length))));
   const total = pesos.reduce((a, b) => a + b, 0);
-  const sobra = LARGURA - minimos.reduce((a, b) => a + b, 0);
+  const sobra = largura - minimos.reduce((a, b) => a + b, 0);
   const saida = minimos.map((m, i) => m + Math.floor((sobra * pesos[i]) / total));
-  saida[saida.length - 1] += LARGURA - saida.reduce((a, b) => a + b, 0);
+  saida[saida.length - 1] += largura - saida.reduce((a, b) => a + b, 0);
   return saida;
 }
 
-function tabela(t: Tabela, numero: number): FileChild[] {
-  const colunas = larguras(t);
+function tabela(t: Tabela, numero: number, largura = LARGURA): FileChild[] {
+  const colunas = larguras(t, largura);
+  const letra = t.compacta ? { size: 16 } : {};
+  const lado = t.compacta ? 60 : 100;
   const linha = (celulas: string[], cabecalho: boolean, ultima: boolean) => new TableRow({
     cantSplit: true,
     tableHeader: cabecalho,
@@ -146,18 +154,18 @@ function tabela(t: Tabela, numero: number): FileChild[] {
       width: { size: colunas[i], type: WidthType.DXA },
       shading: cabecalho ? { type: ShadingType.CLEAR, color: 'auto', fill: 'D9D9D9' } : undefined,
       // Tabelas curtas ficam inteiras numa página.
-      children: [paragrafo(texto, { style: 'Celula', keepNext: !ultima }, { bold: cabecalho })],
+      children: [paragrafo(texto, { style: 'Celula', keepNext: !ultima }, { bold: cabecalho, ...letra })],
     })),
   });
   const borda = { style: BorderStyle.SINGLE, size: 4, color: '808080' };
   return [
     paragrafo(`Tabela ${numero} – ${t.titulo}`, { style: 'Legenda', keepNext: true }),
     new Table({
-      width: { size: LARGURA, type: WidthType.DXA },
+      width: { size: largura, type: WidthType.DXA },
       columnWidths: colunas,
       layout: TableLayoutType.FIXED,
       borders: { top: borda, bottom: borda, left: borda, right: borda, insideHorizontal: borda, insideVertical: borda },
-      margins: { top: 40, bottom: 40, left: 100, right: 100 },
+      margins: { top: 40, bottom: 40, left: lado, right: lado },
       rows: [t.colunas, ...t.linhas].map((c, i) => linha(c, i === 0, i === t.linhas.length)),
     }),
   ];
@@ -165,7 +173,7 @@ function tabela(t: Tabela, numero: number): FileChild[] {
 
 // --- Partes ---
 
-function capa(c: ConteudoRelatorio, e: EstudoQueda, perfil: Perfil, emissao: Emissao | undefined): FileChild[] {
+function capa(c: Comum, e: Estudo, perfil: Perfil, emissao: Estudo['emissoes'][number] | undefined): FileChild[] {
   const centro = { alignment: AlignmentType.CENTER };
   const logotipo = perfil.logotipo
     ? [new Paragraph({ ...centro, children: [imagem(deDataUrl(perfil.logotipo), 260, 120, 'Logotipo')] })]
@@ -185,7 +193,7 @@ function capa(c: ConteudoRelatorio, e: EstudoQueda, perfil: Perfil, emissao: Emi
   ];
 }
 
-function revisoes(e: EstudoQueda): FileChild[] {
+function revisoes(e: Estudo): FileChild[] {
   const ordem = new Intl.Collator('pt-BR', { numeric: true });
   const linhas = [...e.emissoes]
     .sort((a, b) => ordem.compare(a.revisao, b.revisao))
@@ -198,9 +206,9 @@ function revisoes(e: EstudoQueda): FileChild[] {
   ];
 }
 
-function memoria(secao: ConteudoRelatorio['memoria']): FileChild[] {
+function memoria(secao: Memoria, numero: number): FileChild[] {
   return secao.flatMap(({ titulo: nome, passos, verificacao }, i) => [
-    paragrafo(`4.${i + 1} ${nome}`, { heading: HeadingLevel.HEADING_2 }),
+    paragrafo(`${numero}.${i + 1} ${nome}`, { heading: HeadingLevel.HEADING_2 }),
     // O último passo vai junto da verificação.
     ...passos.flatMap((p, j) => passo(p, j === passos.length - 1)),
     ...paragrafos(verificacao),
@@ -227,7 +235,7 @@ function passo(p: Passo, ultimo: boolean): Paragraph[] {
   ];
 }
 
-function responsavel(e: EstudoQueda, perfil: Perfil): FileChild[] {
+function responsavel(e: Estudo, perfil: Perfil): FileChild[] {
   const campo = (rotulo: string, valor: string) => paragrafo(`${rotulo}: ${ou(valor)}`, { keepNext: true });
   return [
     titulo('Responsável técnico'),
@@ -268,7 +276,12 @@ const ESTILOS = (() => {
   };
 })();
 
-export async function gerarWord(conteudo: ConteudoRelatorio, estudo: EstudoQueda, dono: Perfil): Promise<Blob> {
+// Duas formas de miolo; a assinatura da queda de tensão fica por último, que é a que os espiões dos testes leem.
+export function gerarWord(conteudo: ConteudoEmSecoes, estudo: Estudo, dono: Perfil): Promise<Blob>;
+export function gerarWord(conteudo: ConteudoRelatorio, estudo: Estudo, dono: Perfil): Promise<Blob>;
+export async function gerarWord(
+  conteudo: ConteudoRelatorio | ConteudoEmSecoes, estudo: Estudo, dono: Perfil,
+): Promise<Blob> {
   const c = limpar(conteudo);
   const limpo = limpar(estudo);
   // A revisão aparece numa grafia só, inclusive nos registros antigos.
@@ -276,16 +289,25 @@ export async function gerarWord(conteudo: ConteudoRelatorio, estudo: EstudoQueda
     ...limpo,
     revisao: normalizarRevisao(limpo.revisao),
     emissoes: limpo.emissoes.map((x) => ({ ...x, revisao: normalizarRevisao(x.revisao) })),
-  };
+  } as Estudo;
   const perfil = limpar(dono);
   const emissao = e.emissoes.findLast((x) => x.revisao === e.revisao);
 
   let tabelas = 0;
-  const numeradas = (lista: Tabela[]) => lista.flatMap((t) => tabela(t, ++tabelas));
+  const numeradas = (lista: Tabela[], largura?: number) => lista.flatMap((t) => tabela(t, ++tabelas, largura));
   const topicos = (lista: string[]) => (lista.length > 0 ? lista : [VAZIO])
     .map((t) => paragrafo(t, { bullet: { level: 0 }, spacing: { after: 60 } }));
 
-  const corpo: FileChild[] = [
+  const bloco = (b: Bloco, numero: number, largura: number): FileChild[] => {
+    if ('subtitulo' in b) return [subtitulo(b.subtitulo)];
+    if ('texto' in b) return paragrafos(b.texto);
+    if ('topicos' in b) return topicos(b.topicos);
+    if ('tabela' in b) return numeradas([b.tabela], largura);
+    return memoria(b.memoria, numero);
+  };
+
+  // O miolo em trechos de mesma orientação, cada um numa seção do Word.
+  const partes: { deitada: boolean; filhos: FileChild[] }[] = [{ deitada: false, filhos: [
     ...capa(c, e, perfil, emissao),
     ...revisoes(e),
     paragrafo('Sumário', { style: 'TituloSemNumero' }),
@@ -297,29 +319,50 @@ export async function gerarWord(conteudo: ConteudoRelatorio, estudo: EstudoQueda
     ...topicos(c.normas),
     subtitulo('Premissas'),
     ...topicos(c.premissas),
-    titulo('3 Dados de entrada'),
-    ...numeradas(c.dados),
-    titulo('4 Memória de cálculo'),
-    ...memoria(c.memoria),
-    titulo('5 Resultados'),
-    ...numeradas(c.resultados),
-    ...c.graficos.flatMap(({ legenda, png }, i) => [
-      new Paragraph({
-        alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 200 },
-        children: [imagem(png, LARGURA_PX, 780, legenda)],
-      }),
-      paragrafo(`Figura ${i + 1} – ${legenda}`, { style: 'Legenda', alignment: AlignmentType.CENTER }),
-    ]),
-    titulo('6 Conclusões'),
+  ] }];
+  const acrescentar = (deitada: boolean, filhos: FileChild[]) => {
+    const ultima = partes[partes.length - 1];
+    if (ultima.deitada === deitada) ultima.filhos.push(...filhos);
+    else partes.push({ deitada, filhos });
+  };
+
+  let conclusoes: number;
+  if ('secoes' in c) {
+    c.secoes.forEach((secao, i) => {
+      const deitada = secao.deitada === true;
+      const largura = deitada ? LARGURA_DEITADA : LARGURA;
+      acrescentar(deitada, [titulo(`${i + 3} ${secao.titulo}`), ...secao.blocos.flatMap((b) => bloco(b, i + 3, largura))]);
+    });
+    conclusoes = c.secoes.length + 3;
+  } else {
+    acrescentar(false, [
+      titulo('3 Dados de entrada'),
+      ...numeradas(c.dados),
+      titulo('4 Memória de cálculo'),
+      ...memoria(c.memoria, 4),
+      titulo('5 Resultados'),
+      ...numeradas(c.resultados),
+      ...c.graficos.flatMap(({ legenda, png }, i) => [
+        new Paragraph({
+          alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 200 },
+          children: [imagem(png, LARGURA_PX, 780, legenda)],
+        }),
+        paragrafo(`Figura ${i + 1} – ${legenda}`, { style: 'Legenda', alignment: AlignmentType.CENTER }),
+      ]),
+    ]);
+    conclusoes = 6;
+  }
+  acrescentar(false, [
+    titulo(`${conclusoes} Conclusões`),
     ...paragrafos(c.conclusao),
-    titulo('7 Anexos'),
+    titulo(`${conclusoes + 1} Anexos`),
     ...numeradas(c.anexos),
     ...responsavel(e, perfil),
-  ];
+  ]);
 
   const linhaRodape = (children: TextRun[]) =>
     new Paragraph({ style: 'Nota', alignment: AlignmentType.CENTER, spacing: { after: 0 }, children });
-  const rodape = new Footer({
+  const rodape = () => new Footer({
     // Duas linhas: um título longo não quebra a numeração das páginas.
     children: [
       linhaRodape(trechos(emLinha(ou(e.nome)))),
@@ -334,14 +377,20 @@ export async function gerarWord(conteudo: ConteudoRelatorio, estudo: EstudoQueda
     title: `${c.titulo} – ${e.nome}`,
     creator: e.responsavel || perfil.responsavel || APP,
     styles: ESTILOS,
-    sections: [{
-      properties: {
-        titlePage: true, // a capa fica sem rodapé
-        page: { size: PAGINA, margin: { top: MARGEM, right: MARGEM, bottom: MARGEM, left: MARGEM } },
-      },
-      footers: { default: rodape, first: new Footer({ children: [new Paragraph('')] }) },
-      children: corpo,
-    }],
+    sections: partes.map(({ deitada, filhos }, i) => {
+      const margem = deitada ? MARGEM_DEITADA : MARGEM;
+      return {
+        properties: {
+          ...(i === 0 && { titlePage: true }), // a capa fica sem rodapé
+          page: {
+            size: deitada ? { ...PAGINA, orientation: PageOrientation.LANDSCAPE } : PAGINA,
+            margin: { top: margem, right: margem, bottom: margem, left: margem },
+          },
+        },
+        footers: { default: rodape(), ...(i === 0 && { first: new Footer({ children: [new Paragraph('')] }) }) },
+        children: filhos,
+      };
+    }),
   });
   return Packer.toBlob(documento);
 }

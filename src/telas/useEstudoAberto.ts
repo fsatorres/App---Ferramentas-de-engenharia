@@ -3,7 +3,7 @@ import { comEmissao } from '../estudos/emissao';
 import { listarCabos } from '../catalogo/catalogo';
 import { cabosDeFabricaAssentados } from '../catalogo/fabrica';
 import { excluirEstudo, lerPerfil, listarEstudos, novoEstudo, novoEstudoQuadros, salvarEstudo } from '../estudos/estudos';
-import type { Cenario, Emissao, Estudo, EstudoQuadros, EstudoQueda } from '../estudos/tipos';
+import type { Cenario, Emissao, EmissaoQuadros, Estudo, EstudoQuadros, EstudoQueda } from '../estudos/tipos';
 import { mensagemDe } from './arquivos';
 import { camposDoCenario, cenarioComCampos, comMudanca, filtrosPadrao, PADROES, type Campos } from './campos';
 import { guardarLimite, lerUltimoLimite } from './preferencias';
@@ -130,20 +130,23 @@ export function useEstudoAberto() {
   }, [alterar, mudarQuadros]);
 
   const mudarTextos = useCallback((textos: Partial<Estudo['textos']>) => {
-    alterar((a) => ({ ...a, estudo: { ...a.estudo, textos: { ...a.estudo.textos, ...textos } } }));
-  }, [alterar]);
+    if (atual.current?.estudo.modulo === 'quadros') mudarQuadros((e) => ({ ...e, textos: { ...e.textos, ...textos } }));
+    else alterar((a) => ({ ...a, estudo: { ...a.estudo, textos: { ...a.estudo.textos, ...textos } } }));
+  }, [alterar, mudarQuadros]);
 
   // Grava a emissão antes de a tela passar a conhecê-la: se falhar, nada fica registrado.
-  const gravarEmissao = useCallback(async (id: string, emissao: Emissao) => {
+  const gravarEmissao = useCallback(async (id: string, emissao: Emissao | EmissaoQuadros) => {
     await descarregar();
     const naTela = () => (atual.current?.estudo.id === id ? atual.current : undefined);
     const estudo = naTela()?.estudo ?? (await ler(id));
-    if (estudo?.modulo !== 'queda-tensao') throw new Error('O estudo foi excluído durante a geração do relatório.');
-    await salvarEstudo(comEmissao(estudo, emissao));
+    if (!estudo) throw new Error('O estudo foi excluído durante a geração do relatório.');
+    // A emissão é do módulo do estudo que a gerou.
+    const comEla = (e: Estudo) => comEmissao(e, emissao as Estudo['emissoes'][number]);
+    await salvarEstudo(comEla(estudo));
     // O que se editou durante a gravação é mantido, e a versão com a emissão é a última a ser gravada.
     const depois = naTela();
-    const novo = comEmissao(depois?.campos ? depois.estudo : estudo, emissao);
-    if (depois?.campos) mostrar({ ...depois, intocado: false, estudo: novo });
+    const novo = comEla(depois?.estudo ?? estudo);
+    if (depois) mostrar({ ...depois, intocado: false, estudo: novo } as Aberto);
     agendar(novo);
     await descarregar();
   }, [descarregar, ler, mostrar, agendar]);
