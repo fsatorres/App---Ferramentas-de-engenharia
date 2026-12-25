@@ -27,7 +27,7 @@ Construída e aprovada na revisão final (0d4a47b, versão 0.2.0), com 827 teste
 ## Etapa 1, entrega 2: quadros e demanda
 Plano: [plano-etapa-1b.md](plano-etapa-1b.md). Projeto: [projeto-etapa-1b.md](projeto-etapa-1b.md). Ramo `etapa-1b`, a partir de `etapa-1a`.
 
-Versão 0.3.0 (4a47f67) instalada em http://localhost:4173 em 25/12/2026. Versão 0.3.1 (44ffa62), com as duas respostas do usuário, construída e aprovada em revisão, com 1.548 testes e 34 no Chrome: **falta instalar e o teste do usuário.** Compilada em `app-nova-versao`, ao lado do repositório. Para instalar: com as janelas do app fechadas, guardar `app-em-teste` como versão anterior, copiar a nova para o lugar dela e abrir http://localhost:4173.
+Versão 0.3.0 (4a47f67) instalada em http://localhost:4173 em 25/12/2026. Versão 0.3.1 (44ffa62), com as duas respostas do usuário, construída e aprovada em revisão, com 1.548 testes e 34 no Chrome: instalada em http://localhost:4173 em 25/12/2026. **Falta o teste do usuário.** O painel do app do Claude pode perder os estudos (aconteceu em 25/12): testar no navegador do usuário e fazer backup. Compilada em `app-nova-versao`, ao lado do repositório. Para instalar: com as janelas do app fechadas, guardar `app-em-teste` como versão anterior, copiar a nova para o lugar dela e abrir http://localhost:4173.
 
 ### Respostas do usuário, na versão 0.3.1
 1. A meta de queda do alimentador só avisa. No exemplo da revisão, 134 A saía com 240 mm² e agora sai pela capacidade, com 70 mm².
