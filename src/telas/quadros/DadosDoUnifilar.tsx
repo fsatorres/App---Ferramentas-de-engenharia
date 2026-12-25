@@ -3,7 +3,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto } from '../../modulos/quadros/calculo';
 import { circuitosDoQuadro, CLASSES_DE_DPS, reservasMinimas, type Dps, type Quadro } from '../../modulos/quadros/projeto';
 import { DO_UNIFILAR, doUnifilar, NOMES_DO_UNIFILAR } from '../../modulos/quadros/rascunhos';
-import { avisoDoBarramento } from '../../modulos/quadros/resumo';
+import { avisoDasReservas, avisoDoBarramento } from '../../modulos/quadros/resumo';
 import { lerNumero } from '../../nucleo/numeros';
 import { Campo, Selecao, type TextoDoAviso } from '../Campo';
 import {
@@ -31,8 +31,7 @@ export function DadosDoUnifilar({ quadro, estudo, resultado, editar }: {
   const comum = (campo: CampoDoUnifilar) => ({ quadroId: id, campo, rascunho: rascunho(campo), editar });
   const menor = avisoDoBarramento(quadro, resultado, estudo.rascunhos);
   const minimo = reservasMinimas(circuitosDoQuadro(estudo.projeto, id));
-  const reservas = unifilar?.reservas ?? null;
-  const abaixo = reservas !== null && reservas < minimo && rascunho('reservas') === undefined;
+  const abaixo = avisoDasReservas(estudo.projeto, quadro, estudo.rascunhos) !== null;
 
   const porTerminar = Object.keys(estudo.rascunhos[id] ?? {}).some(doUnifilar);
 
@@ -43,7 +42,7 @@ export function DadosDoUnifilar({ quadro, estudo, resultado, editar }: {
         <div className="grade larga">
           <Numero {...comum('barramento')} unidade="A" valor={unifilar?.barramento ?? null}
             aviso={menor ? { texto: menor, nome: 'corrente do barramento' } : undefined} />
-          <Numero {...comum('reservas')} valor={reservas} placeholder={String(minimo)}
+          <Numero {...comum('reservas')} valor={unifilar?.reservas ?? null} placeholder={String(minimo)}
             ajuda={abaixo ? `A Tabela 59 da NBR 5410 pede ao menos ${minimo}.`
               : `Em branco, vale o mínimo da Tabela 59 da NBR 5410: ${minimo}.`} />
           <p className="ajuda">

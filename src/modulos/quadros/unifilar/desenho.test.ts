@@ -315,7 +315,7 @@ test.each([['curtos', ''], ['longos', LONGO]])('no Word, marca em cima da própr
     expect(n(marca, 'y')).toBeLessThan(daLinha);
     expect(n(marca, 'y') - 0.9 * n(marca, 'font-size')).toBeGreaterThan(anterior);
     expect(marca.getAttribute('text-anchor')).toBe('end');
-    // Embaixo da linha fica a observação e, à direita do tracejado, o nome de quadro que foi cortado em cima.
+    // Embaixo da linha fica a observação e, à direita do tracejado, o nome que foi cortado em cima.
     const embaixo = [...g.querySelectorAll('text')].filter((t) => n(t, 'y') > daLinha && n(t, 'x') < 250).map((t) => t.textContent!);
     expect(embaixo).toHaveLength(1);
     const dono = embaixo[0].split(': ')[0];
@@ -436,6 +436,28 @@ test('a área de cada saída cobre a linha dela, sem cobrir a vizinha, e a reser
       expect(n(linhaDela, 'y1')).toBeCloseTo(a.y + a.altura / 2, 2);
       if (i) expect(a.y).toBeGreaterThanOrEqual(areas[i - 1].y + areas[i - 1].altura - 1e-9);
     });
+  }
+});
+
+test.each([[17, 0], [18, 1]])('no Word, nome de circuito cortado sai inteiro embaixo, com ou sem observação: %i circuitos e %i quadro', (quantos, quadros) => {
+  const nome = 'Chuveiro do vestiário dos fundos';
+  const e = estudoCom({
+    quadros: [quadro('QDG', { unifilar: { ...CHEIO, reservas: 9 } }), ...(quadros ? [quadro('QD1', { paiId: 'QDG' })] : [])],
+    circuitos: Array.from({ length: quantos }, (_, i) => circuito(`c${i}`, 'QDG', 'AB', [carga()], {
+      nome, observacao: i % 2 ? 'Comando por temporizador e sensor de presença' : '', trecho: { secao: 2.5, comprimento: null },
+    })),
+  });
+  const [f] = folhasDe(e);
+  const svg = desenharDiagrama(f);
+  expect(sobreposicoes(svg)).toEqual([]);
+  const raiz = ler(svg);
+  const [, , l, a] = raiz.getAttribute('viewBox')!.split(' ').map(Number);
+  expect(1.8258 * Math.min(257 / l, 160 / a)).toBeGreaterThanOrEqual(1.5);
+  for (const s of f.saidas.filter((x) => x.tipo === 'circuito')) {
+    const g = daSaida(raiz, s.alvoId!);
+    const daLinha = n(g.querySelector('line')!, 'y1');
+    const embaixo = [...g.querySelectorAll('text')].filter((t) => n(t, 'y') > daLinha).map((t) => t.textContent);
+    expect(embaixo).toEqual([...(s.observacao ? [`${s.numero}: ${s.observacao}`] : []), nome]);
   }
 });
 

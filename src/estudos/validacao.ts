@@ -11,6 +11,7 @@ import type { Ajuste, Carga } from '../modulos/quadros/tiposDeCarga';
 import type { Entrada, Sistema } from '../modulos/queda-tensao/calculo';
 import type { Cabo } from '../nucleo/tipos';
 import type { Cenario, Emissao, EmissaoQuadros, EstudoQuadros, EstudoQueda, Perfil, UltimoLimite } from './tipos';
+import { POR_TERMINAR, type CircuitoEmitido, type QuadroEmitido, type UnifilarEmitido } from './unifilarEmitido';
 import { citarCenario, nomeDoCenario } from '../modulos/queda-tensao/formato';
 
 // Cada leitor confere um valor e devolve um novo, só com os campos conhecidos.
@@ -155,18 +156,17 @@ const cargaDoCircuito = objeto<Carga>({
 });
 
 const { circuitos: _, condutoresCarregados: __, paralelosConferidos: ___, ...doTrecho } = daInstalacao;
+const curva = um<Trecho['curva']>('B', 'C', 'D');
 const trecho = objeto<Trecho>({
   origemCabo: texto, arranjo: ouNulo(texto), comprimento: ouNulo(numero), condutoresPorFase: numero, tempCondutor: numero,
-  secao: ouNulo(numero), disjuntor: ouNulo(numero), curva: um('B', 'C', 'D'), tipoDisjuntor: texto,
+  secao: ouNulo(numero), disjuntor: ouNulo(numero), curva, tipoDisjuntor: texto,
   // Método '': ainda por escolher.
   instalacao: objeto<Trecho['instalacao']>({ ...doTrecho, metodo: um('', ...METODOS.map((m) => m.id)) }), eletroduto: texto, circuitosInformados: ouNulo(numero),
   paralelosConferidos: booleano, neutroCarregado: booleano, neutroReduzido: booleano,
 });
 
-const unifilar = objeto<DadosDoUnifilar>({
-  barramento: ouNulo(numero), reservas: ouNulo(numero), entrada: texto,
-  dps: ouNulo(objeto<Dps>({ quantidade: ouNulo(numero), tensao: ouNulo(numero), classe: um(...CLASSES_DE_DPS), corrente: ouNulo(numero) })),
-});
+const dps = ouNulo(objeto<Dps>({ quantidade: ouNulo(numero), tensao: ouNulo(numero), classe: um(...CLASSES_DE_DPS), corrente: ouNulo(numero) }));
+const unifilar = objeto<DadosDoUnifilar>({ barramento: ouNulo(numero), reservas: ouNulo(numero), entrada: texto, dps });
 const marcado: Leitor<true> = (v, c) => (v === true ? v : recusar(c));
 
 const formaDoProjeto = objeto<Projeto>({
@@ -208,8 +208,29 @@ const projeto: Leitor<Projeto> = (v, c) => {
   return p;
 };
 
+// O registro do desenho: a parte conhecida se confere; a de uma versão mais nova se guarda como veio.
+const comOutrasPartes = <T extends object>(ler: Leitor<T>): Leitor<T> => (v, c) => ({ ...registro(v, c), ...ler(v, c) });
+const ouPorTerminar = <T>(ler: Leitor<T>): Leitor<T | typeof POR_TERMINAR> => (v, c) => (v === POR_TERMINAR ? v : ler(v, c));
+const potencia = opcional(ouNulo(objeto<{ kw: number; kva: number }>({ kw: numero, kva: numero })));
+const ids = opcional(lista(id));
+const trechoEmitido = {
+  curva: opcional(curva), eletroduto: opcional(texto), condutoresPorFase: opcional(numero), neutro: opcional(ouNulo(numero)),
+};
+const unifilarEmitido = comOutrasPartes(objeto<UnifilarEmitido>({
+  medidor: opcional(booleano), tensaoLinha: opcional(ouNulo(numero)), tensaoFase: opcional(ouNulo(numero)), aDistribuir: opcional(numero),
+  raizes: ids,
+  quadros: opcional(comIdsUnicos(lista(comOutrasPartes(objeto<QuadroEmitido>({
+    id, nome: opcional(texto), local: opcional(texto), paiId: opcional(ouNulo(id)), saidas: ids, ...trechoEmitido,
+    barramento: opcional(ouPorTerminar(ouNulo(numero))), reservas: opcional(ouPorTerminar(numero)), dps: opcional(dps), entrada: opcional(texto),
+    comprimento: opcional(ouNulo(numero)), isolacao: opcional(texto), reservaPct: opcional(numero), instalada: potencia, demanda: potencia,
+  }))))),
+  circuitos: opcional(comIdsUnicos(lista(comOutrasPartes(objeto<CircuitoEmitido>({
+    id, quadroId: opcional(id), numero: opcional(texto), nome: opcional(texto), fases: opcional(texto), observacao: opcional(texto), ...trechoEmitido,
+  }))))),
+}));
+
 const emissaoQuadros = objeto<EmissaoQuadros>({
-  ...daEmissao, atende: booleano, demandaKva: numero, unifilar: opcional(texto),
+  ...daEmissao, atende: booleano, demandaKva: numero, unifilar: opcional(unifilarEmitido),
   resultados: lista(objeto<EmissaoQuadros['resultados'][number]>({
     alvoId: id, nome: texto, secao: numero, in: numero, ib: numero, iz: numero, quedaAcumuladaPct: numero, atende: booleano,
   })),

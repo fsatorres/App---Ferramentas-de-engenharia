@@ -81,7 +81,7 @@ Telas e dados:
 - As páginas do Word não foram vistas no Word.
 
 ## Etapa 1, entrega 3: diagramas
-Projeto escrito e **aguardando aprovação**: [projeto-etapa-1c.md](projeto-etapa-1c.md), com as três respostas do usuário: unifilar primeiro, símbolos da IEC 60617, transformador principalmente para carga específica e geração solar. Partes: 1) unifilar; 2) blocos; 3) transformador entre quadros. Parte 1 aprovada e em construção no ramo `etapa-1c`: [plano-etapa-1c.md](plano-etapa-1c.md).
+Projeto: [projeto-etapa-1c.md](projeto-etapa-1c.md), com as três respostas do usuário: unifilar primeiro, símbolos da IEC 60617, transformador principalmente para carga específica e geração solar. Partes: 1) unifilar; 2) blocos; 3) transformador entre quadros. A parte 1, o unifilar, está pronta no ramo `etapa-1c` ([plano-etapa-1c.md](plano-etapa-1c.md)): versão 0.4.0, **aguardando o teste do usuário**. As partes 2 e 3 não foram começadas.
 
 ## Etapa 0
 

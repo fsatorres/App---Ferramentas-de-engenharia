@@ -733,6 +733,7 @@ test('dados para o unifilar: campos do quadro, DPS, reserva mínima e aviso do b
   expect(situacao()).toHaveTextContent('ATENDE');
   await aba(usuario, 'Verificações');
   expect(within(screen.getByRole('list', { name: 'Avisos' })).getByText(menor)).toBeInTheDocument();
+  expect(screen.getByText('Espaços de reserva: 1, abaixo do mínimo de 2 da NBR 5410, Tabela 59.')).toBeInTheDocument();
 });
 
 test('número negativo ou quebrado num campo do desenho: a mensagem diz o que o campo aceita', async () => {

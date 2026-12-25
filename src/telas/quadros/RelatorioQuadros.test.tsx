@@ -143,7 +143,13 @@ test('o diagrama entra por padrão, uma imagem por folha, e a emissão guarda os
   await usuario.click(screen.getByRole('button', { name: 'Unifilar' }));
   await usuario.click(await screen.findByRole('checkbox', { name: 'Mostrar o medidor na entrada' }));
   await abrirAba(usuario);
-  expect(screen.getByRole('list', { name: 'Mudou desde a última emissão' })).toHaveTextContent('mudou os dados do unifilar');
+  expect(screen.getByRole('list', { name: 'Mudou desde a última emissão' })).toHaveTextContent('mudou medidor no unifilar.');
+
+  await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
+  await usuario.type(screen.getByLabelText('Nome, circuito 1'), ' nova');
+  await abrirAba(usuario);
+  expect(within(screen.getByRole('list', { name: 'Mudou desde a última emissão' })).getByText(/QDG, Circuito 1/).closest('li'))
+    .toHaveTextContent(/Iluminação 1 nova”: mudou nome\.$/);
 });
 
 test('sem o diagrama, o Word não tem a seção nem a emissão o registro', async () => {

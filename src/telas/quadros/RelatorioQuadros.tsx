@@ -11,7 +11,14 @@ import { nomeDoAlvo } from './rotulos';
 
 const CAMPOS: Record<DivergenciaQuadros['campos'][number], string> = {
   secao: 'seção', in: 'disjuntor', ib: 'corrente de projeto', iz: 'capacidade do cabo', quedaAcumuladaPct: 'queda acumulada',
-  demandaKva: 'demanda', unifilar: 'os dados do unifilar',
+  demandaKva: 'demanda',
+  // Do desenho.
+  numero: 'número', nome: 'nome', quadroId: 'quadro', fases: 'fases', neutro: 'neutro', curva: 'curva do disjuntor', eletroduto: 'eletroduto',
+  condutoresPorFase: 'condutores por fase', observacao: 'observação no unifilar', local: 'local', paiId: 'quadro de origem',
+  saidas: 'ordem das saídas', barramento: 'barramento', dps: 'DPS', reservas: 'espaços de reserva', entrada: 'observação na entrada',
+  comprimento: 'comprimento', isolacao: 'isolação', reservaPct: 'reserva para crescimento', instalada: 'potência instalada', demanda: 'demanda',
+  medidor: 'medidor no unifilar', tensaoLinha: 'tensão de linha', tensaoFase: 'tensão de fase', aDistribuir: 'cargas a distribuir',
+  raizes: 'ordem dos quadros',
 };
 
 function textoDaDivergencia({ presenca, campos, situacao }: DivergenciaQuadros): string {

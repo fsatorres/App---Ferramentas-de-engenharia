@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { banco } from '../../estudos/banco';
+import { comEmissao, novaEmissaoQuadros } from '../../estudos/emissao';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { carga, circuito, corfio, estudoQuadros, projeto, quadro } from '../../testes/quadros';
 import { limparBanco, simularCelular } from '../../testes/tela';
@@ -225,4 +226,41 @@ test('quadros de nomes iguais: arquivos SVG distintos e botões com nomes distin
     await usuario.click(screen.getByRole('button', { name: 'Baixar SVG' }));
   }
   expect(baixar.mock.calls.map(([f]) => f.name)).toEqual(['unifilar-QD-1-1.svg', 'unifilar-QD-1 (2)-1.svg', 'unifilar-QD-1 (3)-1.svg']);
+});
+
+describe('revisão já emitida', () => {
+  const AVISO = /As folhas saem com a revisão 00, já emitida, mas o projeto mudou depois dela/;
+  const emitido = (dados: Partial<EstudoQuadros> = {}) => {
+    const e = pronto();
+    return { ...comEmissao(e, novaEmissaoQuadros(e, 'x', new Date(2026, 0, 5), true)), ...dados };
+  };
+
+  test('o projeto mudou e a revisão não: avisa acima do desenho e leva ao Relatório', async () => {
+    const usuario = await abrir(emitido());
+    await aba(usuario, 'Unifilar');
+    expect(screen.queryByText(AVISO)).not.toBeInTheDocument();
+    await usuario.click(screen.getByRole('checkbox', { name: 'Mostrar o medidor na entrada' }));
+    const aviso = screen.getByText(AVISO);
+    expect(aviso.compareDocumentPosition(folhas()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await usuario.click(within(aviso).getByRole('button', { name: 'Ver em Relatório' }));
+    expect(await screen.findByRole('list', { name: 'Mudou desde a última emissão' })).toHaveTextContent('medidor no unifilar');
+  });
+
+  test('com outra revisão, sem aviso', async () => {
+    const e = emitido({ revisao: '01' });
+    e.projeto.semMedidor = true;
+    const usuario = await abrir(e);
+    await aba(usuario, 'Unifilar');
+    expect(screen.queryByText(AVISO)).not.toBeInTheDocument();
+  });
+
+  test('no celular, que não tem a aba Relatório, avisa sem o botão', async () => {
+    simularCelular();
+    const e = emitido();
+    e.projeto.semMedidor = true;
+    const usuario = await abrir(e);
+    await aba(usuario, 'Unifilar');
+    expect(screen.getByText(AVISO)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ver em Relatório' })).not.toBeInTheDocument();
+  });
 });

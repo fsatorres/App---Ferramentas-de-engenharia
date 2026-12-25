@@ -110,7 +110,8 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
       ) : <ConsultaDosQuadros estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} />)}
       {aba === 'unifilar' && (
         <AbaUnifilar salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={(id) => escolherQuadro(id, 'unifilar')}
-          editar={edita ? editar : undefined} aoAbrir={edita ? irPara : undefined} aoVerificar={() => ver('verificacoes')} />
+          editar={edita ? editar : undefined} aoAbrir={edita ? irPara : undefined} aoVerificar={() => ver('verificacoes')}
+          aoRelatorio={edita ? () => ver('relatorio') : undefined} />
       )}
       {aba === 'verificacoes' && (
         <Verificacoes projeto={projeto} rascunhos={estudo.rascunhos} resultado={resultado} aoIr={edita ? irPara : undefined} />

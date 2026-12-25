@@ -1,8 +1,10 @@
-import { calcularComRascunhos, doUnifilar } from '../modulos/quadros/rascunhos';
+import type { ResultadoProjeto } from '../modulos/quadros/calculo';
+import { calcularComRascunhos } from '../modulos/quadros/rascunhos';
 import { calcular } from '../modulos/queda-tensao/calculo';
 import { normalizarRevisao } from '../nucleo/nomes';
 import { versaoApp } from '../nucleo/versao';
 import type { Emissao, EmissaoQuadros, Estudo, EstudoQuadros, EstudoQueda } from './tipos';
+import { mudancasNoDesenho, unifilarDe, type ParteDoDesenho } from './unifilarEmitido';
 
 export { normalizarRevisao };
 
@@ -32,10 +34,11 @@ export function novaEmissao(e: EstudoQueda, descricao: string, quando: Date): Em
 }
 
 // Com o que está por terminar na tela: nada se guarda como calculado a partir do último valor válido.
+const calcularEstudo = ({ projeto, rascunhos }: EstudoQuadros): ResultadoProjeto => calcularComRascunhos(projeto, rascunhos);
+
 function resultadosDosQuadros(
-  { projeto: p, rascunhos }: EstudoQuadros,
+  { projeto: p }: EstudoQuadros, r: ResultadoProjeto,
 ): Pick<EmissaoQuadros, 'atende' | 'demandaKva' | 'resultados'> {
-  const r = calcularComRascunhos(p, rascunhos);
   const alvos = [
     ...p.quadros.map(({ id, nome }) => ({ id, nome: nome.trim() || 'Quadro sem nome', trecho: r.quadros[id] })),
     ...p.circuitos.map(({ id, nome, numero }) => ({ id, nome: nome.trim() || `Circuito ${numero}`.trim(), trecho: r.circuitos[id] })),
@@ -50,24 +53,10 @@ function resultadosDosQuadros(
   };
 }
 
-// O que só o desenho usa, sempre na mesma forma: o vazio fica de fora, para não parecer mudança.
-function dadosDoUnifilar({ projeto: p, rascunhos }: EstudoQuadros): string {
-  const porId = <X extends { id: string }>(itens: X[]) => [...itens].sort((a, b) => a.id.localeCompare(b.id));
-  return JSON.stringify({
-    medidor: !p.semMedidor,
-    quadros: porId(p.quadros).flatMap(({ id, unifilar }) => {
-      const { barramento = null, reservas = null, entrada = '', dps = null } = unifilar ?? {};
-      const dados = [barramento, reservas, entrada.trim(), dps && [dps.quantidade, dps.tensao, dps.classe, dps.corrente]];
-      const porTerminar = Object.entries(rascunhos[id] ?? {}).filter(([campo]) => doUnifilar(campo)).sort();
-      return porTerminar.length || dados.some((x) => x !== null && x !== '') ? [[id, ...dados, porTerminar]] : [];
-    }),
-    observacoes: porId(p.circuitos).flatMap(({ id, observacao }) => (observacao?.trim() ? [[id, observacao.trim()]] : [])),
-  });
-}
-
-export const novaEmissaoQuadros = (e: EstudoQuadros, descricao: string, quando: Date, comUnifilar = false): EmissaoQuadros => ({
-  ...cabecalho(e, descricao, quando), ...resultadosDosQuadros(e), ...(comUnifilar && { unifilar: dadosDoUnifilar(e) }),
-});
+export const novaEmissaoQuadros = (e: EstudoQuadros, descricao: string, quando: Date, comUnifilar = false): EmissaoQuadros => {
+  const r = calcularEstudo(e);
+  return { ...cabecalho(e, descricao, quando), ...resultadosDosQuadros(e, r), ...(comUnifilar && { unifilar: unifilarDe(e, r) }) };
+};
 
 type EmissaoDe<E extends Estudo> = E['emissoes'][number];
 type Datada = Pick<Emissao, 'revisao' | 'data'>;
@@ -148,15 +137,18 @@ export type DivergenciaQuadros = {
   alvoId: string | null; // null: o projeto como um todo
   nome: string; // o de hoje; do excluído, o emitido
   presenca: 'mantido' | 'novo' | 'excluido'; // desde a emissão
-  campos: ((typeof COMPARADOS)[number] | 'demandaKva' | 'unifilar')[]; // o que mudou
+  campos: ((typeof COMPARADOS)[number] | 'demandaKva' | ParteDoDesenho)[]; // o que mudou: primeiro os resultados
   situacao: { emitida: boolean; atual: boolean } | null;
 };
 
-// O que mudou no projeto, em cada quadro e em cada circuito desde a última emissão.
-export function detalharDivergenciasQuadros(e: EstudoQuadros): DivergenciaQuadros[] {
+// O que mudou no projeto, em cada quadro e em cada circuito desde a última emissão. `r`: o de `calcularComRascunhos`, se já houver.
+export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProjeto): DivergenciaQuadros[] {
   const ultima = e.emissoes.at(-1);
   if (!ultima) return [];
-  const agora = resultadosDosQuadros(e);
+  const calculado = r ?? calcularEstudo(e);
+  const agora = resultadosDosQuadros(e, calculado);
+  // Só se compara o desenho com a emissão que o levou.
+  const desenho = ultima.unifilar && mudancasNoDesenho(ultima.unifilar, unifilarDe(e, calculado));
   const mudou = (antes: number, depois: number) => !(Math.abs(antes - depois) <= 1e-9);
   const situacao = (emitida: boolean, atual: boolean) => (emitida === atual ? null : { emitida, atual });
   const emitidos = new Map(ultima.resultados.map((r) => [r.alvoId, r]));
@@ -167,18 +159,19 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros): DivergenciaQuadro
       alvoId: null, nome: e.nome, presenca: 'mantido',
       campos: [
         ...(mudou(ultima.demandaKva, agora.demandaKva) ? ['demandaKva' as const] : []),
-        // Só se compara o desenho com a emissão que o levou.
-        ...(ultima.unifilar !== undefined && ultima.unifilar !== dadosDoUnifilar(e) ? ['unifilar' as const] : []),
+        ...(desenho?.projeto ?? []),
       ],
       situacao: situacao(ultima.atende, agora.atende),
     },
-    ...agora.resultados.map((r): DivergenciaQuadros => {
-      const { alvoId, nome } = r;
+    ...agora.resultados.map((atual): DivergenciaQuadros => {
+      const { alvoId, nome } = atual;
       const emitido = emitidos.get(alvoId);
       if (!emitido) return { alvoId, nome, presenca: 'novo', ...semMudanca };
+      const resultados = COMPARADOS.filter((campo) => mudou(emitido[campo], atual[campo]));
       return {
-        alvoId, nome, presenca: 'mantido', campos: COMPARADOS.filter((campo) => mudou(emitido[campo], r[campo])),
-        situacao: situacao(emitido.atende, r.atende),
+        alvoId, nome, presenca: 'mantido',
+        campos: [...resultados, ...(desenho?.de(alvoId, resultados) ?? [])],
+        situacao: situacao(emitido.atende, atual.atende),
       };
     }),
     ...ultima.resultados.filter((r) => !atuais.has(r.alvoId))

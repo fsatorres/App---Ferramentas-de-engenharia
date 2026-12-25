@@ -90,11 +90,11 @@ function desenharSaida(s: Saida, y: number, x: Leiaute, doNumero: number): strin
   ].join('')}</g>`;
 }
 
-// O destino, ao lado da marca. No Word, o nome de quadro cortado sai inteiro na linha livre de baixo ou, se nem
+// O destino, ao lado da marca. No Word, o nome cortado sai inteiro na linha livre de baixo ou, se nem
 // nela couber, continua nela.
 function doDestino(s: Saida, x: Leiaute, largura: number, daMarca: number): string[] {
   const emCima = caber(s.destino, largura - daMarca);
-  if (!x.compacto || s.tipo !== 'quadro' || emCima === s.destino) return [emCima];
+  if (!x.compacto || emCima === s.destino) return [emCima];
   if (larguraDoTexto(s.destino, LETRA) <= largura) return [emCima, s.destino];
   const [comeco] = quebrar(s.destino, largura - daMarca, 2);
   return [comeco, caber(s.destino.slice(comeco.length).trim(), largura)];

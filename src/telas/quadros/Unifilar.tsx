@@ -1,6 +1,7 @@
 // O unifilar do quadro escolhido: as folhas na tela, a impressão e o arquivo SVG. O desenho não se edita.
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { detalharDivergenciasQuadros, normalizarRevisao } from '../../estudos/emissao';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { nomeDoQuadro, ordemDosQuadros } from '../../modulos/quadros/projeto';
 import { unifilarPorTerminar, type ResultadoNaTela } from '../../modulos/quadros/rascunhos';
@@ -99,9 +100,10 @@ function Impressao({ desenhos, papel }: { desenhos: string[]; papel: Papel }) {
   );
 }
 
-export function Unifilar({ estudo, resultado, quadroId, aoEscolher, editar, aoAbrir, aoVerificar }: {
+export function Unifilar({ estudo, resultado, quadroId, aoEscolher, editar, aoAbrir, aoVerificar, aoRelatorio }: {
   estudo: EstudoQuadros; resultado: ResultadoNaTela; quadroId: string; aoEscolher: (id: string) => void;
-  editar?: Editar; aoAbrir?: (alvoId: string) => void; aoVerificar: () => void; // sem os dois primeiros, é a consulta do celular
+  editar?: Editar; aoAbrir?: (alvoId: string) => void; aoVerificar: () => void;
+  aoRelatorio?: () => void; // sem `editar`, `aoAbrir` e `aoRelatorio`, é a consulta do celular
 }) {
   const { projeto, rascunhos } = estudo;
   const [real, definirReal] = useState(false);
@@ -150,6 +152,12 @@ export function Unifilar({ estudo, resultado, quadroId, aoEscolher, editar, aoAb
     });
   }
 
+  // A folha com o número de uma revisão já emitida tem de ser a que se emitiu.
+  const emitida = normalizarRevisao(estudo.emissoes.at(-1)?.revisao ?? '');
+  const mudouDepois = useMemo(
+    () => emitida !== '' && emitida === normalizarRevisao(estudo.revisao) && detalharDivergenciasQuadros(estudo, resultado).length > 0,
+    [emitida, estudo, resultado],
+  );
   const porTerminar = unifilarPorTerminar(projeto, rascunhos);
   const { situacao } = folhas[0].carimbo;
 
@@ -171,6 +179,12 @@ export function Unifilar({ estudo, resultado, quadroId, aoEscolher, editar, aoAb
         <p className="aviso">
           Situação do projeto: {situacao.texto}. Confira antes de usar: o desenho marca o que não está certo.
           <button type="button" onClick={aoVerificar}>Ver em Verificações</button>
+        </p>
+      )}
+      {mudouDepois && (
+        <p className="aviso">
+          As folhas saem com a revisão {emitida}, já emitida, mas o projeto mudou depois dela.
+          {aoRelatorio && <button type="button" onClick={aoRelatorio}>Ver em Relatório</button>}
         </p>
       )}
       {porTerminar.length > 0 && (

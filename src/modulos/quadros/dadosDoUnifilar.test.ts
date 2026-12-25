@@ -1,5 +1,4 @@
 // Os dados do desenho: opcionais, guardados inteiros, e sem efeito nenhum sobre o cálculo.
-import { comEmissao, detalharDivergenciasQuadros, novaEmissaoQuadros } from '../../estudos/emissao';
 import { exportarBackup, exportarEstudo, importar, lerArquivo, type Conflito } from '../../estudos/arquivo';
 import { banco } from '../../estudos/banco';
 import { abrirEstudo, salvarEstudo } from '../../estudos/estudos';
@@ -11,7 +10,7 @@ import { calcularProjeto } from './calculo';
 import { circuitosDoQuadro, reservasMinimas, type DadosDoUnifilar, type Projeto } from './projeto';
 import { calcularComRascunhos } from './rascunhos';
 import { conclusaoSugerida, montarConteudo } from './relatorio';
-import { avisoDoBarramento, avisosDo } from './resumo';
+import { avisoDasReservas, avisoDoBarramento, avisosDo } from './resumo';
 
 const DADOS: DadosDoUnifilar = {
   barramento: 100, dps: { quantidade: 4, tensao: 275, classe: 'I+II', corrente: 12.5 }, reservas: 3, entrada: 'Eletroduto <aço> & “2”',
@@ -113,7 +112,7 @@ test('com e sem os dados do desenho, e com textos deles por terminar, o resultad
       ...p, semMedidor: true, quadros: p.quadros.map((q) => ({ ...q, unifilar: { ...DADOS, barramento: 1 } })),
       circuitos: p.circuitos.map((c) => ({ ...c, observacao: 'x' })),
     };
-    const doDesenho = { 'unifilar:barramento': '6,', 'unifilar:reservas': 'x', 'unifilar:tensao': '', 'unifilar:quantidade': '1,5' };
+    const doDesenho = { 'unifilar:barramento': '6,', 'unifilar:reservas': 'x', 'unifilar:tensao': '', 'unifilar:quantidade': '1,5', 'unifilar:corrente': '1,' };
     const outros = { c0: { comprimento: '1,' }, Q1: { reservaPct: 'x' } };
     const sem = calcularComRascunhos(p, {});
     expect(calcularComRascunhos(novo, {})).toEqual(sem);
@@ -159,6 +158,28 @@ describe('barramento menor que o disjuntor geral', () => {
   });
 });
 
+// ---- Espaços de reserva ----
+
+describe('espaços de reserva abaixo da Tabela 59', () => {
+  const p = (reservas: number | null) => projeto({
+    quadros: [quadro('QDG', { unifilar: { ...DADOS, barramento: null, reservas } })], circuitos: [circuito('c', 'QDG', 'A', [carga()])],
+  });
+  const mensagem = 'Espaços de reserva: 1, abaixo do mínimo de 2 da NBR 5410, Tabela 59.';
+  const mensagens = (x: Projeto, rascunhos = {}) => avisosDo(x, calcularComRascunhos(x, rascunhos), rascunhos).map((a) => a.mensagem);
+
+  test('avisa nas verificações e no relatório, sem ser pendência', () => {
+    const r = calcularProjeto(p(1));
+    expect([r.atende, r.pendencias]).toEqual([true, []]);
+    expect(avisosDo(p(1), r)).toEqual([{ alvoId: 'QDG', mensagem }]);
+    expect(JSON.stringify(montarConteudo(estudoQuadros({ projeto: p(1), rascunhos: {}, emissoes: [] })))).toContain(mensagem);
+  });
+
+  test('em branco, no mínimo ou acima dele, e por terminar: sem aviso', () => {
+    for (const n of [null, 2, 3]) expect(avisoDasReservas(p(n), p(n).quadros[0])).toBeNull();
+    expect(mensagens(p(1), { QDG: { 'unifilar:reservas': '1,' } })).toEqual([]);
+  });
+});
+
 // ---- Relatório e emissão ----
 
 const DIAGRAMA = [{ nome: 'Unifilar do quadro QDG, folha 1 de 1', bytes: new Uint8Array([1]) }];
@@ -186,52 +207,4 @@ test('campo do desenho por terminar: contado e listado só com o diagrama', () =
   expect(resumo({ diagrama: DIAGRAMA })).toContain('["Campos por terminar","1"]');
   const secao = secoes(e, { diagrama: DIAGRAMA }).find((s) => s.titulo === 'Diagrama unifilar')!;
   expect(JSON.stringify(secao.blocos)).toContain('Quadro QDG: Corrente do barramento');
-});
-
-describe('registro dos dados do desenho na emissão', () => {
-  const emitir = (e: EstudoQuadros, comUnifilar: boolean) =>
-    comEmissao(e, novaEmissaoQuadros(e, 'x', new Date(2026, 0, 5), comUnifilar));
-  const doProjeto = (e: EstudoQuadros) => detalharDivergenciasQuadros(e).find((d) => d.alvoId === null)?.campos ?? [];
-  const mudancas: [string, (e: EstudoQuadros) => void][] = [
-    ['barramento', (e) => { e.projeto.quadros[0].unifilar = { ...DADOS, barramento: 63 }; }],
-    ['DPS', (e) => { e.projeto.quadros[0].unifilar = { ...DADOS, dps: null }; }],
-    ['reservas', (e) => { e.projeto.quadros[0].unifilar = { ...DADOS, reservas: 4 }; }],
-    ['observação da entrada', (e) => { e.projeto.quadros[0].unifilar = { ...DADOS, entrada: 'Outra' }; }],
-    ['observação de circuito', (e) => { e.projeto.circuitos[0].observacao = 'Outra'; }],
-    ['medidor', (e) => { delete e.projeto.semMedidor; }],
-    ['campo por terminar', (e) => { e.rascunhos.QDG['unifilar:reservas'] = '3,'; }],
-  ];
-
-  test.each(mudancas)('%s mudou depois: o projeto diverge', (_, mudar) => {
-    const e = emitir(completo(), true);
-    expect(detalharDivergenciasQuadros(e)).toEqual([]);
-    mudar(e);
-    expect(doProjeto(e)).toEqual(['unifilar']);
-  });
-
-  test.each(mudancas)('%s mudou, mas a emissão saiu sem o diagrama: nada a apontar', (_, mudar) => {
-    const e = emitir(completo(), false);
-    expect(e.emissoes[0]).not.toHaveProperty('unifilar');
-    mudar(e);
-    expect(doProjeto(e)).toEqual([]);
-  });
-
-  test('o que é vazio não conta como mudança', () => {
-    const e = emitir(antigo(), true);
-    e.projeto.quadros[0].unifilar = { barramento: null, dps: null, reservas: null, entrada: '  ' };
-    e.projeto.circuitos[0].observacao = '';
-    expect(detalharDivergenciasQuadros(e)).toEqual([]);
-  });
-
-  test('o registro pede a versão 5 e volta inteiro do arquivo; o leitor recusa outra forma', () => {
-    const e = emitir(antigo(), true);
-    expect(versaoMinima(e)).toBe(5);
-    const texto = exportarEstudo(e);
-    expect(versao(texto)).toBe(5);
-    const lido = lerArquivo(texto);
-    expect(lido.ok && lido.conteudo.tipo === 'estudo' && lido.conteudo.estudo.emissoes).toEqual(e.emissoes);
-    const torto = JSON.parse(texto) as { estudo: { emissoes: { unifilar: unknown }[] } };
-    torto.estudo.emissoes[0].unifilar = 1;
-    expect(lerArquivo(JSON.stringify(torto)).ok).toBe(false);
-  });
 });
