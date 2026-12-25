@@ -5,7 +5,7 @@ import {
   TABELA_5, TABELA_6, TABELA_7, TABELA_8, TABELA_10, TABELA_11, TABELA_12, TABELA_13, TABELA_14, fatorPorNumero,
   type Faixas, type LinhaMotor,
 } from './ndu';
-import type { Ajuste, Atividade, Carga, Grupo, TipoCarga } from './tiposDeCarga';
+import { eMotor, pedeRendimento, type Ajuste, type Atividade, type Carga, type Grupo, type TipoCarga } from './tiposDeCarga';
 
 export type ParcelaDemanda = {
   id: string;
@@ -38,19 +38,18 @@ const TABELAS_DE_MOTOR: Record<Motor, Record<string, LinhaMotor>> = {
   'motor-mono': TABELA_12,
   'motor-tri': TABELA_13,
 };
-const eMotor = (tipo: TipoCarga): tipo is Motor => tipo === 'motor-mono' || tipo === 'motor-tri';
 
 const linhaDoMotor = ({ tipo, cv }: Carga): LinhaMotor | undefined =>
   eMotor(tipo) && cv && Object.hasOwn(TABELAS_DE_MOTOR[tipo], cv) ? TABELAS_DE_MOTOR[tipo][cv] : undefined;
 
-// Potência instalada, com a quantidade. Supõe a carga já aceita por calcularDemanda (que não confere reservas).
+// Potência elétrica instalada, com a quantidade; a do motor sem cv é a do eixo dividida pelo rendimento. Supõe a carga já aceita por calcularDemanda (que não confere reservas).
 export function potenciaDaCarga(c: Carga): { kw: number; kva: number } {
   const linha = linhaDoMotor(c);
   if (linha) {
     const kva = linha.kva * c.quantidade;
     return { kw: kva * linha.cos, kva };
   }
-  const total = (c.potencia * c.quantidade) / 1000;
+  const total = (c.potencia * c.quantidade) / 1000 / (pedeRendimento(c) ? c.rendimento ?? NaN : 1);
   return c.unidade === 'W' ? { kw: total, kva: total / c.fp } : { kw: total * c.fp, kva: total };
 }
 
@@ -68,6 +67,10 @@ function errosDaCarga(c: Carga): Erro[] {
   } else {
     if (!(c.potencia > 0 && Number.isFinite(c.potencia))) erro('potencia', 'informe uma potência maior que zero.');
     if (!(c.fp > 0 && c.fp <= 1)) erro('fp', 'o fator de potência deve ser maior que 0 e no máximo 1.');
+    if (pedeRendimento(c) && !(c.rendimento != null && c.rendimento > 0 && c.rendimento <= 1)) {
+      erro('rendimento', `${c.rendimento == null || Number.isNaN(c.rendimento) ? '' : 'o rendimento vai de 0 a 1, como 0,92: '}`
+        + 'informe o rendimento, ou 1 se a potência já for a elétrica absorvida.');
+    }
   }
   // Números finitos, mas absurdos, estouram ou zeram o total e virariam NaN adiante.
   if (!erros.length) {
@@ -215,7 +218,7 @@ function avisosDe(cargas: Carga[], atividade: Atividade): string[] {
     );
   }
   for (const c of cargas) {
-    if (eMotor(c.tipo) && !c.cv) {
+    if (pedeRendimento(c)) {
       avisos.push(
         `Motor "${c.descricao}" sem potência em cv das Tabelas 12 e 13: fator de 100%; consultar a concessionária.`,
       );

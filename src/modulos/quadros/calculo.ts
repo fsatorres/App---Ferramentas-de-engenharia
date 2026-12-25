@@ -11,7 +11,7 @@ import {
   ARRANJO_AUTOMATICO, chaveDeTexto, ordemDosQuadros, type Circuito, type Fase, type Projeto, type Quadro, type Trecho,
 } from './projeto';
 import { faltasDaCarga, sanear } from './sanear';
-import type { Ajuste, Carga } from './tiposDeCarga';
+import { ROTULOS_DE_CARGA, type Ajuste, type Carga, type TipoCarga } from './tiposDeCarga';
 
 export type ResultadoTrecho = {
   ib: number; // 0 quando não calculada
@@ -44,7 +44,7 @@ export type PorTerminar = {
   esperam: ReadonlySet<string>; // trechos cujo resultado depende de um desses campos: não são dimensionados
 };
 const NADA_POR_TERMINAR: PorTerminar = { campos: new Set(), esperam: new Set() };
-const DA_CARGA = ['quantidade', 'potencia', 'fp'];
+const DA_CARGA = ['quantidade', 'potencia', 'fp', 'rendimento'];
 const DO_TRECHO = ['comprimento', 'circuitosInformados', 'condutoresPorFase', 'tempCondutor', 'temperatura', 'resistividadeSolo'];
 
 export const QUEDA_TERMINAL = 4; // %, NBR 5410, 6.2.7.2
@@ -220,6 +220,36 @@ function motoresForaDoLugar(cargas: Carga[], numeroDeFases: number, semQuantidad
   });
 }
 
+// Aparelhos que costumam ser ligados entre fase e neutro. Os outros de uma ou duas fases também o são com fase de 220 V e,
+// em três fases, sozinhos também desequilibram.
+const DE_UMA_FASE: TipoCarga[] = ['iluminacao', 'tug', 'lavanderia'];
+const DE_UMA_OU_DUAS: TipoCarga[] = [...DE_UMA_FASE, 'agua', 'ar-unitario', 'fogao'];
+
+// O cálculo reparte a carga por igual entre as fases; a quantidade diz quando isso não é possível. Supõe cargas aceitas.
+function avisosDeDesequilibrio(p: Projeto, { fases: { length: n }, comNeutro }: Circuito, cargas: Carga[]): string[] {
+  if (n === 1 || (n === 2 && !comNeutro)) return [];
+  const tipos = n === 3 || p.tensaoFase > 200 ? DE_UMA_OU_DUAS : DE_UMA_FASE;
+  return cargas.filter((c) => tipos.includes(c.tipo) && c.quantidade % n !== 0).map((c) => {
+    const { kva } = potenciaDaCarga(c);
+    const suposta = correnteDe(p, kva, n);
+    const possivel = correnteDe(p, (kva / c.quantidade) * Math.ceil(c.quantidade / n), 1);
+    const par = parComparado(possivel, suposta, TOLERANCIA);
+    const [quais, saida] = n === 3 ? ['três', 'use quantidade múltipla de 3 ou confirme que o aparelho é trifásico']
+      : ['duas', 'use quantidade par, uma fase só, ou confirme que o aparelho é ligado entre as duas fases'];
+    return `${c.descricao || ROTULOS_DE_CARGA[c.tipo]}: ${c.quantidade === 1 ? '1 unidade não se divide' : `${c.quantidade} unidades não se dividem`} por igual `
+      + `entre as ${quais} fases, como o cálculo supõe. ${possivel > suposta ? `Entre fase e neutro, a fase mais carregada teria ${par.a} A desta carga, contra `
+        + `${par.b} A no cálculo: ` : 'A fase mais carregada pode ter queda maior que a calculada: '}${saida}.`;
+  });
+}
+
+// Metade da carga entre cada fase e o neutro: dá sempre queda maior que a mesma carga ligada entre as duas fases.
+function casoDeDuasFases(p: Projeto, { fases }: Circuito, kva: number, fp: number): CasoDeCarga {
+  return {
+    nome: 'com as cargas entre fase e neutro, metade em cada fase', fp,
+    correntes: somarPorFase([{ fases, corrente: correnteDe(p, kva / 2, 1) }]),
+  };
+}
+
 function casoDoCircuito(
   p: Projeto, c: Circuito, errosDasCargas: string[], indice: Indice, porTerminar: PorTerminar,
 ): Caso {
@@ -243,19 +273,28 @@ function casoDoCircuito(
     pendencias.push(...motoresForaDoLugar(cargas, n, (x) => porTerminar.campos.has(`${x.id}.quantidade`)));
   }
 
+  const avisos: string[] = [];
+  const soIluminacao = cargas.every((x) => x.tipo === 'iluminacao');
+  if (c.uso === 'iluminacao' && !soIluminacao) {
+    avisos.push('O uso é de iluminação, mas há carga de outro tipo: vale a seção mínima de força e tomadas, 2,5 mm² em cobre. Confira o uso.');
+  }
+
   let eletrico: Eletrico | null = null;
   if (cargas.length && validas && !errosDasCargas.length && !cargas.some(digitando)) {
     const potencias = cargas.map(potenciaDaCarga);
     const ib = correnteDoCircuito(p, c);
     if (positivo(ib)) {
+      const kva = soma(potencias.map((x) => x.kva));
+      // A soma pode passar de 1 no último algarismo.
+      const fp = Math.min(1, soma(potencias.map((x) => x.kw)) / kva);
       eletrico = {
-        uso: c.uso, sistema: n === 1 ? 'mono' : n === 2 ? 'bi' : 'tri', tensao: n === 1 ? p.tensaoFase : p.tensaoLinha, ib,
-        // A soma pode passar de 1 no último algarismo.
-        fp: Math.min(1, soma(potencias.map((x) => x.kw)) / soma(potencias.map((x) => x.kva))), comNeutro: c.comNeutro, limiteRigido: true,
+        uso: soIluminacao ? c.uso : 'forca', sistema: n === 1 ? 'mono' : n === 2 ? 'bi' : 'tri', tensao: n === 1 ? p.tensaoFase : p.tensaoLinha, ib,
+        fp, comNeutro: c.comNeutro, limiteRigido: true, ...(n === 2 && c.comNeutro && { casosDeCarga: [casoDeDuasFases(p, c, kva, fp)] }),
       };
+      avisos.push(...avisosDeDesequilibrio(p, c, cargas));
     } else pendencias.push('A corrente do circuito está fora do que dá para calcular: confira as cargas.');
   }
-  return montarCaso(p, c.id, porTerminar, c.trecho, carregados, eletrico, indice, pendencias, []);
+  return montarCaso(p, c.id, porTerminar, c.trecho, carregados, eletrico, indice, pendencias, avisos);
 }
 
 type DoQuadro = Pick<ResultadoQuadro, 'demanda' | 'correntePorFase' | 'desequilibrioPct' | 'ibDaTabela'>;

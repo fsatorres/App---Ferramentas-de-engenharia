@@ -5,7 +5,7 @@ import { calcularDemanda, potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
 import { cabosEmUso, ordemDosQuadros, type Circuito, type Projeto, type Trecho } from './projeto';
 import { faltasDaCarga } from './sanear';
-import type { Atividade, Carga } from './tiposDeCarga';
+import { pedeRendimento, type Atividade, type Carga } from './tiposDeCarga';
 
 // Como a atividade e a origem se escrevem na tela e no relatório.
 export const ATIVIDADES: Record<Atividade, string> = {
@@ -38,6 +38,7 @@ export function potenciaDoCircuito(c: Circuito, semValor = NENHUMA): { w: number
 
 export type LinhaDaRelacao = {
   chave: string; tipo: Carga['tipo']; descricao: string; cv?: string; reserva: boolean;
+  rendimento?: number | null; // só do motor sem cv
   quantidade: number; kw: number; // instalada; NaN: carga incompleta
 };
 
@@ -46,10 +47,11 @@ export function relacaoDeCarga(p: Projeto, semValor = NENHUMA, semQuantidade = N
   const linhas = new Map<string, LinhaDaRelacao>();
   for (const c of [...p.circuitos.flatMap((x) => x.cargas), ...p.aDistribuir]) {
     const { tipo, descricao, cv, reserva } = c;
-    const chave = JSON.stringify([tipo, descricao.trim(), cv ?? c.potencia, cv ? '' : c.unidade, cv ? '' : c.fp, reserva]);
+    const rendimento = pedeRendimento(c) ? c.rendimento ?? null : undefined;
+    const chave = JSON.stringify([tipo, descricao.trim(), cv ?? c.potencia, cv ? '' : c.unidade, cv ? '' : c.fp, reserva, rendimento ?? '']);
     const antes = linhas.get(chave);
     linhas.set(chave, {
-      chave, tipo, descricao: descricao.trim(), cv, reserva,
+      chave, tipo, descricao: descricao.trim(), cv, reserva, ...(rendimento !== undefined && { rendimento }),
       quantidade: (antes?.quantidade ?? 0) + (semQuantidade.has(c.id) ? NaN : c.quantidade), kw: (antes?.kw ?? 0) + (semValor.has(c.id) ? NaN : potencia(c).kw),
     });
   }
@@ -59,7 +61,7 @@ export function relacaoDeCarga(p: Projeto, semValor = NENHUMA, semQuantidade = N
 // Que parcelas as cargas formam, mesmo com alguma por terminar. Só a identificação: nenhum número daqui serve.
 export function estruturaDasParcelas(p: Projeto, quais: (c: Carga) => boolean = () => true): { id: string; descricao: string; fonte: string }[] {
   const cargas = [...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir].filter(quais)
-    .map((c) => ({ ...c, quantidade: 1, potencia: 1, fp: 1, cv: undefined, ajuste: undefined }));
+    .map((c) => ({ ...c, quantidade: 1, potencia: 1, fp: 1, cv: undefined, rendimento: 1, ajuste: undefined }));
   const saida = calcularDemanda(cargas, p.atividade, {});
   return saida.ok ? saida.demanda.parcelas.map(({ id, descricao, fonte }) => ({ id, descricao, fonte })) : [];
 }

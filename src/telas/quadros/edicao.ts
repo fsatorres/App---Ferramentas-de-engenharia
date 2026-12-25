@@ -9,7 +9,7 @@ import {
 import { comFases } from '../../modulos/quadros/fases';
 import { DO_PROJETO, ESPECIFICO } from '../../modulos/quadros/rascunhos';
 import { subarvore } from '../../modulos/quadros/resumo';
-import type { Ajuste, Carga, TipoCarga } from '../../modulos/quadros/tiposDeCarga';
+import { eMotor, type Ajuste, type Carga, type TipoCarga } from '../../modulos/quadros/tiposDeCarga';
 import { cabosDiferem } from '../../nucleo/cabos';
 import { lerNumero, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
@@ -193,11 +193,12 @@ export const novaCarga = (tipo: TipoCarga = 'especifico', id: string = crypto.ra
 // Força começa como específica, a 100%: a classificação que reduz a demanda é escolha de quem projeta.
 const tipoInicial = (c: Circuito): TipoCarga => (c.uso === 'iluminacao' ? 'iluminacao' : 'especifico');
 
-// O fator por carga só vale na específica, e o cv só em motor.
+// O fator por carga só vale na específica, e o cv e o rendimento só em motor.
 function comParte(c: Carga, parte: Partial<Carga>): Carga {
   const novo = { ...c, ...parte };
   if (novo.tipo !== 'especifico') delete novo.ajuste;
-  if (!novo.cv || (novo.tipo !== 'motor-mono' && novo.tipo !== 'motor-tri')) delete novo.cv;
+  if (!novo.cv || !eMotor(novo.tipo)) delete novo.cv;
+  if (!eMotor(novo.tipo)) delete novo.rendimento;
   return novo;
 }
 
@@ -210,7 +211,9 @@ export const mudarCarga = (id: string, parte: Partial<Carga>): Mudanca => (e) =>
     });
     return { ...p, circuitos, aDistribuir: aplicar(p.aDistribuir) };
   })(e);
-  // Com o motor da tabela, potência e FP não são usados nem aparecem.
+  // O texto por terminar não fica num campo que deixou de aparecer: com o motor da tabela, a potência, o FP e o
+  // rendimento; sem motor, o rendimento.
+  if (parte.cv || (parte.tipo && !eMotor(parte.tipo))) novo = comRascunho(novo, id, 'rendimento', null);
   if (parte.cv) novo = comRascunho(comRascunho(novo, id, 'potencia', null), id, 'fp', null);
   if (parte.tipo && parte.tipo !== 'especifico') {
     novo = comRascunho(comRascunho(novo, DO_PROJETO, `fator:${ESPECIFICO}${id}`, null), DO_PROJETO, `motivo:${ESPECIFICO}${id}`, null);
@@ -218,8 +221,8 @@ export const mudarCarga = (id: string, parte: Partial<Carga>): Mudanca => (e) =>
   return novo;
 };
 
-export const escreverNaCarga = (id: string, campo: 'quantidade' | 'potencia' | 'fp', texto: string): Mudanca => (e) =>
-  escreverNumero(id, campo, texto, (p, v) => mudarCarga(id, { [campo]: v })({ ...e, projeto: p }).projeto)(e);
+export const escreverNaCarga = (id: string, campo: 'quantidade' | 'potencia' | 'fp' | 'rendimento', texto: string): Mudanca => (e) =>
+  escreverNumero(id, campo, texto, (p, v) => mudarCarga(id, { [campo]: v })({ ...e, projeto: p }).projeto, campo === 'rendimento')(e);
 
 export const adicionarCarga = (circuitoId: string | null, carga = novaCarga()): Mudanca => noProjeto((p) => (circuitoId === null
   ? { ...p, aDistribuir: [...p.aDistribuir, carga] }

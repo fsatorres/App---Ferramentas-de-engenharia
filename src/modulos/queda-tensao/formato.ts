@@ -61,15 +61,14 @@ export const notaDosParalelos = ({ instalacao, condutoresPorFase }: Entrada) =>
 export const PREMISSA_DO_GRUPO = 'Com mais de um circuito agrupado, supõe-se que os condutores do grupo tenham a mesma temperatura '
   + 'máxima de serviço, a da classe adotada, e seções numa faixa de três tamanhos padronizados consecutivos.';
 
+export const avisoDaTemperatura = (classe: number, tempCondutor: number) => `Isolação de ${classe} °C com a temperatura do condutor `
+  + `em ${paraCampo(tempCondutor)} °C: a queda de tensão pode ficar subestimada, se o condutor trabalhar mais quente.`;
+
 // O que o cálculo da ampacidade pede para conferir, sem o aviso do que nunca é verificado.
 export function avisosDoCalculo({ instalacao, tempCondutor }: Entrada, { ampacidade }: Resultado): string[] {
   if (!instalacao || !ampacidade) return [];
   const subestimada = instalacao.classe === 90 && tempCondutor <= 70;
-  return [
-    ...ampacidade.avisos,
-    ...(subestimada ? [`Isolação de 90 °C com a temperatura do condutor em ${paraCampo(tempCondutor)} °C: a queda de `
-      + 'tensão pode ficar subestimada, se o condutor trabalhar mais quente.'] : []),
-  ];
+  return [...ampacidade.avisos, ...(subestimada ? [avisoDaTemperatura(90, tempCondutor)] : [])];
 }
 
 // Um cenário sem nome é chamado pela posição; se outro já se chama assim, pelo número livre seguinte.

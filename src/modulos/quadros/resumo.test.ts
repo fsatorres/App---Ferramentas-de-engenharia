@@ -58,3 +58,9 @@ test('carga por terminar não tem potência a mostrar', () => {
   const p = projeto({ circuitos: [c] });
   expect(relacaoDeCarga(p, semValor).map((l) => l.kw)).toEqual([NaN, 1]);
 });
+
+test('a relação separa motores de rendimentos diferentes e usa a potência elétrica', () => {
+  const motor = (rendimento: number | null) => carga({ descricao: 'Bomba', tipo: 'motor-tri', potencia: 800, rendimento });
+  const p = projeto({ circuitos: [circuito('c1', 'QDG', 'ABC', [motor(0.8), motor(0.8), motor(1), motor(null)])] });
+  expect(relacaoDeCarga(p).map((x) => [x.rendimento, x.quantidade, x.kw])).toEqual([[0.8, 2, 2], [1, 1, 0.8], [null, 1, NaN]]);
+});

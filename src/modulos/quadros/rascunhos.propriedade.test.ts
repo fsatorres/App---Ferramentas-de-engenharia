@@ -34,7 +34,7 @@ function sortearProjeto(semente: number): Projeto {
   }));
   const circuitos = Array.from({ length: 2 + Math.floor(r() * 4) }, (_, i) => circuito(`c${i}`, um(quadros).id, um(['A', 'B', 'AB', 'ABC']), [
     carga({
-      id: `k${i}`, tipo: um(TIPOS), quantidade: 3, potencia: um([100, 800, 2500]), fp: um([1, 0.8]), reserva: r() < 0.1,
+      id: `k${i}`, tipo: um(TIPOS), quantidade: 3, potencia: um([100, 800, 2500]), fp: um([1, 0.8]), reserva: r() < 0.1, rendimento: 0.9,
     }),
   ], { trecho: trecho() }));
   const trechos = [...quadros.map((q) => q.alimentador), ...circuitos.map((c) => c.trecho)];
@@ -65,10 +65,11 @@ function camposDe(p: Projeto): Campo[] {
       { alvo: id, campo: 'reservaPct', fins: [0, 30, 150].map((v) => (x) => void (x.quadros[i].reservaPct = v)) },
       { alvo: id, campo: 'fator', fins: fatores((x, a) => { x.quadros[i].ajuste = a; }) },
     ]),
-    ...p.circuitos.flatMap(({ id, cargas: [{ id: k }] }, i): Campo[] => [
+    ...p.circuitos.flatMap(({ id, cargas: [x] }, i): Campo[] => [
       ...doTrecho(id, (x) => x.circuitos[i].trecho),
-      ...([['quantidade', [3, 6, 12]], ['potencia', [50, 3000, 15000]], ['fp', [0.5, 0.9, 1]]] as const).map(([campo, valores]) => ({
-        alvo: k, campo, fins: valores.map((v) => (x: Projeto) => void ((cargaDe(x, k) as Carga)[campo] = v)),
+      ...([['quantidade', [3, 6, 12]], ['potencia', [50, 3000, 15000]], ['fp', [0.5, 0.9, 1]],
+        ...(x.tipo === 'motor-mono' ? [['rendimento', [0.5, 0.95, 1]] as const] : [])] as const).map(([campo, valores]) => ({
+        alvo: x.id, campo, fins: valores.map((v) => (fim: Projeto) => void ((cargaDe(fim, x.id) as Carga)[campo] = v)),
       })),
     ]),
     ...parcelas.map((id): Campo => ({

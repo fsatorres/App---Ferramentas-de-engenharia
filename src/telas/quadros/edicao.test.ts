@@ -1,3 +1,5 @@
+import { exportarEstudo, lerArquivo } from '../../estudos/arquivo';
+import { CABECALHO, lerColagem } from '../../modulos/quadros/colar';
 import { calcularProjeto } from '../../modulos/quadros/calculo';
 import { calcularComRascunhos } from '../../modulos/quadros/rascunhos';
 import { salvarEstudo } from '../../estudos/estudos';
@@ -6,8 +8,8 @@ import { carga, circuito, corfio, HEPR, projeto, quadro } from '../../testes/qua
 import type { EstudoQuadros } from '../../estudos/tipos';
 import {
   adicionarCircuito, adicionarQuadro, atualizarFamilia, distribuirCarga, duplicarCircuito, enxugar, escolherFamilia, escreverDisjuntores, voltarTodosOsFatores,
-  escreverAjuste, escreverCarga, escreverNoTrecho, excluirCircuito, excluirQuadro, moverCircuito, mudarCarga, mudarInstalacao,
-  mudarTrecho,
+  colarCircuitos, escreverAjuste, escreverCarga, escreverNaCarga, escreverNoTrecho, excluirCircuito, excluirQuadro, moverCircuito, mudarCarga, mudarInstalacao,
+  mudarTrecho, tipoDaCarga,
 } from './edicao';
 
 const inicial = (): EstudoQuadros => estudoQuadros({
@@ -177,4 +179,40 @@ test('voltar todos os fatores: os das parcelas e os das cargas específicas, com
   expect(saida.projeto.ajustes).toEqual({});
   expect(saida.projeto.circuitos[0].cargas[0].ajuste).toBeUndefined();
   expect(saida.rascunhos).toEqual({ projeto: { quedaInicialPct: 'x' } });
+});
+
+test('tomada em circuito que ficou com o uso de iluminação: 2,5 mm² ao editar, duplicar, importar e colar', async () => {
+  let e = inicial();
+  e.projeto.circuitos[0] = circuito('c1', 'QDG', 'A', [carga({ id: 'k1', tipo: 'iluminacao', quantidade: 10, potencia: 100, fp: 0.92 })], { uso: 'iluminacao' });
+  const de = (x: EstudoQuadros, id: string) => calcularComRascunhos(x.projeto, x.rascunhos).circuitos[id];
+  expect(de(e, 'c1').dimensionado!.secao).toBe(1.5);
+  e = tipoDaCarga('copia', 'tug')(duplicarCircuito('c1', 'copia')(e));
+  const colada = lerColagem(`${CABECALHO}\n9\tCopa\tI\tTomadas de uso geral\t10\t100\t0,92\tA\t\t1`, c(e, 'c1'))[0];
+  if (!colada.ok) throw new Error(colada.motivo);
+  e = colarCircuitos('QDG', [colada.circuito], ['colado'])(e);
+  expect(c(e, 'copia').uso).toBe('iluminacao');
+  const lido = lerArquivo(exportarEstudo(e));
+  if (!lido.ok || lido.conteudo.tipo !== 'estudo') throw new Error('arquivo');
+  for (const x of [e, lido.conteudo.estudo as EstudoQuadros]) {
+    expect(de(x, 'c1').dimensionado!.secao).toBe(1.5);
+    for (const id of ['copia', 'colado']) {
+      expect(de(x, id).dimensionado!.secao).toBe(2.5);
+      expect(de(x, id).avisos.join()).toMatch(/uso é de iluminação/);
+    }
+  }
+});
+
+test('rendimento: vazio é não informado, o ilegível fica por terminar, e some com o cv ou com outro tipo', async () => {
+  let e = mudarCarga('k1', { tipo: 'motor-mono' })(inicial());
+  e = escreverNaCarga('k1', 'rendimento', '0,9')(e);
+  expect(c(e, 'c1').cargas[0].rendimento).toBe(0.9);
+  await gravavel(e);
+  expect(c(escreverNaCarga('k1', 'rendimento', '')(e), 'c1').cargas[0].rendimento).toBeNull();
+  await gravavel(escreverNaCarga('k1', 'rendimento', '')(e));
+  e = escreverNaCarga('k1', 'rendimento', '0,')(e);
+  expect(e.rascunhos.k1).toEqual({ rendimento: '0,' });
+  expect(mudarCarga('k1', { cv: '1' })(e).rascunhos).toEqual({});
+  const outra = mudarCarga('k1', { tipo: 'tug' })(e);
+  expect(outra.rascunhos).toEqual({});
+  expect(c(outra, 'c1').cargas[0].rendimento).toBeUndefined();
 });

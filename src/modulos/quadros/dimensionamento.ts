@@ -3,7 +3,7 @@ import { paraCampo, parComparado } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import type { Instalacao } from '../ampacidade/calculo';
 import { calcular, TOLERANCIA, type CasoDeCarga, type Resultado } from '../queda-tensao/calculo';
-import { avisosDoCalculo, parDeAmpacidade } from '../queda-tensao/formato';
+import { avisoDaTemperatura, parDeAmpacidade } from '../queda-tensao/formato';
 
 export const DISJUNTORES = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 320, 400, 500, 630, 800];
 
@@ -26,7 +26,7 @@ export type Pedido = {
   limiteQuedaPct: number;
   limiteRigido: boolean; // a meta (false) só avisa
   neutroReduzido: boolean; // o usuário confirmou as três condições de 6.2.6.2.6
-  casosDeCarga?: CasoDeCarga[]; // trifásico com neutro: a queda é a do pior caso, na pior fase
+  casosDeCarga?: CasoDeCarga[]; // com neutro, em duas ou três fases: a queda é a do pior caso, na pior fase
   secoesEspalhadas?: boolean; // no eletroduto, fora de três tamanhos consecutivos (6.2.5.5.5)
 };
 
@@ -132,7 +132,10 @@ function avaliarSecao(p: Pedido, cabos: Cabo[]): Avaliacao {
     const calculo = p.limiteQuedaPct <= 0 ? semLimite(saida.resultado) : saida.resultado;
     if (!calculo.ampacidade) return { motivos: ['Informe a instalação.'] };
     if (!pior || Math.abs(calculo.quedaPct) > Math.abs(pior.calculo.quedaPct)) {
-      pior = { calculo, iz: calculo.ampacidade.iz, avisos: avisosDoCalculo(entrada, calculo) };
+      // Aqui a queda decide a seção: avisa-se com qualquer temperatura abaixo da classe.
+      const { classe } = p.instalacao;
+      const avisos = [...calculo.ampacidade.avisos, ...(p.tempCondutor < classe ? [avisoDaTemperatura(classe, p.tempCondutor)] : [])];
+      pior = { calculo, iz: calculo.ampacidade.iz, avisos };
     }
   }
   return pior ?? { motivos: [] };

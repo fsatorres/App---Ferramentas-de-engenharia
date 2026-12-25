@@ -12,7 +12,7 @@ export const CAMPOS: Record<string, string> = {
   ajuste: 'fator de demanda alterado', fator: 'fator', motivo: 'motivo', daTabela: 'fator da tabela',
   quadroId: 'quadro', numero: 'número', uso: 'uso', fases: 'fases', comNeutro: 'neutro', cargas: 'cargas', trecho: 'cabo e proteção',
   descricao: 'descrição', tipo: 'tipo da carga', quantidade: 'quantidade', potencia: 'potência', unidade: 'unidade da potência',
-  fp: 'fator de potência', cv: 'potência em cv', reserva: 'aparelho de reserva',
+  fp: 'fator de potência', cv: 'potência em cv', rendimento: 'rendimento', reserva: 'aparelho de reserva',
   origemCabo: 'cabo', arranjo: 'arranjo dos cabos', comprimento: 'comprimento', condutoresPorFase: 'condutores por fase',
   tempCondutor: 'temperatura do condutor', secao: 'seção', disjuntor: 'disjuntor', curva: 'curva do disjuntor',
   tipoDisjuntor: 'tipo do disjuntor', eletroduto: 'eletroduto', circuitosInformados: 'circuitos agrupados',

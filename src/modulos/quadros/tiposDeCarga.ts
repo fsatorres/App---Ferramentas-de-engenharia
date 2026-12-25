@@ -32,9 +32,15 @@ export type Carga = {
   unidade: 'W' | 'VA';
   fp: number;
   cv?: string; // só motores: rótulo da linha da tabela, ex. '7.1/2'
+  // Só motores sem `cv`, com a potência no eixo: maior que 0 e até 1. null (ou ausente): não informado, é pendência.
+  rendimento?: number | null;
   reserva: boolean;
   ajuste?: Ajuste; // só em 'especifico'; nas demais o ajuste é da parcela
 };
+
+export const eMotor = (tipo: TipoCarga): tipo is 'motor-mono' | 'motor-tri' => tipo === 'motor-mono' || tipo === 'motor-tri';
+// O motor que não vem da tabela: só dele se pede o rendimento.
+export const pedeRendimento = ({ tipo, cv }: Pick<Carga, 'tipo' | 'cv'>) => eMotor(tipo) && !cv;
 
 export type Grupo = 'd1' | 'd2' | 'd3' | 'd4' | 'd5' | 'd6' | 'd7' | 'outros';
 

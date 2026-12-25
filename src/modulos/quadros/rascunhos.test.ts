@@ -242,3 +242,14 @@ test('motor no circuito errado: só a quantidade por terminar cala a pendência 
   expect(com('motor-mono', 'potencia')).toContain('múltipla de 3');
   expect(com('motor-mono', 'quantidade')).not.toContain('múltipla de 3');
 });
+
+test('rendimento por terminar: o circuito e os alimentadores acima não valem com o antigo', () => {
+  const p = base();
+  Object.assign(p.circuitos[0].cargas[0], { tipo: 'motor-mono', rendimento: 1 });
+  expect(calcularComRascunhos(p, {}).atende).toBe(true);
+  const r = calcularComRascunhos(p, { k1: { rendimento: '0,' } });
+  expect(r.atende).toBe(false);
+  expect(r.demanda).toBeNull();
+  expect(r.circuitos.c1).toMatchObject({ dimensionado: null, pendencias: ['Rendimento: “0,” não é um número claro. O resultado espera a correção.'] });
+  for (const id of ['QDG', 'QD1']) expect(r.quadros[id].dimensionado).toBeNull();
+});

@@ -145,7 +145,7 @@ describe('motores (Tabelas 12 e 13)', () => {
   });
 
   test('motor sem cv: 100% com aviso, sem mudar a coluna dos outros', () => {
-    const grande = carga('motor-tri', 45000, { fp: 0.9, descricao: 'Bomba de recalque' });
+    const grande = carga('motor-tri', 45000, { fp: 0.9, rendimento: 1, descricao: 'Bomba de recalque' });
     const pequeno = motor('motor-tri', '1');
     const r = calcula([grande, pequeno]);
     expect(r.demanda.demandaKw).toBeCloseTo(45 + 1.38 * 0.82, 3);
@@ -322,4 +322,24 @@ describe('dados inválidos e casos vazios', () => {
 test('dicas de classificação para o formulário de carga', () => {
   expect(DICAS_DE_CARGA.iluminacao).toMatch(/[Ll]etreiro.*vitrine.*Específic/);
   expect(DICAS_DE_CARGA['solda-arco']).toMatch(/motor.gerador.*motor/i);
+});
+
+describe('motor sem cv: a potência é a do eixo', () => {
+  test('a potência elétrica é P/η, em W e em VA', () => {
+    expect(potenciaDaCarga(carga('motor-tri', 7360, { fp: 0.8, rendimento: 0.92 })).kw).toBeCloseTo(8, 9);
+    expect(potenciaDaCarga(carga('motor-tri', 7360, { fp: 0.8, rendimento: 0.92 })).kva).toBeCloseTo(10, 9);
+    expect(potenciaDaCarga(carga('motor-mono', 7360, { fp: 0.8, unidade: 'VA', rendimento: 0.92, quantidade: 2 })).kva).toBeCloseTo(16, 9);
+  });
+
+  test.each([undefined, null, 0, -1, 1.01, 92, NaN])('rendimento %s: erro do campo', (rendimento) => {
+    const c = carga('motor-tri', 7360, { rendimento });
+    const r = calcularDemanda([c], 'escola', {});
+    expect(r.ok ? [] : r.erros).toEqual([{ campo: `${c.id}.rendimento`, mensagem: expect.stringContaining('informe o rendimento, ou 1 se a potência já for a elétrica absorvida') }]);
+  });
+
+  test('rendimento não vale para o motor da tabela nem para outra carga, e a reserva não o pede', () => {
+    expect(potenciaDaCarga(motor('motor-tri', '10', { rendimento: 0.5 }))).toEqual(potenciaDaCarga(motor('motor-tri', '10')));
+    expect(potenciaDaCarga(carga('agua', 1000, { rendimento: 0.5 })).kw).toBe(1);
+    expect(erros([carga('agua', 1000), carga('motor-tri', 1000, { reserva: true })])).toEqual([]);
+  });
 });

@@ -15,6 +15,7 @@ const NOMES: Record<string, string> = {
   reservaPct: 'Reserva para crescimento', comprimento: 'Comprimento', condutoresPorFase: 'Condutores por fase',
   tempCondutor: 'Temperatura do condutor', circuitosInformados: 'Circuitos agrupados', temperatura: 'Temperatura da instalação',
   resistividadeSolo: 'Resistividade do solo', quantidade: 'Quantidade', potencia: 'Potência', fp: 'Fator de potência',
+  rendimento: 'Rendimento',
 };
 
 // Um fator alterado usa dois campos, `fator` e `motivo`; o da parcela leva o id dela depois de dois-pontos.
@@ -116,12 +117,12 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
 // Um campo por terminar: a chave com que o cálculo o conhece, onde se corrige e o que fica à espera dele.
 type Origem = { chave: string; alvoId: string | null; origem: string; mensagem: string; esperam: string[] };
 
-const DA_CARGA = ['quantidade', 'potencia', 'fp'];
+const DA_CARGA = ['quantidade', 'potencia', 'fp', 'rendimento'];
 const GERAIS: Record<string, string> = { tensaoFase: 'tensaoLinha' }; // o cálculo confere as duas juntas
 
 // O que depende de quê. Um campo por terminar muda primeiro:
 // - do projeto (tensões, queda inicial, disjuntores): tudo, e o próprio cálculo para; ninguém precisa esperar;
-// - da carga (quantidade, potência, FP), a reserva e o fator de um quadro, o fator de uma parcela: a corrente do
+// - da carga (quantidade, potência, FP, rendimento), a reserva e o fator de um quadro, o fator de uma parcela: a corrente do
 //   circuito ou do quadro e a de todos os alimentadores acima dele, até a origem;
 // - o comprimento de um alimentador: também os de cima, porque a meta de queda se reparte pelo maior caminho;
 // - os outros campos de um trecho, e o comprimento de um circuito: só ele.

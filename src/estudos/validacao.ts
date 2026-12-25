@@ -149,7 +149,7 @@ const ajustes: Leitor<Projeto['ajustes']> = (v, c) =>
 
 const cargaDoCircuito = objeto<Carga>({
   id, descricao: texto, tipo: chaveDe(TIPOS_DE_CARGA), quantidade: numero, potencia: numero, unidade: um('W', 'VA'),
-  fp: numero, cv: opcional(texto), reserva: booleano, ajuste: opcional(ajuste),
+  fp: numero, cv: opcional(texto), rendimento: opcional(ouNulo(numero)), reserva: booleano, ajuste: opcional(ajuste),
 });
 
 const { circuitos: _, condutoresCarregados: __, paralelosConferidos: ___, ...doTrecho } = daInstalacao;
@@ -237,7 +237,7 @@ export function problemaNaQueda(e: EstudoQueda, caminho: string): string {
 // Os campos que os quadros não têm, ou chamam de outro jeito.
 const CAMPOS_DA_QUEDA: Record<string, string> = {
   ...CAMPOS, entrada: 'entradas', rascunho: 'textos por terminar', sistema: 'sistema', tensao: 'tensão', carga: 'carga',
-  a: 'corrente', w: 'potência', rendimento: 'rendimento', natureza: 'natureza da carga', limitePct: 'limite de queda',
+  a: 'corrente', w: 'potência', natureza: 'natureza da carga', limitePct: 'limite de queda',
   limiteReferencia: 'norma e item do limite', cabo: 'cabo', condutoresCarregados: 'condutores carregados',
   circuitos: 'circuitos agrupados',
 };

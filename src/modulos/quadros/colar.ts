@@ -3,7 +3,7 @@
 import { lerNumero, numeroAmbiguo } from '../../nucleo/numeros';
 import { semCaixa } from '../../nucleo/nomes';
 import { novoCircuito, type Circuito, type Fase, type Projeto } from './projeto';
-import { ROTULOS_DE_CARGA, type TipoCarga } from './tiposDeCarga';
+import { eMotor, ROTULOS_DE_CARGA, type TipoCarga } from './tiposDeCarga';
 
 type Dados = Omit<Circuito, 'id' | 'quadroId'>;
 export type LinhaColada = { linha: number; ok: true; circuito: Dados } | { linha: number; ok: false; motivo: string };
@@ -193,7 +193,7 @@ function circuitoDaLinha(celulas: string[], modelo: Circuito): Dados {
     comNeutro: true,
     cargas: [{
       id: crypto.randomUUID(), descricao: nome, tipo: doTipo, quantidade: unidades, potencia: watts, unidade: 'W', fp: fator,
-      reserva: false,
+      ...(eMotor(doTipo) && { rendimento: null }), reserva: false,
     }],
     trecho: {
       ...trecho, comprimento: metros, eletroduto, secao: null, disjuntor: null, condutoresPorFase: 1,

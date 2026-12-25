@@ -23,7 +23,7 @@ describe('casos do plano', () => {
   test('alimentador de um circuito trifásico de 25 kW, FP 0,92, fator 1: 71,31 A', () => {
     const p = projeto({
       quadros: [{ ...quadro('QDG', { ajuste: ajuste(1) }), alimentador: trechoHepr() }],
-      circuitos: [{ ...circuito('c', 'QDG', 'ABC', [w(25000, { tipo: 'motor-tri', fp: 0.92 })]), trecho: trechoHepr() }],
+      circuitos: [{ ...circuito('c', 'QDG', 'ABC', [w(25000, { tipo: 'motor-tri', fp: 0.92, rendimento: 1 })]), trecho: trechoHepr() }],
     });
     const r = calcularProjeto(p);
     expect(r.quadros.QDG.ib).toBeCloseTo(71.31, 2);
@@ -873,6 +873,7 @@ function projetoSorteado(semente: number, sujo: number): Projeto {
     return carga({
       tipo, potencia: ruim(50 + n() * (sim(0.1) ? 9000 : 1500), 0, NaN, 1e308, 1e-320), quantidade: ruim(um([1, 1, 2]), 0, 1.5), fp: ruim(0.7 + n() * 0.3, 0, 2),
       unidade: um(['W', 'VA']), reserva: sim(0.1), ...(tipo.startsWith('motor') && sim(0.5) && { cv: ruim(um(['1', '3']), '99') }),
+      ...(tipo.startsWith('motor') && { rendimento: ruim<number | null>(0.7 + n() * 0.3, null, 0, 90) }),
     });
   };
   const quadros = Array.from({ length: 1 + Math.floor(n() * 4) }, (_, i) => {
@@ -944,6 +945,7 @@ test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', 
   let recusados = 0;
   let espalhados = 0;
   let conferidos = 0;
+  let bifasicos = 0;
   for (let semente = 1; semente <= 600; semente++) {
     const p = projetoSorteado(semente, [0, 0.01, 0.1][semente % 3]);
     const antes = structuredClone(p);
@@ -971,6 +973,20 @@ test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', 
       const maior = Math.max(equilibrada, ...casos.map((k) => quedaPorFasores(k.correntes, k.fp, resistencia, x, comprimento!, neutro)));
       expect(Math.abs(quedaPct / maior - 1), `semente ${semente}, ${q.id}`).toBeLessThan(1e-6);
       conferidos++;
+    }
+    // Duas fases com neutro: metade da carga entre cada fase e o neutro, por fasores.
+    for (const c of p.circuitos) {
+      const { dimensionado: d, quedaPct } = r.circuitos[c.id];
+      if (!d || c.fases.length !== 2 || !c.comNeutro || quedaPct > 1000) continue;
+      const [{ fp }] = [c.cargas.filter((y) => !y.reserva).map(potenciaDaCarga).reduce((t, y) => ({ kw: t.kw + y.kw, kva: t.kva + y.kva }))]
+        .map((t) => ({ fp: Math.min(1, t.kw / t.kva) }));
+      const kva = c.cargas.filter((y) => !y.reserva).reduce((t, y) => t + potenciaDaCarga(y).kva, 0);
+      const { origemCabo, condutoresPorFase: n, comprimento } = c.trecho;
+      const x = corfio.find((y) => y.origem === origemCabo && y.arranjo.includes('trifólio') && y.secao === d.secao)!.x / n;
+      const porFase = kva * 1000 / 2 / 127;
+      const esperada = quedaPorFasores([porFase, porFase, 0], fp, d.calculo.rCorrigido / n, x, comprimento!, 1);
+      expect(Math.abs(quedaPct / esperada - 1), `semente ${semente}, ${c.id}`).toBeLessThan(1e-6);
+      bifasicos++;
     }
     if (!r.atende) {
       recusados++;
@@ -1018,6 +1034,7 @@ test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', 
   expect(recusados).toBeGreaterThan(60);
   expect(espalhados).toBeGreaterThan(10);
   expect(conferidos).toBeGreaterThan(500);
+  expect(bifasicos).toBeGreaterThan(100);
 });
 
 test('80 circuitos: rápido o bastante para calcular a cada tecla', () => {
@@ -1036,4 +1053,147 @@ test('80 circuitos: rápido o bastante para calcular a cada tecla', () => {
   });
   // Medido: cerca de 11 ms. O menor dos cinco tempos evita falhar com a máquina ocupada.
   expect(Math.min(...tempos)).toBeLessThan(100);
+});
+
+describe('seção mínima pelo uso e pela carga', () => {
+  const de = (cargas: Carga[], uso: Circuito['uso'] = 'iluminacao', trecho: Partial<Trecho> = {}) => calcularProjeto(projeto({
+    circuitos: [circuito('c', 'QDG', 'A', cargas, { uso, trecho })],
+  }));
+  const AVISO = /uso é de iluminação.*2,5 mm²/i;
+
+  test('1,5 mm² só com o uso de iluminação e todas as cargas ligadas de iluminação', () => {
+    expect(de([luz(500), luz(100)]).circuitos.c).toMatchObject({ dimensionado: { secao: 1.5 }, avisos: [] });
+    expect(de([luz(500)], 'forca').circuitos.c).toMatchObject({ dimensionado: { secao: 2.5 }, avisos: [] });
+    for (const outra of [w(100, { tipo: 'tug' }), w(100), w(100, { tipo: 'agua' })]) {
+      const { dimensionado, avisos } = de([luz(500), outra]).circuitos.c;
+      expect(dimensionado!.secao).toBe(2.5);
+      expect(avisos.join()).toMatch(AVISO);
+    }
+  });
+
+  test('a carga de reserva não conta', () => {
+    expect(de([luz(500), w(100, { reserva: true })]).circuitos.c).toMatchObject({ dimensionado: { secao: 1.5 }, avisos: [] });
+  });
+
+  test('1,5 mm² fixado para uma tomada em circuito de iluminação não atende', () => {
+    const r = de([w(1000, { tipo: 'tug', quantidade: 1 })], 'iluminacao', { secao: 1.5 });
+    expect(r.atende).toBe(false);
+    expect(r.circuitos.c.pendencias.join()).toMatch(/menor que a mínima de 2,5/);
+  });
+});
+
+describe('motor com a potência em W', () => {
+  const motor = (dados: Partial<Carga>) => calcularProjeto(projeto({
+    circuitos: [circuito('c', 'QDG', 'ABC', [w(7360, { tipo: 'motor-tri', fp: 0.9, descricao: 'Bomba', ...dados })], { trecho: { comprimento: 20 } })],
+  }));
+
+  test('sem o rendimento, nem o circuito nem o alimentador atendem', () => {
+    for (const rendimento of [undefined, null]) {
+      const r = motor({ rendimento });
+      expect(r.atende).toBe(false);
+      expect(r.circuitos.c.dimensionado).toBeNull();
+      expect(r.circuitos.c.pendencias).toEqual(['Bomba: informe o rendimento, ou 1 se a potência já for a elétrica absorvida.']);
+      expect(r.quadros.QDG.dimensionado).toBeNull();
+      expect(r.demanda).toBeNull();
+    }
+  });
+
+  test('P/η no Ib, na carga instalada, na demanda e no alimentador', () => {
+    const r = motor({ rendimento: 0.8 });
+    expect(r.circuitos.c.ib).toBeCloseTo(7360 / 0.8 / 0.9 / 220 / Math.sqrt(3), 9);
+    expect(r.quadros.QDG.ib).toBeCloseTo(r.circuitos.c.ib, 9);
+    expect(r.demanda).toMatchObject({ instaladaKw: 9.2, demandaKw: 9.2 });
+    // Com 1, a potência já é a elétrica: 21,46 A.
+    const eletrica = motor({ rendimento: 1 });
+    expect(eletrica.circuitos.c.ib).toBeCloseTo(21.46, 2);
+    expect(eletrica.circuitos.c.dimensionado).toMatchObject({ secao: 4, in: 25 });
+  });
+
+  test('o motor da tabela não muda: 10 cv, 28,24 A', () => {
+    const r = motor({ cv: '10' });
+    expect(r.circuitos.c.ib).toBeCloseTo(28.24, 2);
+    expect(r.circuitos.c.dimensionado).toMatchObject({ secao: 6, in: 32 });
+    expect(r.atende).toBe(true);
+  });
+});
+
+describe('duas fases', () => {
+  const de = (comNeutro: boolean, quantidade = 20, dados: Partial<Projeto> = {}) => calcularProjeto(projeto({
+    circuitos: [circuito('c', 'QDG', 'AB', [w(200, { tipo: 'tug', quantidade, descricao: 'Tomadas' })], { comNeutro, trecho: { comprimento: 40, secao: 4 } })],
+    ...dados,
+  })).circuitos.c;
+
+  test('com neutro, a queda é entre fase e neutro: 4,45%, e não 3,92%', () => {
+    const r = de(true);
+    expect(r.quedaPct).toBeCloseTo(4.453, 3);
+    expect(r.dimensionado).toMatchObject({ atende: false, calculo: { faseNeutro: true } });
+    expect(r.quedaPct).toBeCloseTo(quedaPorFasores([4000 / 254, 4000 / 254, 0], 1, 5.923, 0.109, 40, 1), 9);
+    const passo = r.dimensionado!.calculo.passos.find((x) => x.titulo === 'Queda de tensão')!;
+    expect(passo.referencia).toMatch(/entre fase e neutro, metade em cada fase/);
+    // A corrente do cabo e do disjuntor continua a de antes, a maior das duas.
+    expect(r.ib).toBeCloseTo(4000 / 220, 9);
+  });
+
+  test('a automática sobe de seção, e a acumulada leva a mesma parcela', () => {
+    const p = projeto({
+      circuitos: [circuito('c', 'QDG', 'AB', [w(200, { tipo: 'tug', quantidade: 20 })], { comNeutro: true, trecho: { comprimento: 40 } })],
+    });
+    const r = calcularProjeto(p);
+    expect(r.circuitos.c.dimensionado).toMatchObject({ secao: 6, criterio: 'queda' });
+    expect(r.circuitos.c.quedaAcumuladaPct).toBeCloseTo(r.quadros.QDG.quedaPct + r.circuitos.c.quedaPct, 12);
+  });
+
+  test('sem neutro fica entre fases, como antes', () => {
+    const r = de(false);
+    expect(r.dimensionado!.calculo.faseNeutro).toBeUndefined();
+    expect(r.quedaPct).toBeCloseTo(2 * (4000 / 220) * 0.04 * r.dimensionado!.calculo.rCorrigido / 220 * 100, 9);
+  });
+
+  test('quantidade ímpar de carga entre fase e neutro: aviso', () => {
+    expect(de(true, 20).avisos).toEqual([]);
+    expect(de(false, 21).avisos).toEqual([]);
+    expect(de(true, 21).avisos.join()).toMatch(/Tomadas: 21 unidades não se dividem por igual entre as duas fases/);
+    expect(de(true, 1).avisos.join()).toMatch(/1 unidade não se divide por igual entre as duas fases.*1,57 A.*0,91 A/);
+  });
+
+  test('chuveiro e split em duas fases só avisam com fase de 220 V', () => {
+    const r = (tensoes: Partial<Projeto>) => calcularProjeto(projeto({
+      circuitos: [circuito('c', 'QDG', 'AB', [w(4000, { tipo: 'agua' })], { comNeutro: true })], ...tensoes,
+    })).circuitos.c.avisos;
+    expect(r({})).toEqual([]);
+    expect(r({ tensaoLinha: 380, tensaoFase: 220 }).join()).toMatch(/entre as duas fases/);
+  });
+});
+
+describe('três fases com carga que costuma ser de uma', () => {
+  const de = (dados: Partial<Carga>) => calcularProjeto(projeto({
+    circuitos: [circuito('c', 'QDG', 'ABC', [w(4000, { tipo: 'tug', descricao: 'Forninho', ...dados })])],
+  })).circuitos.c.avisos.join();
+
+  test('uma unidade de 4.000 W: 31,50 A numa fase, contra 10,50 A', () => {
+    expect(de({})).toMatch(/Forninho: 1 unidade não se divide por igual entre as três fases.*31,50 A.*10,50 A/);
+  });
+  test.each(['iluminacao', 'tug', 'lavanderia', 'agua', 'ar-unitario', 'fogao'] as const)('%s: só a quantidade fora de múltiplo de 3 avisa', (tipo) => {
+    for (const quantidade of [1, 2, 4]) expect(de({ tipo, quantidade })).toMatch(/três fases/);
+    for (const quantidade of [3, 6]) expect(de({ tipo, quantidade })).toBe('');
+  });
+  test.each(['ar-central', 'especifico', 'raios-x'] as const)('%s não avisa', (tipo) => expect(de({ tipo })).toBe(''));
+  test('a reserva não avisa', () => expect(calcularProjeto(projeto({
+    circuitos: [circuito('c', 'QDG', 'ABC', [w(300), w(100, { tipo: 'tug', reserva: true })])],
+  })).circuitos.c.avisos).toEqual([]));
+});
+
+describe('temperatura do condutor abaixo da classe da isolação', () => {
+  const de = (t: Trecho) => calcularProjeto(projeto({ circuitos: [{ ...circuito('c', 'QDG', 'A', [w(1000)]), trecho: t }] })).circuitos.c.avisos;
+  const pvc = (tempCondutor: number) => ({ ...circuito('x', 'QDG', 'A', []).trecho, tempCondutor });
+
+  test('avisa em 70 °C e em 90 °C, uma vez só', () => {
+    for (const [t, texto] of [[pvc(69), /70 °C.*69 °C.*subestimada/], [trechoHepr({ tempCondutor: 80 }), /90 °C.*80 °C.*subestimada/],
+      [trechoHepr({ tempCondutor: 70 }), /90 °C.*70 °C.*subestimada/]] as const) {
+      expect(de(t)).toHaveLength(1);
+      expect(de(t)[0]).toMatch(texto);
+    }
+    expect(de(pvc(70))).toEqual([]);
+    expect(de(trechoHepr())).toEqual([]);
+  });
 });

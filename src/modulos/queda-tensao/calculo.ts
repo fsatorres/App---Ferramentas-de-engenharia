@@ -27,7 +27,7 @@ export type CasoDeCarga = { nome: string; correntes: Record<'A' | 'B' | 'C', num
 // O que só o projeto de quadros informa; não faz parte da entrada gravada.
 export type Complemento = {
   secoesEspalhadas?: boolean; // no mesmo eletroduto, fora de três tamanhos consecutivos (6.2.5.5.5)
-  // Trifásico com neutro e correntes diferentes: vale o pior caso. `neutro` é a seção da fase dividida pela do neutro.
+  // Trifásico com neutro e correntes diferentes, ou duas fases com neutro (tensão entre fases, terceira corrente zero): vale o pior caso. `neutro` é a seção da fase dividida pela do neutro.
   desequilibrio?: { casos: CasoDeCarga[]; neutro: number };
   calculados?: boolean; // corrente, FP e limite vêm de contas: saem sem as casas todas
 };
@@ -244,7 +244,7 @@ export function calcular(e: Entrada, complemento: Complemento = {}): { ok: true;
   const equilibradaV = (tri ? Math.sqrt(3) : 2) * corrente * (e.comprimento / 1000) * (rCorrigido / n * cos + x / n * sen);
   // A desequilibrada se compara com a tensão de fase; nunca vale menos que a da corrente de projeto nas três fases.
   const { conta, entrada } = escrita(complemento.calculados);
-  const porFase = tri && complemento.desequilibrio ? quedaDesequilibrada(e, rCorrigido, complemento.desequilibrio, conta) : undefined;
+  const porFase = (tri || e.sistema === 'bi') && complemento.desequilibrio ? quedaDesequilibrada(e, rCorrigido, complemento.desequilibrio, conta) : undefined;
   const pior = porFase && porFase.quedaV * Math.sqrt(3) > equilibradaV * (1 + TOLERANCIA) ? porFase : undefined;
   const textos = pior?.textos();
   const quedaV = pior?.quedaV ?? equilibradaV;

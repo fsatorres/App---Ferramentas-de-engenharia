@@ -54,6 +54,7 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
       quantidade: numero(o.quantidade, alvoId, `${nome}, quantidade`), potencia: numero(o.potencia, alvoId, `${nome}, potência`),
       fp: numero(o.fp, alvoId, `${nome}, fator de potência`),
       cv: typeof o.cv === 'string' ? o.cv : undefined,
+      rendimento: o.rendimento == null ? null : numero(o.rendimento, alvoId, `${nome}, rendimento`),
       reserva: simOuNao(o.reserva, false, alvoId, `${nome}: diga se é aparelho de reserva. Até lá, conta na demanda.`),
     } as Carga;
   };
