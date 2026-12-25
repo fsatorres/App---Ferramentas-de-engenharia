@@ -1,13 +1,7 @@
 import type { Fase, Projeto } from '../../modulos/quadros/projeto';
-import type { Atividade, TipoCarga } from '../../modulos/quadros/tiposDeCarga';
+import type { Atividade } from '../../modulos/quadros/tiposDeCarga';
 
-export const TIPOS_DE_CARGA: Record<TipoCarga, string> = {
-  iluminacao: 'Iluminação', tug: 'Tomadas de uso geral', agua: 'Aquecimento de água',
-  lavanderia: 'Secadora, lava-louça, micro-ondas, hidro', fogao: 'Fogão ou forno elétrico',
-  'ar-unitario': 'Ar-condicionado janela ou split', 'ar-central': 'Ar-condicionado central', 'motor-mono': 'Motor monofásico',
-  'motor-tri': 'Motor trifásico', 'solda-arco': 'Solda a arco ou galvanização', 'solda-resistencia': 'Solda a resistência',
-  'raios-x': 'Raios X', especifico: 'Específica ou outra',
-};
+export { ROTULOS_DE_CARGA as TIPOS_DE_CARGA } from '../../modulos/quadros/tiposDeCarga';
 
 export const ATIVIDADES: Record<Atividade, string> = {
   escritorio: 'Escritório', residencia: 'Residência', 'area-comum': 'Área comum de condomínio', auditorio: 'Auditório ou cinema',

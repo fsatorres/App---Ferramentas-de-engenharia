@@ -1,6 +1,6 @@
 import { carga, circuito, projeto, quadro } from '../../testes/quadros';
 import { calcularProjeto } from './calculo';
-import { sugerirFases } from './fases';
+import { proporFases, sugerirFases } from './fases';
 import type { Fase, Projeto } from './projeto';
 
 const w = (potencia: number) => [carga({ potencia })];
@@ -72,4 +72,19 @@ test('nunca piora o desequilíbrio', () => {
     if (depois < desequilibrio(p) - 1e-9) melhoraram++;
   }
   expect(melhoraram).toBeGreaterThan(50);
+});
+
+test('a proposta diz quem muda e as correntes de antes e depois', () => {
+  const p = projeto({ circuitos: [circuito('a', 'QDG', 'A', w(1270)), circuito('b', 'QDG', 'A', w(1270))] });
+  const proposta = proporFases(p, 'QDG')!;
+  expect(proposta.mudancas).toMatchObject([{ circuito: { id: 'b' }, de: ['A'], para: ['B'] }]);
+  expect(proposta.antes.correntePorFase.A).toBeCloseTo(20);
+  expect(proposta.depois.correntePorFase).toMatchObject({ A: expect.closeTo(10), B: expect.closeTo(10), C: 0 });
+  expect(proposta.depois.desequilibrioPct).toBeLessThan(proposta.antes.desequilibrioPct);
+});
+
+test('sem o que mudar, a lista vem vazia; sem corrente calculada, não há proposta', () => {
+  expect(proporFases(projeto({ circuitos: [circuito('a', 'QDG', 'ABC', w(1000))] }), 'QDG')!.mudancas).toEqual([]);
+  expect(proporFases(projeto(), 'QDG')).toBeNull();
+  expect(proporFases(projeto({ circuitos: [circuito('a', 'QDG', '', w(1000))] }), 'QDG')).toBeNull();
 });

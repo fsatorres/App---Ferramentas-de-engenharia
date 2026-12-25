@@ -89,3 +89,52 @@ for (const largura of [1366, 900, 846, 700]) {
     }
   });
 }
+
+const COLADAS = [
+  ['Número', 'Descrição', 'Uso (I ou F)', 'Tipo de carga', 'Quantidade', 'Potência (W)', 'FP', 'Fases', 'Eletroduto', 'Comprimento (m)'],
+  ['2', 'Luz da sala', 'I', 'Iluminação', '10', '40', '0,92', 'A', 'E1', '15'],
+  ['3', 'Tomadas da copa', 'F', 'Tomadas de uso geral', '6', '200', '0,92', 'A', 'E1', '18,5'],
+  ['4', 'Chuveiro', 'F', 'Aquecimento de água', '1', '1.250', '1', 'AB', '', '12'],
+  ['5', 'Forno elétrico', 'F', 'Fogão ou forno elétrico', '1', '2000', '1', 'A', 'E2', '10'],
+  ['6', 'Bebedouro', 'F', 'Específica ou outra', '1', '500', '0,9', 'A', 'E2', '8'],
+].map((l) => l.join('\t')).join('\r\n');
+
+async function colar(page: Page) {
+  await page.getByRole('button', { name: 'Colar do Excel' }).click();
+  await campo(page, 'Linhas coladas do Excel').fill(COLADAS);
+  await expect(page.getByText('4 linhas prontas, 1 recusada.')).toBeVisible();
+  await expect(page.getByText(/Potência: “1\.250” é ambíguo/)).toBeVisible();
+  await page.getByRole('button', { name: 'Adicionar 4 circuitos' }).click();
+}
+
+test('quadros: cola do Excel, desfaz, cola de novo, equilibra as fases e reabre igual', async ({ page }) => {
+  await page.setViewportSize(NOTEBOOK);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Novo estudo' }).click();
+  await page.getByRole('button', { name: 'Quadros e demanda' }).click();
+  await campo(page, 'Nome do projeto').fill('Edificação de teste');
+  await page.getByRole('button', { name: 'Quadros', exact: true }).click();
+  await preencherAlimentador(page);
+  await lancar(page, 1, 'Quadro de tomadas', '600');
+
+  await colar(page);
+  await expect(campo(page, 'Nome, circuito 6')).toHaveValue('Bebedouro');
+  await page.getByRole('button', { name: 'Desfazer' }).click();
+  await expect(campo(page, 'Nome, circuito 6')).toHaveCount(0);
+  await expect(campo(page, 'Nome, circuito 1')).toHaveValue('Quadro de tomadas');
+  await colar(page);
+
+  await page.getByRole('button', { name: 'Sugerir fases' }).click();
+  const janela = page.getByRole('dialog');
+  await expect(janela.getByRole('table', { name: 'Correntes por fase' })).toContainText('Depois');
+  await page.getByRole('button', { name: 'Aplicar' }).click();
+  const fases = () => Promise.all([1, 2, 3, 5, 6].map((n) => campo(page, `Fases, circuito ${n}`).inputValue()));
+  const aplicadas = await fases();
+  expect(new Set(aplicadas).size).toBe(3);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Quadros', exact: true }).click();
+  await expect(campo(page, 'Nome, circuito 6')).toHaveValue('Bebedouro');
+  await expect(campo(page, 'Comprimento, circuito 3')).toHaveValue('18,5');
+  expect(await fases()).toEqual(aplicadas);
+});

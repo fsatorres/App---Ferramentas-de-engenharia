@@ -10,9 +10,11 @@ import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
 import { Dialogo } from '../Dialogo';
 import { CamposDoAjuste } from './Ajuste';
+import { Colar } from './Colar';
 import { DetalheTrecho } from './DetalheTrecho';
 import { adicionarQuadro, escreverNumero, excluirQuadro, mudarQuadro } from './edicao';
 import { CampoNumero } from './Entradas';
+import { Fases } from './Fases';
 import { nomeDoQuadro } from './rotulos';
 import { TabelaCircuitos } from './TabelaCircuitos';
 import type { Editar } from './useProjeto';
@@ -99,6 +101,7 @@ function DadosDoQuadro({ quadro, estudo, resultado, editar, aoDetalhar, aoEscolh
         <CamposDoAjuste key={id} alvo={{ quadroId: id }} estudo={estudo} editar={editar} daTabela={fatorDaTabela(demanda)} nome={nome} />
       )}
       <NumerosDoQuadro resultado={resultado} quadroId={id} />
+      <Fases estudo={estudo} resultado={resultado} quadroId={id} editar={editar} />
       <div className="botoes">
         <button type="button" onClick={() => aoDetalhar(id)}>Alimentador: cabo, proteção e memória</button>
         <button type="button" onClick={() => {
@@ -143,6 +146,7 @@ export function Quadros({ estudo, resultado, catalogo, editar, quadroId, aoEscol
       <p className="ajuda">Tab segue a linha; Enter vai ao mesmo campo do circuito de baixo.</p>
       <TabelaCircuitos key={`tabela ${quadroId}`} estudo={estudo} resultado={resultado} quadroId={quadroId} editar={editar}
         detalhado={detalhado} aoDetalhar={aoDetalhar} />
+      <Colar key={`colar ${quadroId}`} estudo={estudo} quadroId={quadroId} editar={editar} />
       {aqui && (
         <DetalheTrecho key={detalhado} alvoId={detalhado!} estudo={estudo} resultado={resultado} catalogo={catalogo} editar={editar}
           aoFechar={() => aoDetalhar(null)} />

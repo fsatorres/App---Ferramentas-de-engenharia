@@ -4,8 +4,9 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import { classeDaIsolacao, sugerirTipo, type Instalacao } from '../../modulos/ampacidade/calculo';
 import { METODOS } from '../../modulos/ampacidade/metodos';
 import {
-  ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, novoCircuito, type Circuito, type Projeto, type Quadro, type Trecho,
+  ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, novoCircuito, type Circuito, type Fase, type Projeto, type Quadro, type Trecho,
 } from '../../modulos/quadros/projeto';
+import { comFases } from '../../modulos/quadros/fases';
 import { DO_PROJETO, ESPECIFICO } from '../../modulos/quadros/rascunhos';
 import { subarvore } from '../../modulos/quadros/resumo';
 import type { Ajuste, Carga, TipoCarga } from '../../modulos/quadros/tiposDeCarga';
@@ -289,6 +290,20 @@ export const excluirCircuito = (id: string): Mudanca => (e) => {
   const novo = noProjeto((p) => ({ ...p, circuitos: p.circuitos.filter((c) => c.id !== id) }))(e);
   return circuito.cargas.reduce((x, c) => semFatorDe(x, c.id), semRascunhosDe(novo, [id, ...circuito.cargas.map((c) => c.id)]));
 };
+
+// Os colados entram no fim do quadro, com ids novos: os dados na ordem de `ids`.
+export const colarCircuitos = (
+  quadroId: string, dados: Omit<Circuito, 'id' | 'quadroId'>[], ids: string[],
+): Mudanca => noProjeto((p) => ({
+  ...p,
+  circuitos: [...p.circuitos, ...dados.map((c, i): Circuito => ({
+    ...structuredClone(c), id: ids[i], quadroId, cargas: c.cargas.map((x) => ({ ...x, id: crypto.randomUUID() })),
+  }))],
+}));
+
+export const excluirCircuitos = (ids: string[]): Mudanca => (e) => ids.reduce((x, id) => excluirCircuito(id)(x), e);
+
+export const aplicarFases = (fases: Record<string, Fase[]>): Mudanca => noProjeto((p) => comFases(p, fases));
 
 // Troca com o vizinho do mesmo quadro.
 export const moverCircuito = (id: string, passo: -1 | 1): Mudanca => noProjeto((p) => {

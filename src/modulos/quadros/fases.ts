@@ -1,9 +1,33 @@
 // Sugestão de fases para equilibrar um quadro. Nada muda sem o usuário aceitar.
 import {
-  circuitosAbaixo, correnteDoCircuito, demandaDoQuadro, desequilibrio, fasesValidas, somarPorFase,
+  calcularProjeto, circuitosAbaixo, correnteDoCircuito, demandaDoQuadro, desequilibrio, fasesValidas, somarPorFase,
 } from './calculo';
-import { ordemDosQuadros, type Fase, type Projeto } from './projeto';
+import { ordemDosQuadros, type Circuito, type Fase, type Projeto } from './projeto';
 import { sanear } from './sanear';
+
+export type Equilibrio = { correntePorFase: Record<Fase, number>; desequilibrioPct: number };
+export type Proposta = {
+  mudancas: { circuito: Circuito; de: Fase[]; para: Fase[] }[];
+  antes: Equilibrio;
+  depois: Equilibrio;
+};
+export const comFases = (p: Projeto, fases: Record<string, Fase[]>): Projeto => ({
+  ...p, circuitos: p.circuitos.map((c) => (Object.hasOwn(fases, c.id) ? { ...c, fases: fases[c.id] } : c)),
+});
+
+// A sugestão com o antes e o depois. null: não há corrente calculada, ou falta fase em algum circuito.
+export function proporFases(p: Projeto, quadroId: string): Proposta | null {
+  const ordem = ordemDosQuadros(p);
+  const medir = (projeto: Projeto) => calcularProjeto(projeto).quadros[quadroId];
+  const antes = medir(p);
+  if (!ordem || !antes || !(antes.ib > 0) || !circuitosAbaixo(p, ordem, quadroId).every((c) => fasesValidas(c.fases))) return null;
+  const sugeridas = sugerirFases(p, quadroId);
+  const texto = (fases: Fase[]) => [...fases].sort().join('');
+  const mudancas = p.circuitos.filter((c) => Object.hasOwn(sugeridas, c.id) && texto(c.fases) !== texto(sugeridas[c.id]))
+    .map((c) => ({ circuito: c, de: c.fases, para: sugeridas[c.id] }));
+  const so = ({ correntePorFase, desequilibrioPct }: Equilibrio) => ({ correntePorFase, desequilibrioPct });
+  return { mudancas, antes: so(antes), depois: so(medir(comFases(p, sugeridas))) };
+}
 
 // id de cada circuito do quadro → fases. Os quadros abaixo ficam como estão.
 export function sugerirFases(recebido: Projeto, quadroId: string): Record<string, Fase[]> {

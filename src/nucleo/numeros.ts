@@ -7,9 +7,11 @@ const COM_MILHAR = /^-?[1-9]\d{0,2}(\.\d{3})+,\d+$/;
 // "1.250" pode ser 1,25 ou 1250; "0.125" só pode ser decimal.
 const AMBIGUO = /^-?(?!0\.)\d+\.\d{3}$/;
 
+export const numeroAmbiguo = (texto: string) => AMBIGUO.test(texto.trim());
+
 export function lerNumero(texto: string): number | null {
   const t = texto.trim();
-  if (AMBIGUO.test(t)) return null;
+  if (numeroAmbiguo(t)) return null;
 
   let normalizado: string;
   if (SIMPLES.test(t)) normalizado = t.replace(',', '.');

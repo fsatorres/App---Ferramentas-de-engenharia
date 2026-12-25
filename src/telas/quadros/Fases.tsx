@@ -1,0 +1,91 @@
+// A sugestão de fases de um quadro: antes e depois, e só muda com a confirmação.
+import { useState } from 'react';
+import type { EstudoQuadros } from '../../estudos/tipos';
+import { proporFases, type Proposta } from '../../modulos/quadros/fases';
+import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
+import { formatar } from '../../nucleo/numeros';
+import { Dialogo } from '../Dialogo';
+import { aplicarFases } from './edicao';
+import { textoDasFases } from './rotulos';
+import type { Editar } from './useProjeto';
+
+export function Fases({ estudo, resultado, quadroId, editar }: {
+  estudo: EstudoQuadros; resultado: ResultadoNaTela; quadroId: string; editar: Editar;
+}) {
+  const { projeto, rascunhos } = estudo;
+  const [aberta, definirAberta] = useState<{ proposta: Proposta | null }>();
+  const porTerminar = projeto.circuitos.some((c) => c.quadroId === quadroId
+    && [c.id, ...c.cargas.map((x) => x.id)].some((id) => rascunhos[id]));
+  const motivo = porTerminar ? 'Para sugerir fases, termine os campos em aberto dos circuitos deste quadro.'
+    : resultado.quadros[quadroId].ib > 0 ? ''
+      : 'Para sugerir fases é preciso ter a corrente do quadro: veja as pendências.';
+  const proposta = aberta?.proposta;
+  const muda = Boolean(proposta?.mudancas.length);
+
+  return (
+    <>
+      <div className="botoes">
+        <button type="button" disabled={Boolean(motivo)}
+          onClick={() => definirAberta({ proposta: proporFases(projeto, quadroId) })}>Sugerir fases</button>
+        {motivo && <span className="ajuda">{motivo}</span>}
+      </div>
+      {aberta && (
+        <Dialogo titulo="Sugestão de fases" larga aoCancelar={() => definirAberta(undefined)}
+          acoes={muda ? [{
+            texto: 'Aplicar',
+            aoEscolher: () => {
+              definirAberta(undefined);
+              editar(aplicarFases(Object.fromEntries(proposta!.mudancas.map((m) => [m.circuito.id, m.para]))));
+            },
+          }] : []}>
+          <div className="fases">
+            {!proposta && <p>Há circuito sem fases válidas: escolha as fases antes.</p>}
+            {proposta && !muda && <p>A distribuição atual fica como está: não há troca que a melhore.</p>}
+            {proposta && muda && (
+              <div className="rolagem">
+                <table aria-label="Circuitos que mudam">
+                  <thead>
+                    <tr><th scope="col">Nº</th><th scope="col">Nome</th><th scope="col">De</th><th scope="col">Para</th></tr>
+                  </thead>
+                  <tbody>
+                    {proposta.mudancas.map((m) => (
+                      <tr key={m.circuito.id}>
+                        <td>{m.circuito.numero}</td><td>{m.circuito.nome}</td>
+                        <td>{textoDasFases(m.de)}</td><td>{textoDasFases(m.para)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {proposta && (
+              <div className="rolagem">
+                <table aria-label="Correntes por fase">
+                  <thead>
+                    <tr>{['', 'A (A)', 'B (A)', 'C (A)', 'Desequilíbrio'].map((c) => <th key={c} scope="col">{c}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {([['Antes', proposta.antes], ...(muda ? [['Depois', proposta.depois] as const] : [])] as const)
+                      .map(([quando, x]) => (
+                        <tr key={quando}>
+                          <th scope="row">{quando}</th>
+                          {(['A', 'B', 'C'] as const).map((f) => <td key={f}>{formatar(x.correntePorFase[f], 1)}</td>)}
+                          <td>{formatar(x.desequilibrioPct, 1)}%</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {muda && (
+              <p className="aviso">
+                Ao aplicar, as seções e os disjuntores automáticos e as quedas são recalculados. Os fixados ficam como
+                estão e podem passar a não atender.
+              </p>
+            )}
+          </div>
+        </Dialogo>
+      )}
+    </>
+  );
+}

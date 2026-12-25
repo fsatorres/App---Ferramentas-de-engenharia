@@ -2,6 +2,15 @@ export type TipoCarga =
   | 'iluminacao' | 'tug' | 'agua' | 'lavanderia' | 'fogao' | 'ar-unitario' | 'ar-central'
   | 'motor-mono' | 'motor-tri' | 'solda-arco' | 'solda-resistencia' | 'raios-x' | 'especifico';
 
+// Como cada tipo se escreve na tela e na colagem.
+export const ROTULOS_DE_CARGA: Record<TipoCarga, string> = {
+  iluminacao: 'Iluminação', tug: 'Tomadas de uso geral', agua: 'Aquecimento de água',
+  lavanderia: 'Secadora, lava-louça, micro-ondas, hidro', fogao: 'Fogão ou forno elétrico',
+  'ar-unitario': 'Ar-condicionado janela ou split', 'ar-central': 'Ar-condicionado central', 'motor-mono': 'Motor monofásico',
+  'motor-tri': 'Motor trifásico', 'solda-arco': 'Solda a arco ou galvanização', 'solda-resistencia': 'Solda a resistência',
+  'raios-x': 'Raios X', especifico: 'Específica ou outra',
+};
+
 // Orientação de classificação para o formulário de carga.
 export const DICAS_DE_CARGA: Partial<Record<TipoCarga, string>> = {
   iluminacao: 'Letreiro e iluminação de vitrine ficam fora da Tabela 5: lance como Específica.',

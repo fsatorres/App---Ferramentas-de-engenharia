@@ -381,3 +381,98 @@ test('a dica do tipo de carga aparece para quem usa o teclado', async () => {
   expect(tipo).toHaveAccessibleDescription(/[Ll]etreiro/);
   expect(screen.getByText(/[Ll]etreiro/)).toBeVisible();
 });
+
+const colar = async (usuario: Usuario, linhas: string[][]) => {
+  await usuario.click(screen.getByRole('button', { name: 'Colar do Excel' }));
+  const janela = within(screen.getByRole('dialog'));
+  expect(janela.getByLabelText('Linhas coladas do Excel')).toHaveFocus();
+  await usuario.paste(linhas.map((l) => l.join('\t')).join('\r\n'));
+  return janela;
+};
+const DUAS_BOAS = [
+  ['1', 'Copa', 'F', 'tug', '2', '600', '0,92', 'B', 'E1', '10'],
+  ['9', 'Motor', 'F', 'Motor trifásico', '1', '1.250', '0,8', 'ABC'],
+  ['10', 'Bomba', 'F', 'Motor trifásico', '1', '1500', '0,8', 'ABC'],
+];
+
+test('colar do Excel: prévia, só as boas entram, e Desfazer tira exatamente elas', async () => {
+  const { usuario } = await abrir();
+  await aba(usuario, 'Quadros');
+  const janela = await colar(usuario, DUAS_BOAS);
+  expect(janela.getByText(/do circuito 2.*, o último do quadro/)).toBeInTheDocument();
+  expect(janela.getByText(/Potência: “1\.250” é ambíguo/)).toBeInTheDocument();
+  expect(janela.getByText(/Número repetido no quadro: 1\./)).toBeInTheDocument();
+  expect(janela.getByText(/escolha o cv depois/)).toBeInTheDocument();
+  await usuario.click(janela.getByRole('button', { name: 'Adicionar 2 circuitos' }));
+  expect(screen.getAllByLabelText(/^Nome, circuito/).map((x) => (x as HTMLInputElement).value))
+    .toEqual(['Um', 'Dois', 'Copa', 'Bomba']);
+  await waitFor(async () => {
+    const { circuitos } = (await gravado()).projeto;
+    expect(circuitos).toHaveLength(5);
+    expect(new Set(circuitos.map((c) => c.id)).size).toBe(5);
+    expect(circuitos.at(-1)).toMatchObject({ quadroId: 'QDG', nome: 'Bomba' });
+  });
+  await usuario.click(screen.getByRole('button', { name: 'Desfazer' }));
+  await waitFor(async () => expect((await gravado()).projeto.circuitos.map((c) => c.id)).toEqual(['c1', 'c2', 'c3']));
+  expect(screen.queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+});
+
+test('Desfazer some na edição seguinte, e sem linha boa nada se adiciona', async () => {
+  const { usuario } = await abrir();
+  await aba(usuario, 'Quadros');
+  const janela = await colar(usuario, [['x']]);
+  expect(janela.getByRole('button', { name: 'Adicionar 0 circuitos' })).toBeDisabled();
+  await usuario.clear(janela.getByLabelText('Linhas coladas do Excel'));
+  await usuario.paste(DUAS_BOAS[0].join('\t'));
+  await usuario.click(janela.getByRole('button', { name: 'Adicionar 1 circuito' }));
+  expect(screen.getByRole('button', { name: 'Desfazer' })).toBeInTheDocument();
+  await usuario.type(screen.getAllByLabelText('Nome, circuito 1')[0], 'x'); // o colado repete o número
+  expect(screen.queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+});
+
+test('copiar cabeçalho: sem área de transferência, o texto fica selecionado', async () => {
+  const { usuario } = await abrir();
+  await aba(usuario, 'Quadros');
+  await usuario.click(screen.getByRole('button', { name: 'Colar do Excel' }));
+  vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('negado'));
+  await usuario.click(screen.getByRole('button', { name: 'Copiar cabeçalho' }));
+  const cabecalho = screen.getByLabelText<HTMLInputElement>('Cabeçalho');
+  await waitFor(() => expect(cabecalho).toHaveFocus());
+  expect(cabecalho.selectionEnd).toBe(cabecalho.value.length);
+});
+
+test('sugerir fases: mostra antes e depois e só muda ao aplicar', async () => {
+  const e = pronto();
+  e.projeto.circuitos[1].fases = ['A'];
+  const { usuario } = await abrir(e);
+  await aba(usuario, 'Quadros');
+  await usuario.click(screen.getByRole('button', { name: 'Sugerir fases' }));
+  let janela = within(screen.getByRole('dialog'));
+  expect(janela.getByRole('row', { name: /2 Dois A B/ })).toBeInTheDocument();
+  expect(janela.getByText(/seções.*recalculad/i)).toBeInTheDocument();
+  await usuario.click(janela.getByRole('button', { name: 'Cancelar' }));
+  expect(screen.getByLabelText('Fases, circuito 2')).toHaveValue('A');
+  await usuario.click(screen.getByRole('button', { name: 'Sugerir fases' }));
+  await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Aplicar' }));
+  expect(screen.getByLabelText('Fases, circuito 2')).toHaveValue('B');
+  await usuario.click(screen.getByRole('button', { name: 'Sugerir fases' }));
+  janela = within(screen.getByRole('dialog'));
+  expect(janela.getByText(/distribuição atual fica como está/)).toBeInTheDocument();
+  expect(janela.queryByRole('button', { name: 'Aplicar' })).not.toBeInTheDocument();
+});
+
+test('sugerir fases fica desligado com campo por terminar em um circuito do quadro', async () => {
+  const { usuario } = await abrir();
+  await aba(usuario, 'Quadros');
+  await usuario.type(screen.getByLabelText('Comprimento, circuito 1'), ',');
+  expect(screen.getByRole('button', { name: 'Sugerir fases' })).toBeDisabled();
+  expect(screen.getByText(/termine os campos/i)).toBeInTheDocument();
+});
+
+test('no celular não há colar nem sugerir fases', async () => {
+  simularCelular();
+  const { usuario } = await abrir();
+  await aba(usuario, 'Quadros');
+  expect(screen.queryByRole('button', { name: 'Colar do Excel' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Sugerir fases' })).not.toBeInTheDocument();
+});
