@@ -304,3 +304,15 @@ for (const janela of [NOTEBOOK, { width: 846, height: 700 }]) {
     await expect(page.getByRole('heading', { name: 'Unifilar do quadro QDG' })).toBeInViewport({ ratio: 1 });
   });
 }
+
+test('quadros: com 15 quadros a lista aparece inteira, sem rolagem própria', async ({ page }) => {
+  await page.setViewportSize(NOTEBOOK);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Novo estudo' }).click();
+  await page.getByRole('button', { name: 'Quadros e demanda' }).click();
+  await page.getByRole('button', { name: 'Quadros', exact: true }).click();
+  for (let i = 1; i < 15; i++) await page.getByRole('button', { name: 'Adicionar quadro abaixo' }).click();
+  const lista = page.getByRole('list', { name: 'Quadros' });
+  await expect(lista.getByRole('listitem')).toHaveCount(15);
+  expect(await lista.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(0);
+});

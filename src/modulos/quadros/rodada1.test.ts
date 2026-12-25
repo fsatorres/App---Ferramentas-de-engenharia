@@ -126,3 +126,13 @@ test('carga com o fator alterado sem motivo continua entre o que impede a demand
   const c = circuito('x', 'QDG', 'A', [carga({ tipo: 'especifico', ajuste: { fator: 0.5, motivo: '', daTabela: null } })]);
   expect(cargasQueImpedem(estudoComQuadroAbaixo().projeto, {}, [c])).toHaveLength(1);
 });
+
+test.each([
+  ['circuito ainda sem carga', [circuito('x', 'QD1', 'A', [])], '8.500'],
+  ['circuito sem carga ao lado de reserva', [circuito('x', 'QD1', 'A', []), circuito('r', 'QD1', 'A', [carga({ reserva: true })])], '8.500'],
+  ['carga sem potência válida', [circuito('x', 'QD1', 'A', [carga({ potencia: 0 })])], '–'],
+])('na "Soma total" o quadro de baixo com %s segue o que a linha dele diz', (_, dele, soma) => {
+  const e = estudoComQuadroAbaixo();
+  e.projeto.circuitos = [...e.projeto.circuitos.filter((c) => c.quadroId === 'QDG'), ...dele];
+  expect(celula(folhas(e)[0].totais[0].celulas, 'Pot. (W)')).toBe(soma);
+});

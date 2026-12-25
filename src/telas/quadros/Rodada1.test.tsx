@@ -77,3 +77,20 @@ test('no celular, ir ao circuito a corrigir traz o cartão dele à vista', async
   await usuario.click(screen.getByRole('button', { name: 'QD1, Circuito 3 “Chuveiro”' }));
   expect(rolados.at(-1)).toBe(screen.getByText('Circuito 3 “Chuveiro”', { selector: 'strong' }).closest('li'));
 });
+
+test('a situação na linha do quadro abre o quadro quando o problema é nele, e o alimentador quando é no alimentador', async () => {
+  const dentro = estudoComQuadroAbaixo();
+  dentro.projeto.circuitos[5].trecho.comprimento = null;
+  const usuario = await abrir(dentro);
+  await usuario.click(screen.getByRole('button', { name: /no quadro: abrir o quadro QD1$/ }));
+  expect(screen.getByRole('heading', { name: 'Circuitos de QD1' })).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: /^Detalhe/ })).not.toBeInTheDocument();
+});
+
+test('com o problema no alimentador, a situação abre o detalhe dele', async () => {
+  const e = estudoComQuadroAbaixo();
+  e.projeto.quadros[1].alimentador.comprimento = null;
+  const usuario = await abrir(e);
+  await usuario.click(screen.getByRole('button', { name: /detalhar o alimentador de QD1$/ }));
+  expect(screen.getByRole('region', { name: 'Detalhe: Alimentador de QD1' })).toBeInTheDocument();
+});

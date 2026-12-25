@@ -78,11 +78,11 @@ export function motivoForaDaDemanda(p: Projeto, quadroId: string): string | null
 }
 
 const soReserva = (c: Circuito) => c.cargas.length > 0 && c.cargas.every((x) => x.reserva);
-// Na soma da folha, vale 0: o circuito só de reservas, o quadro vazio e o que só tem desses circuitos. O circuito
-// ainda sem carga está por fazer.
+// Na soma da folha, vale 0: o circuito só de reservas (o ainda sem carga está por fazer) e o quadro que a própria
+// linha diz que não entra na demanda.
 export function nadaASomar(p: Projeto, alvoId: string): boolean {
   const circuito = p.circuitos.find((c) => c.id === alvoId);
-  return circuito ? soReserva(circuito) : circuitosAbaixo(p, ordemDosQuadros(p) ?? [], alvoId).every(soReserva);
+  return circuito ? soReserva(circuito) : motivoForaDaDemanda(p, alvoId) !== null;
 }
 
 // Os nomes como se distinguem na tela: “QD1”, “QD1 (2)”.

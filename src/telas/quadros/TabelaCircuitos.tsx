@@ -172,8 +172,8 @@ function LinhaDoQuadroAbaixo({ q, detalhado, aoAbrir, aoDetalhar }: {
       <td />
       <td className="fim">
         <button type="button" className={`situacao-trecho ${q.classe}`} title={q.pendencias.join('\n') || undefined}
-          aria-label={`${[q.situacao, q.onde].filter(Boolean).join(' ')}: detalhar o alimentador de ${q.nome}`}
-          onClick={() => aoDetalhar(q.id)}>
+          aria-label={`${[q.situacao, q.onde].filter(Boolean).join(' ')}: ${q.onde ? 'abrir o quadro' : 'detalhar o alimentador de'} ${q.nome}`}
+          onClick={() => (q.onde ? aoAbrir : aoDetalhar)(q.id)}>
           {q.situacao}
           {q.onde && <small>{q.onde}</small>}
         </button>

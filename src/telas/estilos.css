@@ -324,11 +324,6 @@ th .aviso { display: block; font-weight: 400; }
 html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
 .projeto:has(.barra-do-quadro) { scroll-padding-top: 56px; }
 
-/* Com muitos quadros, a árvore rola por dentro: as partes do projeto e o título do quadro cabem juntos na tela. */
-@media (min-width: 600px) {
-  .arvore { max-height: 30vh; overflow-y: auto; }
-  .arvore > li { flex-shrink: 0; }
-}
 /* O botão ao lado do título do detalhe é mais alto que ele: sem a folga, ficaria sob a barra. */
 .detalhe .cabecalho h3 { scroll-margin-top: 16px; }
 
