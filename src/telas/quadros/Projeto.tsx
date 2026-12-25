@@ -5,13 +5,12 @@ import { fatoresSairamDosQuadros, situacaoDoProjeto } from '../../modulos/quadro
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo } from '../Campo';
 import type { EstudoAberto, Meta } from '../useEstudoAberto';
-import { AbaRelatorio } from './AbaRelatorio';
+import { AbaRelatorio, AbaUnifilar } from './AbasSobDemanda';
 import { ConsultaDaDemanda, ConsultaDosQuadros } from './Consulta';
 import { Demanda } from './Demanda';
 import { noProjeto } from './edicao';
 import { Verificacoes } from './Pendencias';
 import { Quadros } from './Quadros';
-import { Unifilar } from './Unifilar';
 import { useProjeto } from './useProjeto';
 
 const ABAS = { demanda: 'Cargas e demanda', quadros: 'Quadros', unifilar: 'Unifilar', verificacoes: 'Verificações', relatorio: 'Relatório' };
@@ -110,7 +109,7 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
           aoEscolher={escolherQuadro} detalhado={detalhado} aoDetalhar={definirDetalhado} />
       ) : <ConsultaDosQuadros estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} />)}
       {aba === 'unifilar' && (
-        <Unifilar estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={(id) => escolherQuadro(id, 'unifilar')}
+        <AbaUnifilar salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={(id) => escolherQuadro(id, 'unifilar')}
           editar={edita ? editar : undefined} aoAbrir={edita ? irPara : undefined} aoVerificar={() => ver('verificacoes')} />
       )}
       {aba === 'verificacoes' && (

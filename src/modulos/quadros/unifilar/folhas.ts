@@ -14,7 +14,7 @@ import {
   acumulada, avisoDoBarramento, cargasPorTerminar, casas, correnteDe, notaADistribuir, porFase, potenciaDoCircuito, potenciaDoQuadro,
   quedaDoTrecho, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTrecho, subarvore, type Situacao,
 } from '../resumo';
-import { DA_OBSERVACAO, DO_CABO, larguraDoTexto, LETRA, quebrar, sobraDoNumero } from './simbolos';
+import { DA_OBSERVACAO, DO_CABO, larguraDoTexto, LETRA, quebrar, SEM_NUMERO, sobraDoNumero } from './simbolos';
 import { alturaDaLinha, COLUNAS } from './tabela';
 
 export { COLUNAS };
@@ -272,7 +272,7 @@ function itemDe(saida: Saida, linha: Omit<LinhaDaTabela, 'extra'>): Item {
 
 function itemDoCircuito(c: Contexto, x: Circuito): Item {
   const trecho = doCircuito(c, x);
-  const numeroDele = x.numero.trim() || 's/nº';
+  const numeroDele = x.numero.trim() || SEM_NUMERO;
   const nome = nomeOuFalta(x.nome);
   const fases = FASES.filter((f) => x.fases.includes(f));
   return itemDe(

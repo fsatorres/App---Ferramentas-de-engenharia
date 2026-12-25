@@ -27,6 +27,7 @@ export type Emissao = {
 export type EmissaoQuadros = Omit<Emissao, 'resultados'> & {
   atende: boolean;
   demandaKva: number; // 0 quando não calculada
+  unifilar?: string; // os dados do desenho, quando o diagrama saiu no relatório
   // Um por quadro (o alimentador) e por circuito; seção 0 no que não foi dimensionado.
   resultados: {
     alvoId: string; nome: string; secao: number; in: number; ib: number; iz: number; quedaAcumuladaPct: number; atende: boolean;

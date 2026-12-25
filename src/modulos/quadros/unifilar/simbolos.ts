@@ -13,6 +13,7 @@ export const DIREITA = 412;
 export const DA_OBSERVACAO = { largura: 34, linhas: 2 };
 export const DO_CABO = 57;
 const LETRAS_DO_NUMERO = 8;
+export const SEM_NUMERO = 's/nº';
 
 const ENTIDADES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapar = (texto: string) => semIlegais(texto).replace(/[&<>"']/g, (c) => ENTIDADES[c]);

@@ -2,14 +2,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { nomeDoQuadro } from '../../modulos/quadros/projeto';
-import { DO_UNIFILAR, doUnifilar, type ResultadoNaTela } from '../../modulos/quadros/rascunhos';
+import { nomeDoQuadro, ordemDosQuadros } from '../../modulos/quadros/projeto';
+import { unifilarPorTerminar, type ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import { areasDasSaidas, desenharFolha, FOLHA } from '../../modulos/quadros/unifilar/desenho';
 import { COLUNAS, montarFolhas, type Folha, type Saida } from '../../modulos/quadros/unifilar/folhas';
-import { nomeSeguro } from '../../nucleo/nomes';
+import { distinguir, nomeSeguro } from '../../nucleo/nomes';
 import { baixar } from '../arquivos';
 import { Selecao } from '../Campo';
-import { NOMES_DO_UNIFILAR } from './DadosDoUnifilar';
 import { noProjeto } from './edicao';
 import { Marca } from './Entradas';
 import { ArvoreDeQuadros } from './Quadros';
@@ -24,16 +23,19 @@ const pct = (valor: number, todo: number) => `${(valor / todo) * 100}%`;
 // Com o tamanho em mm, o arquivo abre no tamanho da folha.
 const comoArquivo = (desenho: string) => desenho.replace('<svg ', `<svg width="${FOLHA.largura}mm" height="${FOLHA.altura}mm" `);
 
-const oQueAbre = ({ tipo, numero, destino }: Saida) => (tipo === 'quadro' ? `o quadro ${destino}` : `o circuito ${numero}, ${destino},`);
+const oQueAbre = ({ tipo, numero, destino }: Saida, quadro: string | undefined) =>
+  (tipo === 'quadro' ? `o quadro ${quadro ?? destino}` : `o circuito ${numero}, ${destino},`);
 
-function FolhaNaTela({ folha, desenho, aoAbrir }: { folha: Folha; desenho: string; aoAbrir?: (alvoId: string) => void }) {
+function FolhaNaTela({ folha, desenho, quadros, aoAbrir }: {
+  folha: Folha; desenho: string; quadros: ReadonlyMap<string, string>; aoAbrir?: (alvoId: string) => void;
+}) {
   return (
     <div className="folha">
       {/* Só o SVG de `desenharFolha`, que escapa o que foi digitado. */}
       <div role="img" dangerouslySetInnerHTML={{ __html: desenho }}
         aria-label={`Unifilar do quadro ${folha.quadro}, folha ${folha.numero} de ${folha.total}. Situação: ${folha.situacao.texto}`} />
       {aoAbrir && areasDasSaidas(folha).map(({ saida, alvoId, x, y, largura, altura }) => (
-        <button key={alvoId} type="button" className="saida" title="Abrir em Quadros" aria-label={`Abrir ${oQueAbre(saida)} em Quadros`}
+        <button key={alvoId} type="button" className="saida" title="Abrir em Quadros" aria-label={`Abrir ${oQueAbre(saida, quadros.get(alvoId))} em Quadros`}
           style={{ left: pct(x, FOLHA.largura), top: pct(y, FOLHA.altura), width: pct(largura, FOLHA.largura), height: pct(altura, FOLHA.altura) }}
           onClick={() => aoAbrir(alvoId)} />
       ))}
@@ -107,7 +109,9 @@ export function Unifilar({ estudo, resultado, quadroId, aoEscolher, editar, aoAb
   const [quais, definirQuais] = useState<'quadro' | 'todos'>('quadro');
   const [imprimindo, preparar] = useState(false);
 
-  const todas = useMemo(() => montarFolhas(estudo, resultado, new Date()), [estudo, resultado]);
+  const [quando, definirQuando] = useState(() => new Date()); // a data do carimbo
+
+  const todas = useMemo(() => montarFolhas(estudo, resultado, quando), [estudo, resultado, quando]);
   const folhas = useMemo(() => todas.filter((f) => f.quadroId === quadroId), [todas, quadroId]);
   const desenhos = useMemo(() => folhas.map(desenharFolha), [folhas]);
   // Só se desenha o que sai no papel depois de pedida a impressão.
@@ -115,28 +119,38 @@ export function Unifilar({ estudo, resultado, quadroId, aoEscolher, editar, aoAb
     () => (!imprimindo ? [] : quais === 'todos' ? todas.map(desenharFolha) : desenhos),
     [imprimindo, quais, todas, desenhos],
   );
+  // A data é a de quando se imprime.
+  const prepararImpressao = () => flushSync(() => {
+    definirQuando(new Date());
+    preparar(true);
+  });
   // Também o Ctrl+P do navegador imprime só as folhas.
   useEffect(() => {
-    const antes = () => flushSync(() => preparar(true));
+    const antes = () => prepararImpressao();
     window.addEventListener('beforeprint', antes);
     return () => window.removeEventListener('beforeprint', antes);
   }, []);
 
   // As folhas continuam prontas depois: no celular, `print` volta antes de o papel ser montado.
   function imprimir() {
-    flushSync(() => preparar(true));
+    prepararImpressao();
     window.print();
   }
 
+  // Quadros de nomes iguais, na tela ou já como nome de arquivo, não podem se confundir.
+  const emOrdem = ordemDosQuadros(projeto) ?? projeto.quadros;
+  const distintos = (nomes: string[]) => new Map(distinguir(nomes).map((nome, i) => [emOrdem[i].id, nome]));
+  const nomesNaTela = distintos(emOrdem.map(nomeDoQuadro));
+
   function baixarSvg() {
-    const nome = nomeSeguro(folhas[0].quadro) || 'quadro';
-    desenhos.forEach((desenho, i) => {
+    const nome = distintos(emOrdem.map((q) => nomeSeguro(nomeDoQuadro(q)) || 'quadro')).get(quadroId);
+    // Desenhadas agora: a data é a do download.
+    montarFolhas(estudo, resultado, new Date()).filter((f) => f.quadroId === quadroId).map(desenharFolha).forEach((desenho, i) => {
       baixar(new File([comoArquivo(desenho)], `unifilar-${nome}-${i + 1}.svg`, { type: 'image/svg+xml' }));
     });
   }
 
-  const porTerminar = projeto.quadros.flatMap((q) => Object.keys(rascunhos[q.id] ?? {}).filter(doUnifilar).map((campo) =>
-    `Quadro ${nomeDoQuadro(q)}: ${NOMES_DO_UNIFILAR[campo.slice(DO_UNIFILAR.length) as keyof typeof NOMES_DO_UNIFILAR] ?? campo}`));
+  const porTerminar = unifilarPorTerminar(projeto, rascunhos);
   const { situacao } = folhas[0].carimbo;
 
   return (
@@ -171,7 +185,7 @@ export function Unifilar({ estudo, resultado, quadroId, aoEscolher, editar, aoAb
       </div>
       {/* Com foco, as setas rolam a folha. */}
       <div className={real ? 'folhas real' : 'folhas'} role="region" aria-label="Folhas do unifilar" tabIndex={0}>
-        {folhas.map((f, i) => <FolhaNaTela key={f.numero} folha={f} desenho={desenhos[i]} aoAbrir={aoAbrir} />)}
+        {folhas.map((f, i) => <FolhaNaTela key={f.numero} folha={f} desenho={desenhos[i]} quadros={nomesNaTela} aoAbrir={aoAbrir} />)}
       </div>
       <details>
         <summary>Descrição em texto das folhas</summary>

@@ -209,7 +209,7 @@ const projeto: Leitor<Projeto> = (v, c) => {
 };
 
 const emissaoQuadros = objeto<EmissaoQuadros>({
-  ...daEmissao, atende: booleano, demandaKva: numero,
+  ...daEmissao, atende: booleano, demandaKva: numero, unifilar: opcional(texto),
   resultados: lista(objeto<EmissaoQuadros['resultados'][number]>({
     alvoId: id, nome: texto, secao: numero, in: numero, ib: numero, iz: numero, quedaAcumuladaPct: numero, atende: booleano,
   })),

@@ -11,7 +11,7 @@ import { nomeDoAlvo } from './rotulos';
 
 const CAMPOS: Record<DivergenciaQuadros['campos'][number], string> = {
   secao: 'seção', in: 'disjuntor', ib: 'corrente de projeto', iz: 'capacidade do cabo', quedaAcumuladaPct: 'queda acumulada',
-  demandaKva: 'demanda',
+  demandaKva: 'demanda', unifilar: 'os dados do unifilar',
 };
 
 function textoDaDivergencia({ presenca, campos, situacao }: DivergenciaQuadros): string {
@@ -64,6 +64,7 @@ export function RelatorioQuadros({ aberto, estudo, resultado, aoFalhar }: {
   aberto: EstudoAberto; estudo: EstudoQuadros; resultado: ResultadoNaTela; aoFalhar: (mensagem: string) => void;
 }) {
   const [memoriaCompleta, definirMemoriaCompleta] = useState(false);
+  const [comUnifilar, definirComUnifilar] = useState(true);
   const { texto } = situacaoDoProjeto(estudo.projeto, resultado);
   return (
     <PainelRelatorio aberto={aberto} estudo={estudo} aoFalhar={aoFalhar} modelo={{
@@ -78,13 +79,14 @@ export function RelatorioQuadros({ aberto, estudo, resultado, aoFalhar }: {
       avisoAoConferir: `Situação calculada: ${texto}.`,
       carregar: async () => {
         const { gerarRelatorioQuadros } = await import('../gerarRelatorio');
-        return (descricao) => gerarRelatorioQuadros(estudo, descricao, memoriaCompleta);
+        return (descricao) => gerarRelatorioQuadros(estudo, descricao, { memoriaCompleta, comUnifilar });
       },
     }}>
       {texto !== 'ATENDE' && (
         <p className="aviso">O documento sai como {texto}{resultado.pendencias.length > 0 && ', com as pendências listadas'}.</p>
       )}
       <Revisoes estudo={estudo} />
+      <Marca rotulo="Incluir o diagrama unifilar" marcada={comUnifilar} aoMudar={definirComUnifilar} />
       <Marca rotulo="Memória completa, de todos os circuitos" marcada={memoriaCompleta} aoMudar={definirMemoriaCompleta} />
       <p className="ajuda">
         Sem marcar, saem os alimentadores e um circuito de cada tipo. Com a memória completa o documento fica longo.

@@ -26,7 +26,8 @@ const temAmpacidade = (e: EstudoQueda) => e.cenarios.some((c) => c.entrada?.inst
 const temFatoresPorQuadro = ({ projeto: p }: EstudoQuadros) => p.fatoresSoNoTotal !== undefined || p.quadros.some((q) => q.ajustes);
 
 // O que a 0.3.1 descartaria: os dados do unifilar. Um texto por terminar deles ela tomaria por pendência do cálculo.
-const temUnifilar = ({ projeto: p, rascunhos }: EstudoQuadros) => p.semMedidor !== undefined || p.quadros.some((q) => q.unifilar)
+const temUnifilar = ({ projeto: p, rascunhos, emissoes }: EstudoQuadros) => p.semMedidor !== undefined || p.quadros.some((q) => q.unifilar)
+  || emissoes.some((x) => x.unifilar !== undefined)
   || p.circuitos.some((c) => c.observacao !== undefined) || Object.values(rascunhos).some((campos) => Object.keys(campos).some(doUnifilar));
 
 export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo: M }>> } = {

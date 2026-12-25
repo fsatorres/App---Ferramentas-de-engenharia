@@ -3,7 +3,7 @@ import type { Entrada, Folha, Saida } from './folhas';
 import {
   alerta, ALTURA_DO_DPS, barraDeTerra, caber, condutores, DA_OBSERVACAO, derivacao, DIREITA, disjuntor, DO_CABO, dps, escapar, ESQUERDA, fundo,
   LARGURA_DO_DISJUNTOR, LARGURA_DO_MEDIDOR, larguraDoNumero, larguraDoTexto, LETRA, linha, linhas, medidor, numeroCurto, PRETO, quebrar,
-  retangulo, setaADireita, texto, VERMELHO,
+  retangulo, SEM_NUMERO, setaADireita, texto, VERMELHO,
 } from './simbolos';
 import { desenharTabela } from './tabela';
 
@@ -86,12 +86,22 @@ function desenharSaida(s: Saida, y: number, x: Leiaute, doNumero: number): strin
     texto(cabo, y0, caber([s.cabo, s.eletroduto].filter(Boolean).join(' · '), x.numero + 11 + DO_CABO - cabo)),
     x.compacto ? linha(fim, y, x.direita, y) + texto(x.observacao, y + 2.9, caber(comDono(s), x.borda - x.observacao - 2)) : comObservacao(s, y, fim, x),
     s.marca ? texto(x.direita, y0, s.marca, { ...alerta, ancora: 'end' }) : '',
-    texto(destino, y0, caber(s.destino, x.direita - destino - daMarca)),
+    linhas(destino, y0, doDestino(s, x, x.direita - destino, daMarca), y + 2.9 - y0),
   ].join('')}</g>`;
 }
 
+// O destino, ao lado da marca. No Word, o nome de quadro cortado sai inteiro na linha livre de baixo ou, se nem
+// nela couber, continua nela.
+function doDestino(s: Saida, x: Leiaute, largura: number, daMarca: number): string[] {
+  const emCima = caber(s.destino, largura - daMarca);
+  if (!x.compacto || s.tipo !== 'quadro' || emCima === s.destino) return [emCima];
+  if (larguraDoTexto(s.destino, LETRA) <= largura) return [emCima, s.destino];
+  const [comeco] = quebrar(s.destino, largura - daMarca, 2);
+  return [comeco, caber(s.destino.slice(comeco.length).trim(), largura)];
+}
+
 // Embaixo da linha, perto da saída seguinte, a observação diz de quem é: o número ou, sem ele, o destino.
-const comDono = (s: Saida) => (s.observacao ? `${caber(s.numero || s.destino, 30)}: ${s.observacao}` : '');
+const comDono = (s: Saida) => (s.observacao ? `${caber(s.numero && s.numero !== SEM_NUMERO ? s.numero : s.destino, 30)}: ${s.observacao}` : '');
 
 // A observação num retângulo sobre a linha, que para e continua nele.
 function comObservacao(s: Saida, y: number, fim: number, x: Leiaute): string {

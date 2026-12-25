@@ -8,7 +8,7 @@ import { carregadosDe, fatorDaTabela, QUEDA_TERMINAL, QUEDA_TOTAL, type Resultad
 import { AVISO_DIMENSIONAMENTO, type Criterio } from './dimensionamento';
 import { ARRANJO_AUTOMATICO, chaveDeTexto, ordemDosQuadros, type Circuito, type Projeto, type Quadro, type Trecho } from './projeto';
 import type { ParcelaDemanda } from './demanda';
-import { calcularComRascunhos, DO_PROJETO, doUnifilar, ESPECIFICO, type ResultadoNaTela } from './rascunhos';
+import { calcularComRascunhos, DO_PROJETO, doUnifilar, ESPECIFICO, unifilarPorTerminar, type ResultadoNaTela } from './rascunhos';
 import {
   acumulada, ATIVIDADES, avisosDo, cargasPorTerminar, casas, correnteDe, limiteDoTrecho, nomeDoAlvo, nomeDoQuadro, notaADistribuir,
   ORIGENS, passosDaMemoria, passosDosMotores, porFase, potenciaDoCircuito, PREMISSAS_DO_CALCULO, quedaDoTrecho, relacaoDeCarga,
@@ -45,12 +45,12 @@ type Contexto = {
   porTerminar: (alvoId: string, campo: string) => boolean;
 };
 
-function contexto(e: EstudoQuadros): Contexto {
+function contexto(e: EstudoQuadros, resultado?: ResultadoNaTela): Contexto {
   const p = e.projeto;
   const quadros = ordemDosQuadros(p) ?? p.quadros;
   const lugar = new Map(quadros.map((q, i) => [q.id, i]));
   return {
-    e, p, r: calcularComRascunhos(p, e.rascunhos), quadros,
+    e, p, r: resultado ?? calcularComRascunhos(p, e.rascunhos), quadros,
     circuitos: [...p.circuitos].sort((a, b) => (lugar.get(a.quadroId) ?? 0) - (lugar.get(b.quadroId) ?? 0)),
     porTerminar: (alvoId, campo) => e.rascunhos[alvoId]?.[campo] !== undefined,
   };
@@ -203,11 +203,11 @@ function quadrosECircuitos(c: Contexto): Bloco[] {
 
 // ---- Dados, cargas e demanda ----
 
-function dados(c: Contexto): Bloco[] {
+function dados(c: Contexto, comDesenho: boolean): Bloco[] {
   const { p, r } = c;
   const d = r.demanda;
   const geral = (campo: string, valor: string) => (c.porTerminar(DO_PROJETO, campo) ? '–' : valor);
-  const porTerminar = Object.values(c.e.rascunhos).reduce((n, campos) => n + Object.keys(campos).filter((x) => !doUnifilar(x)).length, 0);
+  const porTerminar = Object.values(c.e.rascunhos).reduce((n, campos) => n + Object.keys(campos).filter((x) => comDesenho || !doUnifilar(x)).length, 0);
   return [
     { tabela: { titulo: 'Resumo', colunas: ['Item', 'Resultado'], proporcoes: [1, 1], linhas: [
       ['Situação do projeto', situacaoDoProjeto(p, r).texto],
@@ -321,6 +321,18 @@ function demandas(c: Contexto): Bloco[] {
     ...fatoresPorAlimentador(c),
     ...(p.quadros.some((q) => q.reservaPct > 0) ? [{ texto: 'A reserva para crescimento de cada quadro entra na corrente do '
       + 'alimentador dele, não na demanda desta tabela.' }] : []),
+  ];
+}
+
+// ---- Diagrama unifilar ----
+
+export type Imagem = { nome: string; bytes: Uint8Array };
+
+function diagramaUnifilar(c: Contexto, imagens: Imagem[]): Bloco[] {
+  const porTerminar = unifilarPorTerminar(c.p, c.e.rascunhos);
+  return [
+    ...imagens.map((imagem) => ({ imagem })),
+    ...(porTerminar.length ? [{ subtitulo: 'Campos do desenho por terminar, que saem como “–”' }, { topicos: porTerminar }] : []),
   ];
 }
 
@@ -539,18 +551,23 @@ function premissas(c: Contexto): string[] {
   ];
 }
 
-export function montarConteudo(e: EstudoQuadros, { memoriaCompleta = false } = {}): ConteudoEmSecoes {
-  const c = contexto(e);
+// `diagrama`: as folhas do unifilar já em imagem; `resultado`: o mesmo com que elas foram desenhadas.
+export function montarConteudo(
+  e: EstudoQuadros,
+  { memoriaCompleta = false, diagrama, resultado }: { memoriaCompleta?: boolean; diagrama?: Imagem[]; resultado?: ResultadoNaTela } = {},
+): ConteudoEmSecoes {
+  const c = contexto(e, resultado);
   return {
     titulo: 'Quadros e demanda em baixa tensão',
     objetivo: e.textos.objetivo.trim() || OBJETIVO_SUGERIDO,
     normas: normas(c),
     premissas: premissas(c),
     secoes: [
-      { titulo: 'Dados da instalação', blocos: dados(c) },
+      { titulo: 'Dados da instalação', blocos: dados(c, diagrama !== undefined) },
       { titulo: 'Relação de carga', blocos: cargas(c) },
       { titulo: 'Demanda', blocos: demandas(c) },
       { titulo: 'Árvore de quadros', blocos: arvore(c) },
+      ...(diagrama ? [{ titulo: 'Diagrama unifilar', deitada: true, blocos: diagramaUnifilar(c, diagrama) }] : []),
       { titulo: 'Quadros e circuitos', deitada: true, blocos: quadrosECircuitos(c) },
       { titulo: 'Correntes por fase', blocos: fases(c) },
       { titulo: 'Quedas acumuladas', blocos: quedas(c) },

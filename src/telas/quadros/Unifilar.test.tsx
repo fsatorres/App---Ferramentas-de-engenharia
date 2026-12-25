@@ -37,7 +37,11 @@ async function abrir(e = pronto()) {
   return usuario;
 }
 type Usuario = Awaited<ReturnType<typeof abrir>>;
-const aba = (usuario: Usuario, nome: string) => usuario.click(screen.getByRole('button', { name: nome }));
+// O unifilar só é carregado quando se abre a aba.
+async function aba(usuario: Usuario, nome: string) {
+  await usuario.click(screen.getByRole('button', { name: nome }));
+  if (nome === 'Unifilar') await screen.findByRole('region', { name: 'Folhas do unifilar' });
+}
 const folhas = () => screen.queryAllByRole('img', { name: /^Unifilar do quadro/ });
 const escolher = (usuario: Usuario, nome: RegExp) =>
   usuario.click(within(screen.getByRole('list', { name: 'Quadros' })).getByRole('button', { name: nome }));
@@ -178,4 +182,47 @@ test('no celular é só consulta: sem marca do medidor e sem abrir circuito', as
   expect(screen.queryByRole('checkbox', { name: 'Mostrar o medidor na entrada' })).toBeNull();
   expect(screen.queryByRole('button', { name: /^Abrir o / })).toBeNull();
   expect(screen.getByRole('button', { name: 'Tamanho real' })).toBeInTheDocument();
+});
+
+test('a data do carimbo é a da impressão ou do download, não a de quando se abriu a aba', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 0, 5, 12));
+  try {
+    vi.stubGlobal('print', vi.fn());
+    const baixar = vi.spyOn(arquivos, 'baixar').mockImplementation(() => {});
+    const usuario = await abrir();
+    await aba(usuario, 'Unifilar');
+    vi.setSystemTime(new Date(2026, 0, 6, 12));
+    await usuario.click(screen.getByRole('button', { name: 'Baixar SVG' }));
+    expect(await baixar.mock.calls[0][0].text()).toContain('Data: 06/01/2026');
+    await usuario.click(screen.getByRole('button', { name: 'Imprimir ou salvar em PDF' }));
+    expect(impressas()[0]).toHaveTextContent('Data: 06/01/2026');
+    vi.setSystemTime(new Date(2026, 0, 7, 12));
+    window.dispatchEvent(new Event('beforeprint'));
+    expect(impressas()[0]).toHaveTextContent('Data: 07/01/2026');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Quatro quadros: dois com o mesmo nome e um que só fica igual depois de virar nome de arquivo.
+const repetidos = () => pronto({
+  projeto: projeto({
+    quadros: [quadro('QDG'), ...['QD/1', 'QD-1', 'QD-1'].map((nome, i) => quadro(`q${i}`, { nome, paiId: 'QDG' }))],
+    circuitos: [], cabos: corfio,
+  }),
+});
+
+test('quadros de nomes iguais: arquivos SVG distintos e botões com nomes distintos', async () => {
+  const baixar = vi.spyOn(arquivos, 'baixar').mockImplementation(() => {});
+  const usuario = await abrir(repetidos());
+  await aba(usuario, 'Unifilar');
+  const botoes = screen.getAllByRole('button', { name: /^Abrir o quadro/ }).map((b) => b.getAttribute('aria-label'));
+  expect(botoes).toEqual(['Abrir o quadro QD/1 em Quadros', 'Abrir o quadro QD-1 em Quadros', 'Abrir o quadro QD-1 (2) em Quadros']);
+  const lista = within(screen.getByRole('list', { name: 'Quadros' })).getAllByRole('button');
+  for (const botao of lista.slice(1)) {
+    await usuario.click(botao);
+    await usuario.click(screen.getByRole('button', { name: 'Baixar SVG' }));
+  }
+  expect(baixar.mock.calls.map(([f]) => f.name)).toEqual(['unifilar-QD-1-1.svg', 'unifilar-QD-1 (2)-1.svg', 'unifilar-QD-1 (3)-1.svg']);
 });

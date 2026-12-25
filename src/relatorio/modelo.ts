@@ -19,7 +19,9 @@ type Comum = { titulo: string; objetivo: string; normas: string[]; premissas: st
 export type ConteudoRelatorio = Comum & {
   dados: Tabela[]; memoria: Memoria; resultados: Tabela[]; graficos: { legenda: string; png: Uint8Array }[];
 };
-export type Bloco = { subtitulo: string } | { texto: string } | { topicos: string[] } | { tabela: Tabela } | { memoria: Memoria };
+export type Bloco = { subtitulo: string } | { texto: string } | { topicos: string[] } | { tabela: Tabela } | { memoria: Memoria }
+  // Na largura da página, sem distorção; `nome` é a legenda e o texto alternativo.
+  | { imagem: { bytes: Uint8Array; nome: string } };
 export type Secao = { titulo: string; deitada?: boolean; blocos: Bloco[] };
 // O miolo livre, entre as premissas e as conclusões; `deitada` põe a seção em página deitada.
 export type ConteudoEmSecoes = Comum & { secoes: Secao[] };
@@ -35,6 +37,9 @@ const MARGEM_DEITADA = 1134;
 const LARGURA_DEITADA = PAGINA.height - 2 * MARGEM_DEITADA;
 // A mesma largura útil em pixels de 96 ppp, para as imagens.
 const LARGURA_PX = Math.floor(LARGURA / 15);
+// Altura máxima de um bloco de imagem: deitada, 145 mm, que cabem na página com o título da seção e a legenda.
+const ALTURA_DEITADA_PX = 548;
+const ALTURA_PX = 780;
 
 export function nomeArquivo(e: Pick<Estudo, 'nome' | 'revisao'>): string {
   const revisao = nomeSeguro(normalizarRevisao(e.revisao), 20);
@@ -294,6 +299,14 @@ export async function gerarWord(
   const emissao = e.emissoes.findLast((x) => x.revisao === e.revisao);
 
   let tabelas = 0;
+  let figuras = 0;
+  const figura = (png: Uint8Array, nome: string, maxLargura: number, maxAltura: number) => [
+    new Paragraph({
+      alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 200 },
+      children: [imagem(png, maxLargura, maxAltura, nome)],
+    }),
+    paragrafo(`Figura ${++figuras} – ${nome}`, { style: 'Legenda', alignment: AlignmentType.CENTER }),
+  ];
   const numeradas = (lista: Tabela[], largura?: number) => lista.flatMap((t) => tabela(t, ++tabelas, largura));
   const topicos = (lista: string[]) => (lista.length > 0 ? lista : [VAZIO])
     .map((t) => paragrafo(t, { bullet: { level: 0 }, spacing: { after: 60 } }));
@@ -303,6 +316,9 @@ export async function gerarWord(
     if ('texto' in b) return paragrafos(b.texto);
     if ('topicos' in b) return topicos(b.topicos);
     if ('tabela' in b) return numeradas([b.tabela], largura);
+    if ('imagem' in b) {
+      return figura(b.imagem.bytes, b.imagem.nome, Math.floor(largura / 15), largura === LARGURA ? ALTURA_PX : ALTURA_DEITADA_PX);
+    }
     return memoria(b.memoria, numero);
   };
 
@@ -342,13 +358,7 @@ export async function gerarWord(
       ...memoria(c.memoria, 4),
       titulo('5 Resultados'),
       ...numeradas(c.resultados),
-      ...c.graficos.flatMap(({ legenda, png }, i) => [
-        new Paragraph({
-          alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 200 },
-          children: [imagem(png, LARGURA_PX, 780, legenda)],
-        }),
-        paragrafo(`Figura ${i + 1} – ${legenda}`, { style: 'Legenda', alignment: AlignmentType.CENTER }),
-      ]),
+      ...c.graficos.flatMap(({ legenda, png }) => figura(png, legenda, LARGURA_PX, ALTURA_PX)),
     ]);
     conclusoes = 6;
   }

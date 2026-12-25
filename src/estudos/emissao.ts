@@ -1,4 +1,4 @@
-import { calcularComRascunhos } from '../modulos/quadros/rascunhos';
+import { calcularComRascunhos, doUnifilar } from '../modulos/quadros/rascunhos';
 import { calcular } from '../modulos/queda-tensao/calculo';
 import { normalizarRevisao } from '../nucleo/nomes';
 import { versaoApp } from '../nucleo/versao';
@@ -50,8 +50,24 @@ function resultadosDosQuadros(
   };
 }
 
-export const novaEmissaoQuadros = (e: EstudoQuadros, descricao: string, quando: Date): EmissaoQuadros =>
-  ({ ...cabecalho(e, descricao, quando), ...resultadosDosQuadros(e) });
+// O que só o desenho usa, sempre na mesma forma: o vazio fica de fora, para não parecer mudança.
+function dadosDoUnifilar({ projeto: p, rascunhos }: EstudoQuadros): string {
+  const porId = <X extends { id: string }>(itens: X[]) => [...itens].sort((a, b) => a.id.localeCompare(b.id));
+  return JSON.stringify({
+    medidor: !p.semMedidor,
+    quadros: porId(p.quadros).flatMap(({ id, unifilar }) => {
+      const { barramento = null, reservas = null, entrada = '', dps = null } = unifilar ?? {};
+      const dados = [barramento, reservas, entrada.trim(), dps && [dps.quantidade, dps.tensao, dps.classe, dps.corrente]];
+      const porTerminar = Object.entries(rascunhos[id] ?? {}).filter(([campo]) => doUnifilar(campo)).sort();
+      return porTerminar.length || dados.some((x) => x !== null && x !== '') ? [[id, ...dados, porTerminar]] : [];
+    }),
+    observacoes: porId(p.circuitos).flatMap(({ id, observacao }) => (observacao?.trim() ? [[id, observacao.trim()]] : [])),
+  });
+}
+
+export const novaEmissaoQuadros = (e: EstudoQuadros, descricao: string, quando: Date, comUnifilar = false): EmissaoQuadros => ({
+  ...cabecalho(e, descricao, quando), ...resultadosDosQuadros(e), ...(comUnifilar && { unifilar: dadosDoUnifilar(e) }),
+});
 
 type EmissaoDe<E extends Estudo> = E['emissoes'][number];
 type Datada = Pick<Emissao, 'revisao' | 'data'>;
@@ -132,7 +148,7 @@ export type DivergenciaQuadros = {
   alvoId: string | null; // null: o projeto como um todo
   nome: string; // o de hoje; do excluído, o emitido
   presenca: 'mantido' | 'novo' | 'excluido'; // desde a emissão
-  campos: ((typeof COMPARADOS)[number] | 'demandaKva')[]; // resultados que mudaram
+  campos: ((typeof COMPARADOS)[number] | 'demandaKva' | 'unifilar')[]; // o que mudou
   situacao: { emitida: boolean; atual: boolean } | null;
 };
 
@@ -149,7 +165,11 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros): DivergenciaQuadro
   const todas: DivergenciaQuadros[] = [
     {
       alvoId: null, nome: e.nome, presenca: 'mantido',
-      campos: mudou(ultima.demandaKva, agora.demandaKva) ? ['demandaKva'] : [],
+      campos: [
+        ...(mudou(ultima.demandaKva, agora.demandaKva) ? ['demandaKva' as const] : []),
+        // Só se compara o desenho com a emissão que o levou.
+        ...(ultima.unifilar !== undefined && ultima.unifilar !== dadosDoUnifilar(e) ? ['unifilar' as const] : []),
+      ],
       situacao: situacao(ultima.atende, agora.atende),
     },
     ...agora.resultados.map((r): DivergenciaQuadros => {

@@ -1,4 +1,5 @@
 // Os dados do desenho: opcionais, guardados inteiros, e sem efeito nenhum sobre o cálculo.
+import { comEmissao, detalharDivergenciasQuadros, novaEmissaoQuadros } from '../../estudos/emissao';
 import { exportarBackup, exportarEstudo, importar, lerArquivo, type Conflito } from '../../estudos/arquivo';
 import { banco } from '../../estudos/banco';
 import { abrirEstudo, salvarEstudo } from '../../estudos/estudos';
@@ -155,5 +156,82 @@ describe('barramento menor que o disjuntor geral', () => {
   test('com o campo por terminar, o valor antigo não gera aviso', () => {
     const rascunhos = { QDG: { 'unifilar:barramento': '12,' } };
     expect(avisosDo(p(63), calcularComRascunhos(p(63), rascunhos), rascunhos).map((a) => a.mensagem)).not.toContain(mensagem);
+  });
+});
+
+// ---- Relatório e emissão ----
+
+const DIAGRAMA = [{ nome: 'Unifilar do quadro QDG, folha 1 de 1', bytes: new Uint8Array([1]) }];
+const secoes = (e: EstudoQuadros, opcoes = {}) => montarConteudo(e, opcoes).secoes;
+const comDesenho = () => com((e) => {
+  e.rascunhos = { QDG: { 'unifilar:barramento': '12,' } };
+});
+
+test('com o diagrama, uma seção deitada depois da árvore, com uma imagem por folha; sem ele, o conteúdo de sempre', () => {
+  const e = antigo();
+  const com_ = secoes(e, { diagrama: DIAGRAMA });
+  const titulos = com_.map((s) => s.titulo);
+  expect(titulos[titulos.indexOf('Árvore de quadros') + 1]).toBe('Diagrama unifilar');
+  const secao = com_.find((s) => s.titulo === 'Diagrama unifilar')!;
+  expect(secao.deitada).toBe(true);
+  expect(secao.blocos).toEqual([{ imagem: DIAGRAMA[0] }]);
+  expect(com_.filter((s) => s !== secao)).toEqual(secoes(e));
+  expect(secoes(e).map((s) => s.titulo)).not.toContain('Diagrama unifilar');
+});
+
+test('campo do desenho por terminar: contado e listado só com o diagrama', () => {
+  const e = comDesenho();
+  const resumo = (opcoes = {}) => JSON.stringify(secoes(e, opcoes)[0]);
+  expect(resumo()).not.toContain('Campos por terminar');
+  expect(resumo({ diagrama: DIAGRAMA })).toContain('["Campos por terminar","1"]');
+  const secao = secoes(e, { diagrama: DIAGRAMA }).find((s) => s.titulo === 'Diagrama unifilar')!;
+  expect(JSON.stringify(secao.blocos)).toContain('Quadro QDG: Corrente do barramento');
+});
+
+describe('registro dos dados do desenho na emissão', () => {
+  const emitir = (e: EstudoQuadros, comUnifilar: boolean) =>
+    comEmissao(e, novaEmissaoQuadros(e, 'x', new Date(2026, 0, 5), comUnifilar));
+  const doProjeto = (e: EstudoQuadros) => detalharDivergenciasQuadros(e).find((d) => d.alvoId === null)?.campos ?? [];
+  const mudancas: [string, (e: EstudoQuadros) => void][] = [
+    ['barramento', (e) => { e.projeto.quadros[0].unifilar = { ...DADOS, barramento: 63 }; }],
+    ['DPS', (e) => { e.projeto.quadros[0].unifilar = { ...DADOS, dps: null }; }],
+    ['reservas', (e) => { e.projeto.quadros[0].unifilar = { ...DADOS, reservas: 4 }; }],
+    ['observação da entrada', (e) => { e.projeto.quadros[0].unifilar = { ...DADOS, entrada: 'Outra' }; }],
+    ['observação de circuito', (e) => { e.projeto.circuitos[0].observacao = 'Outra'; }],
+    ['medidor', (e) => { delete e.projeto.semMedidor; }],
+    ['campo por terminar', (e) => { e.rascunhos.QDG['unifilar:reservas'] = '3,'; }],
+  ];
+
+  test.each(mudancas)('%s mudou depois: o projeto diverge', (_, mudar) => {
+    const e = emitir(completo(), true);
+    expect(detalharDivergenciasQuadros(e)).toEqual([]);
+    mudar(e);
+    expect(doProjeto(e)).toEqual(['unifilar']);
+  });
+
+  test.each(mudancas)('%s mudou, mas a emissão saiu sem o diagrama: nada a apontar', (_, mudar) => {
+    const e = emitir(completo(), false);
+    expect(e.emissoes[0]).not.toHaveProperty('unifilar');
+    mudar(e);
+    expect(doProjeto(e)).toEqual([]);
+  });
+
+  test('o que é vazio não conta como mudança', () => {
+    const e = emitir(antigo(), true);
+    e.projeto.quadros[0].unifilar = { barramento: null, dps: null, reservas: null, entrada: '  ' };
+    e.projeto.circuitos[0].observacao = '';
+    expect(detalharDivergenciasQuadros(e)).toEqual([]);
+  });
+
+  test('o registro pede a versão 5 e volta inteiro do arquivo; o leitor recusa outra forma', () => {
+    const e = emitir(antigo(), true);
+    expect(versaoMinima(e)).toBe(5);
+    const texto = exportarEstudo(e);
+    expect(versao(texto)).toBe(5);
+    const lido = lerArquivo(texto);
+    expect(lido.ok && lido.conteudo.tipo === 'estudo' && lido.conteudo.estudo.emissoes).toEqual(e.emissoes);
+    const torto = JSON.parse(texto) as { estudo: { emissoes: { unifilar: unknown }[] } };
+    torto.estudo.emissoes[0].unifilar = 1;
+    expect(lerArquivo(JSON.stringify(torto)).ok).toBe(false);
   });
 });

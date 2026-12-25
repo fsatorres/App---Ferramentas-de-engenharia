@@ -13,6 +13,18 @@ export const ESPECIFICO = 'especifico-'; // o id da parcela de uma carga especí
 export const DO_UNIFILAR = 'unifilar:';
 export const doUnifilar = (campo: string) => campo.startsWith(DO_UNIFILAR);
 
+export const NOMES_DO_UNIFILAR = {
+  barramento: 'Corrente do barramento', reservas: 'Espaços de reserva', quantidade: 'Quantidade de DPS', tensao: 'Tensão do DPS',
+  corrente: 'Corrente nominal do DPS',
+};
+
+// Os campos do desenho por terminar, ditos pelo quadro e pelo nome.
+export const unifilarPorTerminar = (p: Projeto, r: Rascunhos): string[] => p.quadros.flatMap((q) =>
+  Object.keys(r[q.id] ?? {}).filter(doUnifilar).map((campo) => {
+    const nome = campo.slice(DO_UNIFILAR.length);
+    return `Quadro ${nomeDoQuadro(q)}: ${NOMES_DO_UNIFILAR[nome as keyof typeof NOMES_DO_UNIFILAR] ?? nome}`;
+  }));
+
 const NOMES: Record<string, string> = {
   tensaoLinha: 'Tensão de linha', tensaoFase: 'Tensão de fase', quedaInicialPct: 'Queda inicial', disjuntores: 'Disjuntores',
   reservaPct: 'Reserva para crescimento', comprimento: 'Comprimento', condutoresPorFase: 'Condutores por fase',

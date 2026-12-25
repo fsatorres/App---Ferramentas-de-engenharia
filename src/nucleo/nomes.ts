@@ -19,3 +19,14 @@ export const normalizarRevisao = (revisao: string) =>
 // Para comparar o que se escreve à mão: "cenario  3" e "Cenário 3" são o mesmo.
 export const semCaixa = (texto: string) =>
   texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ');
+
+// Repetidos ganham “(2)”, “(3)”…, sem diferenciar maiúsculas, como nos nomes de arquivo do Windows.
+export function distinguir(nomes: string[]): string[] {
+  const usados = new Set<string>();
+  return nomes.map((nome) => {
+    let novo = nome;
+    for (let n = 2; usados.has(novo.toLowerCase()); n++) novo = `${nome} (${n})`;
+    usados.add(novo.toLowerCase());
+    return novo;
+  });
+}

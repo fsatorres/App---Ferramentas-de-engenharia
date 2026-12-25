@@ -180,3 +180,23 @@ test('percentual sem espaço na equação, "Nome:" no responsável e colunas ped
   const [a, b] = grades.at(-1)!;
   expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
 });
+
+test('bloco de imagem em página deitada: na largura da página, sem distorção, com texto alternativo e legenda', async () => {
+  const d = abrirDocx(await gerarWord({
+    titulo: 'T', objetivo: 'O', normas: [], premissas: [], conclusao: 'C', anexos: [],
+    secoes: [
+      { titulo: 'Desenho', deitada: true, blocos: [{ imagem: { bytes: png(), nome: 'Primeiro' } }, { imagem: { bytes: png(), nome: 'Segundo' } }] },
+      { titulo: 'Depois', blocos: [{ texto: 'x' }] },
+    ],
+  }, estudo(), PERFIL));
+  const { texto, paragrafos } = await d;
+  const xml = texto('word/document.xml');
+  // 4×2 pixels em 971 px de largura (257 mm), em EMU.
+  const tamanhos = [...xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  expect(tamanhos).toEqual([[971 * 9525, 486 * 9525], [971 * 9525, 486 * 9525]]);
+  expect(xml).toContain('descr="Primeiro"');
+  expect(paragrafos.filter((p) => p.estilo === 'Legenda').map((p) => p.texto))
+    .toEqual(['Figura 1 – Primeiro', 'Figura 2 – Segundo']);
+  const orientacoes = [...xml.matchAll(/<w:sectPr.*?<\/w:sectPr>/gs)].map((s) => s[0].includes('w:orient="landscape"'));
+  expect(orientacoes).toEqual([false, true, false]);
+});

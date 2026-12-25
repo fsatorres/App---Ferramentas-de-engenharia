@@ -315,11 +315,11 @@ test.each([['curtos', ''], ['longos', LONGO]])('no Word, marca em cima da própr
     expect(n(marca, 'y')).toBeLessThan(daLinha);
     expect(n(marca, 'y') - 0.9 * n(marca, 'font-size')).toBeGreaterThan(anterior);
     expect(marca.getAttribute('text-anchor')).toBe('end');
-    // Só a observação fica embaixo da linha.
-    const embaixo = [...g.querySelectorAll('text')].filter((t) => n(t, 'y') > daLinha).map((t) => t.textContent!);
+    // Embaixo da linha fica a observação e, à direita do tracejado, o nome de quadro que foi cortado em cima.
+    const embaixo = [...g.querySelectorAll('text')].filter((t) => n(t, 'y') > daLinha && n(t, 'x') < 250).map((t) => t.textContent!);
     expect(embaixo).toHaveLength(1);
     const dono = embaixo[0].split(': ')[0];
-    if (s.numero) expect(dono).toBe(s.numero);
+    if (s.numero && s.numero !== 's/nº') expect(dono).toBe(s.numero);
     else expect(s.destino.startsWith(dono.replace('…', '')) && dono.length > 2).toBe(true);
     anterior = daLinha;
   }
@@ -437,4 +437,28 @@ test('a área de cada saída cobre a linha dela, sem cobrir a vizinha, e a reser
       if (i) expect(a.y).toBeGreaterThanOrEqual(areas[i - 1].y + areas[i - 1].altura - 1e-9);
     });
   }
+});
+
+const NOME_DE_QUADRO = 'Quadro da casa de bombas do anexo';
+test('no Word, o nome de quadro cortado na linha da saída sai inteiro na linha livre de baixo', () => {
+  const e = estudoCom({
+    quadros: [quadro('QDG'), quadro('QD1', { nome: NOME_DE_QUADRO, paiId: 'QDG', alimentador: { comprimento: null }, unifilar: { ...CHEIO, entrada: 'Leito' } }),
+      quadro('QD2', { nome: 'QD2', paiId: 'QDG' })],
+    circuitos: [circuito('c', 'QDG', 'A', [carga()])],
+  });
+  const svg = desenharDiagrama(folhasDe(e)[0]);
+  expect(sobreposicoes(svg)).toEqual([]);
+  const g = daSaida(ler(svg), 'QD1');
+  const daLinha = n(g.querySelector('line')!, 'y1');
+  const embaixo = [...g.querySelectorAll('text')].filter((t) => n(t, 'y') > daLinha).map((t) => t.textContent);
+  expect(textos(g).filter((t) => t.startsWith('Quadro da') && !t.includes(':'))).toHaveLength(2);
+  expect(embaixo).toContain(NOME_DE_QUADRO);
+  // O que não foi cortado não se repete.
+  expect(textos(daSaida(ler(svg), 'QD2')).filter((t) => t === 'QD2')).toHaveLength(1);
+});
+
+test('no Word, a observação de circuito sem número leva o destino, não “s/nº”', () => {
+  const e = estudoCom({ circuitos: ['Sala', 'Copa'].map((nome) => circuito(nome, 'QDG', 'A', [carga()], { nome, numero: '', observacao: 'Comando' })) });
+  const ditos = textos(ler(desenharDiagrama(folhasDe(e)[0])));
+  expect(ditos).toEqual(expect.arrayContaining(['Sala: Comando', 'Copa: Comando']));
 });

@@ -6,11 +6,18 @@ import { corfio, estudoDeExemplo } from '../../testes/quadros';
 import { limparBanco, simularCelular } from '../../testes/tela';
 import { App } from '../App';
 import * as arquivos from '../arquivos';
+import * as grafico from '../../relatorio/grafico';
+import { abrirDocx } from '../../testes/word';
+
+// O jsdom não desenha SVG em PNG: entra um PNG de 4×2 pixels no lugar.
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAAEElEQVR4nGP4z8AARwzIHAAv2Af5/xqk1gAAAABJRU5ErkJggg==';
+const png = () => Uint8Array.from(atob(PNG), (c) => c.charCodeAt(0));
 
 beforeEach(async () => {
   await limparBanco();
   await banco.cabos.bulkPut(corfio);
   vi.spyOn(arquivos, 'baixar').mockImplementation(() => {});
+  vi.spyOn(grafico, 'svgParaPng').mockImplementation(async () => png());
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -58,7 +65,7 @@ test('gera o Word, grava a revisão e a lista; o que muda depois é apontado', a
   await emitir(usuario, 'Emissão inicial');
   await waitFor(() => expect(arquivos.baixar).toHaveBeenCalledOnce());
   expect(vi.mocked(arquivos.baixar).mock.calls[0][0].name).toBe('Edificação de exemplo_R00.docx');
-  expect((await gravado()).emissoes).toMatchObject([{ revisao: '00', descricao: 'Emissão inicial', atende: true, versaoApp: '0.3.1' }]);
+  expect((await gravado()).emissoes).toMatchObject([{ revisao: '00', descricao: 'Emissão inicial', atende: true, versaoApp: '0.4.0' }]);
   const lista = screen.getByRole('table', { name: 'Revisões emitidas' });
   expect(within(lista).getByRole('cell', { name: 'Emissão inicial' })).toBeInTheDocument();
   expect(screen.queryByRole('list', { name: 'Mudou desde a última emissão' })).not.toBeInTheDocument();
@@ -113,4 +120,49 @@ test('“Carregando” só aparece na primeira vez que se abre a aba', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Relatório' })); // sem esperar nada
   expect(screen.queryByText('Carregando o relatório…')).not.toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Relatório' })).toBeInTheDocument();
+});
+
+const MARCA = 'Incluir o diagrama unifilar';
+const documento = async () => abrirDocx(vi.mocked(arquivos.baixar).mock.calls.at(-1)![0] as File);
+
+test('o diagrama entra por padrão, uma imagem por folha, e a emissão guarda os dados do desenho', async () => {
+  const usuario = await abrir();
+  await abrirAba(usuario);
+  expect(screen.getByRole('checkbox', { name: MARCA })).toBeChecked();
+  await emitir(usuario, 'Com diagrama');
+  await waitFor(() => expect(arquivos.baixar).toHaveBeenCalledOnce());
+  const d = await documento();
+  expect(d.paragrafos.filter((p) => p.estilo === 'Heading1').map((p) => p.texto)).toContain('7 Diagrama unifilar');
+  const folhas = vi.mocked(grafico.svgParaPng).mock.calls;
+  expect(folhas.length).toBeGreaterThanOrEqual(3);
+  expect(d.paragrafos.filter((p) => p.texto.startsWith('Figura '))).toHaveLength(folhas.length);
+  // Pelo menos 200 dpi nos 257 mm da largura.
+  for (const [, largura] of folhas) expect(largura / (257 / 25.4)).toBeGreaterThanOrEqual(200);
+  expect((await gravado()).emissoes[0]).toHaveProperty('unifilar');
+
+  await usuario.click(screen.getByRole('button', { name: 'Unifilar' }));
+  await usuario.click(await screen.findByRole('checkbox', { name: 'Mostrar o medidor na entrada' }));
+  await abrirAba(usuario);
+  expect(screen.getByRole('list', { name: 'Mudou desde a última emissão' })).toHaveTextContent('mudou os dados do unifilar');
+});
+
+test('sem o diagrama, o Word não tem a seção nem a emissão o registro', async () => {
+  const usuario = await abrir();
+  await abrirAba(usuario);
+  await usuario.click(screen.getByRole('checkbox', { name: MARCA }));
+  await emitir(usuario, 'Sem diagrama');
+  await waitFor(() => expect(arquivos.baixar).toHaveBeenCalledOnce());
+  expect((await documento()).corrido).not.toContain('Diagrama unifilar');
+  expect(grafico.svgParaPng).not.toHaveBeenCalled();
+  expect((await gravado()).emissoes[0]).not.toHaveProperty('unifilar');
+});
+
+test('se o desenho falhar, a mensagem diz o que falhou, nada é baixado e a emissão não é registrada', async () => {
+  vi.mocked(grafico.svgParaPng).mockRejectedValue(new Error('decode'));
+  const usuario = await abrir();
+  await abrirAba(usuario);
+  await emitir(usuario, 'Falha');
+  expect(await screen.findByText(/Falha ao desenhar o diagrama unifilar do quadro QDG/)).toHaveTextContent(`desmarque “${MARCA}”`);
+  expect(arquivos.baixar).not.toHaveBeenCalled();
+  expect((await gravado()).emissoes).toEqual([]);
 });

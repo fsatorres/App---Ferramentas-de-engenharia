@@ -2,7 +2,10 @@ import { listarCabos } from '../catalogo/catalogo';
 import { comEmissao, novaEmissao, novaEmissaoQuadros } from '../estudos/emissao';
 import { lerDescricoes, lerPerfil } from '../estudos/estudos';
 import type { EstudoQuadros, EstudoQueda } from '../estudos/tipos';
-import { montarConteudo as conteudoDosQuadros } from '../modulos/quadros/relatorio';
+import { calcularComRascunhos, type ResultadoNaTela } from '../modulos/quadros/rascunhos';
+import { montarConteudo as conteudoDosQuadros, type Imagem } from '../modulos/quadros/relatorio';
+import { desenharDiagrama } from '../modulos/quadros/unifilar/desenho';
+import { montarFolhas } from '../modulos/quadros/unifilar/folhas';
 import { curva } from '../modulos/queda-tensao/calculo';
 import { calcularCenarios, montarConteudo } from '../modulos/queda-tensao/relatorio';
 import { svgParaPng } from '../relatorio/grafico';
@@ -32,9 +35,36 @@ export async function gerarRelatorio(estudo: EstudoQueda, descricao: string) {
   return { blob, emissao, nome: nomeArquivo(estudo) };
 }
 
-export async function gerarRelatorioQuadros(estudo: EstudoQuadros, descricao: string, memoriaCompleta: boolean) {
-  const emissao = novaEmissaoQuadros(estudo, descricao, new Date());
-  const conteudo = conteudoDosQuadros(estudo, { memoriaCompleta });
+// Cerca de 240 dpi nos 257 mm em que o diagrama é impresso.
+const LARGURA_DO_UNIFILAR = 2400;
+
+// Uma imagem por folha. Sem alguma delas não há relatório: a falha diz qual e como emitir sem o diagrama.
+async function imagensDoUnifilar(estudo: EstudoQuadros, resultado: ResultadoNaTela): Promise<Imagem[]> {
+  let onde = '';
+  try {
+    const imagens: Imagem[] = [];
+    // Uma de cada vez: são imagens grandes.
+    for (const f of montarFolhas(estudo, resultado, new Date())) {
+      onde = ` do quadro ${f.quadro} (folha ${f.numero})`;
+      imagens.push({
+        nome: `Unifilar do quadro ${f.quadro}, folha ${f.numero} de ${f.total}`,
+        bytes: await svgParaPng(desenharDiagrama(f), LARGURA_DO_UNIFILAR),
+      });
+    }
+    return imagens;
+  } catch (causa) {
+    throw new Error(`Falha ao desenhar o diagrama unifilar${onde}. Para emitir sem ele, desmarque “Incluir o diagrama unifilar”.`,
+      { cause: causa });
+  }
+}
+
+export async function gerarRelatorioQuadros(
+  estudo: EstudoQuadros, descricao: string, { memoriaCompleta, comUnifilar }: { memoriaCompleta: boolean; comUnifilar: boolean },
+) {
+  const emissao = novaEmissaoQuadros(estudo, descricao, new Date(), comUnifilar);
+  const resultado = calcularComRascunhos(estudo.projeto, estudo.rascunhos);
+  const diagrama = comUnifilar ? await imagensDoUnifilar(estudo, resultado) : undefined;
+  const conteudo = conteudoDosQuadros(estudo, { memoriaCompleta, diagrama, resultado });
   const blob = await gerarWord(conteudo, comEmissao(estudo, emissao), await lerPerfil());
   return { blob, emissao, nome: nomeArquivo(estudo) };
 }

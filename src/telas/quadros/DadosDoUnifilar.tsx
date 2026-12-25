@@ -2,7 +2,7 @@
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto } from '../../modulos/quadros/calculo';
 import { circuitosDoQuadro, CLASSES_DE_DPS, reservasMinimas, type Dps, type Quadro } from '../../modulos/quadros/projeto';
-import { DO_UNIFILAR, doUnifilar } from '../../modulos/quadros/rascunhos';
+import { DO_UNIFILAR, doUnifilar, NOMES_DO_UNIFILAR } from '../../modulos/quadros/rascunhos';
 import { avisoDoBarramento } from '../../modulos/quadros/resumo';
 import { lerNumero } from '../../nucleo/numeros';
 import { Campo, Selecao, type TextoDoAviso } from '../Campo';
@@ -11,11 +11,6 @@ import {
 } from './edicao';
 import { Marca, mensagemDoRascunho, useTexto } from './Entradas';
 import type { Editar } from './useProjeto';
-
-export const NOMES_DO_UNIFILAR: Record<CampoDoUnifilar, string> = {
-  barramento: 'Corrente do barramento', reservas: 'Espaços de reserva', quantidade: 'Quantidade de DPS', tensao: 'Tensão do DPS',
-  corrente: 'Corrente nominal do DPS',
-};
 
 function Numero({ quadroId, campo, valor, rascunho, editar, ...resto }: {
   quadroId: string; campo: CampoDoUnifilar; valor: number | null; rascunho: string | undefined; editar: Editar;

@@ -2,7 +2,7 @@
 export async function svgParaPng(svg: string, largura: number): Promise<Uint8Array> {
   const raiz = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
   const [, , l, a] = (raiz.getAttribute('viewBox') ?? '').split(/\s+/).map(Number);
-  if (!(l > 0 && a > 0)) throw new Error('Não foi possível desenhar o gráfico.');
+  if (!(l > 0 && a > 0)) throw new Error('Não foi possível desenhar a imagem.');
   const altura = Math.round((largura * a) / l);
   // Sem tamanho próprio, o navegador desenharia o SVG pequeno e o ampliaria borrado.
   raiz.setAttribute('width', String(largura));
@@ -21,7 +21,7 @@ export async function svgParaPng(svg: string, largura: number): Promise<Uint8Arr
     desenho.fillRect(0, 0, largura, altura);
     desenho.drawImage(imagem, 0, 0, largura, altura);
     const png = await new Promise<Blob | null>((resolver) => tela.toBlob(resolver, 'image/png'));
-    if (!png) throw new Error('Não foi possível desenhar o gráfico.');
+    if (!png) throw new Error('Não foi possível desenhar a imagem.');
     return new Uint8Array(await png.arrayBuffer());
   } finally {
     URL.revokeObjectURL(url);
