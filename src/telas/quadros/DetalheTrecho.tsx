@@ -6,7 +6,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import type { Instalacao } from '../../modulos/ampacidade/calculo';
 import { carregadosDe, type ResultadoProjeto } from '../../modulos/quadros/calculo';
 import { cabosEmUso, chaveDeTexto, type Circuito, type Fase, type Projeto, type Quadro, type Trecho } from '../../modulos/quadros/projeto';
-import { avisoDoGeral, geralDoQuadro, notaADistribuir, passosDaMemoria, passosDosMotores, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
+import { avisoDoGeral, dicaDaSecao, geralDoQuadro, notaADistribuir, passosDaMemoria, passosDosMotores, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
@@ -45,9 +45,9 @@ function camposDaInstalacao(t: Trecho, carregados: number, isolacao: string): Ca
   };
 }
 
-function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar, secoes, secao, disjuntor }: {
+function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar, secoes, secao, disjuntor, dica }: {
   alvoId: string; trecho: Trecho; carregados: number; estudo: EstudoQuadros; catalogo: Cabo[]; editar: Editar;
-  secoes: number[]; secao: number | undefined; disjuntor: number | undefined;
+  secoes: number[]; secao: number | undefined; disjuntor: number | undefined; dica: string | undefined;
 }) {
   const { projeto } = estudo;
   const descricoes = useConsulta(lerDescricoes);
@@ -107,7 +107,7 @@ function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar
           {numero('comprimento', 'Comprimento', 'm')}
           {numero('condutoresPorFase', 'Condutores por fase')}
           {numero('tempCondutor', 'Temperatura do condutor', '°C')}
-          <Selecao rotulo="Seção" valor={trecho.secao === null ? '' : String(trecho.secao)}
+          <Selecao rotulo="Seção" ajuda={dica} title={dica} valor={trecho.secao === null ? '' : String(trecho.secao)}
             aoMudar={(v) => mudar({ secao: v ? Number(v) : null })}
             opcoes={[['', trecho.secao === null && secao ? `Automática (${paraCampo(secao)} mm²)` : 'Automática'],
               ...[...secoes, ...fixadaFora].map((s): [string, string] => [String(s), `${paraCampo(s)} mm²`])]} />
@@ -277,7 +277,8 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
       )}
 
       <CabosEInstalacao key={alvoId} alvoId={alvoId} trecho={trecho} carregados={carregados} estudo={estudo} catalogo={catalogo}
-        editar={editar} secoes={secoesDoTrecho(trecho, projeto.cabos)} secao={d?.secao} disjuntor={d?.in} />
+        editar={editar} secoes={secoesDoTrecho(trecho, projeto.cabos)} secao={d?.secao} disjuntor={d?.in}
+        dica={dicaDaSecao(projeto, trecho, r, carregados)} />
       {quadro && quadro.paiId !== null && <DisjuntorGeral quadro={quadro} resultado={resultado} projeto={projeto} editar={editar} />}
       {reduzivel && (
         <NeutroReduzido key={`neutro ${alvoId}`} marcado={trecho.neutroReduzido}

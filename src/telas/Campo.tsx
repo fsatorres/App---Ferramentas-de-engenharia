@@ -65,13 +65,13 @@ type Lista = Base & {
   disabled?: boolean;
 };
 
-export function Selecao({ rotulo, unidade, erro, ajuda, aviso, valor, aoMudar, opcoes, disabled }: Lista) {
+export function Selecao({ rotulo, unidade, erro, ajuda, aviso, valor, aoMudar, opcoes, disabled, title }: Lista & { title?: string }) {
   const id = useId();
   const base = { rotulo, unidade, erro, ajuda, aviso };
   return (
     <Moldura {...base} id={id}>
       <select
-        id={id} value={valor} disabled={disabled} onChange={(e) => aoMudar(e.target.value)}
+        id={id} value={valor} disabled={disabled} title={title} onChange={(e) => aoMudar(e.target.value)}
         aria-invalid={erro ? true : undefined} aria-describedby={descricao(id, base)}
       >
         {opcoes.map(([v, texto]) => <option key={v} value={v}>{texto}</option>)}

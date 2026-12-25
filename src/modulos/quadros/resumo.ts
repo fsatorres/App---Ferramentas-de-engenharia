@@ -2,10 +2,13 @@
 import { computado, formatar, formatarContraLimite, paraCampo } from '../../nucleo/numeros';
 import { distinguir } from '../../nucleo/nomes';
 import type { Cabo, Passo } from '../../nucleo/tipos';
+import { classeDaIsolacao } from '../ampacidade/calculo';
+import { dicaDeAmpacidade } from '../ampacidade/dica';
 import { TOLERANCIA } from '../queda-tensao/calculo';
 import { circuitosAbaixo, QUEDA_TOTAL, type ResultadoProjeto, type ResultadoTrecho } from './calculo';
 import { calcularDemanda, potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
+import { chaveDoEletroduto } from './eletrodutos';
 import {
   cabosEmUso, chaveDeTexto, circuitosDoQuadro, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, ordemDosQuadros, reservasMinimas, type Circuito, type Projeto, type Quadro, type Trecho,
 } from './projeto';
@@ -244,6 +247,23 @@ export function avisoDoGeral(q: Quadro, r: ResultadoProjeto): string | null {
   const corrente = t && geralDoQuadro(q, t)?.corrente;
   if (corrente == null || !(t.ib > corrente * (1 + TOLERANCIA))) return null;
   return `Disjuntor geral de ${paraCampo(corrente)} A menor que a corrente do quadro, de ${formatarContraLimite(t.ib, corrente)} A.`;
+}
+
+// A dica do campo Seção, para a seção em uso. undefined: ainda sem seção.
+export function dicaDaSecao(p: Projeto, t: Trecho, r: ResultadoTrecho, carregados: 2 | 3 | 4): string | undefined {
+  const secao = t.secao ?? r.dimensionado?.secao;
+  if (secao === undefined) return undefined;
+  const cabo = cabosEmUso([t], p.cabos)[0];
+  if (!cabo) return '–';
+  // Vale a menor isolação: a do cabo, a escolhida e a de quem divide o eletroduto (como no cálculo).
+  const de70 = (x: Trecho) => x.instalacao?.classe === 70 || classeDaIsolacao(cabosEmUso([x], p.cabos)[0]?.isolacao ?? '') === 70;
+  const grupo = chaveDoEletroduto(t.eletroduto);
+  const comDe70 = () => [...p.quadros.map((q) => q.alimentador), ...p.circuitos.map((c) => c.trecho)]
+    .some((x) => chaveDoEletroduto(x.eletroduto) === grupo && de70(x));
+  const classe = de70(t) || (grupo && comDe70()) ? 70 : t.instalacao?.classe === 90 ? 90 : null;
+  return dicaDeAmpacidade({
+    material: cabo.material, isolacao: cabo.isolacao, classe, carregados, secao, paralelos: t.condutoresPorFase, iz: r.dimensionado?.iz,
+  });
 }
 
 // Do desenho, e não do cálculo: não é pendência nem muda a situação. O valor antigo de um campo por terminar não avisa.

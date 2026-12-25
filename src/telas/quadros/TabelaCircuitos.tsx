@@ -2,10 +2,10 @@
 // seguinte (Shift+Enter, da anterior). Cada linha só se redesenha quando o que ela mostra muda.
 import { memo, useCallback, useMemo, useState, type FocusEvent } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import type { ResultadoProjeto, ResultadoTrecho } from '../../modulos/quadros/calculo';
+import { carregadosDe, type ResultadoProjeto, type ResultadoTrecho } from '../../modulos/quadros/calculo';
 import type { Circuito, Fase, Projeto } from '../../modulos/quadros/projeto';
 import {
-  cargasPorTerminar, correnteDe, linhasDosQuadrosAbaixo, potenciaDoCircuito, secoesDoTrecho, situacaoDoTrecho,
+  cargasPorTerminar, correnteDe, dicaDaSecao, linhasDosQuadrosAbaixo, potenciaDoCircuito, secoesDoTrecho, situacaoDoTrecho,
 } from '../../modulos/quadros/resumo';
 import { DICAS_DE_CARGA, type TipoCarga } from '../../modulos/quadros/tiposDeCarga';
 import { formatar, paraCampo } from '../../nucleo/numeros';
@@ -28,6 +28,7 @@ type Linha = {
   disjuntores: number[];
   ib: string; secao: number | undefined; disjuntor: number | undefined; neutro: string; terra: string;
   queda: string; acumulada: string; classe: string; situacao: string; dica: string;
+  ampacidade: string | undefined;
   primeiro: boolean; ultimo: boolean; detalhado: boolean;
   editar: Editar;
   aoDetalhar: (id: string) => void;
@@ -105,7 +106,7 @@ const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
       </td>
       <td>{p.ib}</td>
       <td className="secao">
-        <select {...rotulo('Seção')} value={trecho.secao ?? ''}
+        <select {...rotulo('Seção')} value={trecho.secao ?? ''} title={p.ampacidade} aria-describedby="dica-da-secao"
           onChange={(e) => editar(mudarTrecho(id, (t) => ({ ...t, secao: e.target.value ? Number(e.target.value) : null })))}>
           <option value="">{trecho.secao === null && p.secao ? `Automática (${paraCampo(p.secao)} mm²)` : 'Automática'}</option>
           {[...p.secoes, ...fixadaFora].map((s) => <option key={s} value={s}>{paraCampo(s)} mm²</option>)}
@@ -142,11 +143,11 @@ const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
 type LinhaAbaixo = ReturnType<typeof linhasDosQuadrosAbaixo>[number];
 
 // O quadro ligado abaixo, só de leitura: sem campos, o Enter dos circuitos para antes dele.
-function LinhaDoQuadroAbaixo({ q, detalhado, aoAbrir, aoDetalhar }: {
-  q: LinhaAbaixo; detalhado: boolean; aoAbrir: (id: string) => void; aoDetalhar: (id: string) => void;
+function LinhaDoQuadroAbaixo({ q, ampacidade, detalhado, aoAbrir, aoDetalhar }: {
+  q: LinhaAbaixo; ampacidade: string | undefined; detalhado: boolean; aoAbrir: (id: string) => void; aoDetalhar: (id: string) => void;
 }) {
   return (
-    <tr className={detalhado ? 'atual' : undefined}>
+    <tr className={detalhado ? 'atual' : undefined} data-id={q.id}>
       <td className="fixa numero" />
       <th scope="row" className="fixa nome">
         <button type="button" title={`Quadro ${q.nome}`} onClick={() => aoAbrir(q.id)}>
@@ -163,7 +164,12 @@ function LinhaDoQuadroAbaixo({ q, detalhado, aoAbrir, aoDetalhar }: {
       <td>{q.comprimento}</td>
       <td><span className="cortado" title={q.eletroduto || undefined}>{q.eletroduto || '–'}</span></td>
       <td>{q.ib}</td>
-      <td>{q.secao === '–' ? '–' : `${q.secao} mm²`}</td>
+      <td>
+        {/* Sem campo aqui: o texto recebe o foco, para a dica chegar também pelo teclado. */}
+        <span tabIndex={0} data-col="Seção" title={ampacidade} aria-describedby="dica-da-secao">
+          {q.secao === '–' ? '–' : `${q.secao} mm²`}
+        </span>
+      </td>
       <td>{q.disjuntor === undefined ? '–' : `${paraCampo(q.disjuntor)} A`}</td>
       <td>{q.neutro}</td>
       <td>{q.terra}</td>
@@ -229,14 +235,21 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
     if (!lista) familias.set(chave, lista = secoesDoTrecho(c.trecho, projeto.cabos));
     return lista;
   };
-  // A dica do tipo em que o foco está, à vista também de quem usa o teclado.
-  const [noTipo, definirNoTipo] = useState<string>();
-  const tipoNoFoco = circuitos.find((c) => c.id === noTipo)?.cargas[0]?.tipo;
+  // A dica do tipo ou da seção em que o foco está, à vista também de quem usa o teclado.
+  const [noFoco, definirNoFoco] = useState<{ id?: string; col?: string }>({});
+  const tipoNoFoco = noFoco.col === 'Tipo de carga' ? circuitos.find((c) => c.id === noFoco.id)?.cargas[0]?.tipo : undefined;
+  const ampacidadeDo = (id: string) => {
+    const c = circuitos.find((x) => x.id === id);
+    if (c) return dicaDaSecao(projeto, c.trecho, resultado.circuitos[id], carregadosDe(c.fases.length, c.comNeutro, c.trecho.neutroCarregado));
+    const q = projeto.quadros.find((x) => x.id === id);
+    return q && dicaDaSecao(projeto, q.alimentador, resultado.quadros[id], carregadosDe(3, true, q.alimentador.neutroCarregado));
+  };
+  const secaoNoFoco = noFoco.col === 'Seção' && noFoco.id !== undefined ? ampacidadeDo(noFoco.id) : undefined;
   const dica = tipoNoFoco && DICAS_DE_CARGA[tipoNoFoco];
   const focar = useCallback((e: FocusEvent) => {
     mostrarCampo(e);
     const alvo = e.target as HTMLElement;
-    definirNoTipo(alvo.dataset.col === 'Tipo de carga' ? alvo.closest('tr')!.dataset.id : undefined);
+    definirNoFoco({ id: alvo.closest('tr')?.dataset.id, col: alvo.dataset.col });
   }, []);
   // Só se pergunta por um circuito em que já se lançou algo.
   const excluir = useCallback((id: string) => editar((e) => {
@@ -249,14 +262,14 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
   return (
     <>
       <div className="rolagem circuitos" role="region" aria-label="Circuitos do quadro">
-        <table>
+        <table onFocus={focar}>
           <thead>
             <tr>{COLUNAS.map((c) => <th key={c} scope="col" className={CLASSES[c]}>{c}</th>)}</tr>
           </thead>
-          <tbody onKeyDown={teclar} onFocus={focar}>
+          <tbody onKeyDown={teclar}>
             {circuitos.map((c, i) => (
               <LinhaDoCircuito key={c.id} circuito={c} doCircuito={rascunhos[c.id]} daCarga={rascunhos[c.cargas[0]?.id ?? '']}
-                semValor={semValor} secoes={secoes(c)} disjuntores={projeto.disjuntores} {...textos(projeto, resultado.circuitos[c.id])}
+                semValor={semValor} secoes={secoes(c)} disjuntores={projeto.disjuntores} {...textos(projeto, resultado.circuitos[c.id])} ampacidade={ampacidadeDo(c.id)}
                 primeiro={i === 0} ultimo={i === circuitos.length - 1} detalhado={detalhado === c.id}
                 editar={editar} aoDetalhar={aoDetalhar} aoExcluir={excluir} />
             ))}
@@ -264,13 +277,14 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
           {abaixo.length > 0 && (
             <tbody>
               {abaixo.map((q) => (
-                <LinhaDoQuadroAbaixo key={q.id} q={q} detalhado={detalhado === q.id} aoAbrir={aoAbrir} aoDetalhar={aoDetalhar} />
+                <LinhaDoQuadroAbaixo key={q.id} q={q} ampacidade={ampacidadeDo(q.id)} detalhado={detalhado === q.id} aoAbrir={aoAbrir} aoDetalhar={aoDetalhar} />
               ))}
             </tbody>
           )}
         </table>
       </div>
       <p className="ajuda" id="dica-do-tipo" aria-live="polite">{dica}</p>
+      <p className="ajuda" id="dica-da-secao" aria-live="polite">{secaoNoFoco}</p>
       {circuitos.length === 0 && abaixo.length === 0 && <p className="ajuda">Nenhum circuito neste quadro.</p>}
       <button type="button" className="ao-inicio" onClick={() => editar(adicionarCircuito(quadroId))}>Adicionar circuito</button>
       {excluindo && (
