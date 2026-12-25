@@ -250,21 +250,33 @@ export function avisoDoGeral(q: Quadro, r: ResultadoProjeto): string | null {
   return `Disjuntor geral de ${paraCampo(corrente)} A menor que a corrente do quadro, de ${formatarContraLimite(t.ib, corrente)} A.`;
 }
 
-// A dica do campo Seção, para a seção em uso. undefined: ainda sem seção.
-export function dicaDaSecao(p: Projeto, t: Trecho, r: ResultadoTrecho, carregados: 2 | 3 | 4): string | undefined {
-  const secao = t.secao ?? r.dimensionado?.secao;
-  if (secao === undefined) return undefined;
-  const cabo = cabosEmUso([t], p.cabos)[0];
-  if (!cabo) return '–';
+// A dica do campo Seção, para a seção em uso; undefined: ainda sem seção. Os cabos de cada família e os eletrodutos
+// com isolação de 70 °C se levantam uma vez por projeto, para as linhas de um quadro grande não os refazerem.
+export function dicasDeSecao(p: Projeto) {
+  const familias = new Map<string, Cabo | undefined>();
+  const caboDe = (t: Trecho) => {
+    const chave = JSON.stringify([t.origemCabo, t.arranjo]);
+    if (!familias.has(chave)) familias.set(chave, cabosEmUso([t], p.cabos)[0]);
+    return familias.get(chave);
+  };
   // Vale a menor isolação: a do cabo, a escolhida e a de quem divide o eletroduto (como no cálculo).
-  const de70 = (x: Trecho) => x.instalacao?.classe === 70 || classeDaIsolacao(cabosEmUso([x], p.cabos)[0]?.isolacao ?? '') === 70;
-  const grupo = chaveDoEletroduto(t.eletroduto);
-  const comDe70 = () => [...p.quadros.map((q) => q.alimentador), ...p.circuitos.map((c) => c.trecho)]
-    .some((x) => chaveDoEletroduto(x.eletroduto) === grupo && de70(x));
-  const classe = de70(t) || (grupo && comDe70()) ? 70 : t.instalacao?.classe === 90 ? 90 : null;
-  return dicaDeAmpacidade({
-    material: cabo.material, isolacao: cabo.isolacao, classe, carregados, secao, paralelos: t.condutoresPorFase, iz: r.dimensionado?.iz,
-  });
+  const de70 = (t: Trecho) => t.instalacao?.classe === 70 || classeDaIsolacao(caboDe(t)?.isolacao ?? '') === 70;
+  let gruposDe70: Set<string> | undefined;
+  const noGrupoDe70 = (grupo: string) => (gruposDe70 ??= new Set(
+    [...p.quadros.map((q) => q.alimentador), ...p.circuitos.map((c) => c.trecho)].filter(de70).map((t) => chaveDoEletroduto(t.eletroduto)),
+  )).has(grupo);
+
+  return (t: Trecho, r: ResultadoTrecho, carregados: 2 | 3 | 4): string | undefined => {
+    const secao = t.secao ?? r.dimensionado?.secao;
+    if (secao === undefined) return undefined;
+    const cabo = caboDe(t);
+    if (!cabo) return '–';
+    const grupo = chaveDoEletroduto(t.eletroduto);
+    const classe = de70(t) || (grupo && noGrupoDe70(grupo)) ? 70 : t.instalacao?.classe === 90 ? 90 : null;
+    return dicaDeAmpacidade({
+      material: cabo.material, isolacao: cabo.isolacao, classe, carregados, secao, paralelos: t.condutoresPorFase, iz: r.dimensionado?.iz,
+    });
+  };
 }
 
 // Do desenho, e não do cálculo: não é pendência nem muda a situação. O valor antigo de um campo por terminar não avisa.

@@ -6,7 +6,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import type { Instalacao } from '../../modulos/ampacidade/calculo';
 import { carregadosDe, type ResultadoProjeto } from '../../modulos/quadros/calculo';
 import { cabosEmUso, chaveDeTexto, type Circuito, type Fase, type Projeto, type Quadro, type Trecho } from '../../modulos/quadros/projeto';
-import { avisoDoGeral, dicaDaSecao, geralDoQuadro, notaADistribuir, passosDaMemoria, passosDosMotores, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
+import { avisoDoGeral, dicasDeSecao, geralDoQuadro, notaADistribuir, passosDaMemoria, passosDosMotores, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
@@ -278,7 +278,7 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
 
       <CabosEInstalacao key={alvoId} alvoId={alvoId} trecho={trecho} carregados={carregados} estudo={estudo} catalogo={catalogo}
         editar={editar} secoes={secoesDoTrecho(trecho, projeto.cabos)} secao={d?.secao} disjuntor={d?.in}
-        dica={dicaDaSecao(projeto, trecho, r, carregados)} />
+        dica={dicasDeSecao(projeto)(trecho, r, carregados)} />
       {quadro && quadro.paiId !== null && <DisjuntorGeral quadro={quadro} resultado={resultado} projeto={projeto} editar={editar} />}
       {reduzivel && (
         <NeutroReduzido key={`neutro ${alvoId}`} marcado={trecho.neutroReduzido}

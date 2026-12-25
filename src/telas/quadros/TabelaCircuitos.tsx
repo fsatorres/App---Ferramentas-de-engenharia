@@ -5,7 +5,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import { carregadosDe, type ResultadoProjeto, type ResultadoTrecho } from '../../modulos/quadros/calculo';
 import type { Circuito, Fase, Projeto } from '../../modulos/quadros/projeto';
 import {
-  cargasPorTerminar, correnteDe, dicaDaSecao, linhasDosQuadrosAbaixo, potenciaDoCircuito, secoesDoTrecho, situacaoDoTrecho,
+  cargasPorTerminar, correnteDe, dicasDeSecao, linhasDosQuadrosAbaixo, potenciaDoCircuito, secoesDoTrecho, situacaoDoTrecho,
 } from '../../modulos/quadros/resumo';
 import { DICAS_DE_CARGA, type TipoCarga } from '../../modulos/quadros/tiposDeCarga';
 import { formatar, paraCampo } from '../../nucleo/numeros';
@@ -238,13 +238,17 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
   // A dica do tipo ou da seção em que o foco está, à vista também de quem usa o teclado.
   const [noFoco, definirNoFoco] = useState<{ id?: string; col?: string }>({});
   const tipoNoFoco = noFoco.col === 'Tipo de carga' ? circuitos.find((c) => c.id === noFoco.id)?.cargas[0]?.tipo : undefined;
-  const ampacidadeDo = (id: string) => {
-    const c = circuitos.find((x) => x.id === id);
-    if (c) return dicaDaSecao(projeto, c.trecho, resultado.circuitos[id], carregadosDe(c.fases.length, c.comNeutro, c.trecho.neutroCarregado));
-    const q = projeto.quadros.find((x) => x.id === id);
-    return q && dicaDaSecao(projeto, q.alimentador, resultado.quadros[id], carregadosDe(3, true, q.alimentador.neutroCarregado));
-  };
-  const secaoNoFoco = noFoco.col === 'Seção' && noFoco.id !== undefined ? ampacidadeDo(noFoco.id) : undefined;
+  // Só se refazem quando o projeto ou o resultado mudam, não quando o foco anda.
+  const ampacidades = useMemo(() => {
+    const dica = dicasDeSecao(projeto);
+    return new Map([
+      ...projeto.circuitos.filter((c) => c.quadroId === quadroId).map((c) => [c.id,
+        dica(c.trecho, resultado.circuitos[c.id], carregadosDe(c.fases.length, c.comNeutro, c.trecho.neutroCarregado))] as const),
+      ...projeto.quadros.filter((q) => q.paiId === quadroId).map((q) => [q.id,
+        dica(q.alimentador, resultado.quadros[q.id], carregadosDe(3, true, q.alimentador.neutroCarregado))] as const),
+    ]);
+  }, [projeto, resultado, quadroId]);
+  const secaoNoFoco = noFoco.col === 'Seção' && noFoco.id !== undefined ? ampacidades.get(noFoco.id) : undefined;
   const dica = tipoNoFoco && DICAS_DE_CARGA[tipoNoFoco];
   const focar = useCallback((e: FocusEvent) => {
     mostrarCampo(e);
@@ -269,7 +273,7 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
           <tbody onKeyDown={teclar}>
             {circuitos.map((c, i) => (
               <LinhaDoCircuito key={c.id} circuito={c} doCircuito={rascunhos[c.id]} daCarga={rascunhos[c.cargas[0]?.id ?? '']}
-                semValor={semValor} secoes={secoes(c)} disjuntores={projeto.disjuntores} {...textos(projeto, resultado.circuitos[c.id])} ampacidade={ampacidadeDo(c.id)}
+                semValor={semValor} secoes={secoes(c)} disjuntores={projeto.disjuntores} {...textos(projeto, resultado.circuitos[c.id])} ampacidade={ampacidades.get(c.id)}
                 primeiro={i === 0} ultimo={i === circuitos.length - 1} detalhado={detalhado === c.id}
                 editar={editar} aoDetalhar={aoDetalhar} aoExcluir={excluir} />
             ))}
@@ -277,7 +281,7 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
           {abaixo.length > 0 && (
             <tbody>
               {abaixo.map((q) => (
-                <LinhaDoQuadroAbaixo key={q.id} q={q} ampacidade={ampacidadeDo(q.id)} detalhado={detalhado === q.id} aoAbrir={aoAbrir} aoDetalhar={aoDetalhar} />
+                <LinhaDoQuadroAbaixo key={q.id} q={q} ampacidade={ampacidades.get(q.id)} detalhado={detalhado === q.id} aoAbrir={aoAbrir} aoDetalhar={aoDetalhar} />
               ))}
             </tbody>
           )}

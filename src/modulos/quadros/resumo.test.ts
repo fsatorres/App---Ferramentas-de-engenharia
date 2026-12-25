@@ -1,7 +1,7 @@
 import { carga, circuito, corfio, HEPR, projeto, quadro, trechoHepr } from '../../testes/quadros';
 import { calcularProjeto } from './calculo';
 import {
-  passosDosMotores, potenciaDoCircuito, relacaoDeCarga, secoesDoTrecho, situacaoDoQuadro, situacaoDoTrecho, subarvore,
+  passosDosMotores, potenciaDoCircuito, relacaoDeCarga, secoesDoTrecho, dicasDeSecao, situacaoDoQuadro, situacaoDoTrecho, subarvore,
 } from './resumo';
 import { calcularComRascunhos } from './rascunhos';
 
@@ -101,5 +101,22 @@ test('a contagem do quadro diz cada espera por um campo uma vez só, e não pass
     const contadas = Number(situacaoDoQuadro(p, r, id).texto.split(' ')[0]);
     expect(contadas).toBeGreaterThan(0);
     expect(contadas).toBeLessThanOrEqual(r.pendencias.length);
+  }
+});
+
+test('a dica de um eletroduto com isolação de 70 °C vale 70 °C em todos; sem ela, a do cabo', () => {
+  const noEletroduto = (vizinho: string) => projeto({
+    quadros: [quadro('QDG')],
+    circuitos: [
+      circuito('h', 'QDG', 'A', [carga()], { trecho: trechoHepr({ eletroduto: 'E1', circuitosInformados: null }) }),
+      circuito('v', 'QDG', 'A', [carga()], { trecho: { eletroduto: vizinho, circuitosInformados: vizinho ? null : 1 } }),
+    ],
+  });
+  for (const [vizinho, esperado] of [['E 1', 'isolação de 70 °C'], ['', 'HEPR']]) {
+    const p = noEletroduto(vizinho);
+    const r = calcularProjeto(p);
+    const dica = dicasDeSecao(p);
+    expect(dica(p.circuitos[0].trecho, r.circuitos.h, 2)).toContain(`cobre, ${esperado},`);
+    expect(dica(p.circuitos[1].trecho, r.circuitos.v, 2)).toContain('cobre, PVC,');
   }
 });
