@@ -9,7 +9,7 @@ import { dimensionar, type Dimensionado, type Pedido } from './dimensionamento';
 import { agruparEletrodutos, chaveDoEletroduto, pendenciaDoNome, type Membro } from './eletrodutos';
 import { TABELA_5 } from './ndu';
 import {
-  ARRANJO_AUTOMATICO, chaveDeTexto, ordemDosQuadros, type Circuito, type Fase, type Projeto, type Quadro, type Trecho,
+  ARRANJO_AUTOMATICO, chaveDeTexto, nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto, type Quadro, type Trecho,
 } from './projeto';
 import { faltasDaCarga, sanear } from './sanear';
 import { ROTULOS_DE_CARGA, type Ajuste, type Carga, type TipoCarga } from './tiposDeCarga';
@@ -128,13 +128,15 @@ type Caso = Membro & {
   ib: number;
   pendencias: string[];
   avisos: string[];
-  pedido: Omit<Pedido, 'instalacao' | 'limiteQuedaPct'> | null; // null: não há o que dimensionar
+  pedido: Omit<Pedido, 'instalacao' | 'limiteQuedaPct' | 'tetoQuedaPct'> | null; // null: não há o que dimensionar
   carregados: 2 | 3 | 4;
   soReserva?: true;
 };
+// O que se admite de queda num trecho: do circuito, o limite; do alimentador, a meta, que só avisa, e o teto.
+type Admitida = Pick<Pedido, 'limiteQuedaPct' | 'tetoQuedaPct'>;
 type Saida = {
   circuitos: number;
-  limite: number;
+  admitida: Admitida;
   dimensionado: Dimensionado | null;
   pendencias: string[];
 };
@@ -450,6 +452,21 @@ function maioresCaminhos(ordem: Quadro[]): Map<string, number> {
   return maior;
 }
 
+// Sem o comprimento de um alimentador não se sabe a parte da meta dos que estão no caminho dele: de cada um, um que falta.
+// Quadro só com reservas não é dimensionado e conta como zero.
+function semComprimento(ordem: Quadro[], contam: (id: string) => boolean): Map<string, Quadro> {
+  const falta = new Map<string, Quadro>();
+  const paiDe = new Map(ordem.map((q) => [q.id, q.paiId]));
+  for (const q of ordem) {
+    if (positivo(q.alimentador.comprimento) || !contam(q.id)) continue;
+    const caminho = new Set([q.id]);
+    for (const x of ordem) if (x.paiId !== null && caminho.has(x.paiId)) caminho.add(x.id);
+    for (let id = q.paiId; id; id = paiDe.get(id)!) caminho.add(id);
+    for (const id of caminho) if (!falta.has(id)) falta.set(id, q);
+  }
+  return falta;
+}
+
 // ---- Projeto ----
 
 function errosDoProjeto(p: Projeto): Erro[] {
@@ -582,6 +599,9 @@ function calcularTrechos(
   const eletrodutos = agruparEletrodutos(casos.values());
   const total = QUEDA_TOTAL[p.origem];
   const caminhos = maioresCaminhos(ordem);
+  const metaSemDado = semComprimento(ordem, (id) => !casos.get(id)!.soReserva);
+  const metaDe = (q: Quadro) => (metaSemDado.has(q.id) ? null
+    : ((total - QUEDA_TERMINAL - p.quedaInicialPct) * (q.alimentador.comprimento ?? 0)) / (caminhos.get(q.id)! || 1));
 
   // Uma passagem dimensiona tudo, da origem para as pontas. As seguintes refazem só o que mudou.
   const feitos = new Map<Caso, Map<string, Saida>>([...casos.values()].map((caso) => [caso, new Map()]));
@@ -589,28 +609,27 @@ function calcularTrechos(
     const contagem = eletrodutos.contagem(leves);
     const saidas = new Map<Caso, Saida>();
     const acumulada = new Map<string, number | null>(); // null: não calculada
-    const resolver = (caso: Caso, limite: number) => {
+    const resolver = (caso: Caso, admitida: Admitida) => {
       const circuitos = contagem(caso);
       // Um limite mais folgado poderia dar ao pouco carregado uma seção menor, em que ele já não o seria.
-      const usado = anterior && leves.has(caso) ? Math.min(limite, anterior.get(caso)!.limite) : limite;
+      const usada = anterior && leves.has(caso) ? menorAdmitida(admitida, anterior.get(caso)!.admitida) : admitida;
       const espalhado = espalhados.has(caso.grupo);
-      const chave = `${circuitos} ${usado} ${espalhado}`;
+      const chave = `${circuitos} ${usada.limiteQuedaPct} ${usada.tetoQuedaPct} ${espalhado}`;
       const saida = feitos.get(caso)!.get(chave)
-        ?? dimensionarCaso(caso, circuitos, usado, eletrodutos.mistos.has(caso.grupo), espalhado);
+        ?? dimensionarCaso(caso, circuitos, usada, eletrodutos.mistos.has(caso.grupo), espalhado);
       feitos.get(caso)!.set(chave, saida);
       saidas.set(caso, saida);
       return saida.dimensionado?.calculo.quedaPct ?? null;
     };
     for (const q of ordem) {
       const antes = q.paiId === null ? p.quedaInicialPct : acumulada.get(q.paiId)!;
-      const caso = casos.get(q.id)!;
-      const meta = ((total - QUEDA_TERMINAL - p.quedaInicialPct) * (caso.trecho.comprimento ?? 0)) / (caminhos.get(q.id)! || 1);
-      const queda = resolver(caso, meta);
+      // Sem a acumulada até aqui, conta-se ao menos a inicial.
+      const queda = resolver(casos.get(q.id)!, { limiteQuedaPct: metaDe(q), tetoQuedaPct: total - (antes ?? p.quedaInicialPct) });
       acumulada.set(q.id, antes === null || queda === null ? null : antes + queda);
     }
     for (const c of comQuadro) {
       const antes = acumulada.get(c.quadroId)!;
-      const queda = resolver(casos.get(c.id)!, antes === null ? QUEDA_TERMINAL : Math.min(QUEDA_TERMINAL, total - antes));
+      const queda = resolver(casos.get(c.id)!, { limiteQuedaPct: antes === null ? QUEDA_TERMINAL : Math.min(QUEDA_TERMINAL, total - antes) });
       acumulada.set(c.id, antes === null || queda === null ? null : antes + queda);
     }
     return { saidas, acumulada };
@@ -640,7 +659,31 @@ function calcularTrechos(
     contaIncerta: caso.classe === null || !inteiro(caso.trecho.condutoresPorFase),
   }])));
 
-  function resultado(id: string): ResultadoTrecho {
+  // O circuito que cresce, ou que não atende, só porque os trechos acima já usaram parte da queda: o que aumentar.
+  function daQuedaAcima({ id, quadroId }: Circuito): string[] {
+    const caso = casos.get(id)!;
+    const { circuitos, dimensionado } = final.saidas.get(caso)!;
+    const antes = final.acumulada.get(quadroId)!;
+    if (!caso.pedido || antes === null || total - antes >= QUEDA_TERMINAL * (1 - TOLERANCIA)) return [];
+    const { dimensionado: folgado } = dimensionarCaso(caso, circuitos, { limiteQuedaPct: QUEDA_TERMINAL }, eletrodutos.mistos.has(caso.grupo),
+      espalhados.has(caso.grupo));
+    const reprovado = folgado?.atende && !dimensionado?.atende;
+    if (!folgado || !(reprovado || (dimensionado && dimensionado.secao > folgado.secao))) return [];
+    const acima: { nome: string; queda: number }[] = [];
+    for (let q = ordem.find((x) => x.id === quadroId); q; q = ordem.find((x) => x.id === q!.paiId)) {
+      acima.push({ nome: nomeDoQuadro(q), queda: final.saidas.get(casos.get(q.id)!)!.dimensionado!.calculo.quedaPct });
+    }
+    const maior = acima.reduce((a, b) => (b.queda > a.queda ? b : a));
+    const sobra = total - antes;
+    return [`A queda até o quadro, de ${formatar(antes, 2)}%, ${sobra > 0
+      ? `deixa só ${parComparado(sobra, QUEDA_TERMINAL, TOLERANCIA).a}% para este circuito, e não ${QUEDA_TERMINAL}%`
+      : `não deixa nada do total de ${total}% para este circuito`}: ${reprovado ? `com ${QUEDA_TERMINAL}% ele atenderia. Para atender`
+      : `a seção subiu de ${paraCampo(folgado.secao)} para ${paraCampo(dimensionado!.secao)} mm². Para evitar`}, `
+      + `${p.quedaInicialPct > total - QUEDA_TERMINAL ? `reveja a queda inicial, de ${formatar(p.quedaInicialPct, 2)}%, ou ` : ''}`
+      + `aumente a seção do alimentador de ${maior.nome} (queda de ${formatar(maior.queda, 2)}%).`];
+  }
+
+  function resultado(id: string, doTerminal: () => string[] = () => []): ResultadoTrecho {
     const caso = casos.get(id)!;
     const { circuitos, dimensionado: calculado, pendencias: doCalculo } = final.saidas.get(caso)!;
     const calculada = final.acumulada.get(id)!;
@@ -660,6 +703,8 @@ function calcularTrechos(
       ],
       avisos: [
         ...caso.avisos, ...(dimensionado?.avisos ?? []),
+        ...(dimensionado && metaSemDado.has(id) ? [`Meta de queda não conferida: falta o comprimento do alimentador de ${nomeDoQuadro(metaSemDado.get(id)!)}.`] : []),
+        ...(semSecao || esperas.semAcumulada.has(id) ? [] : doTerminal()),
         // Sem a seção dele, também não se diz quem é pouco carregado nem que seções se espalharam.
         ...(semSecao ? eletrodutos.avisos(caso, new Set(), new Set(), false) : eletrodutos.avisos(caso, final.leves, espalhados, p.desprezarLeves)),
       ],
@@ -678,17 +723,22 @@ function calcularTrechos(
   return {
     quadros: Object.fromEntries(quadros),
     circuitos: Object.fromEntries(p.circuitos.map((c) =>
-      [c.id, casos.has(c.id) ? resultado(c.id) : semResultado(['O quadro deste circuito não existe: escolha outro.'])])),
+      [c.id, casos.has(c.id) ? resultado(c.id, () => daQuedaAcima(c)) : semResultado(['O quadro deste circuito não existe: escolha outro.'])])),
   };
 }
 
+const menorAdmitida = (a: Admitida, b: Admitida): Admitida => ({
+  limiteQuedaPct: a.limiteQuedaPct === null || b.limiteQuedaPct === null ? null : Math.min(a.limiteQuedaPct, b.limiteQuedaPct),
+  ...(a.tetoQuedaPct !== undefined && { tetoQuedaPct: Math.min(a.tetoQuedaPct, b.tetoQuedaPct ?? Infinity) }),
+});
+
 function dimensionarCaso(
-  { pedido, trecho, carregados }: Caso, circuitos: number, limite: number, misto: boolean, espalhado: boolean,
+  { pedido, trecho, carregados }: Caso, circuitos: number, admitida: Admitida, misto: boolean, espalhado: boolean,
 ): Saida {
-  const base = { circuitos, limite, dimensionado: null };
+  const base = { circuitos, admitida, dimensionado: null };
   if (!pedido) return { ...base, pendencias: [] };
   const saida = dimensionar({
-    ...pedido, limiteQuedaPct: limite, secoesEspalhadas: espalhado,
+    ...pedido, ...admitida, secoesEspalhadas: espalhado,
     instalacao: {
       ...trecho.instalacao, ...(misto && { classe: 70 as const }), circuitos, condutoresCarregados: carregados,
       // Sem a conferência, `montarCaso` já recusou.

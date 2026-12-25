@@ -209,7 +209,7 @@ test('só reservas: não esperam nem passam a espera, a não ser pela contagem',
   expect(calcularComRascunhos(p, { c1: { condutoresPorFase: '' } }).circuitos.c2.pendencias).toEqual([ESPERA]);
 });
 
-test('comprimento de um alimentador por terminar: os de cima e tudo abaixo deles esperam', () => {
+test('comprimento de um alimentador por terminar: espera o que está abaixo dele, e não os outros', () => {
   const p = projeto({
     quadros: [
       quadro('QDG', { alimentador: { comprimento: 30 } }), quadro('QD1', { paiId: 'QDG', alimentador: { comprimento: 150 } }),
@@ -221,9 +221,8 @@ test('comprimento de um alimentador por terminar: os de cima e tudo abaixo deles
     cabos: corfio,
   });
   const r = calcularComRascunhos(p, { QD1: { comprimento: '1,' } });
-  for (const t of [r.quadros.QDG, r.quadros.QD2, r.circuitos.c1, r.circuitos.c2]) {
-    expect(t).toMatchObject({ dimensionado: null, pendencias: [ESPERA] });
-  }
+  expect(r.circuitos.c1).toMatchObject({ dimensionado: null, pendencias: [ESPERA] });
+  for (const t of [r.quadros.QDG, r.quadros.QD2, r.circuitos.c2]) expect(ATENDE(t)).toBe(true);
   // O do circuito não muda a queda admitida em alimentador nenhum.
   const doCircuito = calcularComRascunhos(p, { c1: { comprimento: '1,' } });
   expect([doCircuito.quadros.QDG, doCircuito.quadros.QD1, doCircuito.quadros.QD2, doCircuito.circuitos.c2].map((t) => t.pendencias))

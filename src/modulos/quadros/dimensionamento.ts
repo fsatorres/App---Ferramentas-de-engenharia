@@ -23,8 +23,9 @@ export type Pedido = {
   secao: number | null; // null = automática
   disjuntor: number | null; // null = automático
   disjuntores: number[];
-  limiteQuedaPct: number;
-  limiteRigido: boolean; // a meta (false) só avisa
+  limiteQuedaPct: number | null; // null: a meta do alimentador ainda não se sabe
+  limiteRigido: boolean; // o limite do circuito; a meta do alimentador (false) só avisa
+  tetoQuedaPct?: number; // no alimentador: a automática fica abaixo dele, se alguma seção o permite
   neutroReduzido: boolean; // o usuário confirmou as três condições de 6.2.6.2.6
   casosDeCarga?: CasoDeCarga[]; // com neutro, em duas ou três fases: a queda é a do pior caso, na pior fase
   secoesEspalhadas?: boolean; // no eletroduto, fora de três tamanhos consecutivos (6.2.5.5.5)
@@ -43,7 +44,6 @@ export type Dimensionado = {
   atende: boolean;
   pendencias: string[];
   avisos: string[];
-  porCapacidade?: number; // onde a meta de queda (não o limite) definiu a seção: a que os outros critérios pediriam
   sugestao?: { secao: number; in: number }; // quando algo fixado não atende
 };
 
@@ -97,6 +97,8 @@ type Secao = { secao: number; avaliar: () => Avaliacao };
 type Aceita = Extract<Avaliacao, { iz: number }>;
 type Escolha = { ok: true; indice: number } | { ok: false; pendencias: string[] };
 
+const temLimite = (p: Pedido): p is Pedido & { limiteQuedaPct: number } => p.limiteQuedaPct !== null && p.limiteQuedaPct > 0;
+
 // Sem limite a cumprir, nada do que depende dele vale.
 const semLimite = (r: Resultado): Resultado => ({
   ...r,
@@ -118,7 +120,7 @@ function avaliarSecao(p: Pedido, cabos: Cabo[]): Avaliacao {
       sistema: p.sistema, tensao: p.tensao, carga: { tipo: 'corrente' as const, a: p.ib }, fp: p.fp, natureza: p.natureza,
       comprimento: p.comprimento, cabo, condutoresPorFase: p.condutoresPorFase, tempCondutor: p.tempCondutor,
       // `calcular` recusa um limite que não seja positivo: vai um qualquer, e `semLimite` tira o que sai dele.
-      limitePct: p.limiteQuedaPct <= 0 ? 1 : p.limiteQuedaPct,
+      limitePct: temLimite(p) ? p.limiteQuedaPct : 1,
       limiteReferencia: '', instalacao: p.instalacao,
     };
     const neutro = neutroUsado(p, cabo.secao);
@@ -130,7 +132,7 @@ function avaliarSecao(p: Pedido, cabos: Cabo[]): Avaliacao {
       }),
     });
     if (!saida.ok) return { motivos: saida.erros.map((e) => e.mensagem) };
-    const calculo = p.limiteQuedaPct <= 0 ? semLimite(saida.resultado) : saida.resultado;
+    const calculo = temLimite(p) ? saida.resultado : semLimite(saida.resultado);
     if (!calculo.ampacidade) return { motivos: ['Informe a instalação.'] };
     if (!pior || Math.abs(calculo.quedaPct) > Math.abs(pior.calculo.quedaPct)) {
       // Aqui a queda decide a seção: avisa-se com qualquer temperatura abaixo da classe.
@@ -158,7 +160,7 @@ const consumido = (p: Pedido) => `a queda até a origem dele já consome ${p.lim
 
 // Queda (ou elevação) e limite, com casas que não contradizem a comparação.
 function textoDaQueda(p: Pedido, { calculo }: Aceita) {
-  const par = parComparado(Math.abs(calculo.quedaPct), p.limiteQuedaPct, TOLERANCIA);
+  const par = parComparado(Math.abs(calculo.quedaPct), p.limiteQuedaPct ?? 100, TOLERANCIA);
   return { nome: calculo.quedaV < 0 ? 'elevação' : 'queda', valor: `${par.a}%`, limite: `${par.b}%` };
 }
 
@@ -171,7 +173,7 @@ function motivoComum(recusadas: string[][]): string[] {
 // Menor seção que cumpre os critérios com o disjuntor dado.
 function escolherSecao(p: Pedido, secoes: Secao[], minima: number, corrente: number): Escolha {
   const recusadas: string[][] = [];
-  let semMeta: number | undefined; // a menor que cumpre tudo, menos a meta de queda
+  let acimaDoTeto: number | undefined; // a menor que cumpre tudo, menos o teto de queda
   let maior: { secao: number; a: Aceita } | undefined;
   let maiorComCapacidade: typeof maior;
   for (const [indice, { secao, avaliar }] of secoes.entries()) {
@@ -184,16 +186,20 @@ function escolherSecao(p: Pedido, secoes: Secao[], minima: number, corrente: num
     maior = { secao, a };
     if (!cabe(p.ib, a.iz) || !cabe(corrente, a.iz)) continue;
     maiorComCapacidade = maior;
-    if (a.calculo.atendeQueda) return { ok: true, indice };
-    if (a.calculo.tensaoCarga > 0) semMeta ??= indice;
+    if (p.limiteRigido) {
+      if (a.calculo.atendeQueda) return { ok: true, indice };
+    } else if (a.calculo.tensaoCarga > 0) {
+      if (a.calculo.quedaPct < (p.tetoQuedaPct ?? Infinity)) return { ok: true, indice };
+      acimaDoTeto ??= indice;
+    }
   }
-  if (!p.limiteRigido && semMeta !== undefined) return { ok: true, indice: semMeta };
+  if (acimaDoTeto !== undefined) return { ok: true, indice: acimaDoTeto };
 
   const recusar = (...pendencias: string[]): Escolha => ({ ok: false, pendencias });
   if (maiorComCapacidade) {
-    if (p.limiteRigido && p.limiteQuedaPct <= 0) return recusar(`Não sobra queda de tensão para este trecho: ${consumido(p)}`);
+    if (p.limiteRigido && !temLimite(p)) return recusar(`Não sobra queda de tensão para este trecho: ${consumido(p)}`);
     const { nome, valor, limite } = textoDaQueda(p, maiorComCapacidade.a);
-    // A meta só recusa quando nem sobra tensão na carga.
+    // O alimentador só é recusado quando nem sobra tensão na carga.
     return recusar(`Nenhuma seção desta família ${p.limiteRigido ? `cumpre o limite de queda de tensão de ${limite}`
       : 'evita uma queda de tensão igual ou maior que a tensão da rede'}: a de ${mm2(maiorComCapacidade.secao)} dá ${nome} de ${valor}.`);
   }
@@ -293,13 +299,22 @@ export function dimensionar(p: Pedido): { ok: true; resultado: Dimensionado } | 
   if (!cabe(corrente, a.iz)) {
     pendencias.push(`Disjuntor de ${paraCampo(corrente)} A maior que a capacidade do cabo, ${parDeAmpacidade(corrente, a.iz).capacidade}.`);
   }
+  const conduz = (s: Secao) => {
+    const x = s.avaliar();
+    return s.secao >= minima && 'iz' in x && cabe(p.ib, x.iz) && cabe(corrente, x.iz) ? x : undefined;
+  };
   if (!a.calculo.atendeQueda) {
     const { nome, valor, limite } = textoDaQueda(p, a);
     const texto = `${nome === 'queda' ? 'Queda' : 'Elevação'} de tensão de ${valor}`;
     const recusada = p.limiteRigido || a.calculo.tensaoCarga <= 0;
-    if (p.limiteQuedaPct <= 0) (recusada ? pendencias : avisos).push(`${texto} neste trecho: ${consumido(p)}`);
+    if (p.limiteQuedaPct === null) {
+      if (recusada) pendencias.push(`${texto} neste trecho, igual ou maior que a tensão da rede.`);
+    } else if (!temLimite(p)) (recusada ? pendencias : avisos).push(`${texto} neste trecho: ${consumido(p)}`);
     else if (recusada) pendencias.push(`${texto} acima do limite de ${limite}.`);
-    else avisos.push(`${texto} acima da meta de ${limite}${p.secao === null ? ': nenhuma seção desta família a cumpre' : ''}.`);
+    else {
+      const cumpre = secoes.find((s) => conduz(s)?.calculo.atendeQueda);
+      avisos.push(`${texto} acima da meta de ${limite}: ${cumpre ? `a seção de ${mm2(cumpre.secao)} a cumpriria` : 'nenhuma seção desta família a cumpre'}.`);
+    }
   }
 
   const neutro = neutroUsado(p, secao);
@@ -311,20 +326,13 @@ export function dimensionar(p: Pedido): { ok: true; resultado: Dimensionado } | 
   }
   if (material === 'aluminio') avisos.push('O condutor de proteção indicado também é de alumínio, como as fases.');
 
-  const criterio = p.secao === null ? criterioDaSecao(p, secoes, indice, minima, corrente) : 'fixada';
-  const conduz = (s: Secao) => {
-    const x = s.avaliar();
-    return 'iz' in x && s.secao >= minima && cabe(p.ib, x.iz) && cabe(corrente, x.iz);
-  };
-  const porCapacidade = criterio === 'queda' && !p.limiteRigido ? secoes.find(conduz)?.secao : undefined;
-
   const atende = pendencias.length === 0;
   const sugerida = atende ? undefined : sugerir();
   return {
     ok: true,
     resultado: {
       secao, in: corrente, iz: a.iz, calculo: a.calculo, neutro, terra: secaoDoTerra(secao), atende, pendencias, avisos,
-      criterio, ...(porCapacidade !== undefined && porCapacidade < secao && { porCapacidade }),
+      criterio: p.secao === null ? criterioDaSecao(p, secoes, indice, minima, corrente) : 'fixada',
       ...(sugerida?.ok && { sugestao: { secao: secoes[sugerida.indice].secao, in: sugerida.in } }),
     },
   };

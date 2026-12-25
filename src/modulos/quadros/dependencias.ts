@@ -71,7 +71,8 @@ export type Esperas = {
 
 // O que não vale enquanto há trecho sem seção, por falta de dado ou porque nenhuma serviu. A espera se espalha como a de
 // um campo por terminar: abaixo de um alimentador, pela queda; no eletroduto, em qualquer quadro, pela seção.
-// Para cima só passa o que muda a corrente ou a meta de queda: trecho sem corrente e alimentador sem comprimento.
+// Para cima só passa o que muda a corrente: trecho sem corrente. O comprimento de um alimentador muda só a meta de queda
+// dos de cima, que não define seção nem situação.
 export function esperasDe(p: Projeto, calculados: ReadonlyMap<string, Calculado>): Esperas {
   const saida: Esperas = { mensagens: new Map(), semSecao: new Set(), semAcumulada: new Set() };
   const origens = [...calculados].filter(([, x]) => (x.soReserva ? x.contaIncerta : !x.temSecao)).map(([id]) => id);
@@ -99,11 +100,9 @@ export function esperasDe(p: Projeto, calculados: ReadonlyMap<string, Calculado>
   for (const id of origens) {
     const { soReserva, temCorrente } = calculados.get(id)!;
     if (soReserva) continue;
-    const semComprimento = quadros.has(id) && !(trechoDe.get(id)!.comprimento! > 0);
-    for (const acima of !temCorrente || semComprimento ? acimaDe(id) : []) {
+    for (const acima of temCorrente ? [] : acimaDe(id)) {
       if (!alcancados.has(acima) && temSecao(acima)) {
-        saida.mensagens.set(acima, !temCorrente ? `Espera ${nome(id)}, que ainda não tem a corrente calculada.`
-          : `Espera o comprimento do alimentador de ${nomeDoQuadro(quadros.get(id)!)}: a meta de queda se reparte por todo o caminho.`);
+        saida.mensagens.set(acima, `Espera ${nome(id)}, que ainda não tem a corrente calculada.`);
       }
       alcancar(acima, true); // um quadro só com reservas ganha seção com a carga que falta
     }

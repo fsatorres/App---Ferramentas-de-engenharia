@@ -1,7 +1,7 @@
 import { carga, circuito, corfio, HEPR, projeto, quadro, trechoHepr } from '../../testes/quadros';
 import { calcularProjeto } from './calculo';
 import {
-  notaDaMeta, passosDosMotores, potenciaDoCircuito, relacaoDeCarga, secoesDoTrecho, situacaoDoQuadro, situacaoDoTrecho, subarvore,
+  passosDosMotores, potenciaDoCircuito, relacaoDeCarga, secoesDoTrecho, situacaoDoQuadro, situacaoDoTrecho, subarvore,
 } from './resumo';
 
 const dois = () => projeto({
@@ -64,21 +64,6 @@ test('a memória do circuito começa pela potência elétrica dos motores sem cv
   }]);
   c.cargas[0].unidade = 'VA';
   expect(passosDosMotores(c)[0]).toMatchObject({ formula: 'Sel = n · S / η', unidade: 'VA' });
-});
-
-test('a meta de queda que define a seção diz a que a capacidade pediria', () => {
-  const de = (comprimento: number, secao: number | null = null) => calcularProjeto(projeto({
-    quadros: [quadro('QDG', { alimentador: { comprimento, secao } })],
-    circuitos: [circuito('c1', 'QDG', 'ABC', [carga({ potencia: 51000 })], { trecho: { comprimento: 5 } })],
-  })).quadros.QDG.dimensionado!;
-  expect(de(80)).toMatchObject({ secao: 240, criterio: 'queda', porCapacidade: 70 });
-  expect(notaDaMeta(de(80))).toBe('seção pela meta de queda; por capacidade seria 70 mm²');
-  expect(de(100)).toMatchObject({ secao: 70 });
-  expect(notaDaMeta(de(100))).toBe('nenhuma seção desta família cumpre a meta de queda; ficou a menor que cumpre os outros critérios');
-  // Reprovado por outro motivo, não diz que a seção cumpre o resto.
-  expect(notaDaMeta({ ...de(100), atende: false })).toBe('nenhuma seção desta família cumpre a meta de queda');
-  expect(notaDaMeta(de(5))).toBeNull();
-  expect(notaDaMeta(de(100, 70))).toBeNull(); // fixada: a escolha não é do app
 });
 
 test('o quadro não atende se um circuito dele não atende, e soma as pendências deles', () => {

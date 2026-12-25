@@ -222,7 +222,7 @@ test('o fator da instalação abaixo do da tabela de um quadro avisa no alimenta
 });
 
 test('fator acima do da tabela não avisa, e sem fator alterado também não', () => {
-  const avisos = (e: EstudoQuadros) => Object.values(calculo(e).quadros).map((q) => q.avisos);
+  const avisos = (e: EstudoQuadros) => Object.values(calculo(e).quadros).map((q) => q.avisos.filter((a) => !a.includes('meta de')));
   const semAjuste = avisos(estudoDeExemplo());
   expect(avisos(comChuveirosA(0.9))).toEqual(semAjuste);
   expect(semAjuste.flat().join(' ')).not.toContain('abaixo do da tabela');
@@ -293,11 +293,10 @@ test('a memória do alimentador vai das correntes por fase ao Ib e nomeia o piso
   expect((await gerar(e)).corrido).toContain(`Vale o piso: a corrente de QD2, Circuito ${maior.numero} “${maior.nome}”`);
 });
 
-test('o comprimento máximo do alimentador é dito como o da meta, que só avisa; o do circuito, não', async () => {
+test('o comprimento máximo só sai nos circuitos: no alimentador viria da meta, que não reprova', async () => {
   const doc = await gerar(estudoDeExemplo());
   const titulos = doc.paragrafos.map((p) => p.texto).filter((t) => t.startsWith('Comprimento máximo'));
-  expect(titulos.filter((t) => t === 'Comprimento máximo pela meta de queda (só aviso)')).toHaveLength(3);
-  expect(titulos.filter((t) => t === 'Comprimento máximo')).toHaveLength(4);
+  expect(titulos).toEqual(Array(4).fill('Comprimento máximo'));
 });
 
 test('a situação na memória não termina em dois pontos finais', async () => {
@@ -356,18 +355,20 @@ test('duas fases com neutro: a queda sai como fase-neutro na tabela e na memóri
   expect(doc.corrido).toMatch(/duas fases com neutro.*metade em cada fase/);
 });
 
-test('a premissa da meta diz que a seção automática a procura, e o alimentador que ela definiu o diz', async () => {
+test('a premissa diz que a meta só avisa, e o aviso traz a seção que a cumpriria', async () => {
   const e = estudoDeExemplo();
   const { premissas } = montarConteudo(e);
-  expect(premissas.join()).toMatch(/seção automática.*procura cumprir a meta.*não cumpri-la só gera aviso/);
-  expect(premissas.join()).not.toContain('A meta de queda de cada alimentador só gera aviso');
+  expect(premissas.join()).toMatch(/seção automática de um alimentador sai da capacidade.*meta de queda dele.*só gera aviso/);
   e.projeto.quadros[0].alimentador.comprimento = 30;
   const d = calculo(e).quadros.QDG.dimensionado!;
-  expect(d.criterio).toBe('queda');
+  expect(d.criterio).not.toBe('queda');
   const doc = await gerar(e);
-  const nota = `seção pela meta de queda; por capacidade seria ${d.porCapacidade} mm²`;
-  expect(doc.corrido).toContain(`Critério: ${nota}.`);
-  expect(doc.corrido).toContain(`QDG: ${nota}.`);
-  e.projeto.quadros[0].alimentador.comprimento = 150;
-  expect((await gerar(e)).corrido).toMatch(/QDG: nenhuma seção desta família cumpre a meta de queda/);
+  expect(doc.corrido).not.toMatch(/pela meta de queda/);
+  const avisos = doc.tabelas.find((t) => t[0].join() === 'Onde,Aviso')!;
+  expect(avisos.filter(([onde, a]) => onde === 'Quadro QDG' && /acima da meta de .* a seção de \d+ mm² a cumpriria\.$/.test(a))).toHaveLength(1);
+  expect(situacao(e).texto).toBe('ATENDE');
+  // Só o total aumenta a seção, e a memória o diz.
+  e.projeto.quadros[0].alimentador.comprimento = 200;
+  expect(calculo(e).quadros.QDG.dimensionado!.criterio).toBe('queda');
+  expect((await gerar(e)).corrido).toContain('Critério: queda acumulada abaixo do total.');
 });

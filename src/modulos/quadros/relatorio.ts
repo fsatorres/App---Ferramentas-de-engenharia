@@ -10,7 +10,7 @@ import { ARRANJO_AUTOMATICO, chaveDeTexto, ordemDosQuadros, type Circuito, type 
 import type { ParcelaDemanda } from './demanda';
 import { calcularComRascunhos, DO_PROJETO, type ResultadoNaTela } from './rascunhos';
 import {
-  ATIVIDADES, avisosDo, cargasPorTerminar, nomeDoAlvo, nomeDoQuadro, notaADistribuir, notaDaMeta, ORIGENS, passosDaMemoria,
+  ATIVIDADES, avisosDo, cargasPorTerminar, nomeDoAlvo, nomeDoQuadro, notaADistribuir, ORIGENS, passosDaMemoria,
   passosDosMotores, potenciaDoCircuito, PREMISSAS_DO_CALCULO, relacaoDeCarga, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTrecho,
   textoDoRendimento,
 } from './resumo';
@@ -173,11 +173,6 @@ function aDistribuir({ p }: Contexto): Bloco[] {
   return nota ? [{ texto: nota }] : [];
 }
 
-const metaDoQuadro = (c: Contexto, q: Quadro) => {
-  const d = c.r.quadros[q.id].dimensionado;
-  return d && notaDaMeta(d);
-};
-
 // Cada quadro em duas tabelas, as duas com o nº e o nome.
 function quadrosECircuitos(c: Contexto): Bloco[] {
   const { p, r } = c;
@@ -198,10 +193,6 @@ function quadrosECircuitos(c: Contexto): Bloco[] {
       ['Quadro', ...DE_PROTECAO],
       c.quadros.map((q) => [nomeDoQuadro(q), ...protecao(p, q.alimentador, 3, r.quadros[q.id])]),
       [16, 16, 8, 16, 9, 10, 13]),
-    ...c.quadros.flatMap((q) => {
-      const nota = metaDoQuadro(c, q);
-      return nota ? [{ texto: `${nomeDoQuadro(q)}: ${nota}.` }] : [];
-    }),
     ...aDistribuir(c),
     ...c.quadros.flatMap((q): Bloco[] => {
       const circuitos = c.circuitos.filter((x) => x.quadroId === q.id);
@@ -397,10 +388,10 @@ function quedas(c: Contexto): Bloco[] {
   };
   return [
     { texto: `Limite de cada circuito terminal: ${QUEDA_TERMINAL}%, ou o que sobrar do total. Total desde a origem: `
-      + `${QUEDA_TOTAL[p.origem]}%. Nos alimentadores, o limite do trecho é uma meta.` },
+      + `${QUEDA_TOTAL[p.origem]}%. Nos alimentadores, a coluna traz a meta, que só gera aviso.` },
     { tabela: {
       titulo: 'Queda de tensão por trecho e acumulada', compacta: true, proporcoes: [30, 13, 9, 11, 10, 10, 11],
-      colunas: ['Trecho', 'Referência', 'ΔV (V)', 'Tensão na carga (V)', 'Queda (%)', 'Limite do trecho (%)', 'Acumulada (%)'],
+      colunas: ['Trecho', 'Referência', 'ΔV (V)', 'Tensão na carga (V)', 'Queda (%)', 'Limite ou meta (%)', 'Acumulada (%)'],
       linhas: [
         ...c.quadros.map((q) => linha(`Alimentador de ${nomeDoQuadro(q)}`, false, r.quadros[q.id])),
         ...c.circuitos.map((x) => linha(nomeDoAlvo(p, x.id), x.fases.length === 1, r.circuitos[x.id])),
@@ -464,13 +455,13 @@ function memoria(c: Contexto, completa: boolean): Bloco[] {
   const { p, r } = c;
   const item = (titulo: string, t: ResultadoTrecho, dono: { quadro: Quadro } | { circuito: Circuito }) => {
     const d = t.dimensionado!;
-    const nota = 'quadro' in dono ? metaDoQuadro(c, dono.quadro) : null;
+    const criterio = 'quadro' in dono && d.criterio === 'queda' ? 'queda acumulada abaixo do total' : CRITERIOS[d.criterio];
     return {
       titulo,
       passos: 'quadro' in dono ? [passoDoIb(c, dono.quadro), ...passosDaMemoria(d, true)]
         : [...passosDosMotores(dono.circuito), ...passosDaMemoria(d)],
       verificacao: [
-        `Seção de ${paraCampo(d.secao)} mm². Critério: ${nota ?? CRITERIOS[d.criterio]}.`,
+        `Seção de ${paraCampo(d.secao)} mm². Critério: ${criterio}.`,
         `Corrente de projeto de ${correnteDe(t)} A, disjuntor de ${paraCampo(d.in)} A e capacidade do cabo de `
           + `${formatarContraLimite(d.iz, d.in)} A.`,
         `Queda do trecho de ${quedaDoTrecho(t)}%; acumulada ${t.quedaAcumuladaPct ? `de ${acumulada(p, t)}%` : 'não calculada'}.`,

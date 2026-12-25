@@ -148,6 +148,23 @@ describe('limite de queda', () => {
     expect(r.avisos[0]).toMatch(/meta de 0,00\d*%.*nenhuma seção/i);
   });
 
+  test('a meta não aumenta a seção; o teto, sim, e só até onde alguma o evita', () => {
+    const p = pedido({ ib: 10, comprimento: 100, instalacao: sozinho, limiteQuedaPct: 1, limiteRigido: false });
+    const livre = dimensionado(p);
+    expect(livre).toMatchObject({ secao: 2.5, criterio: 'secao-minima', atende: true });
+    const comTeto = dimensionado({ ...p, tetoQuedaPct: livre.calculo.quedaPct });
+    expect(comTeto).toMatchObject({ secao: 4, criterio: 'queda', atende: true }); // chegar ao teto já não serve
+    expect(dimensionado({ ...p, tetoQuedaPct: 0.001 })).toMatchObject({ secao: 2.5, atende: true });
+    // A sugestão de quem fixou também respeita o teto.
+    expect(dimensionado({ ...p, secao: 1.5, tetoQuedaPct: livre.calculo.quedaPct }).sugestao).toEqual({ secao: 4, in: 10 });
+  });
+
+  test('meta que não se sabe: nada se compara', () => {
+    const r = dimensionado(pedido({ limiteQuedaPct: null, limiteRigido: false }));
+    expect(r).toMatchObject({ atende: true, avisos: [] });
+    semLimiteInventado(r);
+  });
+
   // Sem limite a cumprir, o cálculo não pode trazer nada que dependa de um.
   const semLimiteInventado = (r: Dimensionado) => {
     expect(r.calculo).toMatchObject({ atende: false, atendeQueda: false, comprimentoMax: null });
@@ -244,7 +261,7 @@ describe('fixados', () => {
     expect(rigido.pendencias).toEqual([expect.stringMatching(/^Queda de tensão de [\d,]+% acima do limite de 4,00%\.$/)]);
     const meta = dimensionado({ ...p, limiteRigido: false });
     expect(meta).toMatchObject({ atende: true, pendencias: [] });
-    expect(meta.avisos).toEqual([expect.stringMatching(/acima da meta de 4,00%\.$/)]);
+    expect(meta.avisos).toEqual([expect.stringMatching(/acima da meta de 4,00%: a seção de 6 mm² a cumpriria\.$/)]);
   });
 
   test('sem solução automática, a pendência sai sem sugestão', () => {

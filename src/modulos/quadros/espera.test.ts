@@ -120,12 +120,12 @@ test('com um campo por terminar, só a mensagem dele', () => {
   expect(calcularComRascunhos(caso(null), { km: { rendimento: '0,' } }).circuitos.v.pendencias).toHaveLength(1);
 });
 
-test('comprimento de um alimentador ou carga em falta: o alimentador de cima não atende com a conta incompleta', () => {
+test('comprimento de um alimentador em falta não segura o de cima; carga em falta, sim', () => {
   const p = projeto({
     quadros: [quadro('QDG', { alimentador: { comprimento: 30 } }), quadro('QD1', { paiId: 'QDG', alimentador: { comprimento: null } })],
     circuitos: [circuito('c1', 'QD1', 'ABC', [carga({ potencia: 15000 })]), circuito('c2', 'QDG', 'A', [carga()])],
   });
-  expect(calcularProjeto(p).quadros.QDG.pendencias).toEqual(['Espera o comprimento do alimentador de QD1: a meta de queda se reparte por todo o caminho.']);
+  expect(situacao(calcularProjeto(p).quadros.QDG)).toBe('ATENDE');
   p.quadros[1].alimentador.comprimento = 10;
   expect(situacao(calcularProjeto(p).quadros.QDG)).toBe('ATENDE');
   p.circuitos.push(circuito('c3', 'QD1', 'A', [], { numero: '3', nome: '' }));

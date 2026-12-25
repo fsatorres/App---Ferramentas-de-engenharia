@@ -158,18 +158,10 @@ export function notaADistribuir(p: Projeto): string | null {
   return `Atenção: há ${ha} a distribuir; os alimentadores ainda não ${as} incluem, e a situação deles não ${as} considera.`;
 }
 
-// No alimentador, o que a meta de queda fez com a seção automática. null: nada a dizer.
-export function notaDaMeta({ criterio, porCapacidade, calculo, atende }: Dimensionado): string | null {
-  if (criterio === 'fixada') return null;
-  if (!calculo.atendeQueda) {
-    return `nenhuma seção desta família cumpre a meta de queda${atende ? '; ficou a menor que cumpre os outros critérios' : ''}`;
-  }
-  return porCapacidade === undefined ? null : `seção pela meta de queda; por capacidade seria ${paraCampo(porCapacidade)} mm²`;
-}
-
 export const PREMISSAS_DO_CALCULO = [
-  'A seção automática de um alimentador procura cumprir a meta de queda, e por isso pode sair maior que a pedida pela '
-    + 'capacidade; não cumpri-la só gera aviso. O que se exige é o limite do circuito terminal e o total desde a origem.',
+  'A seção automática de um alimentador sai da capacidade e da proteção; a queda só a aumenta para a acumulada não chegar ao '
+    + 'total desde a origem. A meta de queda dele, a parte do total que não é do circuito, só gera aviso. O que se exige é o '
+    + 'limite do circuito terminal e o total.',
   'Circuito de três fases: carga equilibrada entre as três fases.',
   'Circuito de duas fases com neutro: a queda supõe as cargas ligadas entre fase e neutro, metade em cada fase; a corrente '
     + 'de projeto, a carga ligada entre as duas fases, que é a maior.',
@@ -183,14 +175,11 @@ export const NAO_VERIFICA = [
 ];
 
 // A memória como a tela e o relatório a mostram: a queda entre fase e neutro é dita no nome do passo.
-// No alimentador, o comprimento máximo vem da meta de queda, que não reprova.
+// No alimentador, o comprimento máximo sairia da meta de queda, que não reprova: não se mostra.
 export function passosDaMemoria({ calculo }: Dimensionado, alimentador = false): Passo[] {
   const daQueda = ['Queda de tensão', 'Queda percentual', 'Tensão na carga'];
-  return calculo.passos.map((p) => {
-    if (calculo.faseNeutro && daQueda.includes(p.titulo)) return { ...p, titulo: `${p.titulo} (fase-neutro)` };
-    if (alimentador && p.titulo === 'Comprimento máximo') return { ...p, titulo: `${p.titulo} pela meta de queda (só aviso)` };
-    return p;
-  });
+  return calculo.passos.filter((p) => !alimentador || p.titulo !== 'Comprimento máximo')
+    .map((p) => (calculo.faseNeutro && daQueda.includes(p.titulo) ? { ...p, titulo: `${p.titulo} (fase-neutro)` } : p));
 }
 
 // A potência elétrica dos motores que não vêm da tabela, antes dos passos do dimensionamento.

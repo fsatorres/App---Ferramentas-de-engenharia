@@ -123,8 +123,8 @@ const GERAIS: Record<string, string> = { tensaoFase: 'tensaoLinha' }; // o cálc
 // - do projeto (tensões, queda inicial, disjuntores): tudo, e o próprio cálculo para; ninguém precisa esperar;
 // - da carga (quantidade, potência, FP, rendimento), a reserva e o fator de um quadro, o fator de uma parcela: a corrente do
 //   circuito ou do quadro e a de todos os alimentadores acima dele, até a origem;
-// - o comprimento de um alimentador: também os de cima, porque a meta de queda se reparte pelo maior caminho;
-// - os outros campos de um trecho, e o comprimento de um circuito: só ele.
+// - os campos de um trecho, inclusive o comprimento: só ele. A meta de queda dos alimentadores de cima muda com o
+//   comprimento de um de baixo, mas só avisa: enquanto falta, eles saem sem a comparação.
 // Cargas de reserva e cargas a distribuir não entram em trecho nenhum.
 // A partir daí a espera se espalha, até não haver mais quem esperar:
 // - de um alimentador para tudo o que está abaixo, pela queda acumulada;
@@ -164,7 +164,7 @@ function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem
       if (dono && !carga.reserva && DA_CARGA.includes(campo)) primeiros = [topo(dono.quadroId)];
     } else if (p.quadros.some((q) => q.id === alvo)) {
       const daCorrente = campo === 'reservaPct' || Boolean(doAjuste(campo));
-      primeiros = [campo === 'comprimento' || (daCorrente && comCarga(alvo)) ? topo(alvo) : alvo];
+      primeiros = [daCorrente && comCarga(alvo) ? topo(alvo) : alvo];
     } else primeiros = [alvo];
     if (campo === 'condutoresPorFase') primeiros.push(...vizinhos(alvo));
     return {

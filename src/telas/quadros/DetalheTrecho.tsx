@@ -6,7 +6,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import type { Instalacao } from '../../modulos/ampacidade/calculo';
 import { carregadosDe, type ResultadoProjeto } from '../../modulos/quadros/calculo';
 import { cabosEmUso, chaveDeTexto, type Circuito, type Fase, type Trecho } from '../../modulos/quadros/projeto';
-import { notaADistribuir, notaDaMeta, passosDaMemoria, passosDosMotores, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
+import { notaADistribuir, passosDaMemoria, passosDosMotores, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
@@ -202,7 +202,6 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
   const situacao = situacaoDoTrecho(projeto, r);
   const reduzivel = fases === 3 && (trecho.neutroReduzido || (d !== null && d.secao > 25));
   const nota = circuito ? null : notaADistribuir(projeto);
-  const daMeta = circuito || !d ? null : notaDaMeta(d);
   const nome = circuito ? nomeDoCircuito(circuito) : `Alimentador de ${nomeDoQuadro(quadro!)}`;
 
   return (
@@ -270,7 +269,7 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
             <div><dt>Queda do trecho{d.calculo.faseNeutro && ' (fase-neutro)'}</dt><dd>{formatar(r.quedaPct, 2)}%</dd></div>
             <div><dt>Queda acumulada</dt><dd>{r.quedaAcumuladaPct ? `${formatar(r.quedaAcumuladaPct, 2)}%` : '–'}</dd></div>
           </dl>
-          <p className="ajuda">{daMeta ? `${daMeta[0].toUpperCase()}${daMeta.slice(1)}.` : CRITERIOS[d.criterio]}</p>
+          <p className="ajuda">{!circuito && d.criterio === 'queda' ? 'A seção foi aumentada para a queda acumulada não chegar ao total.' : CRITERIOS[d.criterio]}</p>
           <h3>Memória de cálculo</h3>
           <Memoria passos={[...(circuito ? passosDosMotores(circuito) : []), ...passosDaMemoria(d, !circuito)]} />
         </>

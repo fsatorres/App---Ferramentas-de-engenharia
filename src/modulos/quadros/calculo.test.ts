@@ -538,7 +538,6 @@ describe('eletroduto', () => {
     // Catálogo com o cabo de 6 mm² pior que o de 4: sem os leves o alimentador cai para 4 e a queda dele diminui.
     const cabos = corfio.map((c) => (c.secao === 6 && c.arranjo.includes('trifólio') ? { ...c, r: 12 } : c));
     const r = (desprezarLeves: boolean) => calcularProjeto(projeto({
-      // Sem meta a cumprir, o alimentador fica com a menor seção que conduz.
       cabos, desprezarLeves, quedaInicialPct: 1,
       quadros: [quadro('QDG', { ajuste: ajuste(0), alimentador: noE1({ comprimento: 10 }) })],
       circuitos: [
@@ -677,9 +676,10 @@ describe('queda do alimentador desequilibrado', () => {
     expect(passo('Queda de tensão').formula).toContain('2 · IA - (IB + IC) / 2');
     expect(passo('Queda de tensão').valor).toBeCloseTo(calculo.quedaV, 12);
     expect(calculo.quedaV / (220 / Math.sqrt(3)) * 100).toBeCloseTo(QDG.quedaPct, 12);
-    // Automáticas, as duas seções crescem.
-    const automatico = um({}, { comprimento: 20 });
-    expect(automatico.quadros.QDG.dimensionado!.secao).toBeGreaterThan(35);
+    // Automáticas, o alimentador fica com a da capacidade, abaixo do total, e o circuito cresce com o que sobra.
+    const automatico = um({ comprimento: 12 }, { comprimento: 20 });
+    expect(automatico.quadros.QDG.dimensionado).toMatchObject({ criterio: 'ampacidade' });
+    expect(automatico.circuitos.c.dimensionado).toMatchObject({ criterio: 'queda' });
     expect(automatico.atende).toBe(true);
   });
 

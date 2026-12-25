@@ -558,7 +558,7 @@ test('queda acumulada acima do total: NÃO ATENDE na árvore, no detalhe e no ca
   expect(within(screen.getByRole('region', { name: /^Detalhe/ })).getAllByText('NÃO ATENDE')).toHaveLength(1);
 });
 
-test('o detalhe do alimentador diz quando a meta de queda definiu a seção; o campo do eletroduto, que o nome vale no projeto todo', async () => {
+test('o detalhe do alimentador avisa que passou da meta e que seção a cumpriria; o campo do eletroduto, que o nome vale no projeto todo', async () => {
   const e = pronto();
   e.projeto.quadros[0].alimentador.comprimento = 80;
   e.projeto.circuitos.push(circuito('c4', 'QDG', 'ABC', [carga({ potencia: 45000 })], { numero: '4', nome: 'Forno' }));
@@ -566,7 +566,9 @@ test('o detalhe do alimentador diz quando a meta de queda definiu a seção; o c
   await aba(usuario, 'Quadros');
   await usuario.click(screen.getByRole('button', { name: /^Alimentador/ }));
   const detalhe = within(screen.getByRole('region', { name: /^Detalhe/ }));
-  expect(detalhe.getByText(/seção pela meta de queda; por capacidade seria [\d,]+ mm²/i)).toBeInTheDocument();
+  expect(detalhe.getByText(/acima da meta de 0,99%: a seção de [\d,]+ mm² a cumpriria/)).toBeInTheDocument();
+  expect(detalhe.queryByText('Comprimento máximo')).not.toBeInTheDocument();
+  expect(situacao()).toHaveTextContent('ATENDE');
   expect(detalhe.getByLabelText('Eletroduto')).toHaveAccessibleDescription(/projeto inteiro.*quadros diferentes/);
 });
 
