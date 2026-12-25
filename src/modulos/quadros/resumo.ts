@@ -9,7 +9,7 @@ import type { Dimensionado } from './dimensionamento';
 import {
   cabosEmUso, chaveDeTexto, circuitosDoQuadro, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, ordemDosQuadros, reservasMinimas, type Circuito, type Projeto, type Quadro, type Trecho,
 } from './projeto';
-import { DO_UNIFILAR, type Rascunhos } from './rascunhos';
+import { DO_UNIFILAR, ESPERA_O_CAMPO, type Rascunhos } from './rascunhos';
 import { faltasDaCarga } from './sanear';
 import { pedeRendimento, type Atividade, type Carga } from './tiposDeCarga';
 
@@ -173,7 +173,10 @@ function situacaoDe(p: ComOrigem, trechos: ResultadoTrecho[], dimensionado: Dime
     const incompleto = trechos.some((t) => t.pendencias.some((m) => faltaDado(t, m)));
     return { classe: 'nao-atende', texto: incompleto ? 'NÃO ATENDE, COM PENDÊNCIAS' : 'NÃO ATENDE' };
   }
-  const pendencias = trechos.flatMap((t) => t.pendencias);
+  // A mesma espera em vários trechos conta uma vez, como na lista do projeto.
+  const todas = trechos.flatMap((t) => t.pendencias);
+  const esperas = todas.filter((m) => m.startsWith(ESPERA_O_CAMPO));
+  const pendencias = [...todas.filter((m) => !m.startsWith(ESPERA_O_CAMPO)), ...new Set(esperas)];
   if (pendencias.length) {
     return { classe: 'pendente', texto: pendencias.length === 1 ? '1 pendência' : `${pendencias.length} pendências` };
   }

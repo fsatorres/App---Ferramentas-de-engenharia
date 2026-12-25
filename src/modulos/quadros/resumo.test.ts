@@ -3,6 +3,7 @@ import { calcularProjeto } from './calculo';
 import {
   passosDosMotores, potenciaDoCircuito, relacaoDeCarga, secoesDoTrecho, situacaoDoQuadro, situacaoDoTrecho, subarvore,
 } from './resumo';
+import { calcularComRascunhos } from './rascunhos';
 
 const dois = () => projeto({
   quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG' }), quadro('QD2', { paiId: 'QD1' }), quadro('QD3', { paiId: 'QDG' })],
@@ -88,4 +89,17 @@ test('a relação separa motores de rendimentos diferentes e usa a potência el�
   const motor = (rendimento: number | null) => carga({ descricao: 'Bomba', tipo: 'motor-tri', potencia: 800, rendimento });
   const p = projeto({ circuitos: [circuito('c1', 'QDG', 'ABC', [motor(0.8), motor(0.8), motor(1), motor(null)])] });
   expect(relacaoDeCarga(p).map((x) => [x.rendimento, x.quantidade, x.kw])).toEqual([[0.8, 2, 2], [1, 1, 0.8], [null, 1, NaN]]);
+});
+
+test('a contagem do quadro diz cada espera por um campo uma vez só, e não passa da do projeto', () => {
+  const p = projeto({
+    quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG' })],
+    circuitos: ['a', 'b', 'c'].map((id) => circuito(id, 'QD1', 'A', [carga({ id: `k${id}` })])),
+  });
+  const r = calcularComRascunhos(p, { QDG: { comprimento: '1,' }, ka: { potencia: '' } });
+  for (const id of ['QDG', 'QD1']) {
+    const contadas = Number(situacaoDoQuadro(p, r, id).texto.split(' ')[0]);
+    expect(contadas).toBeGreaterThan(0);
+    expect(contadas).toBeLessThanOrEqual(r.pendencias.length);
+  }
 });

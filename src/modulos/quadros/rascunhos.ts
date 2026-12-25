@@ -81,6 +81,9 @@ function mensagemDe(campo: string, texto: string): string {
 // `guardado`: o resultado do projeto como está gravado, para a tela ter onde o usuário terminar o que começou.
 export type ResultadoNaTela = ResultadoProjeto & { guardado: ResultadoProjeto };
 
+// Repetida em cada trecho que espera; na lista do projeto, uma só por origem.
+export const ESPERA_O_CAMPO = 'Espera o campo por terminar em ';
+
 export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): ResultadoNaTela {
   const guardado = calcularProjeto(p);
   // O fator por terminar de uma parcela que deixou de existir, ou que o fator único do quadro substitui, não prende nada.
@@ -120,7 +123,7 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
   // O que espera por um campo: uma linha em cada trecho e, na lista, uma só por origem.
   for (const origem of new Set(origens.filter((o) => o.esperam.length).map((o) => o.origem))) {
     const esperam = [...new Set(origens.filter((o) => o.origem === origem).flatMap((o) => o.esperam))];
-    for (const id of esperam) anotar(id, `Espera o campo por terminar em ${origem}.`);
+    for (const id of esperam) anotar(id, `${ESPERA_O_CAMPO}${origem}.`);
     const quadros = p.quadros.filter((q) => esperam.includes(q.id));
     const circuitos = esperam.length - quadros.length;
     const quem = [
