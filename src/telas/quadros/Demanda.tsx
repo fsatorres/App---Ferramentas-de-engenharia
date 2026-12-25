@@ -193,6 +193,10 @@ export function Parcelas({ estudo, resultado, editar }: {
     motivo: ajusteDaParcela(x.id)?.motivo, tabelaMudou: false,
   })) : []);
   const valor = (v: number) => (demanda ? kw(v) : '–');
+  // O fator da tabela depende das cargas da parcela: com uma delas por terminar, o gravado não vale.
+  const semValor = cargasPorTerminar(estudo.rascunhos);
+  const semFator = new Set(estruturaDasParcelas(projeto, (c) => semValor.has(c.id)).map((x) => x.id));
+  const usado = (x: { id: string; fator: number }) => (semFator.has(x.id) && !ajusteDaParcela(x.id) ? NaN : x.fator);
 
   return (
     <>
@@ -226,14 +230,14 @@ export function Parcelas({ estudo, resultado, editar }: {
                   </th>
                   <td>{demanda ? x.quantidade : '–'}</td>
                   <td>{valor(x.instaladaKw)}</td>
-                  <td>{kw(x.fatorTabela)}</td>
+                  <td>{semFator.has(x.id) ? '–' : kw(x.fatorTabela)}</td>
                   {editar ? (
                     <CelulasDoAjuste alvo={{ parcela: x.id }} estudo={estudo} editar={editar}
                       daTabela={gravada ? x.fatorTabela : ajusteDaParcela(x.id)?.daTabela ?? null}
-                      usado={x.fator} nome={x.descricao || 'carga específica'} />
+                      usado={usado(x)} nome={x.descricao || 'carga específica'} />
                   ) : (
                     <>
-                      <td>{kw(x.fator)}</td>
+                      <td>{kw(usado(x))}</td>
                       <td>{x.motivo ?? '–'}</td>
                     </>
                   )}

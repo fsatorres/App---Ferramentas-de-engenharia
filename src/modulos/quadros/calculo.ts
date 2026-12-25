@@ -39,7 +39,7 @@ export type ResultadoProjeto = {
 // O que a tela ainda está digitando. O cálculo não dá pendência pelo valor que falta: quem chama a dá.
 export type PorTerminar = {
   campos: ReadonlySet<string>; // `<id do alvo>.<campo>`; do projeto, `projeto.<campo>`; fator alterado, `<id>.ajuste`
-  esperam: ReadonlySet<string>; // trechos cuja queda acumulada depende de um desses campos
+  esperam: ReadonlySet<string>; // trechos cujo resultado depende de um desses campos: não são dimensionados
 };
 const NADA_POR_TERMINAR: PorTerminar = { campos: new Set(), esperam: new Set() };
 const DA_CARGA = ['quantidade', 'potencia', 'fp'];
@@ -165,7 +165,7 @@ function classeDoTrecho({ origemCabo, instalacao }: Trecho, indice: Indice): 70 
 
 // Tudo o que falta sai de uma vez. `eletrico` null: a corrente não é conhecida, e o motivo já está em `pendencias`.
 function montarCaso(
-  p: Projeto, id: string, { campos }: PorTerminar, trecho: Trecho, carregados: Caso['carregados'],
+  p: Projeto, id: string, { campos, esperam }: PorTerminar, trecho: Trecho, carregados: Caso['carregados'],
   eletrico: Eletrico | null, indice: Indice, pendencias: string[], avisos: string[],
 ): Caso {
   const grupo = chaveDoEletroduto(trecho.eletroduto);
@@ -186,7 +186,7 @@ function montarCaso(
   const doNome = pendenciaDoNome(trecho);
   if (doNome) faltas.push(doNome);
   const { condutoresPorFase, tempCondutor, secao, disjuntor, neutroReduzido } = trecho;
-  const porTerminar = digitando(...DO_TRECHO) || campos.has('projeto.disjuntores');
+  const porTerminar = esperam.has(id) || digitando(...DO_TRECHO) || campos.has('projeto.disjuntores');
   const pronto = eletrico && !faltas.length && !porTerminar && positivo(trecho.comprimento) && typeof familia !== 'string';
   return {
     trecho, grupo, classe: classeDoTrecho(trecho, indice), carregados, ib: eletrico?.ib ?? 0, fp: eletrico?.fp ?? 0, pendencias: faltas, avisos,
@@ -197,13 +197,14 @@ function montarCaso(
   };
 }
 
-function motoresForaDoLugar(cargas: Carga[], numeroDeFases: number): string[] {
-  return cargas.flatMap(({ tipo, quantidade, descricao }) => {
+function motoresForaDoLugar(cargas: Carga[], numeroDeFases: number, semQuantidade: (c: Carga) => boolean): string[] {
+  return cargas.flatMap((c) => {
+    const { tipo, quantidade, descricao } = c;
     if (tipo === 'motor-tri' && numeroDeFases !== 3) {
       return [`${descricao || 'Carga'}: motor trifásico precisa das três fases. Escolha A, B e C ou mude o tipo da carga.`];
     }
     // Em múltiplo de três, um em cada fase, a corrente fica igual nas três.
-    if (tipo === 'motor-mono' && numeroDeFases === 3 && quantidade % 3 !== 0) {
+    if (tipo === 'motor-mono' && numeroDeFases === 3 && quantidade % 3 !== 0 && !semQuantidade(c)) {
       return [`${descricao || 'Carga'}: motor monofásico em circuito de três fases só em quantidade múltipla de 3. `
         + 'Mude a quantidade, o tipo da carga ou as fases do circuito.'];
     }
@@ -231,7 +232,7 @@ function casoDoCircuito(
   if (!validas) pendencias.push('Escolha as fases do circuito, sem repetir.');
   else {
     if (n === 1 && !c.comNeutro) pendencias.push('Um circuito de uma fase precisa do neutro.');
-    pendencias.push(...motoresForaDoLugar(cargas.filter((x) => !digitando(x)), n));
+    pendencias.push(...motoresForaDoLugar(cargas, n, (x) => porTerminar.campos.has(`${x.id}.quantidade`)));
   }
 
   let eletrico: Eletrico | null = null;
@@ -538,10 +539,12 @@ function calcularTrechos(
     const caso = casos.get(id)!;
     const { circuitos, dimensionado, pendencias } = final.saidas.get(caso)!;
     const acumulada = final.acumulada.get(id)!;
+    // A contagem de quem espera pode ser menor que a real.
+    const contou = inteiro(circuitos) && !porTerminar.esperam.has(id) && !porTerminar.campos.has(`${id}.condutoresPorFase`);
     return {
-      ib: caso.ib, circuitosNoEletroduto: inteiro(circuitos) ? circuitos : 0,
+      ib: caso.ib, circuitosNoEletroduto: contou ? circuitos : 0,
       quedaPct: dimensionado?.calculo.quedaPct ?? 0, quedaAcumuladaPct: acumulada ?? 0, dimensionado,
-      pendencias: [...caso.pendencias, ...pendencias, ...(dimensionado && acumulada === null && !porTerminar.esperam.has(id) ? [SEM_ACUMULADA] : [])],
+      pendencias: [...caso.pendencias, ...pendencias, ...(dimensionado && acumulada === null ? [SEM_ACUMULADA] : [])],
       avisos: [...caso.avisos, ...(dimensionado?.avisos ?? []), ...eletrodutos.avisos(caso, final.leves, espalhados, p.desprezarLeves)],
     };
   }

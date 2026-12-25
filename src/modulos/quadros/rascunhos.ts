@@ -1,8 +1,9 @@
 // Texto por terminar nos campos numéricos. O projeto guarda o último valor válido; aqui o resultado nunca se apoia
 // nele: o campo entra no cálculo como o que falta, e o alvo ganha uma pendência que diz o texto.
 import { calcularProjeto, type ResultadoProjeto } from './calculo';
+import { chaveDoEletroduto } from './eletrodutos';
 import { ordemDosQuadros, type Projeto, type Trecho } from './projeto';
-import { nomeDoAlvo, nomeDoQuadro, subarvore } from './resumo';
+import { nomeDoAlvo, nomeDoQuadro } from './resumo';
 import type { Ajuste, Carga } from './tiposDeCarga';
 
 export type Rascunhos = Record<string, Record<string, string>>; // alvoId → campo → texto
@@ -118,20 +119,68 @@ type Origem = { chave: string; alvoId: string | null; origem: string; mensagem: 
 const DA_CARGA = ['quantidade', 'potencia', 'fp'];
 const GERAIS: Record<string, string> = { tensaoFase: 'tensaoLinha' }; // o cálculo confere as duas juntas
 
-function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem[] {
+// O que depende de quê. Um campo por terminar muda primeiro:
+// - do projeto (tensões, queda inicial, disjuntores): tudo, e o próprio cálculo para; ninguém precisa esperar;
+// - da carga (quantidade, potência, FP), a reserva e o fator de um quadro, o fator de uma parcela: a corrente do
+//   circuito ou do quadro e a de todos os alimentadores acima dele, até a origem;
+// - o comprimento de um alimentador: também os de cima, porque a meta de queda se reparte pelo maior caminho;
+// - os outros campos de um trecho, e o comprimento de um circuito: só ele.
+// Cargas de reserva e cargas a distribuir não entram em trecho nenhum.
+// A partir daí a espera se espalha, até não haver mais quem esperar:
+// - de um alimentador para tudo o que está abaixo, pela queda acumulada;
+// - de um trecho para os do mesmo eletroduto, em qualquer quadro: a contagem, as três seções consecutivas e os pouco
+//   carregados dependem da seção e dos condutores de cada um. Vale também para quem tem a seção fixada, que pode
+//   ainda ser recusado.
+// Da seção não se volta à corrente: os alimentadores acima de quem só mudou de seção não esperam.
+// Um trecho sem carga ligada não é dimensionado: não espera, e só passa a espera pelos seus condutores por fase.
+function dependencias(p: Projeto) {
   const ordem = ordemDosQuadros(p) ?? [];
   const paiDe = new Map(ordem.map((q) => [q.id, q.paiId]));
-  const tudoAbaixo = (quadroId: string) => {
-    const { quadros, circuitos } = subarvore(p, quadroId);
-    return [...quadros, ...circuitos];
+  const abaixoDe = new Map<string, string[]>(ordem.map((q) => [q.id, []]));
+  const comCarga = new Set<string>();
+  const grupoDe = new Map<string, string>();
+  const doGrupo = new Map<string, string[]>();
+  const incluir = (id: string, acima: string | null, { eletroduto }: Trecho) => {
+    if (acima !== null) abaixoDe.get(acima)!.push(id);
+    const grupo = chaveDoEletroduto(eletroduto);
+    if (!grupo) return;
+    grupoDe.set(id, grupo);
+    doGrupo.set(grupo, [...(doGrupo.get(grupo) ?? []), id]);
   };
-  // A corrente de um quadro mudou: ele e os de cima ficam sem alimentador, e tudo abaixo do mais alto, sem a
-  // queda acumulada.
-  const pelaCorrente = (quadroId: string) => {
-    let topo = quadroId;
-    while (paiDe.get(topo)) topo = paiDe.get(topo)!;
-    return paiDe.has(topo) ? tudoAbaixo(topo) : [];
+  for (const q of ordem) incluir(q.id, q.paiId, q.alimentador);
+  for (const c of p.circuitos) {
+    if (!paiDe.has(c.quadroId)) continue;
+    incluir(c.id, c.quadroId, c.trecho);
+    if (c.cargas.every((x) => x.reserva)) continue;
+    comCarga.add(c.id);
+    for (let id: string | null = c.quadroId; id; id = paiDe.get(id)!) comCarga.add(id);
+  }
+  const vizinhos = (id: string) => doGrupo.get(grupoDe.get(id) ?? '') ?? [];
+
+  return {
+    comCarga: (id: string) => comCarga.has(id),
+    vizinhos,
+    // O mais alto dos alimentadores que levam a este quadro: a espera dele alcança os do caminho.
+    topo(quadroId: string): string {
+      let id = quadroId;
+      while (paiDe.get(id)) id = paiDe.get(id)!;
+      return id;
+    },
+    espalhar(primeiros: string[]): string[] {
+      const alcancados = new Set<string>();
+      const fila = [...primeiros];
+      for (let id = fila.pop(); id !== undefined; id = fila.pop()) {
+        if (alcancados.has(id)) continue;
+        alcancados.add(id);
+        fila.push(...(abaixoDe.get(id) ?? []), ...(comCarga.has(id) ? vizinhos(id) : []));
+      }
+      return [...alcancados].filter((id) => comCarga.has(id));
+    },
   };
+}
+
+function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem[] {
+  const { comCarga, vizinhos, topo, espalhar } = dependencias(p);
   const cargas = [...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir];
   const circuitoDe = new Map(p.circuitos.flatMap((c) => c.cargas.map((x) => [x.id, c] as const)));
 
@@ -150,22 +199,23 @@ function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem
       const id = parcela.startsWith(ESPECIFICO) ? parcela.slice(ESPECIFICO.length) : parcela;
       return {
         chave: `${id}.ajuste`, alvoId: null, origem: 'Cargas e demanda', mensagem,
-        esperam: [...new Set(usam.flatMap((q) => pelaCorrente(q.id)))],
+        esperam: espalhar(usam.map((q) => topo(q.id))),
       };
     }
     const carga = cargas.find((c) => c.id === alvo);
     const dono = circuitoDe.get(alvo);
     const alvoId = carga ? dono?.id ?? null : alvo;
-    const origem = nomeDoAlvo(p, alvoId);
-    let esperam: string[] = [];
+    let primeiros: string[] = [];
     if (carga) {
-      if (dono && !carga.reserva && DA_CARGA.includes(campo)) esperam = pelaCorrente(dono.quadroId);
+      if (dono && !carga.reserva && DA_CARGA.includes(campo)) primeiros = [topo(dono.quadroId)];
     } else if (p.quadros.some((q) => q.id === alvo)) {
-      esperam = campo === 'reservaPct' || doAjuste(campo) ? pelaCorrente(alvo) : tudoAbaixo(alvo);
-    }
+      const daCorrente = campo === 'reservaPct' || Boolean(doAjuste(campo));
+      primeiros = [campo === 'comprimento' || (daCorrente && comCarga(alvo)) ? topo(alvo) : alvo];
+    } else primeiros = [alvo];
+    if (campo === 'condutoresPorFase') primeiros.push(...vizinhos(alvo));
     return {
-      chave: `${alvo}.${doAjuste(campo) ? 'ajuste' : campo}`, alvoId, origem, mensagem,
-      esperam: esperam.filter((id) => id !== alvoId),
+      chave: `${alvo}.${doAjuste(campo) ? 'ajuste' : campo}`, alvoId, origem: nomeDoAlvo(p, alvoId), mensagem,
+      esperam: espalhar(primeiros).filter((id) => id !== alvoId),
     };
   }));
 }

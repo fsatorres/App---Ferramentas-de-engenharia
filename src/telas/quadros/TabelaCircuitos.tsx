@@ -195,7 +195,6 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
     if (!lista) familias.set(chave, lista = secoesDoTrecho(c.trecho, projeto.cabos));
     return lista;
   };
-  // Só se pergunta por um circuito em que já se lançou algo.
   // A dica do tipo em que o foco está, à vista também de quem usa o teclado.
   const [noTipo, definirNoTipo] = useState<string>();
   const tipoNoFoco = circuitos.find((c) => c.id === noTipo)?.cargas[0]?.tipo;
@@ -205,6 +204,7 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
     const alvo = e.target as HTMLElement;
     definirNoTipo(alvo.dataset.col === 'Tipo de carga' ? alvo.closest('tr')!.dataset.id : undefined);
   }, []);
+  // Só se pergunta por um circuito em que já se lançou algo.
   const excluir = useCallback((id: string) => editar((e) => {
     const c = e.projeto.circuitos.find((x) => x.id === id);
     if (!c || (!c.cargas.length && !c.nome.trim())) return excluirCircuito(id)(e);

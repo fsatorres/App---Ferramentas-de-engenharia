@@ -50,7 +50,7 @@ export const escreverNumero = (
 // tanto podem ser um disjuntor como dois.
 export const escreverDisjuntores = (texto: string): Mudanca => (e) => {
   const valores = texto.split(/[;\s]+/).filter(Boolean).map((t) => lerNumero(t));
-  if (texto.includes(',') || !valores.length || !valores.every((v): v is number => Number.isInteger(v) && v! > 0)) {
+  if (/[.,]/.test(texto) || !valores.length || !valores.every((v): v is number => Number.isInteger(v) && v! > 0)) {
     return comRascunho(e, DO_PROJETO, 'disjuntores', texto);
   }
   const disjuntores = [...new Set(valores)].sort((a, b) => a - b);

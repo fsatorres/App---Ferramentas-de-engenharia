@@ -46,8 +46,8 @@ export function relacaoDeCarga(p: Projeto, semValor = NENHUMA, semQuantidade = N
 }
 
 // Que parcelas as cargas formam, mesmo com alguma por terminar. Só a identificação: nenhum número daqui serve.
-export function estruturaDasParcelas(p: Projeto): { id: string; descricao: string; fonte: string }[] {
-  const cargas = [...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir]
+export function estruturaDasParcelas(p: Projeto, quais: (c: Carga) => boolean = () => true): { id: string; descricao: string; fonte: string }[] {
+  const cargas = [...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir].filter(quais)
     .map((c) => ({ ...c, quantidade: 1, potencia: 1, fp: 1, cv: undefined, ajuste: undefined }));
   const saida = calcularDemanda(cargas, p.atividade, {});
   return saida.ok ? saida.demanda.parcelas.map(({ id, descricao, fonte }) => ({ id, descricao, fonte })) : [];

@@ -1,5 +1,6 @@
 import { carga, circuito, corfio, projeto, quadro, trechoHepr } from '../../testes/quadros';
 import { calcularComRascunhos } from './rascunhos';
+import { situacaoDoTrecho } from './resumo';
 
 const base = () => projeto({
   quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG' })],
@@ -149,4 +150,95 @@ test('comprimento de um alimentador por terminar: os circuitos abaixo esperam, s
   const r = calcularComRascunhos(base(), { QDG: { comprimento: '' } });
   expect(r.circuitos.c1.pendencias).toEqual(['Espera o campo por terminar em Quadro QDG.']);
   expect(r.pendencias).toHaveLength(2);
+});
+
+// ---- O que espera por um campo por terminar ----
+
+const E1 = { eletroduto: 'E1', circuitosInformados: null };
+const ATENDE = (t: Parameters<typeof situacaoDoTrecho>[0]) => situacaoDoTrecho(t).classe === 'atende';
+const ESPERA = expect.stringMatching(/^Espera o campo por terminar em /);
+
+// c1 e c2 dividem o E1, em quadros diferentes; c3 está à parte, noutra origem.
+const vizinhos = () => projeto({
+  quadros: [quadro('QDG'), quadro('QD2'), quadro('QD3')],
+  circuitos: [
+    circuito('c1', 'QDG', 'ABC', [carga({ id: 'k1', potencia: 20000 })], { trecho: { ...E1, condutoresPorFase: 3 } }),
+    circuito('c2', 'QD2', 'A', [carga({ id: 'k2', potencia: 3000 })], { trecho: { ...E1, eletroduto: 'e 1', secao: 4 } }),
+    circuito('c3', 'QD3', 'A', [carga({ id: 'k3' })]),
+  ],
+  cabos: corfio,
+});
+
+test('condutores por fase por terminar: o vizinho de eletroduto não atende por uma contagem menor', () => {
+  expect(calcularComRascunhos(vizinhos(), {}).circuitos.c2.dimensionado!.atende).toBe(false);
+  const r = calcularComRascunhos(vizinhos(), { c1: { condutoresPorFase: '' } });
+  expect(r.circuitos.c2).toMatchObject({ dimensionado: null, circuitosNoEletroduto: 0, pendencias: [ESPERA] });
+  expect(r.circuitos.c1.circuitosNoEletroduto).toBe(0);
+});
+
+test.each([
+  ['comprimento', { c1: { comprimento: '1,' } }],
+  ['temperatura', { c1: { temperatura: '' } }],
+  ['potência', { k1: { potencia: '1,' } }],
+])('%s por terminar: a seção pode mudar, e o vizinho espera; o que está à parte segue', (_, rascunhos) => {
+  const p = vizinhos();
+  p.circuitos[1].trecho.secao = null;
+  const r = calcularComRascunhos(p, rascunhos);
+  expect(r.circuitos.c2).toMatchObject({ dimensionado: null, pendencias: [ESPERA] });
+  // Quem espera muda de seção, não de corrente: o alimentador dele não depende disso.
+  expect([r.quadros.QD2, r.quadros.QD3, r.circuitos.c3].map(ATENDE)).toEqual([true, true, true]);
+});
+
+test('a espera passa de um eletroduto a outro pelo alimentador e pelo que está abaixo dele', () => {
+  const p = vizinhos();
+  p.quadros[1].alimentador = { ...p.quadros[1].alimentador, ...E1 };
+  p.circuitos[1].trecho = { ...p.circuitos[1].trecho, eletroduto: 'E2' };
+  p.circuitos[2].trecho = { ...p.circuitos[2].trecho, eletroduto: 'E2', circuitosInformados: null };
+  const r = calcularComRascunhos(p, { c1: { comprimento: '1,' } });
+  expect([r.quadros.QD2, r.circuitos.c2, r.circuitos.c3].map((t) => t.pendencias)).toEqual(Array(3).fill([ESPERA]));
+  expect([r.quadros.QDG, r.quadros.QD3].map(ATENDE)).toEqual([true, true]);
+});
+
+test('só reservas: não esperam nem passam a espera, a não ser pela contagem', () => {
+  const p = vizinhos();
+  p.circuitos[1].trecho.secao = null;
+  p.circuitos[0].trecho.condutoresPorFase = 1;
+  p.circuitos[0].cargas[0].reserva = true;
+  const doComprimento = calcularComRascunhos(p, { QDG: { comprimento: '' }, c1: { comprimento: '1,' } });
+  expect(ATENDE(doComprimento.circuitos.c2)).toBe(true);
+  expect(calcularComRascunhos(p, { c1: { condutoresPorFase: '' } }).circuitos.c2.pendencias).toEqual([ESPERA]);
+});
+
+test('comprimento de um alimentador por terminar: os de cima e tudo abaixo deles esperam', () => {
+  const p = projeto({
+    quadros: [
+      quadro('QDG', { alimentador: { comprimento: 30 } }), quadro('QD1', { paiId: 'QDG', alimentador: { comprimento: 150 } }),
+      quadro('QD2', { paiId: 'QDG' }),
+    ],
+    circuitos: [
+      circuito('c1', 'QD1', 'ABC', [carga({ id: 'k1', potencia: 15000 })]), circuito('c2', 'QD2', 'A', [carga({ id: 'k2' })]),
+    ],
+    cabos: corfio,
+  });
+  const r = calcularComRascunhos(p, { QD1: { comprimento: '1,' } });
+  for (const t of [r.quadros.QDG, r.quadros.QD2, r.circuitos.c1, r.circuitos.c2]) {
+    expect(t).toMatchObject({ dimensionado: null, pendencias: [ESPERA] });
+  }
+  // O do circuito não muda a queda admitida em alimentador nenhum.
+  const doCircuito = calcularComRascunhos(p, { c1: { comprimento: '1,' } });
+  expect([doCircuito.quadros.QDG, doCircuito.quadros.QD1, doCircuito.quadros.QD2, doCircuito.circuitos.c2].map((t) => t.pendencias))
+    .toEqual([[], [], [], []]);
+});
+
+test('motor no circuito errado: só a quantidade por terminar cala a pendência que depende dela', () => {
+  const p = base();
+  const com = (tipo: 'motor-tri' | 'motor-mono', campo: string) => {
+    p.circuitos[0].cargas[0].tipo = tipo;
+    p.circuitos[0].fases = tipo === 'motor-tri' ? ['A'] : ['A', 'B', 'C'];
+    return calcularComRascunhos(p, { k1: { [campo]: '1,' } }).circuitos.c1.pendencias.join(' ');
+  };
+  expect(com('motor-tri', 'potencia')).toContain('precisa das três fases');
+  expect(com('motor-tri', 'quantidade')).toContain('precisa das três fases');
+  expect(com('motor-mono', 'potencia')).toContain('múltipla de 3');
+  expect(com('motor-mono', 'quantidade')).not.toContain('múltipla de 3');
 });

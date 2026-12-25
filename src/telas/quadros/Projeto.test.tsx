@@ -169,7 +169,7 @@ test('no celular é só consulta', async () => {
   const { usuario } = await abrir();
   expect(screen.getByText('A edição é feita no notebook.')).toBeInTheDocument();
   await aba(usuario, 'Quadros');
-  expect(screen.getByText('Circuito 1 “Um”')).toBeInTheDocument();
+  expect(screen.getByText('Circuito 1 “Um”').closest('li')).toHaveTextContent(/neutro [\d,]+ mm²/);
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
 });
@@ -204,7 +204,7 @@ test('com uma carga por terminar, nenhum kW antigo fica na demanda nem na relaç
   expect(situacao()).toHaveTextContent(/pendência/);
 });
 
-test('no celular, o circuito com carga por terminar não mostra a potência antiga; e traz neutro, eletroduto e comprimento', async () => {
+test('no celular, o circuito com carga por terminar não mostra a potência antiga; e traz eletroduto e comprimento', async () => {
   simularCelular();
   const e = pronto({ rascunhos: { k1: { potencia: '1.250' } } });
   e.projeto.circuitos[1].trecho.eletroduto = 'E7';
@@ -214,7 +214,8 @@ test('no celular, o circuito com carga por terminar não mostra a potência anti
   expect(cartao('1 “Um”')).not.toHaveTextContent('1.000 W');
   expect(cartao('1 “Um”')).toHaveTextContent('potência –');
   expect(cartao('2 “Dois”')).toHaveTextContent(/comprimento 1 m · eletroduto E7/);
-  expect(cartao('2 “Dois”')).toHaveTextContent(/neutro [\d,]+ mm²/);
+  // O outro, no mesmo quadro, espera por ela.
+  expect(cartao('2 “Dois”')).not.toHaveTextContent('neutro');
 });
 
 test('uma carga nova, ainda sem potência, não esconde os fatores nem oferece apagá-los', async () => {
@@ -349,6 +350,26 @@ test('quantidade por terminar: sem a quantidade antiga, e sem os avisos da deman
   expect(celulas(tabela('Relação de carga'), 'Qtd')).toContain('–');
   await aba(usuario, 'Verificações');
   expect(screen.queryByText(/V-V invertida/)).not.toBeInTheDocument();
+});
+
+test('quantidade por terminar: o fator da parcela, que depende dela, também não aparece; o alterado sim', async () => {
+  const e = pronto({ rascunhos: { k1: { quantidade: '1,' } } });
+  e.projeto.circuitos[0].cargas[0].tipo = 'agua';
+  e.projeto.circuitos[1].cargas[0].tipo = 'fogao';
+  await abrir(e);
+  const parcelas = tabela('Parcelas da demanda');
+  expect(celulas(parcelas, 'Fator da tabela')).toEqual(['–', '1,00', '1,00']);
+  expect(celulas(parcelas, 'Fator usado')).toEqual(['–', '1,00', '1,00']);
+  expect(screen.getAllByLabelText(/^Alterar o fator/)[0]).toHaveAttribute('placeholder', '–');
+});
+
+test('com a potência por terminar, o fator alterado continua à vista', async () => {
+  const e = pronto({ rascunhos: { k1: { potencia: '1,' } } });
+  e.projeto.circuitos[0].cargas[0].ajuste = { fator: 0.5, motivo: 'Medição', daTabela: 1 };
+  await abrir(e);
+  const parcelas = tabela('Parcelas da demanda');
+  expect(celulas(parcelas, 'Fator da tabela')).toEqual(['–', '1,00', '1,00']);
+  expect(celulas(parcelas, 'Fator usado')).toEqual(['0,50', '1,00', '1,00']);
 });
 
 test('a dica do tipo de carga aparece para quem usa o teclado', async () => {
