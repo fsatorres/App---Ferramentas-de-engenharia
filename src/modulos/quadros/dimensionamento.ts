@@ -2,7 +2,7 @@
 import { paraCampo, parComparado } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import type { Instalacao } from '../ampacidade/calculo';
-import { calcular, TOLERANCIA, type Resultado } from '../queda-tensao/calculo';
+import { calcular, TOLERANCIA, type CasoDeCarga, type Resultado } from '../queda-tensao/calculo';
 import { avisosDoCalculo, parDeAmpacidade } from '../queda-tensao/formato';
 
 export const DISJUNTORES = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 320, 400, 500, 630, 800];
@@ -26,7 +26,7 @@ export type Pedido = {
   limiteQuedaPct: number;
   limiteRigido: boolean; // a meta (false) só avisa
   neutroReduzido: boolean; // o usuário confirmou as três condições de 6.2.6.2.6
-  correntesPorFase?: Record<'A' | 'B' | 'C', number>; // trifásico com neutro: a queda é a da pior fase
+  casosDeCarga?: CasoDeCarga[]; // trifásico com neutro: a queda é a do pior caso, na pior fase
   secoesEspalhadas?: boolean; // no eletroduto, fora de três tamanhos consecutivos (6.2.5.5.5)
 };
 
@@ -123,8 +123,8 @@ function avaliarSecao(p: Pedido, cabos: Cabo[]): Avaliacao {
     const neutro = neutroUsado(p, cabo.secao);
     const saida = calcular(entrada, {
       secoesEspalhadas: p.secoesEspalhadas,
-      ...(p.correntesPorFase && neutro !== null && {
-        desequilibrio: { correntes: p.correntesPorFase, neutro: Math.max(1, cabo.secao / neutro) },
+      ...(p.casosDeCarga && neutro !== null && {
+        desequilibrio: { casos: p.casosDeCarga, neutro: Math.max(1, cabo.secao / neutro) },
       }),
     });
     if (!saida.ok) return { motivos: saida.erros.map((e) => e.mensagem) };

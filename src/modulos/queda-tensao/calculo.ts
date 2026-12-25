@@ -22,11 +22,13 @@ export type Entrada = {
   instalacao?: Instalacao; // sem ela, só se verifica a queda
 };
 
+// Correntes que podem ocorrer juntas nas três fases, com o mesmo FP; `nome` completa "com …".
+export type CasoDeCarga = { nome: string; correntes: Record<'A' | 'B' | 'C', number>; fp: number };
 // O que só o projeto de quadros informa; não faz parte da entrada gravada.
 export type Complemento = {
   secoesEspalhadas?: boolean; // no mesmo eletroduto, fora de três tamanhos consecutivos (6.2.5.5.5)
-  // Trifásico com neutro e correntes diferentes; `neutro` é a seção da fase dividida pela do neutro.
-  desequilibrio?: { correntes: Record<'A' | 'B' | 'C', number>; neutro: number };
+  // Trifásico com neutro e correntes diferentes: vale o pior caso. `neutro` é a seção da fase dividida pela do neutro.
+  desequilibrio?: { casos: CasoDeCarga[]; neutro: number };
 };
 
 export type Resultado = {
@@ -160,40 +162,56 @@ function incoerencias(e: Entrada, aceita: boolean): Erro[] {
   return erros;
 }
 
-type Desequilibrada = { quedaV: number; formula: string; substituicao: string; fase: string };
+type Desequilibrada = { quedaV: number; textos: () => { formula: string; substituicao: string; referencia: string } };
 
-// Queda na pior fase, com o retorno pelo neutro. Para a fase a, com I em relação à tensão dela e o mesmo FP nas três:
+// Queda no pior caso e na pior fase, com o retorno pelo neutro. Para a fase a, com I em relação à tensão dela e o mesmo FP nas três:
 //   In = Ia + Ib + Ic (soma vetorial) = [Ia - (Ib + Ic)/2 ∓ j·(√3/2)·(Ib - Ic)]·(cos φ - j·sen φ)
 //   ΔVa = Re{(R + jX)·(Ia + k·In)} = z·[Ia + k·(Ia - (Ib + Ic)/2)] ± w·k·(√3/2)·(Ib - Ic)
 // com z = R·cos φ + X·sen φ, w = X·cos φ - R·sen φ e k = Sfase/Sneutro (a impedância do neutro em relação à da fase).
 // O sinal depende da sequência das fases, que não se conhece: vale o maior, com |w|·|Ib - Ic|.
-function quedaDesequilibrada(e: Entrada, r: number, { correntes, neutro: k }: NonNullable<Complemento['desequilibrio']>): Desequilibrada {
+function quedaDesequilibrada(
+  e: Entrada, r: number, { casos, neutro: k }: NonNullable<Complemento['desequilibrio']>,
+): Desequilibrada | undefined {
+  let pior: Desequilibrada | undefined;
+  for (const caso of casos) {
+    for (const fase of ['A', 'B', 'C'] as const) {
+      const q = quedaNaFase(e, r, caso, fase, k);
+      // No empate, a menos de ruído, fica o primeiro caso.
+      if (!pior || q.quedaV > pior.quedaV * (1 + TOLERANCIA)) pior = q;
+    }
+  }
+  return pior;
+}
+
+function quedaNaFase(e: Entrada, r: number, { nome, correntes, fp: cos }: CasoDeCarga, fase: 'A' | 'B' | 'C', k: number): Desequilibrada {
   const n = e.condutoresPorFase;
-  const cos = e.fp;
-  const sen = (e.natureza === 'capacitiva' ? -1 : 1) * Math.sqrt(1 - e.fp * e.fp);
+  const sen = (e.natureza === 'capacitiva' ? -1 : 1) * Math.sqrt(1 - cos * cos);
   const z = (r * cos + e.cabo.x * sen) / n;
   const w = Math.abs(r * sen - e.cabo.x * cos) / n;
-  const reativa = r * sen >= e.cabo.x * cos;
-  const quedaNa = (fase: 'A' | 'B' | 'C') => {
-    const [b, c] = (['A', 'B', 'C'] as const).filter((f) => f !== fase).sort((x, y) => correntes[y] - correntes[x]);
-    const [ia, ib, ic] = [correntes[fase], correntes[b], correntes[c]];
-    const quedaV = (e.comprimento / 1000) * (z * (ia + k * (ia - (ib + ic) / 2)) + w * k * (Math.sqrt(3) / 2) * (ib - ic));
+  const outras = (['A', 'B', 'C'] as const).filter((f) => f !== fase);
+  const [b, c] = correntes[outras[0]] >= correntes[outras[1]] ? outras : [outras[1], outras[0]];
+  const [ia, ib, ic] = [correntes[fase], correntes[b], correntes[c]];
+  const quedaV = (e.comprimento / 1000) * (z * (ia + k * (ia - (ib + ic) / 2)) + w * k * (Math.sqrt(3) / 2) * (ib - ic));
+
+  // Só o caso que fica é escrito.
+  const textos = () => {
     const divisor = n > 1 ? ` / ${n}` : '';
-    const [rNum, xNum, cosNum, senNum] = [`${calculado(r, 4)}${divisor}`, `${dado(e.cabo.x, 4)}${divisor}`, dado(cos, 3), calculado(sen, 4)];
-    const [iaNum, ibNum, icNum] = [ia, ib, ic].map((i) => calculado(i, 2));
-    const [rTexto, xTexto] = n > 1 ? ['R / n', 'X / n'] : ['R', 'X'];
+    const reativa = r * sen >= e.cabo.x * cos;
     const igual = k === 1;
-    const expressao = (
-      l: string, [vr, vx, vc, vs]: string[], [a, b1, c1]: string[], razao: string,
-    ) => `(${l} / 1000) · ((${vr} · ${vc} + ${vx} · ${vs}) · (${igual ? `2 · ${a} - (${b1} + ${c1}) / 2` : `${a} + ${razao} · (${a} - (${b1} + ${c1}) / 2)`})`
+    const expressao = (l: string, [vr, vx, vc, vs]: string[], [a, b1, c1]: string[], razao: string) =>
+      `(${l} / 1000) · ((${vr} · ${vc} + ${vx} · ${vs}) · (${igual ? `2 · ${a} - (${b1} + ${c1}) / 2` : `${a} + ${razao} · (${a} - (${b1} + ${c1}) / 2)`})`
       + ` + (${reativa ? `${vr} · ${vs} - ${vx} · ${vc}` : `${vx} · ${vc} - ${vr} · ${vs}`})${igual ? '' : ` · ${razao}`} · √3 / 2 · (${b1} - ${c1}))`;
     return {
-      quedaV, fase,
-      formula: `ΔV = ${expressao('L', [rTexto, xTexto, 'cos φ', 'sen φ'], [`I${fase}`, `I${b}`, `I${c}`], '(Sfase / Sneutro)')}`,
-      substituicao: `ΔV = ${expressao(dado(e.comprimento, 2), [rNum, xNum, cosNum, senNum], [iaNum, ibNum, icNum], calculado(k, 2))}`,
+      formula: `ΔV = ${expressao('L', [...(n > 1 ? ['R / n', 'X / n'] : ['R', 'X']), 'cos φ', 'sen φ'], [`I${fase}`, `I${b}`, `I${c}`], '(Sfase / Sneutro)')}`,
+      substituicao: `ΔV = ${expressao(
+        dado(e.comprimento, 2),
+        [`${calculado(r, 4)}${divisor}`, `${dado(e.cabo.x, 4)}${divisor}`, calculado(cos, 3), calculado(sen, 4)],
+        [ia, ib, ic].map((i) => calculado(i, 2)), calculado(k, 2),
+      )}`,
+      referencia: `Fase ${fase}, a mais desfavorável, com ${nome}; retorno pelo neutro e o mesmo fator de potência nas fases`,
     };
   };
-  return [quedaNa('A'), quedaNa('B'), quedaNa('C')].reduce((pior, q) => (q.quedaV > pior.quedaV ? q : pior));
+  return { quedaV, textos };
 }
 
 export function calcular(e: Entrada, complemento: Complemento = {}): { ok: true; resultado: Resultado } | { ok: false; erros: Erro[] } {
@@ -218,6 +236,7 @@ export function calcular(e: Entrada, complemento: Complemento = {}): { ok: true;
   // A desequilibrada se compara com a tensão de fase; nunca vale menos que a da corrente de projeto nas três fases.
   const porFase = tri && complemento.desequilibrio ? quedaDesequilibrada(e, rCorrigido, complemento.desequilibrio) : undefined;
   const pior = porFase && porFase.quedaV * Math.sqrt(3) > equilibradaV * (1 + TOLERANCIA) ? porFase : undefined;
+  const textos = pior?.textos();
   const quedaV = pior?.quedaV ?? equilibradaV;
   const tensao = pior ? e.tensao / Math.sqrt(3) : e.tensao;
   const tensaoNum = `${dado(e.tensao, 2)}${pior ? ' / √3' : ''}`;
@@ -255,11 +274,11 @@ export function calcular(e: Entrada, complemento: Complemento = {}): { ok: true;
     },
     {
       titulo: 'Queda de tensão',
-      formula: pior?.formula ?? `ΔV = ${fator} · I · (L / 1000) · ${impedancia}`,
-      substituicao: pior?.substituicao ?? `ΔV = ${fator} · ${correnteNum} · (${dado(e.comprimento, 2)} / 1000) · ${impedanciaNum}`,
+      formula: textos?.formula ?? `ΔV = ${fator} · I · (L / 1000) · ${impedancia}`,
+      substituicao: textos?.substituicao ?? `ΔV = ${fator} · ${correnteNum} · (${dado(e.comprimento, 2)} / 1000) · ${impedanciaNum}`,
       valor: quedaV,
       unidade: 'V',
-      ...(pior && { referencia: `Fase ${pior.fase}, a mais desfavorável, com o retorno pelo neutro e o mesmo fator de potência nas três fases` }),
+      ...(textos && { referencia: textos.referencia }),
     },
     {
       titulo: 'Queda percentual',

@@ -1,8 +1,9 @@
 import { carga, circuito, corfio, HEPR, projeto, quadro, trechoHepr } from '../../testes/quadros';
 import { equacao } from '../../relatorio/equacao';
-import { calcularProjeto, fatorDaTabela, type ResultadoProjeto } from './calculo';
+import { calcularProjeto, demandaDoQuadro, fatorDaTabela, type ResultadoProjeto } from './calculo';
+import { potenciaDaCarga } from './demanda';
 import { SERIE } from './dimensionamento';
-import { novoCircuito, novoProjeto, type Fase, type Projeto, type Trecho } from './projeto';
+import { novoCircuito, novoProjeto, type Circuito, type Fase, type Projeto, type Quadro, type Trecho } from './projeto';
 import type { Ajuste, Carga, TipoCarga } from './tiposDeCarga';
 
 const ajuste = (fator: number, daTabela: number | null = null): Ajuste => ({ fator, motivo: 'medição', daTabela });
@@ -117,12 +118,13 @@ describe('casos do plano', () => {
   C1: 1.270 W em A = 1270 / 127 = 10 A.   C2: 4.400 W em BC = 4400 / 220 = 20 A.   C3: √3 · 220 · 30 W em ABC = 30 A.
   QDS: A 10, B 20, C 20 → Ib 20 A; média 50/3; desequilíbrio (20 - 10) / (50/3) = 60%.
   QDG: A 40, B 50, C 50 → Ib 50 A; média 140/3; desequilíbrio 10 / (140/3) = 21,43%.
-  Quedas dos alimentadores na fase B, com o retorno pelo neutro: L · (R · (2 · IB - (IA + IC) / 2) + X · √3/2 · |IA - IC|),
+  Quedas dos alimentadores na fase B, com o retorno pelo neutro, no pior caso (QDG: a demanda; QDS: só o C2 ligado): L · (R · (2 · IB - (IA + IC) / 2) + X · √3/2 · |IA - IC|),
   sobre 220 / √3 = 127,0171 V. O cálculo equilibrado daria 0,89949% e 0,93263%.
           QDG  0,010 · (2,285 · (100 - 45) + 0,1017 · 0,866025 · 10) = 1,265557 V → 0,99637%
-          QDS  0,010 · (5,923 · (40 - 15) + 0,109 · 0,866025 · 10)   = 1,490190 V → 1,17322%  → acumulada 2,16959%
-          C1   2 · 10 · 0,010 · 9,548  = 1,9096 V / 127  = 1,50362%  → acumulada 3,67321%
-          C2   2 · 20 · 0,010 · 9,548  = 3,8192 V / 220  = 1,73600%  → acumulada 3,90559%
+          QDS  0,010 · (5,923 · (40 - 10) + 0,109 · 0,866025 · 20)   = 1,795779 V → 1,41381%  → acumulada 2,41018%
+               (a demanda do QDS daria 5,923 · (40 - 15) + 0,109 · 0,866025 · 10 → 1,17322%)
+          C1   2 · 10 · 0,010 · 9,548  = 1,9096 V / 127  = 1,50362%  → acumulada 3,91380%
+          C2   2 · 20 · 0,010 · 9,548  = 3,8192 V / 220  = 1,73600%  → acumulada 4,14618%
 */
 const doisQuadros = (dados: Partial<Projeto> = {}) => projeto({
   quadros: [quadro('QDS', { paiId: 'QDG', alimentador: { comprimento: 10, secao: 4 } }),
@@ -147,17 +149,17 @@ describe('dois quadros', () => {
     expect(QDG.desequilibrioPct).toBeCloseTo(21.4286, 4);
     expect(QDG.quedaPct).toBeCloseTo(0.99637, 5);
     expect(QDG.quedaAcumuladaPct).toBeCloseTo(0.99637, 5);
-    expect(QDS.quedaPct).toBeCloseTo(1.17322, 5);
-    expect(QDS.quedaAcumuladaPct).toBeCloseTo(2.16959, 5);
-    expect(r.circuitos.C1.quedaAcumuladaPct).toBeCloseTo(3.67321, 5);
-    expect(r.circuitos.C2.quedaAcumuladaPct).toBeCloseTo(3.90559, 5);
+    expect(QDS.quedaPct).toBeCloseTo(1.41381, 5);
+    expect(QDS.quedaAcumuladaPct).toBeCloseTo(2.41018, 5);
+    expect(r.circuitos.C1.quedaAcumuladaPct).toBeCloseTo(3.91380, 5);
+    expect(r.circuitos.C2.quedaAcumuladaPct).toBeCloseTo(4.14618, 5);
     expect(r.atende).toBe(true);
   });
 
   test('a queda inicial entra no acumulado e aperta o limite do terminal', () => {
-    // C2 com 2,5 mm² chegaria a 5,41%: vai a 4 mm² (acumulado de 3,67 + 1,08).
+    // C2 com 2,5 mm² chegaria a 5,65%: vai a 4 mm² (acumulado de 3,91 + 1,08).
     const r = calcularProjeto(doisQuadros({ quedaInicialPct: 1.5 }));
-    expect(r.quadros.QDS.quedaAcumuladaPct).toBeCloseTo(3.66959, 5);
+    expect(r.quadros.QDS.quedaAcumuladaPct).toBeCloseTo(3.91018, 5);
     expect(r.circuitos.C2.dimensionado).toMatchObject({ secao: 4, criterio: 'queda' });
     expect(r.circuitos.C2.quedaAcumuladaPct).toBeLessThan(5);
     // Com transformador próprio o total é de 7%, e o terminal fica com os 4%.
@@ -192,7 +194,7 @@ describe('dois quadros', () => {
     p.quadros[0].paiId = null;
     const r = calcularProjeto(p);
     expect(r.quadros.QDG.ib).toBeCloseTo(30, 9);
-    expect(r.quadros.QDS.quedaAcumuladaPct).toBeCloseTo(0.5 + 1.17322, 5);
+    expect(r.quadros.QDS.quedaAcumuladaPct).toBeCloseTo(0.5 + 1.41381, 5);
   });
 });
 
@@ -569,6 +571,80 @@ describe('eletroduto', () => {
   });
 });
 
+// Pior queda, em %, entre as três fases e as duas sequências, por soma vetorial em relação à tensão da própria fase.
+// `neutro`: impedância do neutro em relação à da fase.
+function quedaPorFasores(correntes: number[], fp: number, r: number, x: number, metros: number, neutro: number): number {
+  const quedas = [1, -1].flatMap((sequencia) => [0, 1, 2].map((fase) => {
+    let re = 0;
+    let im = 0;
+    correntes.forEach((i, k) => {
+      const angulo = -Math.acos(fp) + sequencia * (fase - k) * 2 * Math.PI / 3;
+      const vezes = (k === fase ? 1 : 0) + neutro;
+      re += vezes * i * Math.cos(angulo);
+      im += vezes * i * Math.sin(angulo);
+    });
+    return (metros / 1000) * (r * re - x * im);
+  }));
+  return Math.max(...quedas) / (220 / Math.sqrt(3)) * 100;
+}
+
+const referenciaDaQueda = (r: ResultadoProjeto, id: string) =>
+  r.quadros[id].dimensionado!.calculo.passos.find((x) => x.titulo === 'Queda de tensão')!.referencia;
+
+describe('cada circuito sozinho na queda do alimentador', () => {
+  const doisDe3500 = (ligados: string[], secoes?: ResultadoProjeto) => projeto({
+    atividade: 'residencia',
+    quadros: [quadro('QDG', { alimentador: { comprimento: 20, secao: secoes?.quadros.QDG.dimensionado!.secao ?? null } })],
+    circuitos: ['A', 'B'].map((fase, i) => circuito(`c${i}`, 'QDG', fase, [w(3500, { tipo: 'tug' })],
+      { nome: `Tomadas ${i}`, trecho: { comprimento: 15, secao: secoes?.circuitos[`c${i}`].dimensionado!.secao ?? null } }))
+      .filter((c) => ligados.includes(c.id)),
+  });
+
+  test('dois circuitos monofásicos: vale também com um só ligado', () => {
+    const r = calcularProjeto(doisDe3500(['c0', 'c1']));
+    expect(r.atende).toBe(true);
+    // As mesmas seções, só com o c0: nada piora.
+    const so = calcularProjeto(doisDe3500(['c0'], r));
+    expect(so.atende).toBe(true);
+    expect(so.circuitos.c0.quedaAcumuladaPct).toBeLessThanOrEqual(r.circuitos.c0.quedaAcumuladaPct * (1 + 1e-9));
+    expect(referenciaDaQueda(r, 'QDG')).toMatch(/só com o circuito 1 “Tomadas 0”/);
+  });
+
+  test('três níveis: um circuito de dois quadros abaixo define a queda do primeiro', () => {
+    const r = calcularProjeto(projeto({
+      quadros: [quadro('Q1', { alimentador: { comprimento: 10, secao: 16 }, ajuste: ajuste(0.2) }),
+        quadro('Q2', { paiId: 'Q1', alimentador: { comprimento: 5, secao: 10 }, ajuste: ajuste(0.2) }),
+        quadro('Q3', { paiId: 'Q2', alimentador: { comprimento: 5, secao: 10 }, ajuste: ajuste(0.2) })],
+      circuitos: [circuito('neto', 'Q3', 'A', [w(2540)], { nome: 'Neto' }),
+        ...['A', 'B', 'C'].map((f) => circuito(f, 'Q1', f, [w(1270)]))],
+    }));
+    // 2 · 20 A · 0,010 km · 1,448 Ω/km = 0,5792 V sobre 127,0171 V.
+    expect(r.quadros.Q1.quedaPct).toBeCloseTo(0.5792 / 127.0171 * 100, 5);
+    expect(referenciaDaQueda(r, 'Q1')).toMatch(/“Neto”/);
+  });
+
+  test('a demanda de um quadro abaixo também é um caso, e o fator de potência é o de cada caso', () => {
+    const r = calcularProjeto(projeto({
+      quadros: [quadro('Q1', { alimentador: { comprimento: 10, secao: 25 }, ajuste: ajuste(0.1) }),
+        quadro('Q2', { paiId: 'Q1', reservaPct: 50, alimentador: { secao: 25 } })],
+      circuitos: [circuito('a', 'Q2', 'A', [w(2540, { fp: 0.8 })]), circuito('b', 'Q1', 'B', [w(1270)])],
+    }));
+    expect(referenciaDaQueda(r, 'Q1')).toMatch(/demanda do quadro Q2/);
+    const x = corfio.find((c) => c.arranjo.includes('trifólio') && c.secao === 25)!.x;
+    expect(r.quadros.Q1.quedaPct).toBeCloseTo(quedaPorFasores([2540 / 0.8 / 127 * 1.5, 0, 0], 0.8, r.quadros.Q1.dimensionado!.calculo.rCorrigido, x, 10, 1), 9);
+  });
+
+  test('só cargas trifásicas: o cálculo equilibrado, sem caso', () => {
+    const r = calcularProjeto(projeto({
+      quadros: [quadro('QDG', { alimentador: { comprimento: 20 } })],
+      circuitos: [circuito('a', 'QDG', 'ABC', [w(9000)]), circuito('b', 'QDG', 'ABC', [w(4000)])],
+    }));
+    const { dimensionado, quedaPct, ib } = r.quadros.QDG;
+    expect(quedaPct).toBeCloseTo(Math.sqrt(3) * ib * 0.02 * dimensionado!.calculo.rCorrigido / 220 * 100, 12);
+    expect(referenciaDaQueda(r, 'QDG')).toBeUndefined();
+  });
+});
+
 describe('queda do alimentador desequilibrado', () => {
   const um = (dados: Partial<Trecho>, terminal: Partial<Trecho>, fases = 'A') => calcularProjeto(projeto({
     quadros: [quadro('QDG', { alimentador: { comprimento: 60, ...dados } })],
@@ -645,19 +721,7 @@ describe('queda do alimentador desequilibrado', () => {
     const { rCorrigido: r } = QDG.dimensionado!.calculo;
     const x = 0.09648;
     const correntes = [5000, 2000, 700].map((pot) => pot / 0.8 / 127 * 1.1);
-    const quedas = [1, -1].flatMap((sequencia) => [0, 1, 2].map((fase) => {
-      // Fasores em relação à tensão da própria fase, com o retorno pelo neutro igual à fase.
-      let re = 0;
-      let im = 0;
-      correntes.forEach((i, k) => {
-        const angulo = -Math.acos(0.8) + sequencia * (fase - k) * 2 * Math.PI / 3;
-        const vezes = k === fase ? 2 : 1;
-        re += vezes * i * Math.cos(angulo);
-        im += vezes * i * Math.sin(angulo);
-      });
-      return 0.04 * (r * re - x * im);
-    }));
-    expect(QDG.quedaPct).toBeCloseTo(Math.max(...quedas) / (220 / Math.sqrt(3)) * 100, 9);
+    expect(QDG.quedaPct).toBeCloseTo(quedaPorFasores(correntes, 0.8, r, x, 40, 1), 9);
   });
 });
 
@@ -680,21 +744,38 @@ test('campo ausente, null ou de outro tipo: pendência legível, sem exceção',
   const caminhos = (valor: unknown, caminho: string[] = []): string[][] =>
     (valor && typeof valor === 'object' ? Object.entries(valor).flatMap(([k, v]) =>
       (caminho[0] === 'cabos' && caminho.length === 1 && Number(k) > 0 ? [] : [[...caminho, k], ...caminhos(v, [...caminho, k])])) : []);
-  const original = doisQuadros({ aDistribuir: [luz(100)], ajustes: { d1: ajuste(0.5) } });
+  const usado = corfio.findIndex((c) => c.secao === 2.5 && c.arranjo === '2 condutores justapostos');
+  const original = doisQuadros({ ajustes: { d1: ajuste(0.5) }, cabos: [corfio[usado], ...corfio.filter((_, i) => i !== usado)] });
   original.quadros[0].ajuste = ajuste(0.5);
   original.circuitos[0].cargas[0].ajuste = ajuste(0.5);
+  original.circuitos[0].cargas.push(luz(100), w(100, { reserva: true }), carga({ tipo: 'motor-mono', cv: '1/3' }));
   original.circuitos[0].trecho.eletroduto = 'E1';
+  const semTroca = calcularProjeto(original);
+  expect(semTroca).toMatchObject({ atende: true });
+  // Trocas que dão outro projeto válido, ou que só mudam um texto livre.
+  const LIVRES = ['id', 'nome', 'local', 'numero', 'descricao', 'motivo', 'curva', 'tipoDisjuntor', 'fonte', 'daTabela'];
+  const valida = (caminho: string[], antes: unknown, valor: unknown) => {
+    const campo = caminho.at(-1)!;
+    if (LIVRES.includes(campo)) return true;
+    if (campo === 'ajustes' && typeof valor === 'object') return valor !== null;
+    if (valor === 7) return typeof antes === 'number';
+    if (valor === null) return ['paiId', 'secao', 'disjuntor', 'arranjo'].includes(campo) && caminho[0] !== 'cabos';
+    if (valor === undefined) return ['ajuste', 'd1', 'cv'].includes(campo);
+    return valor === 'x' && (campo === 'eletroduto' || (caminho[0] === 'cabos' && typeof antes === 'string' && campo !== 'material'));
+  };
   const todos = caminhos(original);
   expect(todos.length).toBeGreaterThan(150);
   for (const caminho of todos) {
-    for (const valor of [undefined, null, 7, 'x']) {
+    for (const valor of [undefined, null, 7, 'x', 'false', {}]) {
       const p = structuredClone(original);
       const dono = caminho.slice(0, -1).reduce<Record<string, unknown>>((o, k) => o[k] as Record<string, unknown>, p);
+      const antes = dono[caminho.at(-1)!];
       dono[caminho.at(-1)!] = valor;
-      const onde = `${caminho.join('.')} = ${valor}`;
+      const onde = `${caminho.join('.')} = ${JSON.stringify(valor)}`;
       const r = calcularProjeto(p);
       expect(naoFinitos(r), onde).toEqual([]);
-      expect(r.pendencias.every((x) => x.mensagem && !/undefined|null/.test(x.mensagem)), onde).toBe(true);
+      expect(r.pendencias.every((x) => x.mensagem && !/undefined|null|\[object/.test(x.mensagem)), onde).toBe(true);
+      if (!valida(caminho, antes, valor === 'false' ? 'x' : valor) && !r.pendencias.length) expect(r, onde).toEqual(semTroca);
     }
   }
   const sem = (mudar: (p: Projeto) => void) => {
@@ -710,6 +791,26 @@ test('campo ausente, null ou de outro tipo: pendência legível, sem exceção',
   expect(sem((p) => { p.quadros[1].alimentador = nada; }).quadros.QDG.pendencias.join()).toMatch(/comprimento/);
   expect(mensagens(sem((p) => { p.atividade = nada; }), null).join()).toMatch(/atividade/);
   expect(mensagens(sem((p) => { p.origem = nada; }), null).join()).toMatch(/origem/);
+  // Sim ou não com outro tipo: pendência, e o lado seguro no cálculo.
+  for (const estranho of [undefined, null, 'false', 1, {}] as never[]) {
+    const carregado = sem((p) => { p.circuitos[2].trecho.neutroCarregado = estranho; }).circuitos.C3;
+    expect(carregado.pendencias.join()).toMatch(/neutro.*carregado/i);
+    expect(carregado.dimensionado!.calculo.ampacidade!.fatores.map((f) => f.simbolo)).toContain('fn');
+    const reserva = sem((p) => { p.circuitos[0].cargas[0].reserva = estranho; }).circuitos.C1;
+    expect(reserva.ib).toBeCloseTo(10, 9);
+    expect(reserva.pendencias.join()).toMatch(/reserva/);
+    const neutro = sem((p) => { p.circuitos[1].comNeutro = estranho; }).circuitos.C2;
+    expect(neutro.dimensionado!.iz).toBe(21);
+    expect(neutro.pendencias.join()).toMatch(/neutro/);
+    const reduzido = sem((p) => { Object.assign(p.quadros[1].alimentador, { neutroReduzido: estranho, secao: 50 }); }).quadros.QDG;
+    expect(reduzido.dimensionado!.neutro).toBe(50);
+    expect(reduzido.pendencias.join()).toMatch(/redução do neutro/);
+    const paralelos = sem((p) => { Object.assign(p.quadros[1].alimentador, { paralelosConferidos: estranho, condutoresPorFase: 2 }); }).quadros.QDG;
+    expect(paralelos.dimensionado).toBeNull();
+    const leves = sem((p) => { p.desprezarLeves = estranho; });
+    expect(mensagens(leves, null).join()).toMatch(/pouco carregados/);
+    expect(leves.circuitos).toEqual(sem(() => {}).circuitos);
+  }
   // Sem o tipo, a carga ficaria fora da demanda; sem a unidade, W valeria como VA.
   expect(sem((p) => { p.circuitos[0].cargas[0].tipo = nada; }).circuitos.C1.pendencias.join()).toMatch(/tipo da carga/);
   expect(sem((p) => { p.circuitos[0].cargas[0].unidade = nada; }).circuitos.C1.pendencias.join()).toMatch(/unidade/);
@@ -772,11 +873,49 @@ function projetoSorteado(semente: number, sujo: number): Projeto {
   });
 }
 
+// As correntes de cada caso, pela árvore, sem usar as do cálculo. undefined: há algo abaixo sem corrente conhecida.
+function casosAbaixo(p: Projeto, r: ResultadoProjeto, q: Quadro): { correntes: number[]; fp: number }[] | undefined {
+  const todos = (id: string): Circuito[] => [
+    ...p.circuitos.filter((c) => c.quadroId === id), ...p.quadros.filter((x) => x.paiId === id).flatMap((x) => todos(x.id)),
+  ];
+  const deUm = (circuitos: Circuito[], fator: (c: Carga) => number, escala: number) => {
+    let kw = 0;
+    let kva = 0;
+    const correntes = [0, 0, 0];
+    for (const c of circuitos) {
+      for (const x of c.cargas.filter((y) => !y.reserva)) {
+        const potencia = potenciaDaCarga(x);
+        kw += potencia.kw * fator(x);
+        kva += potencia.kva * fator(x);
+        const n = c.fases.length;
+        const i = potencia.kva * fator(x) * escala * 1000 / (n === 1 ? 127 : n === 2 ? 220 : 220 * Math.sqrt(3));
+        for (const f of c.fases) correntes['ABC'.indexOf(f)] += i;
+      }
+    }
+    return { correntes, fp: Math.min(1, kw / kva) };
+  };
+  const visitar = (x: Quadro): ReturnType<typeof deUm>[] | undefined => {
+    const saida = demandaDoQuadro(p, x, todos(x.id));
+    const temCarga = todos(x.id).some((c) => c.cargas.some((y) => !y.reserva));
+    if (!temCarga) return [];
+    if (!saida.ok || !(r.quadros[x.id].ib > 0)) return undefined;
+    const filhos = p.quadros.filter((y) => y.paiId === x.id).map(visitar);
+    if (filhos.includes(undefined)) return undefined;
+    return [
+      deUm(todos(x.id), (c) => saida.fatorPorCarga[c.id], 1 + x.reservaPct / 100),
+      ...p.circuitos.filter((c) => c.quadroId === x.id && c.cargas.some((y) => !y.reserva)).map((c) => deUm([c], () => 1, 1)),
+      ...filhos.flatMap((f) => f!),
+    ];
+  };
+  return visitar(q);
+}
+
 test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', () => {
   const FOLGA = 1 + 1e-9;
   let atendem = 0;
   let recusados = 0;
   let espalhados = 0;
+  let conferidos = 0;
   for (let semente = 1; semente <= 600; semente++) {
     const p = projetoSorteado(semente, [0, 0.01, 0.1][semente % 3]);
     const antes = structuredClone(p);
@@ -789,6 +928,22 @@ test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', 
     // Nenhuma pendência de trecho se perde no caminho para o projeto.
     expect(r.pendencias.length).toBeGreaterThanOrEqual(trechos.flatMap((t) => t.pendencias).length);
     for (const t of trechos) if (!t.dimensionado) expect(t.pendencias.length + t.avisos.length, `semente ${semente}`).toBeGreaterThan(0);
+    // A queda de cada alimentador: a maior entre a equilibrada, a demanda e cada caso de baixo, por fasores.
+    for (const q of p.quadros) {
+      const { dimensionado: d, quedaPct, ib, demanda } = r.quadros[q.id];
+      if (!d || !demanda || quedaPct > 1000) continue;
+      const casos = casosAbaixo(p, r, q);
+      if (!casos) continue;
+      const { origemCabo, condutoresPorFase: n, comprimento } = q.alimentador;
+      const x = corfio.find((c) => c.origem === origemCabo && c.arranjo.includes('trifólio') && c.secao === d.secao)!.x / n;
+      const resistencia = d.calculo.rCorrigido / n;
+      const neutro = Math.max(1, d.secao / d.neutro!);
+      const [{ fp }] = casos;
+      const equilibrada = Math.sqrt(3) * ib * comprimento! / 1000 * (resistencia * fp + x * Math.sqrt(1 - fp * fp)) / 220 * 100;
+      const maior = Math.max(equilibrada, ...casos.map((k) => quedaPorFasores(k.correntes, k.fp, resistencia, x, comprimento!, neutro)));
+      expect(Math.abs(quedaPct / maior - 1), `semente ${semente}, ${q.id}`).toBeLessThan(1e-6);
+      conferidos++;
+    }
     if (!r.atende) {
       recusados++;
       continue;
@@ -834,6 +989,7 @@ test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', 
   expect(atendem).toBeGreaterThan(60);
   expect(recusados).toBeGreaterThan(60);
   expect(espalhados).toBeGreaterThan(10);
+  expect(conferidos).toBeGreaterThan(500);
 });
 
 test('80 circuitos: rápido o bastante para calcular a cada tecla', () => {

@@ -7,7 +7,7 @@ import { sanear } from './sanear';
 
 // id de cada circuito do quadro → fases. Os quadros abaixo ficam como estão.
 export function sugerirFases(recebido: Projeto, quadroId: string): Record<string, Fase[]> {
-  const p = sanear(recebido);
+  const { projeto: p } = sanear(recebido);
   const proprios = p.circuitos.filter((c) => c.quadroId === quadroId);
   const atuais = Object.fromEntries(proprios.map((c) => [c.id, [...c.fases]]));
   const ordem = ordemDosQuadros(p);

@@ -2,7 +2,7 @@
 import { formatar, parComparado } from '../../nucleo/numeros';
 import type { Cabo, Erro } from '../../nucleo/tipos';
 import { classeDaIsolacao, paralelosPorFase } from '../ampacidade/calculo';
-import { TOLERANCIA } from '../queda-tensao/calculo';
+import { TOLERANCIA, type CasoDeCarga } from '../queda-tensao/calculo';
 import { calcularDemanda, potenciaDaCarga, type Demanda } from './demanda';
 import { dimensionar, type Dimensionado, type Pedido } from './dimensionamento';
 import { agruparEletrodutos, chaveDoEletroduto, pendenciaDoNome, type Membro } from './eletrodutos';
@@ -106,6 +106,7 @@ export function demandaDoQuadro(p: Projeto, quadro: Quadro, circuitos: Circuito[
 
 // O que se sabe de um trecho antes de contar o eletroduto e de haver limite de queda.
 type Caso = Membro & {
+  fp: number;
   ib: number;
   pendencias: string[];
   avisos: string[];
@@ -118,7 +119,7 @@ type Saida = {
   dimensionado: Dimensionado | null;
   pendencias: string[];
 };
-type Eletrico = Pick<Pedido, 'uso' | 'sistema' | 'tensao' | 'ib' | 'fp' | 'comNeutro' | 'limiteRigido' | 'correntesPorFase'>;
+type Eletrico = Pick<Pedido, 'uso' | 'sistema' | 'tensao' | 'ib' | 'fp' | 'comNeutro' | 'limiteRigido' | 'casosDeCarga'>;
 
 function indexarCabos(cabos: Cabo[]) {
   const porOrigem = new Map<string, Map<string, Cabo[]>>();
@@ -175,7 +176,7 @@ function montarCaso(
   const { condutoresPorFase, tempCondutor, secao, disjuntor, neutroReduzido } = trecho;
   const pronto = eletrico && !faltas.length && positivo(trecho.comprimento) && typeof familia !== 'string';
   return {
-    trecho, grupo, classe: classeDoTrecho(trecho, indice), carregados, ib: eletrico?.ib ?? 0, pendencias: faltas, avisos,
+    trecho, grupo, classe: classeDoTrecho(trecho, indice), carregados, ib: eletrico?.ib ?? 0, fp: eletrico?.fp ?? 0, pendencias: faltas, avisos,
     pedido: pronto ? {
       ...eletrico, natureza: 'indutiva', comprimento: trecho.comprimento!, condutoresPorFase, tempCondutor, familia,
       secao, disjuntor, disjuntores: p.disjuntores, neutroReduzido,
@@ -206,7 +207,7 @@ function casoDoCircuito(p: Projeto, c: Circuito, errosDasCargas: string[], indic
   // Só com reservas, o circuito não é dimensionado, mas continua contando no eletroduto.
   if (c.cargas.length && !cargas.length) {
     return {
-      trecho: c.trecho, grupo: chaveDoEletroduto(c.trecho.eletroduto), classe: classeDoTrecho(c.trecho, indice), carregados, ib: 0, pendencias, pedido: null,
+      trecho: c.trecho, grupo: chaveDoEletroduto(c.trecho.eletroduto), classe: classeDoTrecho(c.trecho, indice), carregados, ib: 0, fp: 0, pendencias, pedido: null,
       avisos: ['Só há cargas de reserva: o circuito não foi dimensionado.'],
     };
   }
@@ -234,9 +235,29 @@ function casoDoCircuito(p: Projeto, c: Circuito, errosDasCargas: string[], indic
 
 type DoQuadro = Pick<ResultadoQuadro, 'demanda' | 'correntePorFase' | 'desequilibrioPct'>;
 
+// Mesmas fases e mesmo FP: basta o de maior corrente. Serve só a casos de um circuito, iguais nas fases que ligam.
+function maioresCasos(casos: CasoDeCarga[]): CasoDeCarga[] {
+  const maiores = new Map<string, CasoDeCarga>();
+  const corrente = ({ correntes }: CasoDeCarga) => Math.max(...Object.values(correntes));
+  for (const caso of casos) {
+    const chave = `${FASES.filter((f) => caso.correntes[f] > 0).join('')} ${caso.fp}`;
+    const outro = maiores.get(chave);
+    if (!outro || corrente(caso) > corrente(outro)) maiores.set(chave, caso);
+  }
+  return [...maiores.values()];
+}
+
+// O que pode estar ligado abaixo de um quadro: a demanda dele, cada circuito sozinho e a demanda de cada quadro abaixo.
+type Abaixo = { sozinhos: CasoDeCarga[]; demandas: CasoDeCarga[] };
+
+const circuitoSozinho = (c: Circuito, { ib, fp }: Caso): CasoDeCarga[] => (ib > 0 ? [{
+  nome: `só com o circuito ${[c.numero.trim(), c.nome.trim() && `“${c.nome.trim()}”`].filter(Boolean).join(' ') || 'sem nome'}`,
+  correntes: somarPorFase([{ fases: c.fases, corrente: ib }]), fp,
+}] : []);
+
 // `piso`: a maior corrente entre os circuitos e os quadros ligados diretamente a este.
 function casoDoQuadro(
-  p: Projeto, q: Quadro, circuitos: Circuito[], piso: number, comErro: Map<string, string[]>, indice: Indice,
+  p: Projeto, q: Quadro, circuitos: Circuito[], piso: number, abaixo: Abaixo, comErro: Map<string, string[]>, indice: Indice,
 ): { caso: Caso; doQuadro: DoQuadro } {
   const pendencias: string[] = [];
   const avisos: string[] = [];
@@ -250,7 +271,7 @@ function casoDoQuadro(
     return {
       doQuadro,
       caso: {
-        trecho: q.alimentador, grupo: chaveDoEletroduto(q.alimentador.eletroduto), classe: classeDoTrecho(q.alimentador, indice), carregados, ib: 0, pendencias, pedido: null,
+        trecho: q.alimentador, grupo: chaveDoEletroduto(q.alimentador.eletroduto), classe: classeDoTrecho(q.alimentador, indice), carregados, ib: 0, fp: 0, pendencias, pedido: null,
         avisos: ['Só há cargas de reserva abaixo deste quadro: o alimentador não foi dimensionado.'],
       },
     };
@@ -283,10 +304,12 @@ function casoDoQuadro(
         return Math.min(1, soma(potencias.map((x) => x.kw * x.f)) / soma(potencias.map((x) => x.kva * x.f)));
       };
       const fp = fpDe((c) => fatorPorCarga[c.id]);
+      // Com todos os fatores em zero, resta o piso: vale o FP das cargas cheias.
+      const usado = positivo(fp) ? fp : fpDe(() => 1);
       eletrico = {
-        uso: 'forca', sistema: 'tri', tensao: p.tensaoLinha, ib, comNeutro: true, limiteRigido: false, correntesPorFase: porFase,
-        // Com todos os fatores em zero, resta o piso: vale o FP das cargas cheias.
-        fp: positivo(fp) ? fp : fpDe(() => 1),
+        uso: 'forca', sistema: 'tri', tensao: p.tensaoLinha, ib, fp: usado, comNeutro: true, limiteRigido: false,
+        // A demanda supõe cargas desligadas; um circuito que fique ligado sozinho pode desequilibrar mais.
+        casosDeCarga: [{ nome: 'a demanda', correntes: porFase, fp: usado }, ...abaixo.sozinhos, ...abaixo.demandas],
       };
     } else pendencias.push('A corrente do alimentador está fora do que dá para calcular: confira as cargas e a reserva.');
 
@@ -344,11 +367,11 @@ const semResultado = (pendencias: string[]): ResultadoTrecho => ({
 });
 
 export function calcularProjeto(recebido: Projeto): ResultadoProjeto {
-  const p = sanear(recebido);
+  const { projeto: p, faltas } = sanear(recebido);
   const erros = errosDoProjeto(p);
   const geral = erros.some((e) => e.campo === 'atividade') ? { ok: false as const, erros: [] }
     : calcularDemanda([...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir], p.atividade, p.ajustes);
-  const doProjeto = erros.map((e) => e.mensagem);
+  const doProjeto = [...faltas.filter((f) => f.alvoId === null), ...erros].map((e) => e.mensagem);
 
   // Cada erro de carga vai para o circuito dela; o resto é do projeto.
   const dono = new Map(p.circuitos.flatMap((c) => c.cargas.map((carga) => [carga.id, c.id] as const)));
@@ -368,6 +391,12 @@ export function calcularProjeto(recebido: Projeto): ResultadoProjeto {
 
   const ordem = erros.length ? null : ordemDosQuadros(p);
   const { quadros, circuitos } = ordem ? calcularTrechos(p, ordem, errosPorCircuito) : naoCalculados(p);
+  for (const r of [quadros, circuitos]) {
+    for (const [id, trecho] of Object.entries(r)) {
+      const deste = faltas.filter((f) => f.alvoId === id).map((f) => f.mensagem);
+      if (deste.length) trecho.pendencias = [...deste, ...trecho.pendencias];
+    }
+  }
   const pendencias: ResultadoProjeto['pendencias'] = [
     ...doProjeto.map((mensagem) => ({ alvoId: null, mensagem })),
     ...[...Object.entries(quadros), ...Object.entries(circuitos)]
@@ -403,12 +432,25 @@ function calcularTrechos(p: Projeto, ordem: Quadro[], errosPorCircuito: Map<stri
   // De baixo para cima: o piso do alimentador depende dos quadros ligados a ele.
   const piso = new Map<string, number>();
   const elevarPiso = (id: string, ib: number) => piso.set(id, Math.max(piso.get(id) ?? 0, ib));
-  for (const c of comQuadro) elevarPiso(c.quadroId, casos.get(c.id)!.ib);
+  const abaixo = new Map<string, Abaixo>(ordem.map((q) => [q.id, { sozinhos: [], demandas: [] }]));
+  for (const c of comQuadro) {
+    elevarPiso(c.quadroId, casos.get(c.id)!.ib);
+    abaixo.get(c.quadroId)!.sozinhos.push(...circuitoSozinho(c, casos.get(c.id)!));
+  }
   for (const q of [...ordem].reverse()) {
-    const r = casoDoQuadro(p, q, circuitosAbaixo(p, ordem, q.id), piso.get(q.id) ?? 0, errosPorCircuito, indice);
+    const { sozinhos, demandas } = abaixo.get(q.id)!;
+    const deste = { sozinhos: maioresCasos(sozinhos), demandas };
+    const r = casoDoQuadro(p, q, circuitosAbaixo(p, ordem, q.id), piso.get(q.id) ?? 0, deste, errosPorCircuito, indice);
     casos.set(q.id, r.caso);
     doQuadro.set(q.id, r.doQuadro);
-    if (q.paiId !== null) elevarPiso(q.paiId, r.caso.ib);
+    if (q.paiId !== null) {
+      elevarPiso(q.paiId, r.caso.ib);
+      const doPai = abaixo.get(q.paiId)!;
+      doPai.sozinhos.push(...deste.sozinhos);
+      const { nome, id } = q;
+      const demanda = r.caso.ib > 0 ? [{ nome: `a demanda do quadro ${nome.trim() || id}`, correntes: r.doQuadro.correntePorFase, fp: r.caso.fp }] : [];
+      doPai.demandas.push(...demanda, ...demandas);
+    }
   }
 
   const eletrodutos = agruparEletrodutos(casos.values());
