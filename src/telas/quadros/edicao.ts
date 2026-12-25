@@ -182,8 +182,18 @@ export const atualizarFamilia = (alvoId: string, catalogo: Cabo[]): Mudanca => n
   const t = trechoDe(p, alvoId);
   const novos = t ? cabosEmUso([t], catalogo) : [];
   if (!novos.length) return p;
-  const trocadas = new Set(novos.map(familiaDe));
-  return { ...p, cabos: [...p.cabos.filter((c) => !trocadas.has(familiaDe(c))), ...novos.map((c) => ({ ...c }))] };
+  // Cada família entra no lugar em que estava: a ordem delas diz o cabo dos circuitos novos.
+  const porEntrar = new Map<string, Cabo[]>();
+  for (const c of novos) porEntrar.set(familiaDe(c), [...porEntrar.get(familiaDe(c)) ?? [], c]);
+  const trocadas = new Set(porEntrar.keys());
+  const cabos = p.cabos.flatMap((c) => {
+    const familia = familiaDe(c);
+    if (!trocadas.has(familia)) return [c];
+    const dela = porEntrar.get(familia) ?? [];
+    porEntrar.delete(familia);
+    return dela.map((x) => ({ ...x }));
+  });
+  return { ...p, cabos: [...cabos, ...[...porEntrar.values()].flat().map((c) => ({ ...c }))] };
 });
 
 // ---- Cargas ----

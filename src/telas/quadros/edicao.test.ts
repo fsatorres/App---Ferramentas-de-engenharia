@@ -294,3 +294,20 @@ test('unifilar: excluir o quadro leva os textos por terminar; duplicar copia a o
   if (!colada.ok) throw new Error(colada.motivo);
   expect(c(colarCircuitos('QDG', [colada.circuito], ['colado'])(e), 'colado')).not.toHaveProperty('observacao');
 });
+
+test('"Atualizar e recalcular" uma família não a muda de lugar: o cabo dos circuitos novos fica o mesmo', () => {
+  const de = (origem: string) => corfio.filter((x) => x.origem === origem);
+  const [bwf, corfitox] = ['Corfio BWF Flexível 750 V', 'Corfio Corfitox Flexível 750 V'];
+  const mudado = corfio.map((x) => ({ ...x, r: x.r * 2 }));
+  for (const [primeira, segunda] of [[bwf, corfitox], [corfitox, bwf]]) {
+    let e = inicial();
+    e.projeto.cabos = [...de(primeira), ...de(segunda)];
+    e = mudarTrecho('c1', (t) => ({ ...t, origemCabo: primeira }))(e);
+    const antes = e.projeto.cabos;
+    e = atualizarFamilia('c1', mudado)(e);
+    expect(e.projeto.cabos.map((x) => x.origem)).toEqual(antes.map((x) => x.origem));
+    expect(e.projeto.cabos[0].r).toBeCloseTo(antes[0].r * 2);
+    e = adicionarCircuito('QDG', 'novo')(e);
+    expect(c(e, 'novo').trecho.origemCabo).toBe(primeira);
+  }
+});
