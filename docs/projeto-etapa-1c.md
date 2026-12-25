@@ -1,6 +1,6 @@
 # Projeto da etapa 1, entrega 3: diagrama de blocos e unifilar
 
-Situação: **aguardando aprovação** (25/12/2026), já com as suas três respostas. Nada foi construído. Itens com (P) são propostas minhas, não pedidos seus.
+Situação: **parte 1 aprovada em 25/12/2026**, em construção ([plano](plano-etapa-1c.md)); partes 2 e 3 ainda não construídas. Itens com (P) são propostas minhas, não pedidos seus.
 
 ## Ordem de construção
 | Parte | Entrega | Mexe no cálculo? |
