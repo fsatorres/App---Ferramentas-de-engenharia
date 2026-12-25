@@ -167,12 +167,13 @@ export function situacaoDoProjeto(p: Projeto, r: ResultadoProjeto): SituacaoDoPr
 }
 
 // Do desenho, e não do cálculo: não é pendência nem muda a situação. O valor antigo de um campo por terminar não avisa.
-export function avisoDoBarramento({ id, unifilar }: Quadro, r: ResultadoProjeto, rascunhos: Rascunhos = {}): string | null {
+export function avisoDoBarramento({ id, paiId, unifilar }: Quadro, r: ResultadoProjeto, rascunhos: Rascunhos = {}): string | null {
   const barramento = unifilar?.barramento ?? null;
   const geral = r.quadros[id]?.dimensionado?.in;
   if (barramento === null || geral === undefined || barramento >= geral) return null;
   if (rascunhos[id]?.[`${DO_UNIFILAR}barramento`] !== undefined) return null;
-  return `Barramento de ${paraCampo(barramento)} A menor que o disjuntor geral de ${paraCampo(geral)} A.`;
+  // Um quadro ligado a outro não tem disjuntor geral: o do alimentador fica no de cima.
+  return `Barramento de ${paraCampo(barramento)} A menor que o disjuntor ${paiId === null ? 'geral' : 'do alimentador,'} de ${paraCampo(geral)} A.`;
 }
 
 // Os avisos do projeto, dos quadros e dos circuitos; sem `alvoId`, é do projeto.

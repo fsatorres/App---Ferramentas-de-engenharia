@@ -7,6 +7,13 @@ export const VERMELHO = '#b00020';
 // A menor letra: com ela, a maiúscula da Arial tem 1,8 mm.
 export const LETRA = 2.55;
 
+export const ESQUERDA = 8; // margens da folha
+export const DIREITA = 412;
+// Espaço da observação e do cabo de uma saída, no desenho da folha. O que não couber vai inteiro para a tabela.
+export const DA_OBSERVACAO = { largura: 34, linhas: 2 };
+export const DO_CABO = 57;
+const LETRAS_DO_NUMERO = 8;
+
 const ENTIDADES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapar = (texto: string) => semIlegais(texto).replace(/[&<>"']/g, (c) => ENTIDADES[c]);
 const mm = (v: number) => String(Math.round(v * 1000) / 1000);
@@ -61,10 +68,24 @@ export function quebrar(texto: string, largura: number, linhas: number, tamanho 
   return resto ? [...partes, caber(resto, largura, tamanho, negrito)] : partes;
 }
 
+// O número do circuito, com até 8 letras inteiro.
+export function numeroCurto(numero: string): string {
+  const letras = [...numero];
+  return letras.length > LETRAS_DO_NUMERO ? `${letras.slice(0, LETRAS_DO_NUMERO - 1).join('')}…` : numero;
+}
+const DO_NUMERO = 11;
+export const larguraDoNumero = (numero: string) => Math.max(DO_NUMERO, larguraDoTexto(numeroCurto(numero), LETRA, true) + 1);
+// O que um número largo toma do cabo ao lado.
+export const sobraDoNumero = (numero: string) => larguraDoNumero(numero) - DO_NUMERO;
+
 export type Estilo = { ancora?: 'start' | 'middle' | 'end'; tamanho?: number; negrito?: boolean; cor?: string };
 export const texto = (x: number, y: number, t: string, { ancora = 'start', tamanho = LETRA, negrito, cor = PRETO }: Estilo = {}) => (t
   ? `<text x="${mm(x)}" y="${mm(y)}" font-size="${tamanho}" fill="${cor}"${ancora === 'start' ? '' : ` text-anchor="${ancora}"`}`
     + `${negrito ? ' font-weight="bold"' : ''}>${escapar(t)}</text>` : '');
+
+export const linhas = (x: number, y: number, partes: string[], entre: number, estilo: Estilo = {}) =>
+  partes.map((t, i) => texto(x, y + i * entre, t, estilo)).join('');
+export const alerta = { cor: VERMELHO, negrito: true };
 
 // ---- Traços ----
 

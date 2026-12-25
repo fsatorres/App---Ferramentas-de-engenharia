@@ -28,7 +28,7 @@ describe('projeto do roteiro', () => {
     ]);
     expect(f.situacao).toEqual({ texto: 'ATENDE', alerta: false });
     expect(f.entrada).toMatchObject({
-      origem: 'Rede', tensoes: '380/220 V · 3F+N+T', medidor: true, cabo: '3×6 (6) + T 6 mm²', disjuntor: '3P 32 A C', marca: null,
+      origem: 'Rede', tensoes: '380/220 V · 3F+N+T', medidor: true, cabo: '3×6 (6) + T 6 mm²', disjuntor: '3P 32 A C', disjuntorEm: null, marca: null,
     });
     expect(f.entrada!.detalhes).toEqual(['PVC 70 °C · 15 m', 'queda 0,76%']);
     expect(f.saidas.filter((s) => s.tipo === 'reserva')).toHaveLength(2);
@@ -121,6 +121,7 @@ test('em projetos sorteados, cada número do desenho e da tabela é o do resulta
       expect(celula(f, s.alvoId!, 'Ib (A)')).toBe(formatarContraLimite(t.ib, d.in));
       expect(celula(f, s.alvoId!, 'Disj. (A)')).toBe(paraCampo(d.in));
       expect(celula(f, s.alvoId!, 'Fase (mm²)')).toBe(`${k > 1 ? `${k}×` : ''}${paraCampo(d.secao)}`);
+      expect(celula(f, s.alvoId!, 'Neutro (mm²)')).toBe(d.neutro === null ? 'não há' : `${k > 1 ? `${k}×` : ''}${paraCampo(d.neutro)}`);
       expect(celula(f, s.alvoId!, 'ΔV acum. (%)')).toBe(t.quedaAcumuladaPct ? formatarContraLimite(t.quedaAcumuladaPct, 5) : '–');
       if (!d.atende) { expect(s.marca).toMatch(/^NÃO ATENDE/); vistas['nao-atende']++; } else if (!t.pendencias.length) { expect(s.marca).toBeNull(); vistas.atende++; }
       expect(f.linhas.find((l) => l.alvoId === s.alvoId)!.marca).toBe(s.marca);
@@ -154,7 +155,7 @@ describe('campos por terminar', () => {
     expect(celula(comprimento, 'c1', 'Comp. (m)')).toBe('–');
     expect([saida(comprimento, 'c1').cabo, saida(comprimento, 'c1').marca]).toEqual(['cabo –', 'PENDENTE']);
     const f = com({ k1: { potencia: '1.250' } });
-    expect((['Pot. (W)', 'FP', 'Ib (A)', 'A'] as const).map((c) => celula(f, 'c1', c))).toEqual(['–', '–', '–', '–']);
+    expect((['Pot. (W)', 'FP', 'Ib (A)', 'A (A)'] as const).map((c) => celula(f, 'c1', c))).toEqual(['–', '–', '–', '–']);
     expect(f.resumo.slice(1)).toEqual(['Potência instalada: –', 'Fator de potência: –', 'Demanda: –', 'Fator de demanda: –', 'Corrente do alimentador: –']);
     expect(f.totais[0].celulas.slice(-3)).toEqual(['–', '–', '–']);
     expect(f.situacao.texto).toMatch(/^PENDENTE/);
@@ -195,8 +196,29 @@ describe('o que não está bom não parece bom', () => {
     }));
     expect(folhas[0].situacao.texto).toBe('ATENDE');
     expect(folhas[0].notas).toContainEqual({ texto: 'Quadros abaixo deste que não atendem, têm pendência ou não foram dimensionados: QD1.', alerta: true });
-    expect(folhas[1].entrada).toMatchObject({ origem: 'Vem de QDG', medidor: false });
+    expect(folhas[1].entrada).toMatchObject({ origem: 'Vem de QDG', medidor: false, disjuntorEm: 'no QDG' });
+    expect(folhas[1].entrada!.disjuntor).toBe(saida(folhas[0], 'QD1').disjuntor);
     expect(saida(folhas[0], 'QD1')).toMatchObject({ tipo: 'quadro', fases: 'ABC', destino: 'QD1' });
+  });
+
+  test('problema no alimentador de cima é dito, com o nome, nas folhas de todos os de baixo', () => {
+    const folhas = folhasDe(estudoCom({
+      quadros: [quadro('QDG', { alimentador: { secao: 2.5 } }), quadro('QD1', { paiId: 'QDG' }), quadro('QD2', { paiId: 'QD1' })],
+      circuitos: [circuito('c', 'QD2', 'ABC', [carga({ potencia: 20000 })])],
+    }));
+    const nota = { texto: 'Alimentador acima deste quadro com problema: QDG (NÃO ATENDE).', alerta: true };
+    expect(folhas.map((f) => f.notas.some((x) => x.texto === nota.texto && x.alerta))).toEqual([false, true, true]);
+    const pendente = folhasDe(estudoCom({
+      quadros: [quadro('QDG', { alimentador: { comprimento: null } }), quadro('QD1', { paiId: 'QDG' })], circuitos: [circuito('c', 'QD1', 'A', [carga()])],
+    }));
+    expect(pendente[1].notas[0].texto).toBe('Alimentador acima deste quadro com problema: QDG (PENDENTE).');
+  });
+
+  test('barramento de um quadro ligado a outro: compara com o disjuntor do alimentador', () => {
+    const folhas = folhasDe(estudoCom({
+      quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG', unifilar: { ...DADOS, barramento: 5 } })], circuitos: [circuito('c', 'QD1', 'A', [carga()])],
+    }));
+    expect(folhas[1].notas[0].texto).toBe('Barramento de 5 A menor que o disjuntor do alimentador, de 10 A.');
   });
 
   test('cargas a distribuir, barramento menor e reservas abaixo do mínimo viram notas', () => {
@@ -235,6 +257,35 @@ describe('quadro vazio e circuitos incompletos', () => {
   });
 });
 
+describe('corrente do alimentador', () => {
+  const com = (reservaPct: number, fator: number | null, n = 1) => folhasDe(estudoCom({
+    quadros: [quadro('QDG', { reservaPct, ...(fator !== null && { ajuste: { fator, motivo: 'Uso', daTabela: null } }) })],
+    circuitos: Array.from({ length: n }, (_, i) => circuito(`c${i}`, 'QDG', 'A', [carga({ potencia: 5000 })])),
+  }))[0];
+
+  test('a do maior trecho ligado não é dita com reserva', () => {
+    const f = com(20, 0.5);
+    expect(f.resumo.at(-1)).toBe('Corrente do alimentador: 39,37 A (a do maior trecho ligado)');
+    expect(f.totais[1].rotulo).toBe('Corrente demandada do quadro (A, B, C com reserva de 20%; Ib: maior trecho)');
+    expect([f.totais[1].celulas[COLUNAS.indexOf('Ib (A)')], ...f.totais[1].celulas.slice(-3)]).toEqual(['39,37', '23,62', '0,00', '0,00']);
+  });
+
+  test('a da demanda, com a reserva arredondada', () => {
+    const f = com(100 / 3, null, 2);
+    expect(f.resumo.at(-1)).toMatch(/ A \(com reserva de 33,33%\)$/);
+    expect(f.totais[1].rotulo).toBe('Corrente demandada do quadro, com reserva de 33,33%');
+  });
+});
+
+test('observação e eletroduto longos demais para o desenho vão inteiros para a tabela', () => {
+  const longo = 'Comando por temporizador e fotocélula, com chave seletora manual e automática no próprio quadro';
+  const [f] = folhasDe(estudoCom({ circuitos: [
+    circuito('a', 'QDG', 'A', [carga()], { observacao: longo, trecho: { eletroduto: longo, circuitosInformados: null } }),
+    circuito('b', 'QDG', 'B', [carga()], { observacao: 'Comando por temporizador', trecho: { eletroduto: 'E1', circuitosInformados: null } }),
+  ] }));
+  expect(f.linhas.map((l) => l.extra)).toEqual([`Obs.: ${longo} · Eletroduto: ${longo}`, '']);
+});
+
 describe('continuação', () => {
   test('a quantidade por folha é constante; a numeração é do projeto', () => {
     expect(LINHAS_POR_FOLHA).toBe(18);
@@ -257,7 +308,23 @@ describe('continuação', () => {
   test('circuitos antes dos quadros, reservas no fim', () => {
     const [f] = folhasDe(estudoDeExemplo());
     const tipos = f.saidas.map((s) => s.tipo);
-    expect(tipos).toEqual([...Array<string>(14).fill('circuito'), 'quadro', ...Array<string>(3).fill('reserva')]);
+    expect(tipos).toEqual([...Array<string>(14).fill('circuito'), 'quadro', 'reserva']);
+    expect(f.saidas.at(-1)!.destino).toBe('4 espaços de reserva');
+  });
+
+  test.each([[14, 18, 'Reserva'], [15, 16, '4 espaços de reserva'], [18, 19, '4 espaços de reserva'], [19, 18, null]])(
+    '%i circuitos: nenhuma folha só de reservas', (n, naPrimeira, ultima) => {
+      const folhas = folhasDe(estudoCom({ circuitos: varios(n) }));
+      expect([folhas.length, folhas[0].saidas.length]).toEqual([ultima ? 1 : 2, naPrimeira]);
+      if (ultima) expect(folhas[0].saidas.at(-1)!.destino).toBe(ultima);
+      expect(folhas.every((f) => f.linhas.length > 0)).toBe(true);
+    });
+
+  test('textos que enchem a tabela passam saídas para a folha seguinte, sem perder nenhuma', () => {
+    const folhas = folhasDe(estudoCom({ circuitos: varios(18, { observacao: 'Observação '.repeat(60) }) }));
+    expect(folhas.length).toBeGreaterThan(1);
+    expect(folhas.flatMap((f) => f.linhas.map((l) => l.alvoId))).toEqual(varios(18).map((c) => c.id));
+    expect(folhas.flatMap((f) => f.saidas.flatMap((s) => s.alvoId ?? []))).toEqual(varios(18).map((c) => c.id));
   });
 
   test('um número absurdo de reservas não gera folhas sem fim', () => {

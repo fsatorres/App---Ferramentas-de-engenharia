@@ -4,7 +4,7 @@ import { normalizarRevisao } from '../../../nucleo/nomes';
 import { computado, formatar, paraCampo } from '../../../nucleo/numeros';
 import { classeDaIsolacao } from '../../ampacidade/calculo';
 import { METODOS } from '../../ampacidade/metodos';
-import { fasesValidas, somarPorFase, type ResultadoProjeto, type ResultadoTrecho } from '../calculo';
+import { fasesValidas, somarPorFase, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrecho } from '../calculo';
 import {
   chaveDeTexto, circuitosDoQuadro, nomeDoQuadro, ordemDosQuadros, reservasMinimas, type Circuito, type Fase, type Projeto, type Quadro,
   type Trecho,
@@ -14,6 +14,10 @@ import {
   acumulada, avisoDoBarramento, cargasPorTerminar, casas, correnteDe, notaADistribuir, porFase, potenciaDoCircuito, potenciaDoQuadro,
   quedaDoTrecho, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTrecho, subarvore, type Situacao,
 } from '../resumo';
+import { DA_OBSERVACAO, DO_CABO, larguraDoTexto, LETRA, quebrar, sobraDoNumero } from './simbolos';
+import { alturaDaLinha, COLUNAS } from './tabela';
+
+export { COLUNAS };
 
 export type Destaque = { texto: string; alerta: boolean };
 export type Condutores = { fases: number; neutro: boolean }; // a proteção existe sempre
@@ -32,9 +36,11 @@ export type Saida = {
 };
 export type Entrada = {
   origem: string; tensoes: string; medidor: boolean; cabo: string; detalhes: string[]; observacao: string; disjuntor: string;
+  disjuntorEm: string | null; // onde fica, se não for neste quadro
   condutores: Condutores; marca: string | null;
 };
-export type LinhaDaTabela = { alvoId: string; celulas: string[]; marca: string | null };
+// `extra`: a observação e o eletroduto que não cabem no desenho.
+export type LinhaDaTabela = { alvoId: string; celulas: string[]; marca: string | null; extra: string };
 export type Total = { rotulo: string; celulas: string[] }; // as células das duas primeiras colunas dão lugar ao rótulo
 export type Carimbo = {
   obra: string; cliente: string; local: string; responsavel: string; registro: string; art: string; data: string; revisao: string;
@@ -61,13 +67,10 @@ export type Folha = {
   carimbo: Carimbo;
 };
 
-// Circuitos, quadros ligados abaixo e espaços de reserva. É o que cabe com todos os nomes em duas linhas na tabela.
+// Circuitos, quadros ligados abaixo e espaços de reserva. É o que cabe com todos os nomes em duas linhas na tabela;
+// menos, só quando observações longas enchem a tabela.
 export const LINHAS_POR_FOLHA = 18;
-
-export const COLUNAS = [
-  'Circ.', 'Descrição', 'Pot. (W)', 'FP', 'Fases', 'Tensão (V)', 'Ib (A)', 'Fase (mm²)', 'Neutro (mm²)', 'Terra (mm²)', 'Isol.',
-  'Circ. no eletr.', 'Mét.', 'Disj. (A)', 'Comp. (m)', 'ΔV acum. (%)', 'A', 'B', 'C',
-] as const;
+const ALTURA_DAS_LINHAS = 108; // mm, na tabela
 
 const FASES: Fase[] = ['A', 'B', 'C'];
 const NADA = '–';
@@ -77,6 +80,10 @@ const numero = (v: number | null | undefined) => (typeof v === 'number' && Numbe
 // Inteiros a partir de 100 W; abaixo disso, sem perder o que faz diferença.
 const watts = (w: number) => (w >= 100 ? formatar(w, 0) : computado(w));
 const emDuas = (v: number) => formatar(v, 2);
+// Vazio quando não há reserva para crescimento, ou é menor do que se escreve.
+const reservaEmTexto = ({ reservaPct }: Quadro) => (reservaPct >= 0.005 ? `${paraCampo(Math.round(reservaPct * 100) / 100)}%` : '');
+// O Ib é o de um circuito ou quadro ligado, maior que a demanda: não leva a reserva.
+const doMaiorTrecho = ({ ib, correntePorFase }: ResultadoQuadro) => ib > Math.max(...Object.values(correntePorFase)) * (1 + 1e-9);
 
 type Contexto = {
   e: EstudoQuadros; p: Projeto; r: ResultadoProjeto; semValor: ReadonlySet<string>;
@@ -118,10 +125,12 @@ const comprimentoDo = ({ porTerminar }: Contexto, id: string, t: Trecho) => (por
 
 // ---- Entrada e resumo ----
 
+const paiDe = (p: Projeto, q: Quadro) => p.quadros.find((x) => x.id === q.paiId);
+
 function entradaDo(c: Contexto, q: Quadro): Entrada {
   const { p, porTerminar } = c;
   const x = doAlimentador(c, q);
-  const pai = p.quadros.find((y) => y.id === q.paiId);
+  const pai = paiDe(p, q);
   const isolacao = isolacaoDo(c, x.t);
   const classe = classeDaIsolacao(isolacao);
   const comprimento = comprimentoDo(c, q.id, x.t);
@@ -136,7 +145,8 @@ function entradaDo(c: Contexto, q: Quadro): Entrada {
       `${isolacao ? `${isolacao}${classe ? ` ${classe} °C` : ''}` : `isolação ${NADA}`} · ${comprimento === NADA ? `comprimento ${NADA}` : `${comprimento} m`}`,
       `queda ${queda}${queda === NADA ? '' : '%'}`,
     ],
-    observacao: q.unifilar?.entrada.trim() ?? '', disjuntor: textoDoDisjuntor(x), condutores: { fases: 3, neutro: true }, marca: x.marca,
+    observacao: q.unifilar?.entrada.trim() ?? '', disjuntor: textoDoDisjuntor(x),
+    disjuntorEm: q.paiId === null ? null : `no ${pai?.nome.trim() || 'quadro de cima'}`, condutores: { fases: 3, neutro: true }, marca: x.marca,
   };
 }
 
@@ -145,7 +155,8 @@ function resumoDo(c: Contexto, q: Quadro): string[] {
   const { demanda } = c.r.quadros[q.id];
   const calculada = demanda && demanda.instaladaKw > 0 ? demanda : null;
   const corrente = correnteDe(doAlimentador(c, q).r);
-  const reserva = q.reservaPct > 0 && !c.porTerminar(q.id, 'reservaPct') ? ` (com reserva de ${paraCampo(q.reservaPct)}%)` : '';
+  const reserva = reservaEmTexto(q);
+  const nota = doMaiorTrecho(c.r.quadros[q.id]) ? ' (a do maior trecho ligado)' : reserva && ` (com reserva de ${reserva})`;
   return [
     `Local: ${escrito(q.local)}`,
     `Potência instalada: ${instalada ? `${emDuas(instalada.kva)} kVA (${emDuas(instalada.kw)} kW)` : NADA}`,
@@ -153,7 +164,7 @@ function resumoDo(c: Contexto, q: Quadro): string[] {
     `Demanda: ${calculada ? `${emDuas(calculada.demandaKva)} kVA (${emDuas(calculada.demandaKw)} kW)` : NADA}`,
     // Em kW, como no relatório: a demanda em kVA usa o FP fixo da NDU 001, e a divisão poderia passar de 1.
     `Fator de demanda: ${calculada ? `${emDuas(calculada.demandaKw / calculada.instaladaKw)} (kW ÷ kW)` : NADA}`,
-    `Corrente do alimentador: ${corrente === NADA ? NADA : `${corrente} A${reserva}`}`,
+    `Corrente do alimentador: ${corrente === NADA ? NADA : `${corrente} A${nota}`}`,
   ];
 }
 
@@ -164,21 +175,33 @@ function situacaoDaFolha({ p, r }: Contexto, q: Quadro): Destaque {
   };
 }
 
-function reservasDo({ p, porTerminar }: Contexto, q: Quadro): { textos: string[]; abaixo: string | null } {
-  if (porTerminar(q.id, `${DO_UNIFILAR}reservas`)) return { textos: [`Espaços de reserva: ${NADA}`], abaixo: null };
+function reservasDo({ p, porTerminar }: Contexto, q: Quadro): { quantas: number; porTerminar: boolean; abaixo: string | null } {
+  if (porTerminar(q.id, `${DO_UNIFILAR}reservas`)) return { quantas: 1, porTerminar: true, abaixo: null };
   const minimo = reservasMinimas(circuitosDoQuadro(p, q.id));
   const quantas = q.unifilar?.reservas ?? minimo;
   return {
-    textos: quantas > LINHAS_POR_FOLHA ? [`${paraCampo(quantas)} espaços de reserva`] : Array<string>(quantas).fill('Reserva'),
+    quantas, porTerminar: false,
     abaixo: quantas < minimo ? `Espaços de reserva: ${paraCampo(quantas)}, abaixo do mínimo de ${minimo} da NBR 5410, Tabela 59.` : null,
   };
+}
+
+// Os quadros de cima, do mais próximo à origem.
+function acimaDe(p: Projeto, q: Quadro): Quadro[] {
+  const acima: Quadro[] = [];
+  for (let x = paiDe(p, q); x && x !== q && !acima.includes(x); x = paiDe(p, x)) acima.push(x);
+  return acima;
 }
 
 function notasDo(c: Contexto, q: Quadro): Destaque[] {
   const { p, r, e } = c;
   const abaixo = p.quadros.filter((x) => x.id !== q.id && subarvore(p, q.id).quadros.includes(x.id) && situacaoDaFolha(c, x).alerta);
   const quais = abaixo.length > 3 ? String(abaixo.length) : abaixo.map(nomeDoQuadro).join(', ');
+  const acima = acimaDe(p, q).flatMap((x) => {
+    const { marca } = doAlimentador(c, x);
+    return marca ? [`${nomeDoQuadro(x)} (${marca})`] : [];
+  });
   const alertas = [
+    acima.length ? `Alimentador acima deste quadro com problema: ${acima.join(', ')}.` : null,
     avisoDoBarramento(q, r, e.rascunhos),
     reservasDo(c, q).abaixo,
     abaixo.length ? `Quadros abaixo deste que não atendem, têm pendência ou não foram dimensionados: ${quais}.` : null,
@@ -215,7 +238,7 @@ const reserva = (destino: string): Saida => ({
 function linhaDe(
   c: Contexto, id: string, x: NoTrecho,
   { inicio, potencia, fases, porFaseLigada }: { inicio: [string, string]; potencia: { w: number; fp: number } | null; fases: Fase[]; porFaseLigada: (f: Fase) => string },
-): LinhaDaTabela {
+): Omit<LinhaDaTabela, 'extra'> {
   const { t, r: { dimensionado: d, circuitosNoEletroduto }, condutores } = x;
   const { instalacao } = t;
   const campoDaTensao = fases.length === 1 ? 'tensaoFase' : 'tensaoLinha';
@@ -225,7 +248,7 @@ function linhaDe(
       ...inicio, potencia ? watts(potencia.w) : NADA, potencia ? emDuas(potencia.fp) : NADA,
       condutores ? fases.join('') : NADA, !condutores || c.porTerminar(DO_PROJETO, campoDaTensao) ? NADA : numero(c.p[campoDaTensao]),
       correnteDe(x.r),
-      d ? porFase(t, d.secao) : NADA, d && d.neutro !== null ? porFase(t, d.neutro) : NADA, d ? porFase(t, d.terra) : NADA,
+      d ? porFase(t, d.secao) : NADA, !d ? NADA : d.neutro === null ? 'não há' : porFase(t, d.neutro), d ? porFase(t, d.terra) : NADA,
       isolacaoDo(c, t) || NADA, circuitosNoEletroduto ? String(circuitosNoEletroduto) : NADA,
       METODOS.find((m) => m.id === instalacao?.metodo)?.referencia[instalacao.tipoCabo] ?? NADA,
       d ? paraCampo(d.in) : NADA, comprimentoDo(c, id, t), acumulada(c.p, x.r),
@@ -236,34 +259,45 @@ function linhaDe(
 
 type Item = { saida: Saida; linha: LinhaDaTabela };
 
+function itemDe(saida: Saida, linha: Omit<LinhaDaTabela, 'extra'>): Item {
+  const { observacao, eletroduto, cabo, numero: numeroDele } = saida;
+  const { largura, linhas } = DA_OBSERVACAO;
+  // Pelo número mais largo que a folha possa ter: na dúvida, o eletroduto sai nos dois lugares.
+  const cabe = larguraDoTexto(`${cabo} · ${eletroduto}`, LETRA) <= DO_CABO - Math.max(sobraDoNumero('W'.repeat(8)), sobraDoNumero(numeroDele));
+  const extra = [
+    quebrar(observacao, largura, linhas + 1).length > linhas && `Obs.: ${observacao}`, eletroduto && !cabe && `Eletroduto: ${eletroduto}`,
+  ].filter(Boolean).join(' · ');
+  return { saida, linha: { ...linha, extra } };
+}
+
 function itemDoCircuito(c: Contexto, x: Circuito): Item {
   const trecho = doCircuito(c, x);
   const numeroDele = x.numero.trim() || 's/nº';
   const nome = nomeOuFalta(x.nome);
   const fases = FASES.filter((f) => x.fases.includes(f));
-  return {
-    saida: saidaDe(trecho, {
+  return itemDe(
+    saidaDe(trecho, {
       tipo: 'circuito', alvoId: x.id, fases: trecho.condutores ? fases.join('') : NADA, numero: numeroDele, observacao: x.observacao?.trim() ?? '', destino: nome,
     }),
-    linha: linhaDe(c, x.id, trecho, {
+    linhaDe(c, x.id, trecho, {
       inicio: [numeroDele, nome], potencia: potenciaDoCircuito(x, c.semValor), fases, porFaseLigada: () => correnteDe(trecho.r),
     }),
-  };
+  );
 }
 
 function itemDoQuadro(c: Contexto, q: Quadro): Item {
   const trecho = doAlimentador(c, q);
   const instalada = potenciaDoQuadro(c.p, q.id, c.semValor);
   const { correntePorFase } = c.r.quadros[q.id];
-  return {
-    saida: saidaDe(trecho, {
+  return itemDe(
+    saidaDe(trecho, {
       tipo: 'quadro', alvoId: q.id, fases: 'ABC', numero: '', observacao: q.unifilar?.entrada.trim() ?? '', destino: nomeDoQuadro(q),
     }),
-    linha: linhaDe(c, q.id, trecho, {
+    linhaDe(c, q.id, trecho, {
       inicio: [NADA, `Quadro ${nomeDoQuadro(q)}`], potencia: instalada && { w: instalada.kw * 1000, fp: instalada.fp },
       fases: FASES, porFaseLigada: (f) => (trecho.r.ib > 0 ? emDuas(correntePorFase[f]) : NADA),
     }),
-  };
+  );
 }
 
 const totalCom = (rotulo: string, valores: Partial<Record<(typeof COLUNAS)[number], string>> = {}): Total =>
@@ -279,16 +313,16 @@ function totaisDo(c: Contexto, q: Quadro, circuitos: Circuito[], temQuadros: boo
   const w = potencias.reduce((total, v) => total + v, 0);
   const { correntePorFase, ib } = c.r.quadros[q.id];
   const demandada = ib > 0 ? correntePorFase : null;
-  const doPiso = demandada && ib > Math.max(...Object.values(demandada)) * (1 + 1e-9);
+  const reserva = demandada && reservaEmTexto(q);
   const [primeira, ultima] = folhas;
   return [
     totalCom(`Soma dos circuitos${primeira < ultima ? ` das folhas ${primeira} a ${ultima}` : ''}${temQuadros ? ', sem os quadros ligados abaixo' : ''}`, {
       'Pot. (W)': w > 0 ? watts(w) : NADA,
-      ...Object.fromEntries(FASES.map((f) => [f, completa ? emDuas(soma[f]) : NADA])),
+      ...Object.fromEntries(FASES.map((f) => [`${f} (A)`, completa ? emDuas(soma[f]) : NADA])),
     }),
-    totalCom(`Corrente demandada do quadro${demandada && q.reservaPct > 0 ? `, com reserva de ${paraCampo(q.reservaPct)}%` : ''}`
-      + `${doPiso ? ' (Ib: a do maior trecho ligado)' : ''}`, {
-      'Ib (A)': casas(ib), ...Object.fromEntries(FASES.map((f) => [f, demandada ? emDuas(demandada[f]) : NADA])),
+    totalCom(`Corrente demandada do quadro${doMaiorTrecho(c.r.quadros[q.id])
+      ? ` (${reserva ? `A, B, C com reserva de ${reserva}; ` : ''}Ib: maior trecho)` : reserva ? `, com reserva de ${reserva}` : ''}`, {
+      'Ib (A)': casas(ib), ...Object.fromEntries(FASES.map((f) => [`${f} (A)`, demandada ? emDuas(demandada[f]) : NADA])),
     }),
   ];
 }
@@ -304,6 +338,28 @@ function carimboDe({ e, p, r }: Contexto, quando: Date): Carimbo {
   };
 }
 
+// As folhas de um quadro. As reservas nunca abrem uma folha só delas: se não couberem na última, viram uma linha.
+function repartir(itens: Item[], reservas: ReturnType<typeof reservasDo>): { saidas: Saida[]; linhas: LinhaDaTabela[] }[] {
+  const folhas: { saidas: Saida[]; linhas: LinhaDaTabela[] }[] = [{ saidas: [], linhas: [] }];
+  let altura = 0;
+  for (const { saida, linha } of itens) {
+    const desta = alturaDaLinha(linha);
+    if (folhas.at(-1)!.saidas.length === LINHAS_POR_FOLHA || altura + desta > ALTURA_DAS_LINHAS) {
+      folhas.push({ saidas: [], linhas: [] });
+      altura = 0;
+    }
+    altura += desta;
+    folhas.at(-1)!.saidas.push(saida);
+    folhas.at(-1)!.linhas.push(linha);
+  }
+  const { saidas } = folhas.at(-1)!;
+  const { quantas, porTerminar } = reservas;
+  if (porTerminar) saidas.push(reserva(`Espaços de reserva: ${NADA}`));
+  else if (saidas.length + quantas <= LINHAS_POR_FOLHA) saidas.push(...Array.from({ length: quantas }, () => reserva('Reserva')));
+  else saidas.push(reserva(`${paraCampo(quantas)} ${quantas === 1 ? 'espaço' : 'espaços'} de reserva`));
+  return folhas;
+}
+
 // `resultado`: o de `calcularComRascunhos`, que não se apoia nos valores antigos dos campos por terminar.
 export function montarFolhas(e: EstudoQuadros, resultado: ResultadoProjeto, quando: Date): Folha[] {
   const p = e.projeto;
@@ -315,29 +371,24 @@ export function montarFolhas(e: EstudoQuadros, resultado: ResultadoProjeto, quan
   for (const q of ordemDosQuadros(p) ?? p.quadros) {
     const circuitos = p.circuitos.filter((x) => x.quadroId === q.id);
     const abaixo = p.quadros.filter((x) => x.paiId === q.id);
-    const itens: (Item | { saida: Saida; linha: null })[] = [
-      ...circuitos.map((x) => itemDoCircuito(c, x)), ...abaixo.map((x) => itemDoQuadro(c, x)),
-      ...reservasDo(c, q).textos.map((texto) => ({ saida: reserva(texto), linha: null })),
-    ];
-    const quantas = Math.max(1, Math.ceil(itens.length / LINHAS_POR_FOLHA));
+    const partes = repartir([...circuitos.map((x) => itemDoCircuito(c, x)), ...abaixo.map((x) => itemDoQuadro(c, x))], reservasDo(c, q));
     const primeira = folhas.length + 1;
-    const ultima = folhas.length + quantas;
+    const ultima = folhas.length + partes.length;
     const nome = nomeDoQuadro(q);
     const comum = {
       quadroId: q.id, titulo: `Diagrama unifilar · ${nome}`, quadro: nome, resumo: resumoDo(c, q), situacao: situacaoDaFolha(c, q),
       notas: notasDo(c, q), carimbo,
     };
-    for (let i = 0; i < quantas; i++) {
-      const desta = itens.slice(i * LINHAS_POR_FOLHA, (i + 1) * LINHAS_POR_FOLHA);
+    partes.forEach((parte, i) => {
       const n = primeira + i;
       folhas.push({
         ...comum, numero: n, continua: n < ultima,
         continuaNa: n < ultima ? `continua na folha ${n + 1}` : null, continuacaoDa: i ? `continuação da folha ${n - 1}` : null,
         entrada: i ? null : entradaDo(c, q), barramento: i ? null : barramentoDo(c, q), dps: i ? null : dpsDo(c, q),
-        saidas: desta.map((x) => x.saida), linhas: desta.flatMap((x) => x.linha ?? []),
+        ...parte,
         totais: n < ultima ? [totalCom(`Totais na folha ${ultima}`)] : totaisDo(c, q, circuitos, abaixo.length > 0, [primeira, ultima]),
       });
-    }
+    });
   }
   return folhas.map((f) => ({ ...f, total: folhas.length }));
 }

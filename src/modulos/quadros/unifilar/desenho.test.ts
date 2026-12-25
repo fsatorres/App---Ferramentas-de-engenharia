@@ -3,8 +3,8 @@ import { carga, circuito, estudoDeExemplo, estudoDoRoteiro, estudoQuadros, proje
 import type { DadosDoUnifilar, Projeto } from '../projeto';
 import { calcularComRascunhos } from '../rascunhos';
 import { desenharDiagrama, desenharFolha } from './desenho';
-import { montarFolhas, type Folha } from './folhas';
-import { larguraDoTexto, quebrar } from './simbolos';
+import { COLUNAS, montarFolhas, type Folha } from './folhas';
+import { larguraDoTexto, quebrar, VERMELHO } from './simbolos';
 
 const folhasDe = (e: EstudoQuadros) => montarFolhas(e, calcularComRascunhos(e.projeto, e.rascunhos), new Date(2026, 11, 25));
 const estudoCom = (p: Partial<Projeto>, dados: Partial<EstudoQuadros> = {}) =>
@@ -101,11 +101,15 @@ describe.each([['curtos', ''], ['longos', LONGO], ['longos sem espaço', SEM_ESP
   test.each([0, 1, 5, 18, 40])('%i saídas: nada por cima de nada, letra de pelo menos 1,8 mm', (quantas) => {
     const folhas = [undefined, CHEIO].flatMap((dados) => folhasDe(carregado(quantas, nome, dados)));
     for (const f of folhas) {
-      for (const svg of [desenharFolha(f), desenharDiagrama(f)]) {
+      const naFolha = desenharFolha(f);
+      for (const svg of [naFolha, desenharDiagrama(f)]) {
         expect(sobreposicoes(svg)).toEqual([]);
         const raiz = ler(svg);
         // Altura da maiúscula: 0,716 do tamanho da letra, na Arial.
         for (const t of raiz.querySelectorAll('text')) expect(n(t, 'font-size') * 0.716).toBeGreaterThanOrEqual(1.8);
+        // No Word, encaixado na área de texto de uma A4 deitada: 1,5 mm.
+        const [, , l, a] = raiz.getAttribute('viewBox')!.split(' ').map(Number);
+        if (svg !== naFolha) expect(1.8258 * Math.min(257 / l, 160 / a)).toBeGreaterThanOrEqual(1.5);
       }
       const raiz = ler(desenharFolha(f));
       expect(raiz.getAttribute('viewBox')).toBe('0 0 420 297');
@@ -150,7 +154,7 @@ test('tudo o que a folha diz está no desenho', () => {
     const ditos = textos(raiz);
     for (const l of f.linhas) {
       const g = [...raiz.querySelectorAll('[data-linha]')].find((x) => x.getAttribute('data-linha') === l.alvoId)!;
-      expect(textos(g)).toEqual(l.celulas.filter(Boolean));
+      expect(textos(g)).toEqual([...l.celulas, l.extra].filter(Boolean));
     }
     for (const t of f.totais) expect(ditos).toContain(t.rotulo);
     expect(ditos).toEqual(expect.arrayContaining([
@@ -161,10 +165,134 @@ test('tudo o que a folha diz está no desenho', () => {
   }
 });
 
+describe('projeto com tudo: cada texto da folha sai no desenho', () => {
+  const cheio = (dados: Partial<EstudoQuadros> = {}) => {
+    const e = estudoCom({
+      quadros: [
+        quadro('QDG', { local: 'Térreo', reservaPct: 20, alimentador: { secao: 2.5, comprimento: 30 },
+          unifilar: { barramento: 20, reservas: 1, entrada: 'Eletroduto aparente', dps: { quantidade: 4, tensao: 275, classe: 'I+II', corrente: 12.5 } } }),
+        quadro('QD1', { paiId: 'QDG', local: 'Sala', unifilar: { barramento: 100, reservas: null, entrada: 'Leito', dps: null } }),
+      ],
+      circuitos: [
+        circuito('c1', 'QDG', 'A', [carga({ potencia: 3000 })], { numero: '11', nome: 'Tomadas', observacao: 'Comando', trecho: { eletroduto: 'E1', circuitosInformados: null } }),
+        circuito('c2', 'QDG', 'ABC', [carga({ potencia: 9000 })], { numero: '12', nome: 'Forno', trecho: { comprimento: null } }),
+        circuito('c3', 'QD1', 'BC', [carga({ potencia: 3000 })], { numero: '21', nome: 'Chuveiro' }),
+      ],
+      aDistribuir: [carga()],
+    }, dados);
+    return folhasDe(e);
+  };
+  const folhas = cheio();
+
+  test.each([['folha', desenharFolha], ['só o diagrama', desenharDiagrama]])('%s', (_, desenhar) => {
+    for (const f of folhas) {
+      const raiz = ler(desenhar(f));
+      const e = f.entrada!;
+      const ditos = textos(raiz.querySelector('[data-parte="diagrama"]')!);
+      const juntos = ditos.join(' ');
+      expect(ditos).toEqual(expect.arrayContaining([
+        e.origem, e.tensoes, e.cabo, ...e.detalhes, e.observacao, e.disjuntor, ...(e.marca ? [e.marca] : []), ...(e.disjuntorEm ? [e.disjuntorEm] : []),
+        f.barramento, ...(f.dps ?? []), 'Barra de terra', f.quadro,
+      ]));
+      for (const t of [...f.resumo, ...f.notas.map((x) => x.texto), `Situação do quadro: ${f.situacao.texto}`]) expect(juntos).toContain(t);
+      // Um disjuntor por saída e o da entrada; os traços da entrada fora das saídas.
+      expect(raiz.querySelectorAll('[data-simbolo="disjuntor"]')).toHaveLength(f.saidas.filter((s) => s.tipo !== 'reserva').length + 1);
+      const daEntrada = [...raiz.querySelectorAll('[data-traco]')].filter((t) => !t.closest('[data-alvo]')).map((t) => t.getAttribute('data-traco'));
+      expect(daEntrada).toEqual(['fase', 'fase', 'fase', 'neutro', 'terra']);
+      for (const s of f.saidas) {
+        if (s.tipo === 'reserva') { expect(ditos.filter((t) => t === s.destino)).toHaveLength(f.saidas.filter((x) => x.destino === s.destino).length); continue; }
+        const g = daSaida(raiz, s.alvoId!);
+        expect(textos(g)).toEqual(expect.arrayContaining([
+          s.fases, s.disjuntor, s.destino, ...[s.numero, s.observacao, s.marca ?? ''].filter(Boolean), [s.cabo, s.eletroduto].filter(Boolean).join(' · '),
+        ]));
+        expect(g.querySelectorAll('[data-simbolo="disjuntor"]')).toHaveLength(1);
+      }
+      // O que não está bem sai em vermelho.
+      const vermelhos = [...raiz.querySelectorAll('text')].filter((t) => t.getAttribute('fill') === VERMELHO).map((t) => t.textContent!);
+      const emVermelho = [...f.saidas.map((s) => s.marca), e.marca, ...f.notas.filter((x) => x.alerta).map((x) => x.texto),
+        ...(f.situacao.alerta ? [`Situação do quadro: ${f.situacao.texto}`] : []), `Situação do projeto: ${f.carimbo.situacao.texto}`].filter((t) => t !== null);
+      for (const t of emVermelho) expect(vermelhos.join(' ')).toContain(t);
+    }
+    expect([folhas[0].entrada!.marca, folhas[0].dps !== null, folhas[0].situacao.alerta]).toEqual(['NÃO ATENDE', true, true]);
+  });
+
+  test('carimbo, inteiro', () => {
+    const { carimbo: c, quadro: q, numero, total } = folhas[1];
+    expect(textos(ler(desenharFolha(folhas[1])).querySelector('[data-parte="carimbo"]')!)).toEqual([
+      `Obra: ${c.obra}`, `Cliente: ${c.cliente}`, `Local: ${c.local}`, 'DIAGRAMA UNIFILAR', q, `Situação do projeto: ${c.situacao.texto}`,
+      'Símbolos: IEC 60617', `Responsável: ${c.responsavel}`, `Registro: ${c.registro}`, `ART: ${c.art}`, `Folha ${numero}/${total}`,
+      `Data: ${c.data}`, `Revisão: ${c.revisao}`,
+    ]);
+  });
+
+  test('cada célula e cada total debaixo da sua coluna', () => {
+    const tabela = ler(desenharFolha(folhas[0])).querySelector('[data-parte="tabela"]')!;
+    const meio = new Map([...tabela.querySelectorAll('text')].slice(0, COLUNAS.length).map((t) => [t.textContent!, n(t, 'x')]));
+    expect([...meio.keys()]).toEqual([...COLUNAS]);
+    const conferir = (g: Element, celulas: string[], desde: number) => {
+      const centrados = [...g.querySelectorAll('text[text-anchor="middle"]')].map((t) => [t.textContent, n(t, 'x')]);
+      expect(centrados).toEqual(celulas.flatMap((t, i) => (t && i !== 1 && i >= desde ? [[t, meio.get(COLUNAS[i])]] : [])));
+    };
+    for (const l of folhas[0].linhas) conferir(tabela.querySelector(`[data-linha="${l.alvoId}"]`)!, l.celulas, 0);
+    folhas[0].totais.forEach((t, i) => conferir(tabela.querySelectorAll('[data-total]')[i], t.celulas, 2));
+  });
+
+  test('só o diagrama diz a situação do projeto quando ela não é ATENDE', () => {
+    const ok = folhasDe(estudoDoRoteiro())[0];
+    expect(textos(ler(desenharDiagrama(ok))).join(' ')).not.toContain('Situação do projeto');
+  });
+});
+
+test('disjuntor do alimentador: dentro do tracejado no primeiro quadro, fora dele nos demais', () => {
+  const folhas = folhasDe(carregado(1, ''));
+  for (const desenhar of [desenharFolha, desenharDiagrama]) {
+    const dentro = folhas.map((f) => {
+      const raiz = ler(desenhar(f));
+      const borda = n(raiz.querySelector('rect[stroke-dasharray]')!, 'x');
+      const daEntrada = [...raiz.querySelectorAll('[data-simbolo="disjuntor"]')].filter((g) => !g.closest('[data-alvo]'));
+      expect(daEntrada).toHaveLength(1);
+      return [...daEntrada[0].querySelectorAll('line')].every((l) => Math.min(n(l, 'x1'), n(l, 'x2')) > borda);
+    });
+    expect(dentro).toEqual([true, false]);
+  }
+  expect(textos(ler(desenharFolha(folhas[1])))).toContain('no QDG');
+});
+
+test('números de circuito com até 8 letras saem inteiros', () => {
+  const numeros = ['TUG-11', 'TUG-12', 'ILUM-101', 'WWWWWWWW', 'TUG-COZINHA-1'];
+  const [f] = folhasDe(estudoCom({ circuitos: numeros.map((numero, i) => circuito(`c${i}`, 'QDG', 'A', [carga()], { numero })) }));
+  for (const svg of [desenharFolha(f), desenharDiagrama(f)]) {
+    const raiz = ler(svg);
+    expect(numeros.map((_, i) => textos(daSaida(raiz, `c${i}`))[2])).toEqual([...numeros.slice(0, 4), 'TUG-COZ…']);
+    expect(sobreposicoes(svg)).toEqual([]);
+  }
+});
+
+test('observação e eletroduto cortados no desenho estão inteiros na tabela', () => {
+  for (const f of folhasDe(carregado(18, LONGO))) {
+    const raiz = ler(desenharFolha(f));
+    for (const s of f.saidas.filter((x) => x.tipo === 'circuito')) {
+      const daTabela = textos([...raiz.querySelectorAll('[data-linha]')].find((g) => g.getAttribute('data-linha') === s.alvoId)!).join(' ');
+      if (s.observacao) expect(daTabela).toContain(`Obs.: ${s.observacao}`);
+      if (s.eletroduto) expect(daTabela).toContain(`Eletroduto: ${s.eletroduto}`);
+    }
+  }
+});
+
+test('os rótulos mais longos do resumo e dos totais saem inteiros', () => {
+  const [f] = folhasDe(estudoCom({
+    quadros: [quadro('QDG', { reservaPct: 100 / 3, ajuste: { fator: 0.1, motivo: 'Uso', daTabela: null } })],
+    circuitos: [circuito('c', 'QDG', 'A', [carga({ potencia: 150000 })])],
+  }));
+  expect(f.resumo.at(-1)).toContain('maior trecho');
+  const ditos = textos(ler(desenharFolha(f)));
+  for (const t of [...f.resumo, ...f.totais.map((x) => x.rotulo)]) expect(ditos).toContain(t);
+});
+
 test('só o diagrama: sem tabela nem carimbo, com a situação e os alertas', () => {
   const [f] = folhasDe(carregado(3, '', CHEIO));
   const ditos = textos(ler(desenharDiagrama(f)));
-  expect(ditos).toContain(`Situação do quadro: ${f.situacao.texto}`);
+  expect(ditos.join(' ')).toContain(`Situação do quadro: ${f.situacao.texto}`);
   expect(ditos.join(' ')).toContain('menor que o disjuntor geral');
   expect(ditos.filter((t) => t === 'Descrição' || t.startsWith('Folha '))).toEqual([]);
 });
