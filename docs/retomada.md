@@ -81,9 +81,13 @@ Telas e dados:
 - As páginas do Word não foram vistas no Word.
 
 ## Etapa 1, entrega 3: diagramas
-Projeto: [projeto-etapa-1c.md](projeto-etapa-1c.md), com as três respostas do usuário: unifilar primeiro, símbolos da IEC 60617, transformador principalmente para carga específica e geração solar. Partes: 1) unifilar; 2) blocos; 3) transformador entre quadros. A parte 1, o unifilar, está pronta no ramo `etapa-1c` ([plano-etapa-1c.md](plano-etapa-1c.md)): versão 0.4.0, **aguardando o teste do usuário**. As partes 2 e 3 não foram começadas.
+Projeto: [projeto-etapa-1c.md](projeto-etapa-1c.md), com as três respostas do usuário: unifilar primeiro, símbolos da IEC 60617, transformador principalmente para carga específica e geração solar. Partes: 1) unifilar; 2) blocos; 3) transformador entre quadros. A parte 1, o unifilar, está pronta no ramo `etapa-1c` ([plano-etapa-1c.md](plano-etapa-1c.md)): versão 0.4.1, **em teste pelo usuário**. As partes 2 e 3 não foram começadas.
 
-Versão 0.4.0 (00db65b) aprovada na revisão final em 25/12/2026, com 1.771 testes e 36 no Chrome. Compilada em `app-nova-versao`; instalar só com as janelas do app fechadas, como na 0.3.1 (cópia da anterior em `app-versao-0.3.1`).
+Versão 0.4.0 (00db65b) aprovada na revisão final em 25/12/2026, com 1.771 testes e 36 no Chrome. Instalada em 25/12/2026 (cópia da anterior em `app-versao-0.3.1`).
+
+Versão 0.4.1 (a7a78ff), correções do teste do usuário na 0.4.0, revisada em 25/12/2026, com 1.813 testes e 40 no Chrome: quadros a jusante na tabela do quadro a montante, com a situação do quadro inteiro; "Demanda por quadro"; "Soma total" na folha com os quadros abaixo; seletor de quadro sempre à vista. Nenhum resultado de cálculo mudou. Compilada em `app-nova-versao`; instalar só com as janelas do app fechadas, guardando a atual em `app-versao-0.4.0`.
+
+Pendências menores da 0.4.1: dois avisos juntos no alto cobrem o cabeçalho da tabela de circuitos em 1366x768; digitar potência com 86 circuitos ficou um pouco mais lento em máquina lenta; quadros de nomes iguais não se distinguem no Word nem na folha; projeto emitido na 0.4.0 com carga de potência zero pode acusar mudança depois da emissão (aceito: o valor impresso mudou).
 
 ### Decisões tomadas na construção do unifilar
 - Dados do desenho não mudam cálculo. Estudo com eles usa a versão 5 do arquivo, que a 0.3.1 recusa com aviso.
