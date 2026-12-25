@@ -1,5 +1,5 @@
 // O que a tela (e o relatório) mostra além do resultado do cálculo, para que nenhuma conta fique nela.
-import { computado, paraCampo } from '../../nucleo/numeros';
+import { computado, formatar, formatarContraLimite, paraCampo } from '../../nucleo/numeros';
 import type { Cabo, Passo } from '../../nucleo/tipos';
 import { circuitosAbaixo, QUEDA_TOTAL, type ResultadoProjeto, type ResultadoTrecho } from './calculo';
 import { calcularDemanda, potenciaDaCarga } from './demanda';
@@ -38,6 +38,18 @@ export function potenciaDoCircuito(c: Circuito, semValor = NENHUMA): { w: number
   const kw = soma(potencias.map((x) => x.kw));
   const kva = soma(potencias.map((x) => x.kva));
   return valida(kw, kva) ? { w: kw * 1000, fp: kw / kva } : null;
+}
+
+// A do quadro e do que está abaixo dele, sem as reservas. Com FPs diferentes, a potência aparente sai da soma vetorial:
+// kW e kvar somados à parte. null: não há carga, ou alguma está incompleta.
+export function potenciaDoQuadro(p: Projeto, quadroId: string, semValor = NENHUMA): { kw: number; kva: number; fp: number } | null {
+  const ordem = ordemDosQuadros(p);
+  if (!ordem) return null;
+  const potencias = circuitosAbaixo(p, ordem, quadroId).flatMap((c) => c.cargas).filter((x) => !x.reserva)
+    .map((x) => (semValor.has(x.id) ? { kw: NaN, kva: NaN } : potencia(x)));
+  const kw = soma(potencias.map((x) => x.kw));
+  const kva = Math.hypot(kw, soma(potencias.map((x) => Math.sqrt(Math.max(0, x.kva ** 2 - x.kw ** 2)))));
+  return valida(kw, kva) ? { kw, kva, fp: kw / kva } : null;
 }
 
 export { nomeDoAlvo, nomeDoCircuito, nomeDoQuadro };
@@ -117,6 +129,25 @@ export function situacaoDoQuadro(p: Projeto, r: ResultadoProjeto, quadroId: stri
   const trechos = [r.quadros[quadroId], ...p.circuitos.filter((c) => c.quadroId === quadroId).map((c) => r.circuitos[c.id])];
   return situacaoDe(p, trechos, trechos[0].dimensionado);
 }
+
+// Como os números de um trecho se escrevem, no relatório e no unifilar. “–” é o que não foi calculado.
+export const casas = (v: number, n = 2) => (Number.isFinite(v) && v > 0 ? formatar(v, n) : '–');
+export const limiteDoTrecho = (r: ResultadoTrecho) => r.dimensionado?.calculo.passos.find((x) => x.titulo === 'Queda percentual')?.limite;
+
+export function quedaDoTrecho(r: ResultadoTrecho): string {
+  if (!r.dimensionado) return '–';
+  const limite = limiteDoTrecho(r);
+  const valor = Math.abs(r.quedaPct);
+  return limite === undefined ? formatar(valor, 2) : formatarContraLimite(valor, limite);
+}
+
+export const acumulada = (p: ComOrigem, r: ResultadoTrecho) =>
+  (r.quedaAcumuladaPct ? formatarContraLimite(r.quedaAcumuladaPct, QUEDA_TOTAL[p.origem]) : '–');
+
+// Com condutores em paralelo, a seção vai com o número deles.
+export const porFase = (t: Trecho, secao: number) => `${t.condutoresPorFase > 1 ? `${t.condutoresPorFase}×` : ''}${paraCampo(secao)}`;
+
+export const correnteDe = (r: ResultadoTrecho) => (r.dimensionado ? formatarContraLimite(r.ib, r.dimensionado.in) : casas(r.ib));
 
 export type SituacaoDoProjeto = {
   texto: 'ATENDE' | 'NÃO ATENDE' | 'COM PENDÊNCIAS' | 'NÃO ATENDE, COM PENDÊNCIAS' | 'SEM RESULTADO';

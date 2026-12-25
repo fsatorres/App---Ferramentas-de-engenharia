@@ -10,9 +10,9 @@ import { ARRANJO_AUTOMATICO, chaveDeTexto, ordemDosQuadros, type Circuito, type 
 import type { ParcelaDemanda } from './demanda';
 import { calcularComRascunhos, DO_PROJETO, doUnifilar, ESPECIFICO, type ResultadoNaTela } from './rascunhos';
 import {
-  ATIVIDADES, avisosDo, cargasPorTerminar, nomeDoAlvo, nomeDoQuadro, notaADistribuir, ORIGENS, passosDaMemoria,
-  passosDosMotores, potenciaDoCircuito, PREMISSAS_DO_CALCULO, relacaoDeCarga, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTrecho,
-  textoDoRendimento,
+  acumulada, ATIVIDADES, avisosDo, cargasPorTerminar, casas, correnteDe, limiteDoTrecho, nomeDoAlvo, nomeDoQuadro, notaADistribuir,
+  ORIGENS, passosDaMemoria, passosDosMotores, porFase, potenciaDoCircuito, PREMISSAS_DO_CALCULO, quedaDoTrecho, relacaoDeCarga,
+  situacaoDoProjeto, situacaoDoQuadro, situacaoDoTrecho, textoDoRendimento,
 } from './resumo';
 import { ROTULOS_DE_CARGA } from './tiposDeCarga';
 
@@ -33,7 +33,6 @@ const CRITERIOS: Record<Criterio | 'fixada', string> = {
 
 const contar = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 const enumerar = (itens: string[]) => itens.join('; ');
-const casas = (v: number, n = 2) => (Number.isFinite(v) && v > 0 ? formatar(v, n) : '–');
 
 // ---- O que se sabe do projeto ----
 
@@ -118,23 +117,6 @@ export function resumoDosResultados(e: EstudoQuadros): string {
 }
 
 // ---- Células ----
-
-const limiteDoTrecho = (r: ResultadoTrecho) => r.dimensionado?.calculo.passos.find((x) => x.titulo === 'Queda percentual')?.limite;
-
-function quedaDoTrecho(r: ResultadoTrecho): string {
-  if (!r.dimensionado) return '–';
-  const limite = limiteDoTrecho(r);
-  const valor = Math.abs(r.quedaPct);
-  return limite === undefined ? formatar(valor, 2) : formatarContraLimite(valor, limite);
-}
-
-const acumulada = (p: Projeto, r: ResultadoTrecho) =>
-  (r.quedaAcumuladaPct ? formatarContraLimite(r.quedaAcumuladaPct, QUEDA_TOTAL[p.origem]) : '–');
-
-// Com condutores em paralelo, a seção vai com o número deles.
-const porFase = (t: Trecho, secao: number) => `${t.condutoresPorFase > 1 ? `${t.condutoresPorFase}×` : ''}${paraCampo(secao)}`;
-
-const correnteDe = (r: ResultadoTrecho) => (r.dimensionado ? formatarContraLimite(r.ib, r.dimensionado.in) : casas(r.ib));
 
 function cabos(c: Contexto, alvoId: string, t: Trecho, r: ResultadoTrecho): string[] {
   const d = r.dimensionado;

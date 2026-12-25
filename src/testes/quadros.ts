@@ -111,3 +111,28 @@ export function estudoDeExemplo(): EstudoQuadros {
     }),
   });
 }
+
+// O projeto do roteiro de conferência do unifilar: 380/220 V, um quadro e cinco circuitos,
+// todos com neutro, como o app cria. Dados fictícios.
+export function estudoDoRoteiro(): EstudoQuadros {
+  const eletroduto = (nome: string, comprimento: number) => ({ trecho: { eletroduto: nome, circuitosInformados: null, comprimento } });
+  return estudoQuadros({
+    id: 'roteiro', nome: 'Obra fictícia', rascunhos: {}, emissoes: [], textos: { objetivo: '', conclusao: '' },
+    projeto: projeto({
+      tensaoLinha: 380, tensaoFase: 220, atividade: 'escritorio',
+      quadros: [quadro('QDG', { local: 'Térreo', alimentador: { comprimento: 15 } })],
+      circuitos: [
+        circuito('iluminacao', 'QDG', 'A', [carga({ tipo: 'iluminacao', quantidade: 10, potencia: 100, fp: 0.92 })],
+          { numero: '1', nome: 'Iluminação', uso: 'iluminacao', ...eletroduto('E1', 20) }),
+        circuito('tomadas', 'QDG', 'C', [carga({ tipo: 'tug', quantidade: 10, potencia: 200, fp: 0.92 })],
+          { numero: '2', nome: 'Tomadas', ...eletroduto('E1', 25) }),
+        circuito('chuveiro', 'QDG', 'AB', [carga({ tipo: 'agua', potencia: 5500 })],
+          { numero: '3', nome: 'Chuveiro', comNeutro: true, ...eletroduto('E2', 18) }),
+        circuito('ar', 'QDG', 'C', [carga({ tipo: 'ar-unitario', potencia: 2000, fp: 0.92 })],
+          { numero: '4', nome: 'Ar-condicionado', ...eletroduto('E3', 22) }),
+        circuito('bomba', 'QDG', 'ABC', [carga({ tipo: 'motor-tri', potencia: 3680, fp: 0.85, rendimento: 0.85 })],
+          { numero: '5', nome: 'Bomba', comNeutro: true, ...eletroduto('E4', 30) }),
+      ],
+    }),
+  });
+}
