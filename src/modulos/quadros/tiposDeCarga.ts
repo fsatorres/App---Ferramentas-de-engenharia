@@ -2,6 +2,15 @@ export type TipoCarga =
   | 'iluminacao' | 'tug' | 'agua' | 'lavanderia' | 'fogao' | 'ar-unitario' | 'ar-central'
   | 'motor-mono' | 'motor-tri' | 'solda-arco' | 'solda-resistencia' | 'raios-x' | 'especifico';
 
+// Orientação de classificação para o formulário de carga.
+export const DICAS_DE_CARGA: Partial<Record<TipoCarga, string>> = {
+  iluminacao: 'Letreiro e iluminação de vitrine ficam fora da Tabela 5: lance como Específica.',
+  'motor-mono': 'Máquina de solda com motor-gerador conta como motor.',
+  'motor-tri': 'Máquina de solda com motor-gerador conta como motor.',
+  'solda-arco': 'Inclui galvanização. Solda com motor-gerador não entra aqui: lance como motor.',
+  'solda-resistencia': 'Solda com motor-gerador não entra aqui: lance como motor.',
+};
+
 // Fator de 0 a 1. daTabela guarda o valor que a tabela dava quando o usuário alterou.
 export type Ajuste = { fator: number; motivo: string; daTabela: number | null };
 

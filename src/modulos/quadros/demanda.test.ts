@@ -1,4 +1,5 @@
 import { calcularDemanda, potenciaDaCarga } from './demanda';
+import { DICAS_DE_CARGA } from './tiposDeCarga';
 import type { Ajuste, Atividade, Carga, TipoCarga } from './tiposDeCarga';
 
 let sequencia = 0;
@@ -135,13 +136,12 @@ describe('motores (Tabelas 12 e 13)', () => {
     expect(r.fatorPorCarga[b.id]).toBeCloseTo(0.97 / 1.38, 6);
   });
 
-  test('parcela ajustada: cada linha é escalada na mesma proporção', () => {
+  test('parcela ajustada: cada motor recebe exatamente o fator digitado', () => {
     const [a, b] = [motor('motor-tri', '10'), motor('motor-tri', '1')];
     const r = calcula([a, b], 'escola', { 'd6-tri': { fator: 0.5, motivo: 'Uso alternado', daTabela: null } });
     const p = parcela(r, 'd6-tri');
     expect(p.demandaKw).toBeCloseTo(p.instaladaKw * 0.5, 6);
-    expect(r.fatorPorCarga[a.id]).toBeCloseTo(((8.61 / 10.76) * 0.5) / p.fatorTabela, 6);
-    expect(r.fatorPorCarga[b.id]).toBeCloseTo(((1.1 / 1.38) * 0.5) / p.fatorTabela, 6);
+    expect([r.fatorPorCarga[a.id], r.fatorPorCarga[b.id]]).toEqual([0.5, 0.5]);
   });
 
   test('motor sem cv: 100% com aviso, sem mudar a coluna dos outros', () => {
@@ -181,6 +181,18 @@ describe('soldas e raios X (Tabela 14)', () => {
   ])('%s: o maior a 100%% e a soma dos demais reduzida', (tipo, id, esperado) => {
     const r = calcula([carga(tipo, 3000), carga(tipo, 10000), carga(tipo, 5000)]);
     expect(parcela(r, id).demandaKw).toBeCloseTo(esperado, 3);
+  });
+
+  test('solda ajustada para 100%: cada aparelho a exatamente 1', () => {
+    const cargas = [10000, 8000, 6000, 4000].map((w) => carga('solda-arco', w));
+    const r = calcula(cargas, 'escola', { 'd7-arco': { fator: 1, motivo: 'Uso simultâneo', daTabela: null } });
+    expect(parcela(r, 'd7-arco').demandaKw).toBeCloseTo(28, 6);
+    expect(r.demanda.demandaKw).toBeCloseTo(28, 6);
+    expect(cargas.map((c) => r.fatorPorCarga[c.id])).toEqual([1, 1, 1, 1]);
+  });
+
+  test('o rótulo da solda a arco inclui a galvanização', () => {
+    expect(parcela(calcula([carga('solda-arco', 1000)]), 'd7-arco').descricao).toContain('galvanização');
   });
 
   test('solda avisa sobre a ligação V-V invertida', () => {
@@ -268,6 +280,15 @@ describe('dados inválidos e casos vazios', () => {
     expect(erros([c])).toEqual([`${c.id}.${campo}`]);
   });
 
+  test.each<[string, Partial<Carga>]>([
+    ['total infinito', { potencia: 1e306, quantidade: 1000 }],
+    ['total zero', { potencia: 5e-324 }],
+    ['kVA infinito', { potencia: 1e300, fp: 1e-20 }],
+  ])('potência absurda (%s) é erro, não NaN', (_, extra) => {
+    const c = carga('tug', 100, extra);
+    expect(erros([c])).toEqual([`${c.id}.potencia`]);
+  });
+
   test('motor com cv ignora potência e FP, mas confere a quantidade', () => {
     const c = motor('motor-tri', '1', { quantidade: 0 });
     expect(erros([c])).toEqual([`${c.id}.quantidade`]);
@@ -281,6 +302,13 @@ describe('dados inválidos e casos vazios', () => {
     });
   });
 
+  test('reserva incompleta não trava a demanda', () => {
+    const reserva = carga('agua', 0, { reserva: true, quantidade: 0, fp: 0 });
+    const r = calcula([carga('agua', 4000), reserva]);
+    expect(r.demanda.demandaKw).toBe(4);
+    expect(r.fatorPorCarga[reserva.id]).toBe(0);
+  });
+
   test('reserva não entra em nada, nem na contagem de aparelhos', () => {
     const reserva = carga('agua', 9000, { reserva: true });
     const r = calcula([carga('agua', 4000), reserva]);
@@ -289,4 +317,9 @@ describe('dados inválidos e casos vazios', () => {
     expect(r.fatorPorCarga[reserva.id]).toBe(0);
     expect(calcula([reserva]).demanda.parcelas).toEqual([]);
   });
+});
+
+test('dicas de classificação para o formulário de carga', () => {
+  expect(DICAS_DE_CARGA.iluminacao).toMatch(/[Ll]etreiro.*vitrine.*Específic/);
+  expect(DICAS_DE_CARGA['solda-arco']).toMatch(/motor.gerador.*motor/i);
 });

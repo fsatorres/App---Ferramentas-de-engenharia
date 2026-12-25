@@ -42,7 +42,7 @@ const eMotor = (tipo: TipoCarga): tipo is Motor => tipo === 'motor-mono' || tipo
 const linhaDoMotor = ({ tipo, cv }: Carga): LinhaMotor | undefined =>
   eMotor(tipo) && cv && Object.hasOwn(TABELAS_DE_MOTOR[tipo], cv) ? TABELAS_DE_MOTOR[tipo][cv] : undefined;
 
-// Potência instalada, com a quantidade. Supõe a carga já aceita por calcularDemanda.
+// Potência instalada, com a quantidade. Supõe a carga já aceita por calcularDemanda (que não confere reservas).
 export function potenciaDaCarga(c: Carga): { kw: number; kva: number } {
   const linha = linhaDoMotor(c);
   if (linha) {
@@ -67,6 +67,11 @@ function errosDaCarga(c: Carga): Erro[] {
   } else {
     if (!(c.potencia > 0 && Number.isFinite(c.potencia))) erro('potencia', 'informe uma potência maior que zero.');
     if (!(c.fp > 0 && c.fp <= 1)) erro('fp', 'o fator de potência deve ser maior que 0 e no máximo 1.');
+  }
+  // Números finitos, mas absurdos, estouram ou zeram o total e virariam NaN adiante.
+  if (!erros.length) {
+    const { kw, kva } = potenciaDaCarga(c);
+    if (![kw, kva].every((v) => v > 0 && Number.isFinite(v))) erro('potencia', 'a potência total está fora do que dá para calcular.');
   }
   if (c.ajuste) {
     if (c.tipo !== 'especifico') erro('ajuste', 'o fator por carga só vale para carga específica.');
@@ -140,7 +145,7 @@ function motores(tipo: Motor, cargas: Carga[], ajuste?: Ajuste): Base {
 
 type Solda = keyof typeof TABELA_14;
 const SOLDAS: Record<Solda, [string, string]> = {
-  'solda-arco': ['d7-arco', 'Máquinas de solda a arco'],
+  'solda-arco': ['d7-arco', 'Máquinas de solda a arco e aparelhos de galvanização'],
   'solda-resistencia': ['d7-resistencia', 'Máquinas de solda a resistência'],
   'raios-x': ['d7-raios-x', 'Aparelhos de raios X'],
 };
@@ -224,11 +229,11 @@ function avisosDe(cargas: Carga[], atividade: Atividade): string[] {
 export function calcularDemanda(
   cargas: Carga[], atividade: Atividade, ajustes: Partial<Record<string, Ajuste>>,
 ): { ok: true; demanda: Demanda; fatorPorCarga: Record<string, number> } | { ok: false; erros: Erro[] } {
-  const erros = cargas.flatMap(errosDaCarga);
+  // Aparelho reserva não entra na demanda (seção 9, nota VI), então o que falta nele não a impede.
+  const ativas = cargas.filter((c) => !c.reserva);
+  const erros = ativas.flatMap(errosDaCarga);
   if (erros.length) return { ok: false, erros };
 
-  // Aparelho reserva não entra na demanda (seção 9, nota VI).
-  const ativas = cargas.filter((c) => !c.reserva);
   const bases = montarBases(ativas, atividade, ajustes);
 
   // Só se confere o ajuste das parcelas que existem; o da carga específica já foi conferido.
@@ -245,9 +250,9 @@ export function calcularDemanda(
     const instaladaKw = instalada(daParcela);
     const fatorTabela = demandaKw / instaladaKw;
     const fator = ajuste ? ajuste.fator : fatorTabela;
-    // Cada linha mantém a proporção que tinha dentro da parcela.
+    // Fator alterado vale igual para cada carga: quem alimenta só as menores não fica com menos que o digitado.
     daParcela.forEach((c, i) => {
-      fatorPorCarga[c.id] = ajuste ? (linhas[i] * ajuste.fator) / fatorTabela : linhas[i];
+      fatorPorCarga[c.id] = ajuste ? ajuste.fator : linhas[i];
     });
     const parcela: ParcelaDemanda = {
       id, grupo, descricao, quantidade: unidades(daParcela), instaladaKw, fatorTabela, fator,
