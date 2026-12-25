@@ -27,7 +27,7 @@ Construída e aprovada na revisão final (0d4a47b, versão 0.2.0), com 827 teste
 ## Etapa 1, entrega 2: quadros e demanda
 Plano: [plano-etapa-1b.md](plano-etapa-1b.md). Projeto: [projeto-etapa-1b.md](projeto-etapa-1b.md). Ramo `etapa-1b`, a partir de `etapa-1a`.
 
-Construída e aprovada na revisão final (4a47f67, versão 0.3.0), com 1.509 testes e 34 no Chrome. **Falta o teste do usuário.** Compilada em `app-nova-versao`, ao lado do repositório. Para instalar: com as janelas do app fechadas, guardar `app-em-teste` como versão anterior, copiar a nova para o lugar dela e abrir http://localhost:4173.
+Versão 0.3.0 (4a47f67) instalada em http://localhost:4173 em 25/12/2026. Versão 0.3.1 (44ffa62), com as duas respostas do usuário, construída e aprovada em revisão, com 1.548 testes e 34 no Chrome: **falta instalar e o teste do usuário.** Compilada em `app-nova-versao`, ao lado do repositório. Para instalar: com as janelas do app fechadas, guardar `app-em-teste` como versão anterior, copiar a nova para o lugar dela e abrir http://localhost:4173.
 
 ### Respostas do usuário, na versão 0.3.1
 1. A meta de queda do alimentador só avisa. No exemplo da revisão, 134 A saía com 240 mm² e agora sai pela capacidade, com 70 mm².
@@ -65,7 +65,9 @@ Telas e dados:
 - Conflito entre duas janelas: na dúvida, "Guardar a minha como cópia".
 
 ### Pendências menores
-- **Quadro só com reserva e alimentador sem comprimento não gera pendência**, e o comprimento muda o alimentador acima. Preencher sempre.
+- **Quadro só com reserva e alimentador sem comprimento não gera pendência** e conta como zero na meta de queda: o aviso do alimentador acima pode faltar. A seção não muda. Preencher sempre.
+- A seção que o aviso da meta indica não considera que ela pode espalhar as seções de um eletroduto compartilhado; ao fixá-la, o app reprova se for o caso.
+- Projeto da 0.3.0 com fator da instalação alterado continua abrindo na 0.3.0 até o usuário tocar em "Entendi".
 - Janela aberta durante o conflito de outra adota a edição dela; "Abrir a versão salva" ali apaga essa cópia.
 - Segunda janela aberta logo após digitar na primeira pode acusar conflito sem perda.
 - Estudo excluído numa janela volta se for editado na outra; nesse caso, "Abrir a versão salva" grava a edição desta janela.
