@@ -92,6 +92,8 @@ A **transferência** não estava na sua lista. Proponho incluí-la porque, sem e
 A conferência avisa; não impede de desenhar.
 
 ## Transformador
+> Desde 25/12/2026, o transformador entre quadros e o de carga específica estão no [projeto da entrega 4](projeto-etapa-1d.md), que vale sobre o texto abaixo. O da geração solar continua aqui.
+
 **Para uma carga específica (parte 2).** O circuito passa a ter dois trechos: do quadro ao transformador, na tensão do quadro, e do transformador à carga, na tensão do secundário. Cada trecho tem cabo, disjuntor e queda próprios. O quadro recebe a potência da carga mais as perdas do transformador.
 
 **Para a geração solar (parte 2).** O mesmo, no outro sentido: do inversor ao transformador na tensão do inversor, e do transformador ao quadro na tensão da rede. Os dois trechos usam a corrente nominal do inversor.
