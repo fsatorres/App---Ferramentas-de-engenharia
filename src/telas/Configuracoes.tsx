@@ -90,6 +90,12 @@ export function Configuracoes() {
       <p className="situacao" aria-live="polite">{situacao}</p>
 
       <DescricoesMetodos />
+
+      <h3>No celular</h3>
+      <p className="ajuda">
+        No iPhone: abra o app no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. Os estudos do app instalado ficam
+        separados dos do Safari.
+      </p>
     </section>
   );
 }

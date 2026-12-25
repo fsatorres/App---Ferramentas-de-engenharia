@@ -39,6 +39,8 @@
 html { scroll-padding-bottom: 190px; }
 body {
   margin: 0;
+  /* Com viewport-fit=cover, o conteúdo se afasta do recorte e das barras do aparelho. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--fundo);
   color: var(--texto);
   font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -128,7 +130,7 @@ main { display: flex; flex-direction: column; gap: 10px; padding: 12px; min-widt
 
 /* Resultado principal: preso ao pé da tela no celular */
 .destaque {
-  position: sticky; bottom: 0; z-index: 2;
+  position: sticky; bottom: env(safe-area-inset-bottom); z-index: 2;
   display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
   background: var(--cartao); border: 1px solid var(--borda-campo); border-radius: 8px;
   box-shadow: 0 -2px 10px rgb(0 0 0 / 18%);
@@ -217,7 +219,7 @@ td.acoes button + button { margin-left: 6px; }
 .estudos li { scroll-margin-top: 220px; }
 /* No celular a barra acompanha a rolagem da lista; deitado, a tela é baixa demais para isso. */
 @media (max-width: 899px) and (min-height: 560px) {
-  .barra { position: sticky; top: 0; z-index: 2; padding: 8px 0; margin: -8px 0; background: var(--fundo); }
+  .barra { position: sticky; top: env(safe-area-inset-top); z-index: 2; padding: 8px 0; margin: -8px 0; background: var(--fundo); }
 }
 .item { flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 0; text-align: left; overflow-wrap: anywhere; }
 .item span { font-size: 0.76rem; color: var(--suave); }
@@ -228,14 +230,14 @@ td.acoes button + button { margin-left: 6px; }
 .logotipo { max-width: 240px; max-height: 120px; object-fit: contain; align-self: start; background: #fff; border: 1px solid var(--borda); padding: 6px; }
 
 /* Avisos sobre a página, no alto */
-.flutuantes { position: fixed; z-index: 5; top: 8px; left: 8px; right: 8px; display: flex; flex-direction: column; gap: 8px; max-width: 560px; margin: 0 auto; }
+.flutuantes { position: fixed; z-index: 5; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 8px; max-width: 560px; margin: 0 auto; }
 .flutuantes:empty { display: none; }
 .flutuantes > div { display: flex; align-items: center; gap: 10px; box-shadow: 0 2px 10px rgb(0 0 0 / 30%); }
 .flutuantes span { flex: 1; min-width: 0; }
 .flutuantes button { flex-shrink: 0; margin: 0 0 0 auto; }
 
 /* Diálogo */
-.fundo { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 55%); }
+.fundo { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: rgb(0 0 0 / 55%); }
 .dialogo { display: flex; flex-direction: column; gap: 12px; width: min(460px, 100%); max-height: 100%; overflow-y: auto; padding: 16px; background: var(--cartao); border-radius: 10px; }
 .dialogo .botoes { justify-content: flex-end; }
 .dialogo.larga { width: min(760px, 100%); }
@@ -256,7 +258,7 @@ td.acoes button + button { margin-left: 6px; }
   html { scroll-padding-bottom: 0; }
   button, input, select, .botao { min-height: 36px; }
   .excluir, .nota .fechar { min-width: 36px; }
-  .app { display: grid; grid-template-columns: 215px minmax(0, 1fr); height: 100vh; }
+  .app { display: grid; grid-template-columns: 215px minmax(0, 1fr); height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
   .lateral { overflow-y: auto; border-bottom: 0; border-right: 1px solid var(--borda); gap: 14px; padding: 12px 10px; }
   .lateral > * { flex-shrink: 0; }
   /* Quem rola é a lista, não a coluna: as ações e o filtro ficam parados. Em janela baixa, rola a coluna. */
@@ -385,6 +387,15 @@ html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
 .folha .saida { position: absolute; min-height: 0; padding: 0; background: transparent; border: 0; border-radius: 2px; }
 .folha .saida:hover { background: rgb(31 95 139 / 12%); }
 .folha .saida:focus-visible { outline: 3px solid #1f5f8b; outline-offset: 0; }
+
+/* Abaixo de 900 px quem rola é a página: a barra para abaixo do recorte. */
+@media (max-width: 899px) {
+  .barra-do-quadro { top: env(safe-area-inset-top); }
+}
+/* Com menos de 16 px, o iPhone amplia a página ao focar o campo. */
+@media (pointer: coarse) and (max-width: 999px) {
+  input, select, textarea { font-size: 16px; }
+}
 
 /* Impressão do unifilar: só as folhas, uma por página. Sem a área `.impressao`, as outras telas imprimem como antes. */
 .impressao { display: none; }
