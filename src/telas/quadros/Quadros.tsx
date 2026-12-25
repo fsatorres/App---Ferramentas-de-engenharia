@@ -5,7 +5,7 @@ import { fatorDaTabela } from '../../modulos/quadros/calculo';
 import type { Projeto, Quadro } from '../../modulos/quadros/projeto';
 import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import {
-  cargasPorTerminar, instaladaNoQuadro, notaADistribuir, quadrosPorNivel, situacaoDoQuadro, subarvore,
+  cargasPorTerminar, correnteDe, instaladaNoQuadro, nomesDosQuadros, notaADistribuir, quadrosPorNivel, situacaoDoQuadro, subarvore,
 } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
@@ -27,6 +27,7 @@ export function ArvoreDeQuadros({ projeto, resultado, escolhido, aoEscolher }: {
   projeto: Projeto; resultado: ResultadoNaTela; escolhido: string; aoEscolher: (id: string) => void;
 }) {
   const nota = notaADistribuir(projeto);
+  const nomes = nomesDosQuadros(projeto);
   return (
     <>
       <ul className="arvore" aria-label="Quadros">
@@ -37,7 +38,7 @@ export function ArvoreDeQuadros({ projeto, resultado, escolhido, aoEscolher }: {
           return (
             <li key={q.id} style={{ paddingLeft: nivel * 18 }}>
               <button type="button" aria-current={q.id === escolhido || undefined} onClick={() => aoEscolher(q.id)}>
-                <strong>{nivel ? '└ ' : ''}{nomeDoQuadro(q)}</strong>{' '}
+                <strong>{nivel ? '└ ' : ''}{nomes.get(q.id)}</strong>{' '}
                 <span>{r.demanda ? `${formatar(r.demanda.demandaKva, 1)} kVA` : '– kVA'}</span>{' '}
                 <span>disjuntor {d ? `${paraCampo(d.in)} A` : '–'}</span>{' '}
                 <span>queda {d && r.quedaAcumuladaPct ? `${formatar(r.quedaAcumuladaPct, 2)}%` : '–'}</span>{' '}
@@ -53,23 +54,23 @@ export function ArvoreDeQuadros({ projeto, resultado, escolhido, aoEscolher }: {
 }
 
 // Parada no alto enquanto a página rola: escolher outro quadro, ou voltar ao de cima, sem procurar a árvore.
-export function BarraDoQuadro({ projeto, quadroId, aoAbrir }: {
-  projeto: Projeto; quadroId: string; aoAbrir: (id: string) => void;
+export function BarraDoQuadro({ projeto, quadroId, aoAbrir, aoVoltar }: {
+  projeto: Projeto; quadroId: string; aoAbrir: (id: string) => void; aoVoltar: (id: string) => void;
 }) {
   const id = useId();
   const paiId = projeto.quadros.find((q) => q.id === quadroId)!.paiId;
-  const pai = projeto.quadros.find((q) => q.id === paiId);
+  const nomes = nomesDosQuadros(projeto);
   return (
     <div className="barra-do-quadro">
       <label htmlFor={id}>Quadro</label>
       <select id={id} value={quadroId} onChange={(e) => aoAbrir(e.target.value)}>
         {quadrosPorNivel(projeto).map(({ quadro: q, nivel }) => (
           <option key={q.id} value={q.id}>
-            {nivel ? `${'\u00a0\u00a0'.repeat(nivel)}└ ` : ''}{nomeDoQuadro(q)}
+            {nivel ? `${'\u00a0\u00a0'.repeat(nivel)}└ ` : ''}{nomes.get(q.id)}
           </option>
         ))}
       </select>
-      {pai && <button type="button" onClick={() => aoAbrir(pai.id)}>Voltar para {nomeDoQuadro(pai)}</button>}
+      {paiId && <button type="button" onClick={() => aoVoltar(paiId)}>Voltar para {nomes.get(paiId)}</button>}
     </div>
   );
 }
@@ -93,7 +94,7 @@ export function NumerosDoQuadro({ estudo, resultado, quadroId, aoIr }: {
         <dd>{kw(total)}{temAbaixo && Number.isFinite(total - propria) && `, sendo ${kw(total - propria)} dos quadros abaixo`}</dd>
       </div>
       <div><dt>Demanda do quadro</dt><dd>{demanda ? `${formatar(demanda.demandaKva, 2)} kVA` : '–'}</dd></div>
-      <div><dt>Corrente do alimentador</dt><dd>{calculado ? `${formatar(r.ib, 2)} A` : '–'}</dd></div>
+      <div><dt>Corrente do alimentador</dt><dd>{calculado ? `${correnteDe(r)} A` : '–'}</dd></div>
       <div><dt>Fases A / B / C (A)</dt><dd>{calculado ? `${formatar(fase.A, 1)} / ${formatar(fase.B, 1)} / ${formatar(fase.C, 1)}` : '–'}</dd></div>
       <div><dt>Desequilíbrio</dt><dd>{calculado ? `${formatar(r.desequilibrioPct, 1)}%` : '–'}</dd></div>
     </dl>
@@ -146,7 +147,7 @@ function DadosDoQuadro({ quadro, estudo, resultado, editar, aoDetalhar, aoAbrir,
   const nome = nomeDoQuadro(quadro);
 
   return (
-    <fieldset data-titulo-do-quadro="">
+    <fieldset data-titulo-do-quadro="" tabIndex={-1}>
       <legend>Quadro {nome}</legend>
       <div className="grade larga">
         <Campo rotulo="Nome do quadro" valor={quadro.nome} aoMudar={(n) => editar(mudarQuadro(id, { nome: n }))} />

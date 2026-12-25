@@ -16,7 +16,7 @@ describe('linhas dos quadros abaixo', () => {
     const [l, ...outras] = linhasDe(e);
     expect(outras).toEqual([]);
     expect(l).toMatchObject({
-      id: 'QD1', nome: 'QD1', semCarga: false, comprimento: '20', ib: '18,72 A', disjuntor: r.dimensionado!.in, classe: 'atende', situacao: 'ATENDE',
+      id: 'QD1', nome: 'QD1', motivo: null, comprimento: '20', ib: '18,72 A', disjuntor: r.dimensionado!.in, classe: 'atende', situacao: 'ATENDE',
     });
     expect(l.potencia!.w).toBeCloseTo(8500);
     expect(l.secao).toMatch(/^[\d,]+$/);
@@ -26,14 +26,14 @@ describe('linhas dos quadros abaixo', () => {
     const e = estudoComQuadroAbaixo();
     e.projeto.circuitos = e.projeto.circuitos.filter((c) => c.quadroId === 'QDG');
     e.rascunhos = { QD1: { comprimento: '12,' } };
-    expect(linhasDe(e)[0]).toMatchObject({ semCarga: true, potencia: null, comprimento: '–', ib: '–' });
+    expect(linhasDe(e)[0]).toMatchObject({ motivo: 'sem carga: não entra na demanda', potencia: null, comprimento: '–', ib: '–' });
   });
 
   test('cadeia: cada quadro mostra só os filhos diretos; carga num neto conta', () => {
     const e = estudoComQuadroAbaixo();
     e.projeto.quadros.push(quadro('QD2', { paiId: 'QD1' }));
     e.projeto.circuitos = [circuito('x', 'QD2', 'A', [carga()])];
-    expect(linhasDe(e).map((l) => [l.id, l.semCarga])).toEqual([['QD1', false]]);
+    expect(linhasDe(e).map((l) => [l.id, l.motivo])).toEqual([['QD1', null]]);
     expect(linhasDe(e, 'QD1').map((l) => l.id)).toEqual(['QD2']);
   });
 });
@@ -83,11 +83,11 @@ describe('folha: a soma é a das linhas', () => {
     expect(folha(e).totais[0].celulas[COLUNAS.indexOf('Pot. (W)')]).toBe('146.148');
   });
 
-  test('quadro abaixo sem carga: há linha “–”, e a soma também é “–”', () => {
+  test('quadro abaixo sem carga: há linha “–”, e ele conta 0 na soma', () => {
     const e = estudoComQuadroAbaixo();
     e.projeto.circuitos = e.projeto.circuitos.filter((c) => c.quadroId === 'QDG');
     const [soma] = folha(e).totais;
-    expect([soma.celulas[COLUNAS.indexOf('Pot. (W)')], ...soma.celulas.slice(-3)]).toEqual(['–', '–', '–', '–']);
+    expect([soma.celulas[COLUNAS.indexOf('Pot. (W)')], ...soma.celulas.slice(-3)]).toEqual(['8.500', '19,41', '14,47', '9,88']);
   });
 });
 

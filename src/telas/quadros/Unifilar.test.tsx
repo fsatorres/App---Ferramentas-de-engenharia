@@ -94,11 +94,11 @@ test('Enter numa saída leva ao circuito, com o detalhe aberto', async () => {
   expect(screen.getByRole('region', { name: 'Detalhe: Circuito 2 “Saída 2”' })).toBeInTheDocument();
 });
 
-test('clique na saída de um quadro leva ao alimentador dele', async () => {
+test('clique na saída de um quadro abre o quadro', async () => {
   const usuario = await abrir();
   await aba(usuario, 'Unifilar');
   await usuario.click(screen.getByRole('button', { name: 'Abrir o quadro QD/1 em Quadros' }));
-  expect(screen.getByRole('region', { name: 'Detalhe: Alimentador de QD/1' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Circuitos de QD/1' })).toBeInTheDocument();
 });
 
 test('a marca do medidor grava no projeto e muda o desenho', async () => {

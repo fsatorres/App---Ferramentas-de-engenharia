@@ -45,20 +45,45 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
     definirDetalhado(null);
   }
 
-  // Depois de um quadro novo ou de uma escolha longe da árvore, o título dele vem para baixo da barra.
-  const [pedido, pedirTitulo] = useState(0);
+  // O que só se faz com a tela já mudada: rolar até o que se pediu e pôr o foco.
+  const [depois, fazerDepois] = useState<() => void>();
   useEffect(() => {
-    if (pedido) document.querySelector('[data-titulo-do-quadro]')?.scrollIntoView?.({ block: 'start' });
-  }, [pedido]);
+    depois?.();
+  }, [depois]);
+  const titulo = () => document.querySelector<HTMLElement>('[data-titulo-do-quadro]');
+  const aoTitulo = () => titulo()?.scrollIntoView?.({ block: 'start' });
+  // Depois de um quadro novo ou de uma escolha longe da árvore, o título dele vem para baixo da barra.
   function abrirQuadro(id: string) {
     escolherQuadro(id, aba === 'unifilar' ? 'unifilar' : 'quadros');
-    pedirTitulo((n) => n + 1);
+    fazerDepois(() => aoTitulo);
+  }
+  // O botão "Voltar para" some junto com o quadro de baixo: o foco vai para o título.
+  function voltarPara(id: string) {
+    abrirQuadro(id);
+    fazerDepois(() => () => {
+      aoTitulo();
+      titulo()?.focus({ preventScroll: true });
+    });
+  }
+  // Na folha, o circuito abre o detalhe; o quadro abre em Quadros, com as partes à vista, para se saber onde se está.
+  function abrirDaFolha(alvoId: string) {
+    if (!projeto.quadros.some((q) => q.id === alvoId)) return irPara(alvoId);
+    escolherQuadro(alvoId, 'quadros');
+    fazerDepois(() => () => {
+      document.querySelector('.abas')?.scrollIntoView?.({ block: 'start' });
+      titulo()?.focus({ preventScroll: true });
+    });
   }
 
   function irPara(alvoId: string | null) {
     if (alvoId === null) return ver('demanda');
     ver('quadros', projeto.circuitos.find((c) => c.id === alvoId)?.quadroId ?? alvoId);
     definirDetalhado(alvoId);
+    // Na consulta não há detalhe: o cartão do circuito vem à vista.
+    if (!edita) {
+      fazerDepois(() => () => [...document.querySelectorAll<HTMLElement>('li[data-alvo]')]
+        .find((li) => li.dataset.alvo === alvoId)?.scrollIntoView?.({ block: 'center' }));
+    }
   }
 
   const meta = (nome: keyof Meta, rotulo: string) => (
@@ -111,7 +136,7 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
         ))}
       </div>
 
-      {(aba === 'quadros' || aba === 'unifilar') && <BarraDoQuadro projeto={projeto} quadroId={quadroId} aoAbrir={abrirQuadro} />}
+      {(aba === 'quadros' || aba === 'unifilar') && <BarraDoQuadro projeto={projeto} quadroId={quadroId} aoAbrir={abrirQuadro} aoVoltar={voltarPara} />}
 
       {aba === 'demanda' && (edita
         ? <Demanda estudo={estudo} resultado={resultado} editar={editar} aoIr={irPara} aoAbrir={abrirQuadro} />
@@ -122,7 +147,7 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
       ) : <ConsultaDosQuadros estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} aoAbrir={abrirQuadro} aoIr={irPara} />)}
       {aba === 'unifilar' && (
         <AbaUnifilar salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={(id) => escolherQuadro(id, 'unifilar')}
-          editar={edita ? editar : undefined} aoAbrir={edita ? irPara : undefined} aoVerificar={() => ver('verificacoes')}
+          editar={edita ? editar : undefined} aoAbrir={edita ? abrirDaFolha : undefined} aoVerificar={() => ver('verificacoes')}
           aoRelatorio={edita ? () => ver('relatorio') : undefined} />
       )}
       {aba === 'verificacoes' && (

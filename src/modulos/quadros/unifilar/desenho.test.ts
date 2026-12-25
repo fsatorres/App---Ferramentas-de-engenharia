@@ -299,6 +299,8 @@ test.each([['curtos', ''], ['longos', LONGO]])('no Word, marca em cima da própr
       numero: i === 5 ? '' : String(i + 1), nome: nome || `Tomadas ${i}`, observacao: 'Comando', trecho: i % 2 ? { comprimento: null } : { secao: 2.5, comprimento: 900 },
     })),
   });
+  // Um quadro sem carga diz isso na linha dele, que fica mais alta: aqui ele tem um circuito.
+  e.projeto.circuitos.push(circuito('no-qd1', 'QD1', 'A', [carga()]));
   const [f] = folhasDe(e);
   expect(f.saidas.map((s) => s.tipo)).toEqual([...Array<string>(17).fill('circuito'), 'quadro', 'reserva']);
   const svg = desenharDiagrama(f);
@@ -513,4 +515,19 @@ test('cada linha de texto fica dentro da própria linha da tabela: circuitos, qu
       expect(n(t, 'y') + DESCE * tamanho, t.textContent!).toBeLessThanOrEqual(ate - (daFaixa && n(t, 'y') > de + 4.4 ? 0.8 : RENTE));
     }
   });
+});
+
+test('folha cheia, com quadros, marcas "no quadro" e a nota na soma: nada por cima de nada', () => {
+  const folhas = folhasDe(estudoCom({
+    quadros: [quadro('QDG', { unifilar: CHEIO }), ...['QD1', 'QD2'].map((id) => quadro(id, { paiId: 'QDG', unifilar: CHEIO }))],
+    circuitos: [
+      ...Array.from({ length: 16 }, (_, i) => circuito(`c${i}`, 'QDG', 'ABC'[i % 3], [carga()], { numero: String(i + 1), nome: LONGO, observacao: 'Comando' })),
+      circuito('ruim', 'QD1', 'A', [carga({ potencia: 3000 })], { trecho: { secao: 1.5, comprimento: 300 } }),
+      circuito('outro', 'QD2', 'B', [carga()], { trecho: { comprimento: null } }),
+    ],
+  }));
+  expect(folhas[0].linhas.map((l) => l.marca)).toContain('NÃO ATENDE NO QUADRO');
+  for (const f of folhas) {
+    for (const svg of [desenharFolha(f), desenharDiagrama(f)]) expect(sobreposicoes(svg)).toEqual([]);
+  }
 });

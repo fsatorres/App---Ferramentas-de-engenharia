@@ -11,7 +11,8 @@ import {
 import { DO_PROJETO, DO_UNIFILAR } from '../rascunhos';
 import {
   acumulada, avisoDasReservas, avisoDoBarramento, cargasPorTerminar, casas, correnteDe, espacosDeReserva, isolacaoDoCabo, notaADistribuir,
-  porFase, potenciaDoCircuito, potenciaDoQuadro, quedaDoTrecho, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTrecho, subarvore, type Situacao,
+  motivoForaDaDemanda, nadaASomar, porFase, potenciaDoCircuito, potenciaDoQuadro, quedaDoTrecho, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTrecho,
+  subarvore, type Situacao,
 } from '../resumo';
 import { DA_OBSERVACAO, DO_CABO, larguraDoTexto, LETRA, quebrar, SEM_NUMERO, sobraDoNumero } from './simbolos';
 import { alturaDaLinha, COLUNAS } from './tabela';
@@ -40,7 +41,7 @@ export type Entrada = {
 };
 // `extra`: a observação e o eletroduto que não cabem no desenho.
 export type LinhaDaTabela = { alvoId: string; celulas: string[]; marca: string | null; extra: string };
-export type Total = { rotulo: string; celulas: string[] }; // as células das duas primeiras colunas dão lugar ao rótulo
+export type Total = { rotulo: string; nota?: string; celulas: string[] }; // as células das duas primeiras colunas dão lugar ao rótulo
 export type Carimbo = {
   obra: string; cliente: string; local: string; responsavel: string; registro: string; art: string; data: string; revisao: string;
   situacao: Destaque;
@@ -99,9 +100,10 @@ function noTrecho({ p, porTerminar }: Contexto, id: string, t: Trecho, r: Result
   if (porTerminar(id, 'secao') || porTerminar(id, 'disjuntor')) {
     return { t, r: { ...r, dimensionado: null, quedaPct: 0, quedaAcumuladaPct: 0 }, condutores, marca: MARCAS.pendente };
   }
-  const { classe, texto } = situacaoDoTrecho(p, r);
-  return { t, r, condutores, marca: texto.includes('PENDÊNCIAS') ? 'NÃO ATENDE, PENDENTE' : MARCAS[classe] };
+  return { t, r, condutores, marca: marcaDe(situacaoDoTrecho(p, r)) };
 }
+
+const marcaDe = ({ classe, texto }: Situacao) => (texto.includes('PENDÊNCIAS') ? 'NÃO ATENDE, PENDENTE' : MARCAS[classe]);
 
 function doCircuito(c: Contexto, x: Circuito): NoTrecho {
   return noTrecho(c, x.id, x.trecho, c.r.circuitos[x.id], fasesValidas(x.fases) ? { fases: x.fases.length, neutro: x.comNeutro } : null);
@@ -273,11 +275,19 @@ function itemDoCircuito(c: Contexto, x: Circuito): Item {
   );
 }
 
+// A saída de um quadro leva a marca do que houver nele ou abaixo, e não só a do alimentador.
+function doQuadroLigado(c: Contexto, q: Quadro): NoTrecho {
+  const x = doAlimentador(c, q);
+  const situacao = situacaoDoQuadro(c.p, c.r, q.id);
+  if (situacao.classe !== 'nao-atende' && situacao.classe !== 'pendente') return x;
+  return { ...x, marca: situacao.onde && !x.marca ? `${marcaDe(situacao)} NO QUADRO` : marcaDe(situacao) };
+}
+
 function itemDoQuadro(c: Contexto, q: Quadro): Item {
-  const trecho = doAlimentador(c, q);
+  const trecho = doQuadroLigado(c, q);
   const instalada = potenciaDoQuadro(c.p, q.id, c.semValor);
   const { correntePorFase } = c.r.quadros[q.id];
-  return itemDe(
+  const item = itemDe(
     saidaDe(trecho, {
       tipo: 'quadro', alvoId: q.id, fases: 'ABC', numero: '', observacao: q.unifilar?.entrada.trim() ?? '', destino: nomeDoQuadro(q),
     }),
@@ -286,25 +296,31 @@ function itemDoQuadro(c: Contexto, q: Quadro): Item {
       fases: FASES, porFaseLigada: (f) => (trecho.r.ib > 0 ? emDuas(correntePorFase[f]) : NADA),
     }),
   );
+  const extra = [motivoForaDaDemanda(c.p, q.id), item.linha.extra].filter(Boolean).join(' · ');
+  return { ...item, linha: { ...item.linha, extra } };
 }
 
-const totalCom = (rotulo: string, valores: Partial<Record<(typeof COLUNAS)[number], string>> = {}): Total =>
-  ({ rotulo, celulas: COLUNAS.map((coluna) => valores[coluna] ?? '') });
+const totalCom = (rotulo: string, valores: Partial<Record<(typeof COLUNAS)[number], string>> = {}, nota?: string): Total =>
+  ({ rotulo, ...(nota && { nota }), celulas: COLUNAS.map((coluna) => valores[coluna] ?? '') });
 
-// A coluna como está escrita nas linhas; vazio é fase não ligada. null: alguma não foi calculada, ou não há linha.
+// A soma por fase é aritmética: junta correntes cheias com demandadas, e não se compara com o disjuntor.
+const DAS_FASES = 'Fases: circuitos sem fator de demanda; quadros já com a demanda e a reserva deles';
+
+// A coluna como está escrita nas linhas; vazio é fase não ligada. null: alguma não foi calculada.
 function somaDaColuna(linhas: LinhaDaTabela[], coluna: (typeof COLUNAS)[number]): number | null {
   const i = COLUNAS.indexOf(coluna);
   const valores = linhas.map((l) => Number(l.celulas[i].replace(/\./g, '').replace(',', '.')));
-  return linhas.length && valores.every(Number.isFinite) ? valores.reduce((total, v) => total + v, 0) : null;
+  return valores.every(Number.isFinite) ? valores.reduce((total, v) => total + v, 0) : null;
 }
 
 // `linhas`: todas as do quadro, de todas as folhas dele.
 function totaisDo(c: Contexto, q: Quadro, linhas: LinhaDaTabela[], folhas: [number, number]): Total[] {
-  // A linha só com reservas não tem o que somar. Sem fases escolhidas, não se sabe em qual somar.
-  const somam = linhas.filter((l) => !c.p.circuitos.some((x) => x.id === l.alvoId && x.cargas.length > 0 && x.cargas.every((y) => y.reserva)));
+  // Sem fases escolhidas, não se sabe em qual somar.
+  const somam = linhas.filter((l) => !nadaASomar(c.p, l.alvoId));
   // Sem fases, ou sem a corrente de uma linha, nenhuma fase tem soma: não se sabe o que falta em cada uma.
   const semFases = somam.some((l) => [l.celulas[COLUNAS.indexOf('Fases')], ...l.celulas.slice(-3)].includes(NADA));
-  const w = somaDaColuna(somam, 'Pot. (W)');
+  const w = linhas.length ? somaDaColuna(somam, 'Pot. (W)') : null;
+  const comQuadros = somam.some((l) => c.p.quadros.some((x) => x.id === l.alvoId));
   const { correntePorFase, ib } = c.r.quadros[q.id];
   const demandada = ib > 0 ? correntePorFase : null;
   const reserva = demandada && reservaEmTexto(q);
@@ -313,10 +329,10 @@ function totaisDo(c: Contexto, q: Quadro, linhas: LinhaDaTabela[], folhas: [numb
     totalCom(`Soma total${primeira < ultima ? ` das folhas ${primeira} a ${ultima}` : ''}`, {
       'Pot. (W)': w === null ? NADA : watts(w),
       ...Object.fromEntries(FASES.map((f) => {
-        const soma = semFases ? null : somaDaColuna(somam, `${f} (A)`);
+        const soma = semFases || !linhas.length ? null : somaDaColuna(somam, `${f} (A)`);
         return [`${f} (A)`, soma === null ? NADA : emDuas(soma)];
       })),
-    }),
+    }, comQuadros ? DAS_FASES : undefined),
     totalCom(`Corrente demandada do quadro${doMaiorTrecho(c.r.quadros[q.id])
       ? ` (${reserva ? `A, B, C com reserva de ${reserva}; ` : ''}Ib: maior trecho)` : reserva ? `, com reserva de ${reserva}` : ''}`, {
       'Ib (A)': casas(ib), ...Object.fromEntries(FASES.map((f) => [`${f} (A)`, demandada ? emDuas(demandada[f]) : NADA])),

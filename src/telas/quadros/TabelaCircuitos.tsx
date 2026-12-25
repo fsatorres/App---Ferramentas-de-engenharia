@@ -5,7 +5,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto, ResultadoTrecho } from '../../modulos/quadros/calculo';
 import type { Circuito, Fase, Projeto } from '../../modulos/quadros/projeto';
 import {
-  cargasPorTerminar, linhasDosQuadrosAbaixo, potenciaDoCircuito, SEM_CARGA, secoesDoTrecho, situacaoDoTrecho,
+  cargasPorTerminar, correnteDe, linhasDosQuadrosAbaixo, potenciaDoCircuito, secoesDoTrecho, situacaoDoTrecho,
 } from '../../modulos/quadros/resumo';
 import { DICAS_DE_CARGA, type TipoCarga } from '../../modulos/quadros/tiposDeCarga';
 import { formatar, paraCampo } from '../../nucleo/numeros';
@@ -149,8 +149,10 @@ function LinhaDoQuadroAbaixo({ q, detalhado, aoAbrir, aoDetalhar }: {
     <tr className={detalhado ? 'atual' : undefined}>
       <td className="fixa numero" />
       <th scope="row" className="fixa nome">
-        <button type="button" onClick={() => aoAbrir(q.id)}>Quadro {q.nome}</button>
-        {q.semCarga && <span className="aviso">{SEM_CARGA}</span>}
+        <button type="button" title={`Quadro ${q.nome}`} onClick={() => aoAbrir(q.id)}>
+          <span className="cortado">Quadro {q.nome}</span>
+        </button>
+        {q.motivo && <span className="aviso">{q.motivo}</span>}
       </th>
       <td />
       <td />
@@ -159,7 +161,7 @@ function LinhaDoQuadroAbaixo({ q, detalhado, aoAbrir, aoDetalhar }: {
       <td>{q.potencia ? formatar(q.potencia.fp, 2) : '–'}</td>
       <td>ABC</td>
       <td>{q.comprimento}</td>
-      <td>{q.eletroduto || '–'}</td>
+      <td><span className="cortado" title={q.eletroduto || undefined}>{q.eletroduto || '–'}</span></td>
       <td>{q.ib}</td>
       <td>{q.secao === '–' ? '–' : `${q.secao} mm²`}</td>
       <td>{q.disjuntor === undefined ? '–' : `${paraCampo(q.disjuntor)} A`}</td>
@@ -170,8 +172,10 @@ function LinhaDoQuadroAbaixo({ q, detalhado, aoAbrir, aoDetalhar }: {
       <td />
       <td className="fim">
         <button type="button" className={`situacao-trecho ${q.classe}`} title={q.pendencias.join('\n') || undefined}
-          aria-label={`${q.situacao}: detalhar o alimentador de ${q.nome}`} onClick={() => aoDetalhar(q.id)}>
+          aria-label={`${[q.situacao, q.onde].filter(Boolean).join(' ')}: detalhar o alimentador de ${q.nome}`}
+          onClick={() => aoDetalhar(q.id)}>
           {q.situacao}
+          {q.onde && <small>{q.onde}</small>}
         </button>
       </td>
     </tr>
@@ -183,7 +187,7 @@ function textos(p: Projeto, r: ResultadoTrecho) {
   const d = r.dimensionado;
   const { classe, texto } = situacaoDoTrecho(p, r);
   return {
-    ib: d ? `${formatar(r.ib, 2)} A` : '–',
+    ib: r.ib > 0 ? `${correnteDe(r)} A` : '–',
     secao: d?.secao, disjuntor: d?.in,
     neutro: d?.neutro == null ? '–' : paraCampo(d.neutro),
     terra: d ? paraCampo(d.terra) : '–',

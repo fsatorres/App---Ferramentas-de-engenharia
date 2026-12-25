@@ -245,6 +245,13 @@ test('quadros: o quadro de baixo entra nos circuitos e na demanda do de cima, e 
   await circuitos.getByRole('button', { name: 'Quadro QD1' }).click();
   await expect(page.getByRole('group', { name: 'Quadro QD1' })).toBeInViewport();
   await expect(campo(page, 'Nome, circuito 2')).toBeVisible();
+
+  // Da folha, o quadro abre em Quadros com as partes do projeto e o título dele à vista.
+  await page.getByRole('button', { name: 'Unifilar' }).click();
+  await campo(page, 'Quadro').selectOption({ label: 'QDG' });
+  await page.getByRole('button', { name: 'Abrir o quadro QD1 em Quadros' }).first().click();
+  await expect(page.getByRole('group', { name: 'Partes do projeto' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('group', { name: 'Quadro QD1' }).locator('legend')).toBeInViewport({ ratio: 1 });
 });
 
 // Depois de adicionar um quadro com a página rolada, o caminho de volta ao de cima tem de estar à vista.

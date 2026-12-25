@@ -11,7 +11,7 @@ import type { ParcelaDemanda } from './demanda';
 import { calcularComRascunhos, DO_PROJETO, doUnifilar, ESPECIFICO, unifilarPorTerminar, type ResultadoNaTela } from './rascunhos';
 import {
   acumulada, ATIVIDADES, avisosDo, cargasPorTerminar, casas, correnteDe, limiteDoTrecho, nomeDoAlvo, nomeDoQuadro, notaADistribuir,
-  ORIGENS, passosDaMemoria, passosDosMotores, porFase, potenciaDoCircuito, potenciaDoQuadro, PREMISSAS_DO_CALCULO, quedaDoTrecho, relacaoDeCarga, semCargaNoQuadro,
+  ORIGENS, passosDaMemoria, passosDosMotores, porFase, potenciaDoCircuito, motivoForaDaDemanda, potenciaDoQuadro, PREMISSAS_DO_CALCULO, quedaDoTrecho, relacaoDeCarga,
   situacaoDoProjeto, situacaoDoQuadro, situacaoDoTrecho, textoDoRendimento,
 } from './resumo';
 import { ROTULOS_DE_CARGA } from './tiposDeCarga';
@@ -194,14 +194,19 @@ function quadrosECircuitos(c: Contexto): Bloco[] {
               ...cabos(c, x.id, x.trecho, r.circuitos[x.id])];
           }), ...abaixo.map((x) => {
             const instalada = potenciaDoQuadro(p, x.id, semValor);
-            return ['', `Quadro ${nomeDoQuadro(x)}`, instalada ? formatar(instalada.kw * 1000, 0) : semCargaNoQuadro(p, x.id) ? 'sem carga' : '–',
+            return ['', `Quadro ${nomeDoQuadro(x)}`, instalada ? formatar(instalada.kw * 1000, 0) : motivoForaDaDemanda(p, x.id)?.split(':')[0] ?? '–',
               instalada ? formatar(instalada.fp, 2) : '–', 'ABC', correnteDe(r.quadros[x.id]), ...cabos(c, x.id, x.alimentador, r.quadros[x.id])];
           })],
           [5, 20, 8, 5, 6, 8, 7, 20, 8, 7, 6]),
         tabela(`${nomeDoQuadro(q)}: proteção e queda`,
           ['Nº', 'Circuito', ...DE_PROTECAO],
           [...circuitos.map((x) => [...nome(x), ...protecao(p, x.trecho, x.fases.length, r.circuitos[x.id])]),
-            ...abaixo.map((x) => ['', `Quadro ${nomeDoQuadro(x)}`, ...protecao(p, x.alimentador, 3, r.quadros[x.id])])],
+            ...abaixo.map((x) => {
+              // A situação é a do quadro inteiro, e não só a do alimentador.
+              const { texto, onde } = situacaoDoQuadro(p, r, x.id);
+              return ['', `Quadro ${nomeDoQuadro(x)}`, ...protecao(p, x.alimentador, 3, r.quadros[x.id]).slice(0, -1),
+                onde ? `${texto} (${onde})` : texto];
+            })],
           [5, 22, 15, 8, 14, 9, 10, 13]),
       ];
     }),
@@ -362,7 +367,7 @@ function arvore(c: Contexto): Bloco[] {
         situacaoDoQuadro(p, r, q.id).texto,
       ];
     }),
-  } }, { texto: 'A situação de um quadro junta o alimentador e os circuitos dele.' }, ...aDistribuir(c)];
+  } }, { texto: 'A situação de um quadro junta o alimentador, os circuitos dele e o que está abaixo dele.' }, ...aDistribuir(c)];
 }
 
 function fases(c: Contexto): Bloco[] {

@@ -5,8 +5,8 @@ import { QUEDA_TOTAL } from '../../modulos/quadros/calculo';
 import type { Circuito, Projeto, Quadro } from '../../modulos/quadros/projeto';
 import { DO_PROJETO, ESPECIFICO, type ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import {
-  cargasPorTerminar, cargasQueImpedem, estruturaDasParcelas, instaladaNoQuadro, quadrosPorNivel, relacaoDeCarga, SEM_CARGA,
-  semCargaNoQuadro,
+  cargaImpede, cargasPorTerminar, cargasQueImpedem, correnteDe, estruturaDasParcelas, instaladaNoQuadro, motivoForaDaDemanda, nomesDosQuadros, quadrosPorNivel,
+  relacaoDeCarga,
   subarvore, textoDoRendimento,
 } from '../../modulos/quadros/resumo';
 import type { Atividade, Carga } from '../../modulos/quadros/tiposDeCarga';
@@ -123,11 +123,19 @@ export function RelacaoDeCarga({ estudo, resultado }: { estudo: EstudoQuadros; r
 }
 
 // Ao lado da demanda “–”: que circuitos têm a carga a corrigir, cada um com o caminho até ele.
-export function OQueImpede({ estudo, circuitos, aoIr }: {
+export function OQueImpede({ estudo, circuitos, aoIr, aDistribuir = [], consulta }: {
   estudo: EstudoQuadros; circuitos: Circuito[]; aoIr: (alvoId: string) => void;
+  aDistribuir?: Carga[]; consulta?: boolean; // no celular não há onde corrigir a carga a distribuir
 }) {
   const quais = cargasQueImpedem(estudo.projeto, estudo.rascunhos, circuitos);
-  if (!quais.length) return null;
+  const semValor = cargasPorTerminar(estudo.rascunhos);
+  const soltas = aDistribuir.flatMap((c, i) => (cargaImpede(c, semValor) ? [{ id: c.id, nome: `Carga a distribuir ${i + 1}` }] : []));
+  if (!quais.length && !soltas.length) return null;
+  const mostrar = (id: string) => {
+    const campos = document.getElementById(`a-distribuir-${id}`);
+    campos?.scrollIntoView?.({ block: 'center' });
+    campos?.focus({ preventScroll: true });
+  };
   return (
     <div className="erro">
       Demanda “–”: corrija a carga de
@@ -135,13 +143,18 @@ export function OQueImpede({ estudo, circuitos, aoIr }: {
         {quais.map((x) => (
           <li key={x.alvoId}><button type="button" onClick={() => aoIr(x.alvoId)}>{x.nome}</button></li>
         ))}
+        {soltas.map((x) => (
+          <li key={x.id}>
+            {consulta ? `${x.nome} (no notebook)` : <button type="button" onClick={() => mostrar(x.id)}>{x.nome}</button>}
+          </li>
+        ))}
       </ul>
     </div>
   );
 }
 
-export function ResumoDaDemanda({ estudo, resultado, aoIr }: {
-  estudo: EstudoQuadros; resultado: ResultadoNaTela; aoIr: (alvoId: string) => void;
+export function ResumoDaDemanda({ estudo, resultado, aoIr, consulta }: {
+  estudo: EstudoQuadros; resultado: ResultadoNaTela; aoIr: (alvoId: string) => void; consulta?: boolean;
 }) {
   const d = resultado.demanda;
   return (
@@ -151,7 +164,10 @@ export function ResumoDaDemanda({ estudo, resultado, aoIr }: {
       <div><dt>Demanda</dt><dd>{d ? `${kw(d.demandaKw)} kW` : '–'}</dd></div>
       <div><dt>Demanda (FP 0,92)</dt><dd>{d ? `${kw(d.demandaKva)} kVA` : '–'}</dd></div>
     </dl>
-    {!d && <OQueImpede estudo={estudo} circuitos={estudo.projeto.circuitos} aoIr={aoIr} />}
+    {!d && (
+      <OQueImpede estudo={estudo} circuitos={estudo.projeto.circuitos} aDistribuir={estudo.projeto.aDistribuir}
+        aoIr={aoIr} consulta={consulta} />
+    )}
     </>
   );
 }
@@ -163,6 +179,7 @@ export function DemandaPorQuadro({ estudo, resultado, aoAbrir }: {
   const { projeto: p, rascunhos } = estudo;
   if (p.quadros.length < 2) return null;
   const semValor = cargasPorTerminar(rascunhos);
+  const nomes = nomesDosQuadros(p);
   return (
     <>
       <h3>Demanda por quadro</h3>
@@ -184,14 +201,14 @@ export function DemandaPorQuadro({ estudo, resultado, aoAbrir }: {
                   <th scope="row" style={{ paddingLeft: 8 + nivel * 18 }}>
                     <span className="nome-na-arvore">
                       {nivel ? '└ ' : ''}
-                      <button type="button" className="elo" onClick={() => aoAbrir(q.id)}>{nomeDoQuadro(q)}</button>
+                      <button type="button" className="elo" onClick={() => aoAbrir(q.id)}>{nomes.get(q.id)}</button>
                     </span>
-                    {semCargaNoQuadro(p, q.id) && <span className="aviso">{SEM_CARGA}</span>}
+                    {motivoForaDaDemanda(p, q.id) && <span className="aviso">{motivoForaDaDemanda(p, q.id)}</span>}
                   </th>
                   <td>{kw(propria)}</td>
                   <td>{kw(total)}</td>
                   <td>{demanda ? kw(demanda.demandaKva) : '–'}</td>
-                  <td>{ib > 0 ? `${formatar(ib, 2)} A` : '–'}</td>
+                  <td>{ib > 0 ? `${correnteDe(resultado.quadros[q.id])} A` : '–'}</td>
                 </tr>
               );
             })}
@@ -351,13 +368,15 @@ function ADistribuir({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar
       <h3>Cargas a distribuir</h3>
       <p className="ajuda">Ainda sem circuito: já contam na demanda do projeto, mas não nos alimentadores.</p>
       {p.aDistribuir.map((c, i) => (
-        <CamposDaCarga key={c.id} carga={c} rascunhos={estudo.rascunhos[c.id]} rotulo={`Carga a distribuir ${i + 1}`} editar={editar}>
+        <div key={c.id} id={`a-distribuir-${c.id}`} data-alvo={c.id} tabIndex={-1}>
+        <CamposDaCarga carga={c} rascunhos={estudo.rascunhos[c.id]} rotulo={`Carga a distribuir ${i + 1}`} editar={editar}>
           <select aria-label={`Mover a carga a distribuir ${i + 1} para um circuito`} value=""
             disabled={!p.circuitos.length} onChange={(e) => editar(distribuirCarga(c.id, e.target.value))}>
             <option value="">{p.circuitos.length ? 'Mover para o circuito…' : 'Sem circuito para receber'}</option>
             {p.circuitos.map((x) => <option key={x.id} value={x.id}>{nomeDoAlvo(p, x.id)}</option>)}
           </select>
         </CamposDaCarga>
+        </div>
       ))}
       <button type="button" className="ao-inicio" onClick={() => editar(adicionarCarga(null))}>Adicionar carga a distribuir</button>
     </>

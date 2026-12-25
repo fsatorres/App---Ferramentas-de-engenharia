@@ -3,6 +3,7 @@ import { formatarContraLimite, paraCampo } from '../../../nucleo/numeros';
 import { carga, circuito, estudoDeExemplo, estudoDoRoteiro, estudoQuadros, projeto, quadro } from '../../../testes/quadros';
 import type { Circuito, DadosDoUnifilar, Projeto } from '../projeto';
 import { calcularComRascunhos } from '../rascunhos';
+import { situacaoDoQuadro } from '../resumo';
 import type { TipoCarga } from '../tiposDeCarga';
 import { COLUNAS, LINHAS_POR_FOLHA, montarFolhas, type Folha } from './folhas';
 
@@ -107,7 +108,7 @@ test('em projetos sorteados, cada número do desenho e da tabela é o do resulta
       const d = t.dimensionado;
       expect(s.condutores).toEqual({ fases: n, neutro });
       if (!d) {
-        expect([s.marca, s.disjuntor, s.cabo]).toEqual(['PENDENTE', `${n}P –`, 'cabo –']);
+        expect([c ? s.marca : s.marca?.includes('PENDENTE') && 'PENDENTE', s.disjuntor, s.cabo]).toEqual(['PENDENTE', `${n}P –`, 'cabo –']);
         for (const coluna of ['Fase (mm²)', 'Neutro (mm²)', 'Terra (mm²)', 'Disj. (A)', 'ΔV acum. (%)'] as const) {
           expect(celula(f, s.alvoId!, coluna)).toBe('–');
         }
@@ -123,7 +124,7 @@ test('em projetos sorteados, cada número do desenho e da tabela é o do resulta
       expect(celula(f, s.alvoId!, 'Fase (mm²)')).toBe(`${k > 1 ? `${k}×` : ''}${paraCampo(d.secao)}`);
       expect(celula(f, s.alvoId!, 'Neutro (mm²)')).toBe(d.neutro === null ? 'não há' : `${k > 1 ? `${k}×` : ''}${paraCampo(d.neutro)}`);
       expect(celula(f, s.alvoId!, 'ΔV acum. (%)')).toBe(t.quedaAcumuladaPct ? formatarContraLimite(t.quedaAcumuladaPct, 5) : '–');
-      if (!d.atende) { expect(s.marca).toMatch(/^NÃO ATENDE/); vistas['nao-atende']++; } else if (!t.pendencias.length) { expect(s.marca).toBeNull(); vistas.atende++; }
+      if (!d.atende) { expect(s.marca).toMatch(/^NÃO ATENDE/); vistas['nao-atende']++; } else if (c ? !t.pendencias.length : situacaoDoQuadro(p, r, s.alvoId!).classe === 'atende') { expect(s.marca).toBeNull(); vistas.atende++; }
       expect(f.linhas.find((l) => l.alvoId === s.alvoId)!.marca).toBe(s.marca);
     }
   }
@@ -194,7 +195,7 @@ describe('o que não está bom não parece bom', () => {
       quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG' })],
       circuitos: [...varios(1), circuito('ruim', 'QD1', 'A', [carga({ potencia: 3000 })], { trecho: { secao: 2.5, comprimento: 300 } })],
     }));
-    expect(folhas[0].situacao.texto).toBe('ATENDE');
+    expect(folhas[0].situacao.texto).toBe('NÃO ATENDE'); // o de cima não atende enquanto o de baixo não atende
     expect(folhas[0].notas).toContainEqual({ texto: 'Quadros abaixo deste que não atendem, têm pendência ou não foram dimensionados: QD1.', alerta: true });
     expect(folhas[1].entrada).toMatchObject({ origem: 'Vem de QDG', medidor: false, disjuntorEm: 'no QDG' });
     expect(folhas[1].entrada!.disjuntor).toBe(saida(folhas[0], 'QD1').disjuntor);

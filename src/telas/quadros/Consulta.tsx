@@ -2,7 +2,7 @@
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import {
-  cargasPorTerminar, linhasDosQuadrosAbaixo, potenciaDoCircuito, SEM_CARGA, situacaoDoTrecho,
+  cargasPorTerminar, correnteDe, linhasDosQuadrosAbaixo, potenciaDoCircuito, situacaoDoTrecho,
 } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import { DemandaPorQuadro, Parcelas, RelacaoDeCarga, ResumoDaDemanda } from './Demanda';
@@ -15,7 +15,7 @@ export function ConsultaDaDemanda({ estudo, resultado, aoIr, aoAbrir }: {
   return (
     <>
       <h3>Demanda da instalação, com todos os quadros</h3>
-      <ResumoDaDemanda estudo={estudo} resultado={resultado} aoIr={aoIr} />
+      <ResumoDaDemanda estudo={estudo} resultado={resultado} aoIr={aoIr} consulta />
       <DemandaPorQuadro estudo={estudo} resultado={resultado} aoAbrir={aoAbrir} />
       <Parcelas estudo={estudo} resultado={resultado} />
       <h3>Relação de carga</h3>
@@ -35,7 +35,7 @@ export function ConsultaDosQuadros({ estudo, resultado, quadroId, aoEscolher, ao
   return (
     <>
       <ArvoreDeQuadros projeto={projeto} resultado={resultado} escolhido={quadroId} aoEscolher={aoEscolher} />
-      <h3 data-titulo-do-quadro="">Quadro {nomeDoQuadro(quadro)}</h3>
+      <h3 data-titulo-do-quadro="" tabIndex={-1}>Quadro {nomeDoQuadro(quadro)}</h3>
       <NumerosDoQuadro estudo={estudo} resultado={resultado} quadroId={quadroId} aoIr={aoIr} />
       <FatoresDoQuadro key={quadroId} quadro={quadro} estudo={estudo} resultado={resultado} />
       <h3>Circuitos</h3>
@@ -49,7 +49,7 @@ export function ConsultaDosQuadros({ estudo, resultado, quadroId, aoEscolher, ao
           const { comprimento, eletroduto } = c.trecho;
           const porTerminar = estudo.rascunhos[c.id]?.comprimento !== undefined;
           return (
-            <li key={c.id} className="cartao">
+            <li key={c.id} className="cartao" data-alvo={c.id}>
               <div className="cabecalho">
                 <strong>{nomeDoCircuito(c)}</strong>
                 <span className={`situacao-trecho ${situacao.classe}`}>{situacao.texto}</span>
@@ -57,7 +57,7 @@ export function ConsultaDosQuadros({ estudo, resultado, quadroId, aoEscolher, ao
               <span>
                 {potencia ? `${formatar(potencia.w, 0)} W, FP ${formatar(potencia.fp, 2)}` : c.cargas.length ? 'potência –' : 'sem carga'}
                 {' '}· fases {textoDasFases(c.fases)}
-                {d && ` · Ib ${formatar(r.ib, 2)} A`}
+                {r.ib > 0 && ` · Ib ${correnteDe(r)} A`}
               </span>
               <span>
                 comprimento {comprimento === null || porTerminar ? '–' : paraCampo(comprimento)} m · eletroduto {eletroduto.trim() || '–'}
@@ -77,9 +77,9 @@ export function ConsultaDosQuadros({ estudo, resultado, quadroId, aoEscolher, ao
           <li key={q.id} className="cartao">
             <div className="cabecalho">
               <strong>Quadro {q.nome}</strong>
-              <span className={`situacao-trecho ${q.classe}`}>{q.situacao}</span>
+              <span className={`situacao-trecho ${q.classe}`}>{[q.situacao, q.onde].filter(Boolean).join(' ')}</span>
             </div>
-            {q.semCarga && <span className="aviso">{SEM_CARGA}</span>}
+            {q.motivo && <span className="aviso">{q.motivo}</span>}
             <span>
               {q.potencia ? `${formatar(q.potencia.w, 0)} W, FP ${formatar(q.potencia.fp, 2)}` : 'potência –'} · fases ABC
               {q.ib !== '–' && ` · Ib ${q.ib}`}

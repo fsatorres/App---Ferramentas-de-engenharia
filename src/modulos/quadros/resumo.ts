@@ -1,5 +1,6 @@
 // O que a tela (e o relatório) mostra além do resultado do cálculo, para que nenhuma conta fique nela.
 import { computado, formatar, formatarContraLimite, paraCampo } from '../../nucleo/numeros';
+import { distinguir } from '../../nucleo/nomes';
 import type { Cabo, Passo } from '../../nucleo/tipos';
 import { circuitosAbaixo, QUEDA_TOTAL, type ResultadoProjeto, type ResultadoTrecho } from './calculo';
 import { calcularDemanda, potenciaDaCarga } from './demanda';
@@ -23,7 +24,11 @@ export const ORIGENS: Record<Projeto['origem'], string> = {
 
 const soma = (valores: number[]) => valores.reduce((total, v) => total + v, 0);
 const valida = (kw: number, kva: number) => kw > 0 && kva > 0 && Number.isFinite(kva);
-const potencia = (c: Carga) => (faltasDaCarga(c).length ? { kw: NaN, kva: NaN } : potenciaDaCarga(c));
+// A que a demanda recusa (sem potência válida, por exemplo) não tem potência em lugar nenhum: nunca vale 0. O fator
+// alterado não conta aqui: não muda a potência.
+const recusada = (c: Carga) => faltasDaCarga(c).length > 0
+  || !calcularDemanda([{ ...c, reserva: false, ajuste: undefined }], 'escritorio', {}).ok;
+const potencia = (c: Carga) => (recusada(c) ? { kw: NaN, kva: NaN } : potenciaDaCarga(c));
 
 const NENHUMA: ReadonlySet<string> = new Set();
 
@@ -65,10 +70,27 @@ export function instaladaNoQuadro(p: Projeto, quadroId: string, semValor = NENHU
   };
 }
 
-// Nem no quadro nem abaixo dele há carga que conte.
-export const semCargaNoQuadro = (p: Projeto, quadroId: string) =>
-  !circuitosAbaixo(p, ordemDosQuadros(p) ?? [], quadroId).some((c) => c.cargas.some((x) => !x.reserva));
-export const SEM_CARGA = 'sem carga: não entra na demanda';
+// Por que o quadro não entra na demanda: nem nele nem abaixo dele há carga que conte. null: entra.
+export function motivoForaDaDemanda(p: Projeto, quadroId: string): string | null {
+  const cargas = circuitosAbaixo(p, ordemDosQuadros(p) ?? [], quadroId).flatMap((c) => c.cargas);
+  if (cargas.some((x) => !x.reserva)) return null;
+  return `${cargas.length ? 'só reserva' : 'sem carga'}: não entra na demanda`;
+}
+
+const soReserva = (c: Circuito) => c.cargas.length > 0 && c.cargas.every((x) => x.reserva);
+// Na soma da folha, vale 0: o circuito só de reservas, o quadro vazio e o que só tem desses circuitos. O circuito
+// ainda sem carga está por fazer.
+export function nadaASomar(p: Projeto, alvoId: string): boolean {
+  const circuito = p.circuitos.find((c) => c.id === alvoId);
+  return circuito ? soReserva(circuito) : circuitosAbaixo(p, ordemDosQuadros(p) ?? [], alvoId).every(soReserva);
+}
+
+// Os nomes como se distinguem na tela: “QD1”, “QD1 (2)”.
+export function nomesDosQuadros(p: Projeto): Map<string, string> {
+  const ordem = ordemDosQuadros(p) ?? p.quadros;
+  const nomes = distinguir(ordem.map(nomeDoQuadro));
+  return new Map(ordem.map((q, i) => [q.id, nomes[i]]));
+}
 
 // Cada quadro depois do pai, com o nível dele na árvore.
 export function quadrosPorNivel(p: Projeto): { quadro: Quadro; nivel: number }[] {
@@ -80,11 +102,13 @@ export function quadrosPorNivel(p: Projeto): { quadro: Quadro; nivel: number }[]
   });
 }
 
+export const cargaImpede = (c: Carga, semValor: ReadonlySet<string>) =>
+  !c.reserva && (semValor.has(c.id) || recusada(c) || !calcularDemanda([c], 'escritorio', {}).ok); // a atividade não muda o que se recusa
+
 // Os circuitos com carga que impede o cálculo da demanda: incompleta, ou com um campo por terminar.
 export function cargasQueImpedem(p: Projeto, rascunhos: Rascunhos, circuitos: Circuito[]): { alvoId: string; nome: string }[] {
   const semValor = cargasPorTerminar(rascunhos);
-  const impede = (c: Carga) => !c.reserva && (semValor.has(c.id) || faltasDaCarga(c).length > 0 || !calcularDemanda([c], p.atividade, {}).ok);
-  return circuitos.filter((c) => c.cargas.some(impede)).map((c) => ({ alvoId: c.id, nome: nomeDoAlvo(p, c.id) }));
+  return circuitos.filter((c) => c.cargas.some((x) => cargaImpede(x, semValor))).map((c) => ({ alvoId: c.id, nome: nomeDoAlvo(p, c.id) }));
 }
 
 export type LinhaDaRelacao = {
@@ -157,10 +181,14 @@ function situacaoDe(p: ComOrigem, trechos: ResultadoTrecho[], dimensionado: Dime
 
 export const situacaoDoTrecho = (p: ComOrigem, r: ResultadoTrecho): Situacao => situacaoDe(p, [r], r.dimensionado);
 
-// O alimentador e os circuitos do quadro juntos: um quadro não atende enquanto um circuito dele não atende.
-export function situacaoDoQuadro(p: Projeto, r: ResultadoProjeto, quadroId: string): Situacao {
-  const trechos = [r.quadros[quadroId], ...p.circuitos.filter((c) => c.quadroId === quadroId).map((c) => r.circuitos[c.id])];
-  return situacaoDe(p, trechos, trechos[0].dimensionado);
+// O alimentador, os circuitos do quadro e tudo o que está abaixo dele: um quadro não atende, nem está sem pendência,
+// enquanto algo nele ou abaixo não está. `onde`: o problema não é do alimentador, que sozinho atende.
+export function situacaoDoQuadro(p: Projeto, r: ResultadoProjeto, quadroId: string): Situacao & { onde: 'no quadro' | null } {
+  const { quadros, circuitos } = subarvore(p, quadroId); // o próprio quadro vem primeiro
+  const trechos = [...quadros.map((id) => r.quadros[id]), ...circuitos.map((id) => r.circuitos[id])];
+  const situacao = situacaoDe(p, trechos, trechos[0].dimensionado);
+  const ruim = situacao.classe === 'nao-atende' || situacao.classe === 'pendente';
+  return { ...situacao, onde: ruim && situacaoDoTrecho(p, trechos[0]).classe === 'atende' ? 'no quadro' : null };
 }
 
 // Como os números de um trecho se escrevem, no relatório e no unifilar. “–” é o que não foi calculado.
@@ -226,17 +254,18 @@ export const isolacaoDoCabo = (p: Projeto, t: Trecho) =>
 // Os quadros ligados direto neste, já em texto, como ele os mostra entre as saídas: os números são os do alimentador.
 export function linhasDosQuadrosAbaixo(p: Projeto, r: ResultadoProjeto, quadroId: string, rascunhos: Rascunhos) {
   const semValor = cargasPorTerminar(rascunhos);
+  const nomes = nomesDosQuadros(p);
   return p.quadros.filter((q) => q.paiId === quadroId).map((q) => {
     const t = r.quadros[q.id];
     const d = t.dimensionado;
     const { comprimento, eletroduto } = q.alimentador;
     const instalada = potenciaDoQuadro(p, q.id, semValor);
     return {
-      id: q.id, nome: nomeDoQuadro(q), semCarga: semCargaNoQuadro(p, q.id),
+      id: q.id, nome: nomes.get(q.id)!, motivo: motivoForaDaDemanda(p, q.id),
       potencia: instalada && { w: instalada.kw * 1000, fp: instalada.fp },
       comprimento: comprimento === null || rascunhos[q.id]?.comprimento !== undefined ? '–' : paraCampo(comprimento),
       eletroduto: eletroduto.trim(),
-      ib: d ? `${formatar(r.quadros[q.id].ib, 2)} A` : '–',
+      ib: t.ib > 0 ? `${correnteDe(t)} A` : '–',
       secao: d ? porFase(q.alimentador, d.secao) : '–',
       disjuntor: d?.in,
       neutro: d?.neutro == null ? '–' : porFase(q.alimentador, d.neutro),
@@ -245,7 +274,7 @@ export function linhasDosQuadrosAbaixo(p: Projeto, r: ResultadoProjeto, quadroId
       acumulada: d && t.quedaAcumuladaPct ? `${acumulada(p, t)}%` : '–',
       faseNeutro: d?.calculo.faseNeutro ?? false,
       pendencias: t.pendencias,
-      ...((s: Situacao) => ({ classe: s.classe, situacao: s.texto }))(situacaoDoTrecho(p, t)),
+      ...(({ classe, texto, onde }) => ({ classe, situacao: texto, onde }))(situacaoDoQuadro(p, r, q.id)),
     };
   });
 }

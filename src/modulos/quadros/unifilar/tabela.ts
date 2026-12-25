@@ -41,11 +41,20 @@ function desenharLinha(l: LinhaDaTabela, y: number): { svg: string; altura: numb
   };
 }
 
-const desenharTotal = ({ rotulo, celulas }: Total, y: number) => `<g data-total="">${[
-  retangulo(ESQUERDA, y, LARGURA, SIMPLES), divisorias(y, SIMPLES, 2),
-  texto(ESQUERDA + 1, y + 3.07, caber(rotulo, INICIOS[2] - ESQUERDA - 2, LETRA, true), { negrito: true }),
-  ...celulas.map((t, i) => (i > 1 ? texto(centro(i), y + 3.07, caber(t, LARGURAS[i] - 1), { ancora: 'middle' }) : '')),
-].join('')}</g>`;
+// A nota vai numa segunda linha, sob o rótulo, dentro da mesma linha da tabela.
+function desenharTotal({ rotulo, nota, celulas }: Total, y: number): { svg: string; altura: number } {
+  const altura = SIMPLES + (nota ? DO_EXTRA + APOS_O_EXTRA : 0);
+  const daNota = INICIOS[2] - ESQUERDA - 2;
+  return {
+    altura,
+    svg: `<g data-total="">${[
+      retangulo(ESQUERDA, y, LARGURA, altura), divisorias(y, altura, 2),
+      texto(ESQUERDA + 1, y + 3.07, caber(rotulo, daNota, LETRA, true), { negrito: true }),
+      nota ? texto(ESQUERDA + 1, y + SIMPLES + 2.4, caber(nota, daNota)) : '',
+      ...celulas.map((t, i) => (i > 1 ? texto(centro(i), y + 3.07, caber(t, LARGURAS[i] - 1), { ancora: 'middle' }) : '')),
+    ].join('')}</g>`,
+  };
+}
 
 export function desenharTabela(f: Folha, topo: number): string {
   let y = topo;
@@ -64,8 +73,9 @@ export function desenharTabela(f: Folha, topo: number): string {
     y += altura;
   }
   for (const t of f.totais) {
-    partes.push(desenharTotal(t, y));
-    y += SIMPLES;
+    const { svg, altura } = desenharTotal(t, y);
+    partes.push(svg);
+    y += altura;
   }
   return partes.join('');
 }

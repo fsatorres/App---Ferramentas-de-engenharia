@@ -303,7 +303,9 @@ td.acoes button + button { margin-left: 6px; }
 .verificacoes li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; font-size: 0.86rem; background: var(--cartao); border: 1px solid var(--borda); border-radius: 6px; }
 .verificacoes li > span { min-width: 0; overflow-wrap: anywhere; }
 
-.nome-na-arvore { white-space: nowrap; }
+/* O “└” fica ao lado do nome; o nome comprido quebra, sem empurrar os números para fora. */
+.nome-na-arvore { display: inline-flex; align-items: baseline; gap: 4px; min-width: 9em; max-width: 40vw; }
+.nome-na-arvore button { min-width: 0; overflow-wrap: break-word; text-align: left; }
 th .aviso { display: block; font-weight: 400; }
 .parcelas th[scope="row"] .aviso { display: block; font-weight: 400; }
 .parcelas td .erro, .parcelas td button.elo { display: block; }
@@ -321,6 +323,14 @@ th .aviso { display: block; font-weight: 400; }
 /* Pouco mais que a altura dela: a de toque abaixo de 900 px (a janela rola), a menor acima (o projeto rola). */
 html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
 .projeto:has(.barra-do-quadro) { scroll-padding-top: 56px; }
+
+/* Com muitos quadros, a árvore rola por dentro: as partes do projeto e o título do quadro cabem juntos na tela. */
+@media (min-width: 600px) {
+  .arvore { max-height: 30vh; overflow-y: auto; }
+  .arvore > li { flex-shrink: 0; }
+}
+/* O botão ao lado do título do detalhe é mais alto que ele: sem a folga, ficaria sob a barra. */
+.detalhe .cabecalho h3 { scroll-margin-top: 16px; }
 
 /* A tabela dos circuitos rola por dentro, com o número, o nome e o cabeçalho parados. */
 .circuitos { overflow: auto; max-height: 70vh; border: 1px solid var(--borda); border-radius: 6px; }
@@ -343,6 +353,12 @@ html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
 .circuitos td.secao select { width: 158px; }
 .circuitos td.disjuntor select { width: 150px; }
 .circuitos td button { padding: 4px 8px; }
+/* Nome de quadro e de eletroduto compridos não alargam a coluna: saem cortados, inteiros na dica. */
+.circuitos .cortado { display: inline-block; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.circuitos .nome .cortado { max-width: 124px; }
+.circuitos .nome .aviso { display: block; white-space: normal; font-weight: 400; }
+.circuitos .fim small { display: block; font-weight: 400; }
+.circuitos .fim button { flex-direction: column; gap: 0; }
 .circuitos td.acoes button + button { margin-left: 4px; }
 .circuitos tr.atual > * { background: var(--fundo); }
 /* O foco não fica escondido atrás das colunas e do cabeçalho parados. */

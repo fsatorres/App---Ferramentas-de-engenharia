@@ -4,6 +4,7 @@ import { createPortal, flushSync } from 'react-dom';
 import { detalharDivergenciasQuadros, normalizarRevisao } from '../../estudos/emissao';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { nomeDoQuadro, ordemDosQuadros } from '../../modulos/quadros/projeto';
+import { nomesDosQuadros } from '../../modulos/quadros/resumo';
 import { unifilarPorTerminar, type ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import { areasDasSaidas, desenharFolha, FOLHA } from '../../modulos/quadros/unifilar/desenho';
 import { COLUNAS, montarFolhas, type Folha, type Saida } from '../../modulos/quadros/unifilar/folhas';
@@ -73,7 +74,7 @@ function Descricao({ folha: f }: { folha: Folha }) {
             ))}
             {f.totais.map((t) => (
               <tr key={t.rotulo}>
-                <th scope="row" colSpan={2}>{t.rotulo}</th>
+                <th scope="row" colSpan={2}>{[t.rotulo, t.nota].filter(Boolean).join(' · ')}</th>
                 {t.celulas.slice(2).map((v, i) => <td key={i}>{v}</td>)}
               </tr>
             ))}
@@ -142,7 +143,7 @@ export function Unifilar({ estudo, resultado, quadroId, aoEscolher, editar, aoAb
   // Quadros de nomes iguais, na tela ou já como nome de arquivo, não podem se confundir.
   const emOrdem = ordemDosQuadros(projeto) ?? projeto.quadros;
   const distintos = (nomes: string[]) => new Map(distinguir(nomes).map((nome, i) => [emOrdem[i].id, nome]));
-  const nomesNaTela = distintos(emOrdem.map(nomeDoQuadro));
+  const nomesNaTela = nomesDosQuadros(projeto);
 
   function baixarSvg() {
     const nome = distintos(emOrdem.map((q) => nomeSeguro(nomeDoQuadro(q)) || 'quadro')).get(quadroId);
@@ -164,7 +165,7 @@ export function Unifilar({ estudo, resultado, quadroId, aoEscolher, editar, aoAb
   return (
     <>
       <ArvoreDeQuadros projeto={projeto} resultado={resultado} escolhido={quadroId} aoEscolher={aoEscolher} />
-      <h3 data-titulo-do-quadro="">Unifilar do quadro {nomesNaTela.get(quadroId)}</h3>
+      <h3 data-titulo-do-quadro="" tabIndex={-1}>Unifilar do quadro {nomesNaTela.get(quadroId)}</h3>
       {editar && (
         <Marca rotulo="Mostrar o medidor na entrada" marcada={!projeto.semMedidor}
           aoMudar={(mostrar) => editar(noProjeto(({ semMedidor: _, ...p }) => (mostrar ? p : { ...p, semMedidor: true })))} />
