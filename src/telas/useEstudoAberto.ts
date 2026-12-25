@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { comEmissao } from '../estudos/emissao';
 import { listarCabos } from '../catalogo/catalogo';
 import { cabosDeFabricaAssentados } from '../catalogo/fabrica';
-import { excluirEstudo, lerPerfil, listarEstudos, novoEstudo, novoEstudoQuadros, salvarEstudo } from '../estudos/estudos';
+import { abrirEstudo, excluirEstudo, lerPerfil, listarEstudos, novoEstudo, novoEstudoQuadros, salvarEstudo } from '../estudos/estudos';
 import type { Cenario, Emissao, EmissaoQuadros, Estudo, EstudoQuadros, EstudoQueda } from '../estudos/tipos';
 import { mensagemDe } from './arquivos';
 import { camposDoCenario, cenarioComCampos, comMudanca, filtrosPadrao, PADROES, type Campos } from './campos';
@@ -50,7 +50,9 @@ async function criarQuadros(): Promise<EstudoQuadros> {
 // O estudo que está na tela. O texto dos campos vive aqui; gravar nunca o reescreve.
 export function useEstudoAberto() {
   const salvamento = useSalvamento();
-  const { abrir: ler, agendar, descarregar, excluir: apagar, recuperar, salvar: gravarJa, zerar } = salvamento;
+  const {
+    abrir: ler, agendar, conhecer, descarregar, descartar, excluir: apagar, gravarOuFalhar, recuperar, salvar: gravarJa, tentarDeNovo, zerar,
+  } = salvamento;
   const [aberto, definir] = useState<Aberto>();
   // Sempre a versão mais nova, mesmo entre duas renderizações.
   const atual = useRef<Aberto>(undefined);
@@ -71,6 +73,7 @@ export function useEstudoAberto() {
       const achado = await buscar();
       const estudo = achado ?? (await novoDo());
       if (meu !== pedido.current) return;
+      if (achado) conhecer(achado);
       definirErroAbertura('');
       zerar();
       mostrar(montar(estudo, !achado));
@@ -78,7 +81,7 @@ export function useEstudoAberto() {
       if (meu !== pedido.current) return; // já se pediu outro estudo
       definirErroAbertura(`Não foi possível abrir os dados guardados neste navegador. ${mensagemDe(erro)}`);
     }
-  }, [mostrar, zerar]);
+  }, [conhecer, mostrar, zerar]);
 
   const maisRecente = useCallback(async () => {
     const [primeiro] = await listarEstudos();
@@ -138,18 +141,20 @@ export function useEstudoAberto() {
   const gravarEmissao = useCallback(async (id: string, emissao: Emissao | EmissaoQuadros) => {
     await descarregar();
     const naTela = () => (atual.current?.estudo.id === id ? atual.current : undefined);
-    const estudo = naTela()?.estudo ?? (await ler(id));
+    const daTela = naTela()?.estudo;
+    const estudo = daTela ?? (await ler(id));
     if (!estudo) throw new Error('O estudo foi excluído durante a geração do relatório.');
+    if (!daTela) conhecer(estudo);
     // A emissão é do módulo do estudo que a gerou.
     const comEla = (e: Estudo) => comEmissao(e, emissao as Estudo['emissoes'][number]);
-    await salvarEstudo(comEla(estudo));
+    await gravarOuFalhar(comEla(estudo), estudo);
     // O que se editou durante a gravação é mantido, e a versão com a emissão é a última a ser gravada.
     const depois = naTela();
     const novo = comEla(depois?.estudo ?? estudo);
     if (depois) mostrar({ ...depois, intocado: false, estudo: novo } as Aberto);
     agendar(novo);
     await descarregar();
-  }, [descarregar, ler, mostrar, agendar]);
+  }, [descarregar, ler, conhecer, gravarOuFalhar, mostrar, agendar]);
 
   const escolherCenario = useCallback((cenarioId: string) => {
     if (atual.current?.campos) mostrar({ ...atual.current, cenarioId });
@@ -201,6 +206,49 @@ export function useEstudoAberto() {
 
   const abrir = useCallback((id: string) => trocar(id, () => ler(id)), [trocar, ler]);
 
+  // O estudo mudou em outra janela: a edição desta e a versão salva, para comparar. undefined: a salva foi
+  // excluída, e então a daqui é gravada.
+  const compararComSalva = useCallback(async (id: string) => {
+    const salva = await abrirEstudo(id);
+    const minha = atual.current?.estudo.id === id ? atual.current.estudo : await ler(id);
+    if (!salva) tentarDeNovo();
+    return salva && minha && { minha, salva };
+  }, [ler, tentarDeNovo]);
+
+  // Lê antes de descartar: se não der, a edição continua aqui.
+  const abrirSalva = useCallback(async (id: string) => {
+    if (!(await abrirEstudo(id))) return tentarDeNovo();
+    descartar(id);
+    await trocar(null, () => ler(id));
+  }, [descartar, ler, tentarDeNovo, trocar]);
+
+  // A edição desta janela vira outro estudo, em que a tela continua; o salvo fica como a outra janela o deixou.
+  const copiando = useRef(new Set<string>());
+  const guardarComoCopia = useCallback(async (id: string) => {
+    if (copiando.current.has(id)) return;
+    copiando.current.add(id);
+    try {
+      const naTela = () => (atual.current?.estudo.id === id ? atual.current : undefined);
+      const minha = naTela()?.estudo ?? (await ler(id));
+      if (!minha) return;
+      const novoId = crypto.randomUUID();
+      const copiaDe = <E extends Estudo>(e: E): E => ({ ...e, id: novoId, nome: `${e.nome} (cópia)` });
+      const copia = copiaDe(minha);
+      await salvarEstudo(copia);
+      conhecer(copia);
+      const depois = naTela();
+      descartar(id);
+      if (!depois) return;
+      const escrita = conclusaoEscrita.current.get(id);
+      if (escrita) conclusaoEscrita.current.set(novoId, escrita);
+      const final = depois.estudo === minha ? copia : copiaDe(depois.estudo);
+      mostrar({ ...depois, estudo: final } as Aberto);
+      if (final !== copia) agendar(final); // digitou-se durante a gravação
+    } finally {
+      copiando.current.delete(id);
+    }
+  }, [agendar, conhecer, descartar, ler, mostrar]);
+
   const novo = useCallback((modulo: Estudo['modulo'] = 'queda-tensao') =>
     trocar(null, async () => undefined, modulo === 'quadros' ? criarQuadros : criar), [trocar]);
 
@@ -236,6 +284,7 @@ export function useEstudoAberto() {
     estudo: aberto?.estudo, cenarioId: aberto?.cenarioId, campos: aberto?.campos,
     erroAbertura, salvamento, mudarCampos, mudarQuadros, mudarMeta, mudarTextos, gravarEmissao, escolherCenario,
     renomearCenario, conclusaoEscrita,
+    compararComSalva, abrirSalva, guardarComoCopia,
     adicionarCenario, excluirCenario, abrir, novo, excluir, recarregar, salvar, atualizarPerfil,
   };
 }

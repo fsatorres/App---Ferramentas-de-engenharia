@@ -36,6 +36,14 @@ export class EstudoMaisNovo extends Error {
   }
 }
 
+// Outra janela gravou o estudo depois de esta o ler: gravar aqui apagaria o que ela fez.
+export class EstudoMudado extends Error {
+  constructor(nome: string) {
+    super(`O estudo “${nome}” foi alterado em outra janela do app depois de aberto nesta. Para não apagar o que foi feito lá, `
+      + 'nada foi gravado por cima.');
+  }
+}
+
 // O mesmo conteúdo, em qualquer ordem de chaves.
 export const canonico = (valor: unknown) => JSON.stringify(valor, (_, v: unknown) =>
   v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
@@ -71,7 +79,8 @@ export const semSobras = <E extends Estudo>(e: E, lido = estudo(e, '')): E => (c
 
 // Só grava o que poderia voltar de um arquivo: um registro ruim impediria o backup de todos.
 // Nenhuma edição se perde: número por terminar fica em `rascunho`, com `entrada` null.
-export async function salvarEstudo<E extends Estudo>(e: E): Promise<E> {
+// `vistas`: as marcas do que quem grava já leu ou gravou. Se o estudo do banco não é nenhum deles, falha sem gravar.
+export async function salvarEstudo<E extends Estudo>(e: E, vistas?: string[]): Promise<E> {
   const copia = { ...structuredClone(e), alteradoEm: new Date().toISOString(), versaoApp };
   const lido = conferir<Estudo>(estudo, copia, (caminho, motivo) => `Não foi possível salvar. ${problemaNoEstudo(copia, caminho, motivo)}`);
   const salvo = semSobras(copia, lido);
@@ -79,6 +88,7 @@ export async function salvarEstudo<E extends Estudo>(e: E): Promise<E> {
     // A gravação é pedida já, porque a página pode estar fechando; um erro aqui desfaz a transação.
     const [guardado] = await Promise.all([banco.estudos.get(salvo.id), banco.estudos.put(salvo)]);
     recusarMaisNovo(guardado);
+    if (vistas && guardado && mudouPorFora(guardado, e, vistas)) throw new EstudoMudado(e.nome);
   });
   return salvo;
 }
@@ -90,10 +100,32 @@ export async function salvarSeNovo(e: Estudo): Promise<void> {
   });
 }
 
-// O mesmo estudo, fora o que cada gravação carimba.
-export function mesmoConteudo(a: Estudo, b: Estudo): boolean {
-  const semCarimbo = (e: Estudo) => canonico({ ...e, alteradoEm: '', versaoApp: '' });
-  return semCarimbo(a) === semCarimbo(b);
+// O estudo, fora o que cada gravação carimba.
+const semCarimbo = (e: Estudo) => canonico({ ...e, alteradoEm: '', versaoApp: '' });
+export const mesmoConteudo = (a: Estudo, b: Estudo) => semCarimbo(a) === semCarimbo(b);
+
+// Resumo de 106 bits do conteúdo. Pelo conteúdo, e não pela data: duas gravações podem cair no mesmo milissegundo.
+export function marcaDe(e: Estudo): string {
+  const texto = semCarimbo(e);
+  const resumo = (semente: number) => {
+    let a = 0xdeadbeef ^ semente;
+    let b = 0x41c6ce57 ^ semente;
+    for (let i = 0; i < texto.length; i++) {
+      const c = texto.charCodeAt(i);
+      a = Math.imul(a ^ c, 2654435761);
+      b = Math.imul(b ^ c, 1597334677);
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+  };
+  return `${resumo(0)}-${resumo(1)}`;
+}
+
+function mudouPorFora(guardado: Estudo, novo: Estudo, vistas: string[]): boolean {
+  if (mesmoConteudo(guardado, novo)) return false;
+  // Sem nada anotado, vale a data que o estudo trouxe do banco.
+  return vistas.length ? !vistas.includes(marcaDe(guardado)) : guardado.alteradoEm !== novo.alteradoEm;
 }
 
 export async function listarEstudos(): Promise<Estudo[]> {

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { listarCabos } from '../catalogo/catalogo';
 import { exportarBackup, exportarEstudo } from '../estudos/arquivo';
+import { diferencas } from '../estudos/diferencas';
 import { backupPendente, registrarBackup } from '../estudos/estudos';
 import { entregarArquivo, mensagemDe, nomeBackup, nomeEstudo } from './arquivos';
 import { AvisoAtualizacao } from './AvisoAtualizacao';
@@ -67,6 +68,7 @@ export function App() {
   const [destino, definirDestino] = useState<Tela>();
   const [incompleta, definirIncompleta] = useState<Copia>();
   const [descartando, definirDescartando] = useState<Falha>();
+  const [trocando, definirTrocando] = useState<Falha & { perdas: string[] }>();
   // No notebook a lista de estudos fica sempre ao lado.
   const tela = largo && telaEscolhida === 'estudos' ? 'estudo' : telaEscolhida;
 
@@ -109,6 +111,12 @@ export function App() {
       definirErro(mensagemDe(e));
     }
   }
+
+  async function compararComSalva(f: Falha) {
+    const par = await aberto.compararComSalva(f.id);
+    if (par) definirTrocando({ ...f, perdas: diferencas(par.minha, par.salva) });
+  }
+  const oUsuario = (acao: Promise<unknown>) => void acao.catch((e) => definirErro(mensagemDe(e)));
 
   async function entregarBackup({ quando, texto, deFora, naoGravadas }: Copia) {
     definirIncompleta(undefined);
@@ -252,11 +260,32 @@ export function App() {
             <p>Descartar a edição de “{descartando.nome}” que não chegou a ser gravada? Não há como desfazer.</p>
           </Dialogo>
         )}
+        {trocando && (
+          <Dialogo titulo={`Abrir a versão salva de “${trocando.nome}”`} aoCancelar={() => definirTrocando(undefined)}
+            acoes={[{
+              texto: 'Abrir a versão salva', perigo: true,
+              aoEscolher: () => {
+                definirTrocando(undefined);
+                definirTela('estudo');
+                oUsuario(aberto.abrirSalva(trocando.id));
+              },
+            }]}>
+            <p>Perde-se o que foi feito nesta janela e não está na versão salva, sem como desfazer. As duas diferem em:</p>
+            <ul>{trocando.perdas.map((p) => <li key={p}>{p}</li>)}</ul>
+            <p>Para ficar com as duas, cancele e escolha “Guardar a minha como cópia”.</p>
+          </Dialogo>
+        )}
         {salvamento.falhas.map((f) => (
           <div className="alerta" role="alert" key={f.id}>
             Não salvo: “{f.nome}”. {f.mensagem}
             {f.copiavel && <button type="button" onClick={() => void salvamento.gravarComoCopia(f)}>Gravar como cópia</button>}
             {f.acao === 'descartar' && <button type="button" onClick={() => definirDescartando(f)}>Descartar a edição</button>}
+            {f.acao === 'conflito' && (
+              <>
+                <button type="button" onClick={() => oUsuario(aberto.guardarComoCopia(f.id))}>Guardar a minha como cópia</button>
+                <button type="button" onClick={() => oUsuario(compararComSalva(f))}>Abrir a versão salva</button>
+              </>
+            )}
             {f.acao === 'fechar' && <button type="button" onClick={() => salvamento.dispensar(f.id)}>Fechar</button>}
             {!f.acao && <button type="button" onClick={salvamento.tentarDeNovo}>Tentar novamente</button>}
           </div>
