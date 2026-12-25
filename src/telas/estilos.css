@@ -335,12 +335,12 @@ html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
 .cargas th, .cargas td { padding: 3px 4px; white-space: nowrap; }
 .cargas input[type="text"], .cargas select { padding: 4px 6px; }
 .cargas .descricao input { min-width: 160px; }
-.cargas .tipo select { width: 160px; }
+.cargas .tipo select { width: 180px; }
 .cargas .curta input { width: 60px; }
 .cargas .potencia input { width: 80px; }
-.cargas .potencia select { width: 120px; }
+.cargas .potencia select { width: 190px; }
 .cargas .unidade-da-carga select { width: 64px; }
-.cargas .mover select { width: 170px; }
+.cargas .mover select { width: 190px; }
 .cargas .reserva { text-align: center; }
 .cargas .reserva input { width: 20px; height: 20px; }
 .erros-das-cargas { margin: 0; padding-left: 18px; }
