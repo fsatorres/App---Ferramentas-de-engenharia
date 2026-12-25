@@ -44,8 +44,9 @@ export function correnteNominal(potencia: number, t: Tensoes): number; // kVA*10
 export function resistenciaEReatancia(placa: Placa): { r: number; x: number }; // %
 // `corrente`: a da fase mais carregada do secundário, em A.
 export function perdas(placa: Placa, corrente: number, secundario: Tensoes): { kw: number; kvar: number; carregamento: number };
-// Uma carga vista por um trecho ou transformador: a corrente de linha, em A, as fases dela e o FP (indutivo).
-export type Elemento = { corrente: number; fases: Fase[]; fp: number };
+// Uma carga vista por um trecho ou transformador: a corrente de linha, em A, as fases dela e o ângulo de atraso em relação à
+// tensão entre elas, em rad (acos do FP; pode sair negativo depois de um triângulo-estrela).
+export type Elemento = { corrente: number; fases: Fase[]; atraso: number };
 export function quedaInterna(placa: Placa, elementos: Elemento[], secundario: Tensoes): number; // %
 // O mesmo elemento visto do primário, para transformadores em série e para os alimentadores acima.
 export function elementosNoPrimario(e: Elemento, ligacao: Ligacao, primario: Tensoes, secundario: Tensoes): Elemento[];
@@ -58,14 +59,14 @@ export function errosDaPlaca(x: { potencia: number | null; impedancia: number | 
 - Triângulo-estrela: trifásico, I ÷ a nas três; fase e neutro, I ÷ (√3·a) em duas linhas; fase e fase, 2·I ÷ (√3·a) em uma e a metade nas outras duas. Convenção fixa: carga na fase A do secundário → linhas A e B; B → B e C; C → C e A. Fase e fase: AB → B com a dupla; BC → C; CA → A. O sentido real depende do grupo da ligação; documentar em um comentário.
 - Estrela-estrela (e autotransformador): fase a fase, I ÷ a.
 - r% = (perdas totais − perdas em vazio) em kW ÷ kVA × 100; x% = √(Z² − r²). k = corrente ÷ corrente nominal do secundário. Perdas: kW = vazio + carga·k²; kvar = x%/100·kVA·k². Queda interna: para cada uma das seis tensões do secundário (três de fase e três de linha), somar as parcelas **positivas** de cada elemento, com fasores (Re(I·z·conj(u)), u unitário da tensão, em % dela); a queda é a maior das seis. Equilibrada, dá k·(r·cos φ + x·sen φ). Só com positivas, cobre também parte das cargas desligada.
-- `elementosNoPrimario`: trifásico → um trifásico de I ÷ a. Triângulo-estrela: fase e neutro → um elemento entre as duas linhas, I ÷ (√3·a); fase e fase → dois, um por enrolamento, cada um de I ÷ (√3·a). Estrela-estrela: o mesmo elemento, I ÷ a. O FP de cada elemento entre linhas pode sair deslocado pela ligação; usar no primário o FP que dá a maior queda possível só se o do secundário não for seguro, e provar com fasores.
+- `elementosNoPrimario`: trifásico → um trifásico de I ÷ a. Triângulo-estrela: fase e neutro → um elemento entre as duas linhas, I ÷ (√3·a); fase e fase → dois, um por enrolamento, cada um de I ÷ (√3·a). Estrela-estrela: o mesmo elemento, I ÷ a. O ângulo é o exato de cada enrolamento: em fase e neutro não muda; entre duas fases, um enrolamento fica com 30° a mais e o outro com 30° a menos.
 - `comPerdas`: P e Q somados como vetores; fator = S1 ÷ S; kva 0 → fator 1.
 
 **Erros da placa:** potência > 0; impedância ≥ 0 e < 100; perdas em vazio ≥ 0; totais ≥ em vazio; r% ≤ Z%. A potência mínima é 0,1 kVA. Cada campo vazio com mensagem própria, sem mensagem dupla.
 
 - [ ] **Teste (valores do exemplo do projeto):** placa 75 kVA, 4%, 400 W, 1.800 W; 50 kVA, FP 0,92, 380/220 V: r 1,8667%; x 3,5377%; k 0,66667; queda interna 2,0692%; S1 51,4072 kVA; FP1 0,91470; corrente do primário 78,105 A; do secundário 131,216 A.
 - [ ] **Teste da passagem pelo triângulo:** 10 A em fase e neutro a 127 V → 3,3426 A em duas linhas; 10 A em fase e fase a 220 V → 6,6851 A em uma e 3,3426 A em duas. Com sorteio de semente fixa (ao menos 5.000 combinações de 1 a 6 circuitos, FP de 0,6 a 1), a soma por linha nunca fica abaixo do valor calculado com fasores no próprio teste.
-- [ ] **Teste da queda interna:** a placa do exemplo com um só circuito entre A e B na corrente nominal dá 3,36% (FP 1), 3,95% (0,92), 4,16% (0,80) e 4,56% (0,60); três circuitos iguais, um por fase, dão o mesmo que um trifásico; com sorteio de semente fixa, e com parte das cargas desligada, nunca abaixo de fasores calculados no próprio teste.
+- [ ] **Teste da queda interna:** a placa do exemplo com um só circuito entre A e B na corrente nominal dá 3,39% (FP 1), 3,95% (0,92), 4,18% (0,80) e 4,56% (0,60), que é a conta linear, igual ou acima da exata em módulo; três circuitos iguais, um por fase, dão o mesmo que um trifásico; com sorteio de semente fixa, e com parte das cargas desligada, nunca abaixo de fasores calculados no próprio teste.
 - [ ] **Teste neutro:** mesma tensão, Z = 0, perdas 0, estrela-estrela → correntes iguais, queda 0, fator 1.
 - [ ] **Teste dos erros da placa**, um por regra, e placa sem carga (corrente 0) sem `NaN`.
 - [ ] Implementar, rodar tudo e gravar: `Contas do transformador entre quadros`.
