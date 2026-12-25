@@ -40,17 +40,25 @@ const NOMES_DE_COLUNA = [
   ['Número', 'Nº', 'N°', 'No'], ['Descrição', 'Nome'], ['Uso'], ['Tipo de carga', 'Tipo'], ['Quantidade', 'Qtd', 'Qtde'],
   ['Potência', 'Pot'], ['FP', 'Fator de potência'], ['Fases', 'Fase'], ['Eletroduto'], ['Comprimento', 'Compr', 'Distância'],
 ].map((nomes) => nomes.map(chave));
-const UNIDADE = /^(w|kw|mw|va|kva|cv|hp|m|cm|mm|km|metros?|watts?)$/;
-// As colunas com unidade: só estas servem, porque nada é convertido.
-const UNIDADES_ERRADAS: Record<number, RegExp> = { 5: /^(kw|mw|va|kva|cv|hp)$/, 9: /^(cm|mm|km)$/ };
+// As colunas com unidade: só W e m servem, porque nada é convertido.
+const CERTAS: Record<number, RegExp> = { 5: /^(w|watts?)$/, 9: /^(m|metros?)$/ };
+const ERRADAS: Record<number, RegExp> = {
+  5: /^(kw|mw|va|kva|mva|cv|hp|btu|quilowatts?|kilowatts?)$/,
+  9: /^(cm|mm|km|ft|pes|pol|centimetros?|milimetros?|quilometros?)$/,
+};
+const COM_UNIDADE = [5, 9];
+const ehUnidade = (palavra: string) => COM_UNIDADE.some((i) => CERTAS[i].test(palavra) || ERRADAS[i].test(palavra));
 
 const palavras = (texto: string) => chave(texto).split(/[^a-z0-9°º]+/).filter(Boolean);
 // A posição da coluna que o texto nomeia, com ou sem unidade e observação entre parênteses; -1: nenhuma.
 function colunaDe(texto: string): number {
-  const nome = palavras(texto.replace(/\(.*?\)|\[.*?\]/g, ' ')).filter((p) => !UNIDADE.test(p) && p !== 'em').join(' ');
+  const nome = palavras(texto.replace(/\(.*?\)|\[.*?\]/g, ' ')).filter((p) => !ehUnidade(p) && p !== 'em').join(' ');
   return NOMES_DE_COLUNA.findIndex((nomes) => nomes.includes(nome));
 }
-const unidadeErrada = (texto: string, coluna: number) => palavras(texto).some((p) => UNIDADES_ERRADAS[coluna]?.test(p));
+const unidadeErrada = (texto: string, coluna: number) => palavras(texto).some((p) => ERRADAS[coluna]?.test(p));
+// Na coluna da unidade, entre parênteses ou colchetes só pode vir ela.
+const parentesesErrados = (texto: string, coluna: number) => coluna in CERTAS
+  && [...chave(texto).matchAll(/[([]([^)\]]*)/g)].some(([, dentro]) => !CERTAS[coluna].test(dentro.replace(/\s/g, '')));
 
 // Três nomes de coluna não aparecem numa linha de dados. Sem número nenhum (uma linha de dados tem a potência), bastam
 // dois, ou uma potência ou um comprimento noutra unidade.
@@ -58,7 +66,7 @@ function ehCabecalho(celulas: string[]): boolean {
   const cheias = celulas.filter(Boolean);
   const nomes = cheias.filter((c) => colunaDe(c) >= 0).length;
   return nomes >= 3 || (cheias.every((c) => lerNumero(c) === null)
-    && (nomes === 2 || cheias.some((c) => [5, 9].some((i) => colunaDe(c) === i && unidadeErrada(c, i)))));
+    && (nomes === 2 || cheias.some((c) => COM_UNIDADE.some((i) => colunaDe(c) === i && unidadeErrada(c, i)))));
 }
 
 const celulasDe = (texto: string) => separarColagem(texto).map((l) => l.map((c) => c.replace(/\s+/g, ' ').trim()));
@@ -69,27 +77,56 @@ export type Conferencia = {
   avisos: string[];
 };
 
+const naColuna = (posicao: number, veio: string, coluna = posicao) =>
+  `coluna ${posicao + 1}: veio “${veio}”, esperado “${COLUNAS[coluna]}”`;
+
+// Antes da primeira linha aceita, um cabeçalho não reconhecido ou uma linha de unidades: outra unidade na posição da
+// potência ou do comprimento e, na linha sem número nenhum, em qualquer célula.
+function unidadesForaDoCabecalho(celulas: string[]): string[] {
+  const semNumero = celulas.every((c) => lerNumero(c) === null && !numeroAmbiguo(c));
+  return celulas.flatMap((c, posicao) => COM_UNIDADE.filter((coluna) => (posicao === coluna
+    ? unidadeErrada(c, coluna) || (semNumero && parentesesErrados(c, coluna))
+    : semNumero && unidadeErrada(c, coluna))).map((coluna) => naColuna(posicao, c, coluna)));
+}
+
+function aceita(celulas: string[]): boolean {
+  try {
+    lerCelulas(celulas);
+    return true;
+  } catch (e) {
+    if (!(e instanceof Recusa)) throw e;
+    return false;
+  }
+}
+
 // Cada nome do cabeçalho contra a coluna da posição dele. Nada é reordenado.
 export function conferirCabecalho(texto: string): Conferencia {
   const saida: Conferencia = { temCabecalho: false, recusa: null, avisos: [] };
+  let antesDaPrimeira = true;
   for (const [i, celulas] of celulasDe(texto).entries()) {
-    if (!ehCabecalho(celulas)) continue;
-    saida.temCabecalho = true;
-    const erradas: string[] = [];
-    celulas.slice(0, COLUNAS.length).forEach((nome, coluna) => {
-      if (!nome) return;
-      const nomeada = colunaDe(nome);
-      const onde = `coluna ${coluna + 1}`;
-      if (unidadeErrada(nome, coluna) || (nomeada >= 0 && nomeada !== coluna)) {
-        erradas.push(`${onde}: veio “${nome}”, esperado “${COLUNAS[coluna]}”`);
-      } else if (nomeada < 0) {
-        saida.avisos.push(`Cabeçalho, ${onde}: “${nome}” não é conhecido e foi lido como “${COLUNAS[coluna]}”. Confira.`);
-      }
-    });
+    if (!celulas.some(Boolean)) continue;
+    let erradas: string[] = [];
+    if (ehCabecalho(celulas)) {
+      saida.temCabecalho = true;
+      celulas.slice(0, COLUNAS.length).forEach((nome, posicao) => {
+        if (!nome) return;
+        const nomeada = colunaDe(nome);
+        if (unidadeErrada(nome, posicao) || parentesesErrados(nome, posicao) || (nomeada >= 0 && nomeada !== posicao)) {
+          erradas.push(naColuna(posicao, nome));
+        } else if (nomeada < 0) {
+          saida.avisos.push(
+            `Cabeçalho, coluna ${posicao + 1}: “${nome}” não é conhecido e foi lido como “${COLUNAS[posicao]}”. Confira.`,
+          );
+        }
+      });
+    } else if (antesDaPrimeira) {
+      if (aceita(celulas)) antesDaPrimeira = false;
+      else erradas = unidadesForaDoCabecalho(celulas);
+    }
     if (erradas.length && !saida.recusa) {
       saida.recusa = {
         linha: i + 1,
-        motivo: `O cabeçalho não confere, e nada foi lido (${erradas.join('; ')}). Ajuste a planilha e cole de novo.`,
+        motivo: `As colunas não conferem, e nada foi lido (${erradas.join('; ')}). Ajuste a planilha e cole de novo.`,
       };
     }
   }
@@ -119,7 +156,8 @@ function numero(coluna: string, texto: string, serve: (v: number) => boolean, pe
   return valor;
 }
 
-function circuitoDaLinha(celulas: string[], modelo: Circuito): Dados {
+// Os valores de uma linha, ou a recusa dela.
+function lerCelulas(celulas: string[]) {
   const [nro, nome, uso, tipo, quantidade, potencia, fp, fases, eletroduto, comprimento] =
     COLUNAS.map((_, i) => celulas[i] ?? '');
   if (celulas.slice(COLUNAS.length).some(Boolean)) {
@@ -144,7 +182,11 @@ function circuitoDaLinha(celulas: string[], modelo: Circuito): Dados {
   }
   const metros = comprimento
     ? numero('Comprimento', comprimento, (v) => v > 0, 'o comprimento em metros, maior que zero') : null;
+  return { nro, nome, uso, doTipo, unidades, watts, fator, ligadas, eletroduto, metros };
+}
 
+function circuitoDaLinha(celulas: string[], modelo: Circuito): Dados {
+  const { nro, nome, uso, doTipo, unidades, watts, fator, ligadas, eletroduto, metros } = lerCelulas(celulas);
   const { trecho } = modelo;
   return {
     numero: nro, nome, uso: uso ? USOS[chave(uso)] : doTipo === 'iluminacao' ? 'iluminacao' : 'forca', fases: ligadas,

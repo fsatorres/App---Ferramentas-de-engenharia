@@ -154,3 +154,48 @@ test('palavra desconhecida numa posição avisa, sem recusar', () => {
 test('sem cabeçalho, isso é dito', () => {
   expect(conferirCabecalho(linhaDe(...BOA))).toEqual({ temCabecalho: false, recusa: null, avisos: [] });
 });
+
+test.each([
+  [5, 'Potência (BTU/h)'], [5, 'Potência (quilowatts)'], [5, 'Potência (MVA)'], [5, 'Potência (k W)'], [5, 'Potência [kW]'],
+  [5, 'Potência (W) (mil)'], [5, 'Potência em quilowatts'], [9, 'Comprimento (ft)'], [9, 'Comprimento (centímetros)'],
+  [9, 'Comprimento [pol]'],
+])('unidade desconhecida no cabeçalho recusa a colagem: coluna %i, “%s”', (coluna, nome) => {
+  const texto = `${cabecalho(coluna, nome)}\n${linhaDe(...BOA)}`;
+  expect(ler(texto)).toMatchObject([{ linha: 1, ok: false }]);
+  expect(motivoDe(texto)).toContain(`coluna ${coluna + 1}: veio “${nome}”, esperado “${COLUNAS[coluna]}”`);
+});
+
+test.each([
+  [5, 'Potência (watts)'], [5, 'Potência ( W )'], [5, 'Potência [Watt]'], [9, 'Comprimento (METROS)'], [9, 'Comprimento [ m ]'],
+])('W e m entre parênteses são aceitos: coluna %i, “%s”', (coluna, nome) => {
+  expect(ler(`${cabecalho(coluna, nome)}\n${linhaDe(...BOA)}`)).toMatchObject([{ linha: 2, ok: true }]);
+});
+
+test.each([
+  ['cabeçalho não reconhecido', linhaDe('Item', 'Ambiente', 'Circ', 'Carga', 'Qt', 'P (kW)'), 'coluna 6'],
+  ['fora da posição', linhaDe('Item', 'P (kW)', 'Local'), 'coluna 2'],
+  ['linha de unidades com kW', linhaDe('', '', '', '', '', '(kW)', '', '', '', '(m)'), 'coluna 6'],
+  ['linha de unidades com pés', linhaDe('', '', '', '', '', '(W)', '', '', '', '(ft)'), 'coluna 10'],
+  ['linha de dados com cv na potência', com(5, '5 cv'), 'coluna 6'],
+])('antes da primeira linha aceita, outra unidade recusa a colagem: %s', (_, antes, onde) => {
+  for (const texto of [`${antes}\n${linhaDe(...BOA)}`, `${CABECALHO}\n${antes}\n${linhaDe(...BOA)}`]) {
+    const linhas = ler(texto);
+    expect(linhas).toMatchObject([{ ok: false }]);
+    expect(motivoDe(texto)).toContain(onde);
+  }
+});
+
+test('parênteses e unidades na descrição não recusam a colagem', () => {
+  for (const descricao of ['Bomba (5 cv)', 'Tomada (cozinha)']) {
+    expect(ler(`${com(1, descricao)}\n${linhaDe(...BOA)}`)).toMatchObject([{ ok: true }, { ok: true }]);
+    // Nem quando a linha é recusada por outro motivo, antes de qualquer aceita.
+    const recusada = linhaDe(...BOA.with(1, descricao).with(2, 'X'));
+    expect(ler(`${recusada}\n${linhaDe(...BOA)}`)).toMatchObject([{ ok: false }, { ok: true }]);
+  }
+});
+
+test('linha de unidades em W e m só é recusada ela mesma; depois da primeira aceita, nada recusa a colagem', () => {
+  const unidades = linhaDe('', '', '', '', '', '(W)', '', '', '', '(m)');
+  expect(ler(`${unidades}\n${linhaDe(...BOA)}`)).toMatchObject([{ ok: false }, { ok: true }]);
+  expect(ler(`${linhaDe(...BOA)}\n${com(5, '5 cv')}`)).toMatchObject([{ ok: true }, { ok: false }]);
+});
