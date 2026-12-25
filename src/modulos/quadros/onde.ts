@@ -1,6 +1,6 @@
 // Diz em português onde fica, no estudo de quadros, um valor que o leitor recusou.
 
-const CAMPOS: Record<string, string> = {
+export const CAMPOS: Record<string, string> = {
   id: 'identificação', nome: 'nome', cliente: 'cliente', local: 'local', responsavel: 'responsável', registro: 'registro',
   art: 'ART', revisao: 'revisão', criadoEm: 'data de criação', alteradoEm: 'data de alteração', versaoApp: 'versão do app',
   textos: 'textos do relatório', objetivo: 'objetivo', conclusao: 'conclusão', rascunhos: 'textos por terminar',

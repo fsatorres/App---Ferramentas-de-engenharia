@@ -1,7 +1,8 @@
 import { detalharDivergencias, detalharDivergenciasQuadros } from './emissao';
 import type { Estudo, EstudoQueda, Versao } from './tipos';
 import {
-  chaveDe, estudoQuadros, estudoQueda, lugarNosQuadros, problemaNaQueda, problemaNosQuadros, registro, type Leitor, type ValorInvalido,
+  chaveDe, estudoQuadros, estudoQueda, lugarNaQueda, lugarNosQuadros, problemaNaQueda, problemaNosQuadros, registro, type Leitor,
+  type ValorInvalido,
 } from './validacao';
 
 // O que muda de um tipo de estudo para outro. Quem grava, lê e exporta consulta este registro, sem perguntar o tipo.
@@ -10,6 +11,7 @@ type Modulo<E extends Estudo> = {
   ler: Leitor<E>;
   problema: (e: E, caminho: string, motivo: string) => string; // diz onde está o valor recusado
   lugar?: (e: unknown, caminho: string, motivo: string) => string; // idem, de um registro que pode estar danificado
+  lugarNaEdicao: (e: unknown, caminho: string, motivo: string) => string; // idem, de uma edição que não chegou ao banco
   versaoMinima: (e: E) => Versao; // a menor versão de arquivo que leva o estudo inteiro
   divergencias: (e: E) => (string | null)[]; // o que mudou desde a última emissão; null: o estudo como um todo
 };
@@ -22,6 +24,7 @@ export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo
   'queda-tensao': {
     ler: estudoQueda,
     problema: problemaNaQueda,
+    lugarNaEdicao: lugarNaQueda,
     versaoMinima: (e) => (temAmpacidade(e) ? 2 : 1),
     divergencias: (e) => detalharDivergencias(e).map((d) => d.cenarioId),
   },
@@ -29,6 +32,7 @@ export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo
     ler: estudoQuadros,
     problema: problemaNosQuadros,
     lugar: lugarNosQuadros,
+    lugarNaEdicao: lugarNosQuadros,
     versaoMinima: () => 3,
     divergencias: (e) => detalharDivergenciasQuadros(e).map((d) => d.alvoId),
   },
@@ -48,6 +52,10 @@ export function explicar(bruto: unknown, { caminho, motivo, message }: ValorInva
   const modulo = (bruto as { modulo?: unknown } | null | undefined)?.modulo;
   if (typeof modulo !== 'string' || !conhecido(modulo)) return message;
   return MODULOS[modulo as Estudo['modulo']].lugar?.(bruto, caminho.slice(inicio.length), motivo) ?? message;
+}
+
+export function explicarEdicao(bruto: { modulo: string }, { caminho, motivo, message }: ValorInvalido): string {
+  return conhecido(bruto.modulo) ? MODULOS[bruto.modulo as Estudo['modulo']].lugarNaEdicao(bruto, caminho, motivo) : message;
 }
 
 export const versaoMinima = (e: Estudo) => moduloDe(e).versaoMinima(e);

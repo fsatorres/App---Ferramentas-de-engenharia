@@ -228,7 +228,8 @@ async function gravarPerfilImportado(doArquivo: Perfil, conflito: Conflito): Pro
 }
 
 // Recebe o que lerArquivo devolveu. Nada local é excluído; se algo falhar, nada muda.
-export async function importar(c: Conteudo, conflito: Conflito): Promise<{ ignorados: number }> {
+// `faltaEdicao`: há no aparelho uma edição que não está no arquivo nem no banco; o lembrete de backup continua valendo.
+export async function importar(c: Conteudo, conflito: Conflito, faltaEdicao = false): Promise<{ ignorados: number }> {
   return banco.transaction('rw', banco.estudos, banco.cabos, banco.config, async () => {
     if (c.tipo === 'estudo') return { ignorados: await gravarEstudos([c.estudo], conflito) };
     const ignorados = await gravarEstudos(c.estudos, conflito);
@@ -242,7 +243,7 @@ export async function importar(c: Conteudo, conflito: Conflito): Promise<{ ignor
       && (conflito === 'substituir' || !(await lerDescricoes()))) {
       await banco.config.put({ chave: 'descricoesMetodos', valor: descricoes });
     }
-    await registrarBackupImportado(c.criadoEm);
+    if (!faltaEdicao) await registrarBackupImportado(c.criadoEm);
     return { ignorados };
   });
 }

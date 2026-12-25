@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { banco } from '../estudos/banco';
 import * as estudos from '../estudos/estudos';
 import { MODULOS } from '../estudos/modulos';
+import type { Estudo } from '../estudos/tipos';
 import { ValorInvalido } from '../estudos/validacao';
 import { estudo } from '../testes/dados';
 import { estudoQuadros } from '../testes/quadros';
@@ -96,12 +97,66 @@ test('uma edição retida que não se consegue gravar como cópia não impede as
   await banco.estudos.put(estudo());
   reterPendente(estudo({ nome: 'Retida' }), new Date().toISOString());
   anotarPendente(estudo({ id: 'outro', nome: 'Outra' }));
-  const salvar = estudos.salvarEstudo;
-  vi.spyOn(estudos, 'salvarEstudo').mockImplementation((e) =>
-    (e.nome.startsWith('Retida') ? Promise.reject(new Error('disco cheio')) : salvar(e)));
+  const gravar = banco.estudos.put.bind(banco.estudos);
+  vi.spyOn(banco.estudos, 'put').mockImplementation(((e: Estudo) =>
+    (e.nome.startsWith('Retida') ? Promise.reject(new Error('disco cheio')) : gravar(e))) as never);
   const s = montar();
   await act(async () => s.current.recuperar());
   expect(s.current.falhas).toMatchObject([{ nome: 'Retida', mensagem: expect.stringContaining('disco cheio') }]);
   expect(await banco.estudos.get('outro')).toMatchObject({ nome: 'Outra' });
   expect(lerPendentes().map((p) => p.nome)).toEqual(['Retida']);
+});
+
+test('duas janelas, ou uma queda entre gravar e esquecer, não criam duas cópias nem passam por cima da primeira', async () => {
+  localStorage.clear();
+  await Promise.all(banco.tables.map((t) => t.clear()));
+  await banco.estudos.put(estudo());
+  const quando = new Date().toISOString();
+  const deNovo = () => reterPendente(estudo({ nome: 'Retida' }), quando);
+  const copias = async () => (await banco.estudos.toArray()).filter((e) => e.id !== 'estudo-1');
+  deNovo();
+  const [a, b] = [montar(), montar()];
+  await act(async () => { await Promise.all([a.current.recuperar(), b.current.recuperar()]); });
+  const [copia, ...outras] = await copias();
+  expect(outras).toEqual([]);
+  expect(copia.nome).toBe('Retida (edição recuperada)');
+
+  await banco.estudos.put({ ...copia, nome: 'Já trabalhada' });
+  deNovo(); // a página caiu antes de esquecer a edição
+  const c = montar();
+  await act(async () => c.current.recuperar());
+  expect((await copias()).map((e) => e.nome)).toEqual(['Já trabalhada']);
+  expect(lerPendentes()).toEqual([]);
+});
+
+describe('estudo que se danificou durante a edição', () => {
+  const danificado = () => ({ ...estudo(), textos: null }) as never;
+  beforeEach(async () => {
+    localStorage.clear();
+    await Promise.all(banco.tables.map((t) => t.clear()));
+    await banco.estudos.put(danificado());
+  });
+
+  test('o que se digitou por último, ainda por gravar, vai na cópia feita antes de excluir', async () => {
+    const s = montar();
+    act(() => s.current.agendar(estudo({ nome: 'Primeira' })));
+    await act(async () => s.current.descarregar());
+    act(() => s.current.agendar(estudo({ nome: 'Última' })));
+    await act(async () => s.current.excluir('estudo-1', () => estudos.excluirEstudo('estudo-1')));
+    expect((await banco.estudos.toArray()).map((e) => e.nome)).toEqual(['Última (edição recuperada)']);
+    expect(lerPendentes()).toEqual([]);
+    expect(s.current.falhas).toEqual([]);
+  });
+
+  test('sem onde guardar a edição, não diz que ela está guardada: segue por gravar', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('cheio', 'QuotaExceededError');
+    });
+    const s = montar();
+    act(() => s.current.agendar(estudo({ nome: 'Editado' })));
+    await act(async () => expect(await s.current.gravarTudo()).toBe(false));
+    expect(s.current.falhas).toHaveLength(1);
+    expect(s.current.falhas[0].acao).toBeUndefined();
+    expect(s.current.falhas[0].mensagem).not.toMatch(/continua guardada/);
+  });
 });

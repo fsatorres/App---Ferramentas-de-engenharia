@@ -25,6 +25,7 @@ export function ListaEstudos({ aberto, aoAbrir, aoFazerBackup, aoImportar, aoFal
   const { valor: estudos, erro } = useConsulta(itens);
   const [excluindo, definirExcluindo] = useState<Item>();
   const [busca, definirBusca] = useState('');
+  const edicao = excluindo && aberto.salvamento.edicaoGuardada(excluindo.id);
   const procurado = semCaixa(busca.trim());
   const visiveis = estudos?.filter((e) => [e.nome, e.cliente].some((t) => semCaixa(t).includes(procurado)));
 
@@ -72,6 +73,13 @@ export function ListaEstudos({ aberto, aoAbrir, aoFazerBackup, aoImportar, aoFal
             },
           }]}>
           <p>Excluir “{excluindo.nome}” deste aparelho? Não há como desfazer.</p>
+          {edicao && (
+            <p>
+              {edicao.copia
+                ? `A edição deste estudo que não chegou a ser gravada será gravada antes como um estudo novo, “${edicao.copia}”.`
+                : 'A edição deste estudo que não chegou a ser gravada, e que esta versão do app não consegue ler, é excluída junto.'}
+            </p>
+          )}
         </Dialogo>
       )}
     </section>

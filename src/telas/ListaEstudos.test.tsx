@@ -311,3 +311,42 @@ describe('projeto de quadros, antes de ter a sua tela', () => {
     expect(await screen.findByText(/Este estudo é um projeto de quadros/)).toBeInTheDocument();
   });
 });
+
+describe('com uma edição guardada que não foi gravada', () => {
+  const reter = () => localStorage.setItem('ferramentas-eng:pendente:outro', JSON.stringify({
+    quando: '2026-05-01T00:00:00.000Z', estudo: { ...valido({ id: 'outro', nome: 'Editado' }), novo: 1 },
+  }));
+  const FORA = /edição não gravada de “Editado” não está neste nem em nenhum outro backup/;
+
+  test('o backup sai, diz que ela não está nele e não cala o lembrete', async () => {
+    await banco.estudos.put(antigo());
+    reter();
+    const { usuario } = await abrirApp();
+    await usuario.click(screen.getByRole('button', { name: 'Fazer backup' }));
+    expect(await screen.findByText(FORA)).toBeInTheDocument();
+    expect(baixados).toHaveLength(1);
+    await new Promise((fim) => setTimeout(fim, 100));
+    expect(await ultimoBackup()).toBeUndefined();
+  });
+
+  test('compartilhado, também diz', async () => {
+    await banco.estudos.put(valido());
+    reter();
+    compartilhar(() => Promise.resolve());
+    const { usuario } = await abrirApp();
+    await usuario.click(screen.getByRole('button', { name: 'Fazer backup' }));
+    expect(await screen.findByText(FORA)).toBeInTheDocument();
+  });
+
+  test('importar um backup também não cala o lembrete', async () => {
+    reter();
+    const { usuario } = await abrirApp();
+    const texto = JSON.stringify({
+      formato: 'ferramentas-eng', versao: 1, tipo: 'backup', criadoEm: '2026-02-01T00:00:00.000Z', estudos: [valido()], cabos: [],
+      perfil: { responsavel: '', registro: '', logotipo: null },
+    });
+    await usuario.upload(campo('Importar arquivo'), new File([texto], 'b.fengs.json'));
+    expect(await screen.findByText('Backup importado.')).toBeInTheDocument();
+    expect(await ultimoBackup()).toBeUndefined();
+  });
+});

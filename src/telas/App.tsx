@@ -13,6 +13,7 @@ import { Dialogo } from './Dialogo';
 import { FormularioQueda } from './FormularioQueda';
 import { ListaEstudos } from './ListaEstudos';
 import { gravarPendencias, haRascunho } from './pendencias';
+import { lerPendentes } from './pendentes';
 import { irParaORelatorio, Relatorio } from './Relatorio';
 import { Destaque, ResultadoQueda } from './ResultadoQueda';
 import { useCabosDeFabrica } from './useCabosDeFabrica';
@@ -32,7 +33,16 @@ const ENVIO_BAIXADO = 'Arquivo baixado. Procure em Downloads e envie-o ao outro 
 const BACKUP_BAIXADO = 'Backup baixado. Procure em Downloads e guarde-o fora deste aparelho.';
 
 // Um backup pronto, à espera de o usuário aceitar que alguns estudos ficaram de fora.
-type Copia = { quando: Date; texto: string; deFora: string[] };
+// `naoGravadas`: estudos com uma edição guardada que não está no banco, nem portanto no backup.
+type Copia = { quando: Date; texto: string; deFora: string[]; naoGravadas: string[] };
+
+function avisoDeNaoGravadas(nomes: string[]): string {
+  if (nomes.length === 0) return '';
+  const citados = nomes.map((nome) => `“${nome}”`).join(', ');
+  return nomes.length === 1
+    ? `A edição não gravada de ${citados} não está neste nem em nenhum outro backup.`
+    : `As edições não gravadas de ${citados} não estão neste nem em nenhum outro backup.`;
+}
 
 const semBackup = () => backupPendente(new Date());
 
@@ -89,7 +99,7 @@ export function App() {
           + 'que ficariam de fora. Resolva o erro e tente de novo.');
         return;
       }
-      const copia = { quando: new Date(), ...await exportarBackup() };
+      const copia = { quando: new Date(), ...await exportarBackup(), naoGravadas: lerPendentes().map((p) => p.nome) };
       if (copia.deFora.length > 0) definirIncompleta(copia);
       else await entregarBackup(copia);
     } catch (e) {
@@ -97,14 +107,14 @@ export function App() {
     }
   }
 
-  async function entregarBackup({ quando, texto, deFora }: Copia) {
+  async function entregarBackup({ quando, texto, deFora, naoGravadas }: Copia) {
     definirIncompleta(undefined);
     try {
       const entrega = await entregarArquivo(nomeBackup(quando), texto);
       if (entrega === 'cancelado') return;
-      if (entrega === 'baixado') definirBaixado(BACKUP_BAIXADO);
+      definirBaixado([entrega === 'baixado' && BACKUP_BAIXADO, avisoDeNaoGravadas(naoGravadas)].filter(Boolean).join(' '));
       // Só o backup completo cala o lembrete.
-      if (deFora.length === 0) await registrarBackup(quando);
+      if (deFora.length === 0 && naoGravadas.length === 0) await registrarBackup(quando);
     } catch (e) {
       definirErro(mensagemDe(e));
     }
@@ -246,6 +256,7 @@ export function App() {
         {salvamento.falhas.map((f) => (
           <div className="alerta" role="alert" key={f.id}>
             Não salvo: “{f.nome}”. {f.mensagem}
+            {f.copiavel && <button type="button" onClick={() => void salvamento.gravarComoCopia(f)}>Gravar como cópia</button>}
             {f.acao === 'descartar' && <button type="button" onClick={() => definirDescartando(f)}>Descartar a edição</button>}
             {f.acao === 'fechar' && <button type="button" onClick={() => salvamento.dispensar(f.id)}>Fechar</button>}
             {!f.acao && <button type="button" onClick={salvamento.tentarDeNovo}>Tentar novamente</button>}

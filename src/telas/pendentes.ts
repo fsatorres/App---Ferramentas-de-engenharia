@@ -1,5 +1,5 @@
 import { canonico, nomeGravado, semSobras } from '../estudos/estudos';
-import { estudo as leitor, explicar } from '../estudos/modulos';
+import { estudo as leitor, explicarEdicao } from '../estudos/modulos';
 import type { Estudo } from '../estudos/tipos';
 import { ValorInvalido } from '../estudos/validacao';
 
@@ -14,6 +14,7 @@ export type Pendente = {
   quando: string; // momento da edição
   estudo: Estudo | null; // null: este app não a lê por inteiro
   problema: string; // por que não a lê; vazio quando lê
+  naoFinito: boolean; // o valor recusado é um número que não existe: nenhuma versão o lerá
   retida: boolean; // numa abertura anterior, o estudo do banco não pôde ser lido
 };
 
@@ -23,6 +24,10 @@ const semCalar = (_: string, v: unknown) => (typeof v === 'number' && !Number.is
 function escrever(e: Estudo, quando: string, retida: boolean): void {
   localStorage.setItem(PREFIXO + e.id, JSON.stringify({ quando, estudo: e, ...(retida && { retida }) }, semCalar));
 }
+
+const NAO_FINITOS: unknown[] = ['NaN', 'Infinity', '-Infinity'];
+const valorEm = (bruto: unknown, caminho: string) => (caminho.match(/[^.[\]]+/g) ?? [])
+  .reduce<unknown>((v, nome) => (v as Record<string, unknown> | null | undefined)?.[nome], bruto);
 
 function gravavel(e: Estudo): Estudo {
   try {
@@ -41,17 +46,20 @@ export function anotarPendente(e: Estudo): void {
   }
 }
 
-// Marca que ela esperou por um estudo ilegível. Se não der, continua como estava.
-export function reterPendente(e: Estudo, quando: string): void {
+// Marca que ela esperou por um estudo ilegível. Se não der, continua como estava. Responde se há uma cópia guardada.
+export function reterPendente(e: Estudo, quando: string): boolean {
   try {
-    escrever(e, quando, true);
+    escrever(gravavel(e), quando, true);
   } catch {
     // Continua guardada, só sem a marca.
   }
+  return lerPendentes().some((p) => p.id === e.id);
 }
 
-export function esquecerPendente(id: string): void {
+// Com `quando`, só a edição daquele momento: uma mais nova, até de outra janela, fica.
+export function esquecerPendente(id: string, quando?: string): void {
   try {
+    if (quando && lerPendentes().some((p) => p.id === id && p.quando !== quando)) return;
     localStorage.removeItem(PREFIXO + id);
   } catch {
     // Armazenamento bloqueado: não há o que apagar.
@@ -69,14 +77,17 @@ function interpretar(texto: string): Pendente | null {
   const { quando, estudo: guardado, retida } = bruto ?? {};
   if (typeof quando !== 'string' || Number.isNaN(Date.parse(quando))) return null;
   if (typeof guardado?.id !== 'string' || !guardado.id || typeof guardado.modulo !== 'string') return null;
-  const comum = { id: guardado.id, nome: nomeGravado({ nome: guardado.nome }), quando, retida: retida === true };
+  const comum = { id: guardado.id, nome: nomeGravado({ nome: guardado.nome }), quando, naoFinito: false, retida: retida === true };
   try {
     const estudo = leitor(guardado, '');
     if (canonico(estudo) === canonico(guardado)) return { ...comum, estudo, problema: '' };
     return { ...comum, estudo: null, problema: 'tem dados que só uma versão mais nova conhece' };
   } catch (erro) {
     if (!(erro instanceof ValorInvalido)) throw erro;
-    return { ...comum, estudo: null, problema: explicar(guardado, erro) };
+    return {
+      ...comum, estudo: null, problema: explicarEdicao({ ...guardado, modulo: guardado.modulo }, erro),
+      naoFinito: NAO_FINITOS.includes(valorEm(guardado, erro.caminho)),
+    };
   }
 }
 

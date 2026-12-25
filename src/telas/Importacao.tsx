@@ -11,6 +11,7 @@ import type { Cabo } from '../nucleo/tipos';
 import { mensagemDe } from './arquivos';
 import { Arquivo } from './Campo';
 import { Dialogo } from './Dialogo';
+import { lerPendentes } from './pendentes';
 import { esquecerPerfilPendente } from './perfilPendente';
 import { ResumoDoBackup, ResumoDoEstudo, type CabosEmConflito, type Par } from './ResumoConflito';
 import type { EstudoAberto } from './useEstudoAberto';
@@ -95,7 +96,7 @@ export function Importacao({ aberto, aoImportar, aoGravar }: Props) {
     try {
       await aberto.salvamento.descarregar();
       antes = new Set(await banco.estudos.toCollection().primaryKeys());
-      ({ ignorados } = await importar(c, conflito));
+      ({ ignorados } = await importar(c, conflito, lerPendentes().length > 0));
     } catch (e) {
       definirErro(`A importação falhou e nada foi alterado. ${mensagemDe(e)}`);
       return;

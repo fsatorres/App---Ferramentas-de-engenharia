@@ -83,6 +83,19 @@ export async function salvarEstudo<E extends Estudo>(e: E): Promise<E> {
   return salvo;
 }
 
+// Se já houver um estudo com este id, fica o que está lá.
+export async function salvarSeNovo(e: Estudo): Promise<void> {
+  await banco.transaction('rw', banco.estudos, async () => {
+    if (!(await banco.estudos.get(e.id))) await salvarEstudo(e);
+  });
+}
+
+// O mesmo estudo, fora o que cada gravação carimba.
+export function mesmoConteudo(a: Estudo, b: Estudo): boolean {
+  const semCarimbo = (e: Estudo) => canonico({ ...e, alteradoEm: '', versaoApp: '' });
+  return semCarimbo(a) === semCarimbo(b);
+}
+
 export async function listarEstudos(): Promise<Estudo[]> {
   const estudos = await banco.estudos.toArray();
   // Uma data ilegível vai para o fim.

@@ -6,6 +6,7 @@ import { cabo, comoQueda, entrada, estudo } from '../testes/dados';
 import { estudoQuadros } from '../testes/quadros';
 import { abrirApp, campo, escrever, limparBanco, simularCelular } from '../testes/tela';
 import { App } from './App';
+import * as pendentes from './pendentes';
 
 beforeEach(async () => {
   await limparBanco();
@@ -548,6 +549,103 @@ describe('cópia de segurança das edições', () => {
     await waitFor(async () => expect((await gravados()).map((e) => e.nome).sort())
       .toEqual(['Atual', 'Editado (edição recuperada)', 'Gravado']));
     await waitFor(() => expect(localStorage.length).toBe(0));
+  });
+
+  describe('edição boa retida por um estudo danificado', () => {
+    const danificado = () => ({ ...estudoQuadros(), projeto: null }) as never;
+    const RECUPERADA = 'Editado (edição recuperada)';
+    async function abrirComRetida() {
+      await banco.estudos.bulkPut([danificado(), valido({ nome: 'Atual', alteradoEm: '2026-04-01T00:00:00.000Z' })]);
+      guardar(estudoQuadros({ nome: 'Editado' }));
+      const saida = await abrirApp();
+      await aviso();
+      return saida;
+    }
+    const nomes = async () => (await gravados()).map((e) => e.nome).sort();
+    const pedirExclusao = async (usuario: Usuario) => {
+      await usuario.click(await screen.findByRole('button', { name: 'Excluir Galpão de exemplo' }));
+      return screen.getByRole('dialog');
+    };
+
+    test('Gravar como cópia guarda a edição ao lado e tira o aviso', async () => {
+      const { usuario } = await abrirComRetida();
+      await usuario.click(within(await aviso()).getByRole('button', { name: 'Gravar como cópia' }));
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      expect(await nomes()).toEqual(['Atual', RECUPERADA, 'Galpão de exemplo']);
+      expect(await banco.estudos.get('quadros-1')).toEqual(danificado());
+      expect(localStorage.length).toBe(0);
+    });
+
+    test('se a cópia falhar, a edição continua guardada e o aviso diz por quê', async () => {
+      const { usuario } = await abrirComRetida();
+      vi.spyOn(banco.estudos, 'put').mockRejectedValue(new Error('Disco cheio.'));
+      await usuario.click(within(await aviso()).getByRole('button', { name: 'Gravar como cópia' }));
+      await waitFor(async () => expect(await aviso()).toHaveTextContent('Disco cheio.'));
+      expect(localStorage.length).toBe(1);
+    });
+
+    test('excluir o estudo danificado guarda antes a edição, e o diálogo diz isso', async () => {
+      const { usuario } = await abrirComRetida();
+      const dialogo = await pedirExclusao(usuario);
+      expect(dialogo).toHaveTextContent(`gravada antes como um estudo novo, “${RECUPERADA}”`);
+      await usuario.click(within(dialogo).getByRole('button', { name: 'Excluir' }));
+      await waitFor(async () => expect(await nomes()).toEqual(['Atual', RECUPERADA]));
+      await waitFor(() => expect(localStorage.length).toBe(0));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    test('se a cópia falhar, nada é excluído', async () => {
+      const { usuario } = await abrirComRetida();
+      const dialogo = await pedirExclusao(usuario);
+      vi.spyOn(banco.estudos, 'put').mockRejectedValue(new Error('Disco cheio.'));
+      await usuario.click(within(dialogo).getByRole('button', { name: 'Excluir' }));
+      expect(await screen.findByText(/Não foi possível excluir “Galpão de exemplo”.*Disco cheio/)).toBeInTheDocument();
+      expect(await nomes()).toEqual(['Atual', 'Galpão de exemplo']);
+      expect(localStorage.length).toBe(1);
+    });
+  });
+
+  test('excluir um estudo com edição que não se consegue ler: o diálogo diz que ela vai junto', async () => {
+    await banco.estudos.bulkPut([estudoQuadros(), valido({ nome: 'Atual' })]);
+    guardar(deAppNovo['com um campo que este app não conhece']());
+    const { usuario } = await abrirApp();
+    expect(within(await aviso()).queryByRole('button', { name: 'Gravar como cópia' })).not.toBeInTheDocument();
+    await usuario.click(await screen.findByRole('button', { name: 'Excluir Galpão de exemplo' }));
+    const dialogo = screen.getByRole('dialog');
+    expect(dialogo).toHaveTextContent('esta versão do app não consegue ler, é excluída junto');
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Excluir' }));
+    await waitFor(() => expect(localStorage.length).toBe(0));
+    expect((await gravados()).map((e) => e.nome)).toEqual(['Atual']);
+  });
+
+  test('Salvar sem ter mudado nada não troca a edição guardada nem tira o aviso; editar troca', async () => {
+    await banco.estudos.put(valido({ nome: 'Atual' }));
+    const chave = `${PREFIXO}estudo-1`;
+    localStorage.setItem(chave, JSON.stringify({ quando: '2026-05-01T00:00:00.000Z', estudo: { ...valido({ nome: 'Editado' }), novo: 1 } }));
+    const antes = localStorage.getItem(chave);
+    const { usuario } = await abrirApp();
+    await aviso();
+    await usuario.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText('Salvo')).toBeInTheDocument();
+    await pausa(700);
+    expect(localStorage.getItem(chave)).toBe(antes);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(await gravados()).toEqual([valido({ nome: 'Atual' })]);
+    await escrever(usuario, 'Comprimento', '75');
+    await waitFor(() => expect(localStorage.length).toBe(0));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('número que não é finito: manda digitar de novo, dizendo o cenário e o campo, sem prometer atualização', async () => {
+    const e = valido({ nome: 'Editado' });
+    e.cenarios[0].entrada!.comprimento = NaN;
+    pendentes.anotarPendente(e);
+    await banco.estudos.put(valido({ nome: 'Atual' }));
+    await abrirApp();
+    const alerta = await aviso();
+    expect(alerta).toHaveTextContent('“Cenário 1”: comprimento');
+    expect(alerta).toHaveTextContent(/digite de novo esse campo/);
+    expect(alerta).not.toHaveTextContent(/atualizado|cenarios|NaN/);
   });
 
   test('não passa por cima de uma versão gravada depois dela', async () => {

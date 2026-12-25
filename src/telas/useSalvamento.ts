@@ -1,20 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { abrirEstudo, EstudoMaisNovo, gravadoDepoisDe, salvarEstudo } from '../estudos/estudos';
+import { abrirEstudo, EstudoMaisNovo, gravadoDepoisDe, mesmoConteudo, salvarEstudo, salvarSeNovo } from '../estudos/estudos';
 import type { Estudo } from '../estudos/tipos';
 import { mensagemDe } from './arquivos';
-import { anotarPendente, esquecerPendente, lerPendentes, reterPendente } from './pendentes';
+import { anotarPendente, esquecerPendente, lerPendentes, reterPendente, type Pendente } from './pendentes';
 import { pedirPersistencia } from './preferencias';
 
 const ESPERA = 500; // ms após a última alteração
 
 // `acao`: o que resta fazer quando não adianta tentar de novo. 'descartar': a edição está guardada, à espera;
-// 'fechar': já não há edição, é só um aviso.
-export type Falha = { id: string; nome: string; mensagem: string; acao?: 'descartar' | 'fechar' };
+// 'fechar': já não há edição, é só um aviso. `copiavel`: a edição guardada pode virar outro estudo.
+export type Falha = { id: string; nome: string; mensagem: string; acao?: 'descartar' | 'fechar'; copiavel?: boolean };
 
 const CONTINUA = 'A edição que estava por gravar continua guardada neste aparelho';
 const DEPOIS = 'e será tentada de novo na próxima abertura.';
-const naoLida = (problema: string) => `Há uma edição que não chegou a ser gravada e que esta versão do app não consegue ler: ${problema}. `
-  + `${CONTINUA} e será gravada quando o app, atualizado, conseguir lê-la. Se você editar este estudo aqui, a nova edição a substitui.`;
+const naoLida = ({ problema, naoFinito }: Pendente) => (naoFinito
+  ? `Há uma edição que não chegou a ser gravada, por causa de um número inválido: ${problema}. ${CONTINUA}, mas não pode ser `
+    + 'gravada assim. Abra o estudo, refaça a edição e digite de novo esse campo: a nova edição a substitui.'
+  : `Há uma edição que não chegou a ser gravada e que esta versão do app não consegue ler: ${problema}. ${CONTINUA} e será `
+    + 'gravada quando o app, atualizado, conseguir lê-la. Se você editar este estudo aqui, a nova edição a substitui.');
+
+const nomeDaCopia = (nome: string) => `${nome} (edição recuperada)`;
+const aEspera = (id: string, nome: string, erro: unknown): Falha => ({
+  id, nome, mensagem: `${mensagemDe(erro)} ${CONTINUA} ${DEPOIS}`, acao: 'descartar', copiavel: true,
+});
 
 // Salvamento automático. Fica acima das telas: trocar de tela ou de estudo não perde nada.
 export function useSalvamento() {
@@ -50,7 +58,7 @@ export function useSalvamento() {
       if (!pendente.current) definirSituacao('Salvo');
     } catch (erro) {
       if (!vigente()) return;
-      const falha: Falha = { id: estudo.id, nome: estudo.nome, mensagem: mensagemDe(erro) };
+      let falha: Falha = { id: estudo.id, nome: estudo.nome, mensagem: mensagemDe(erro) };
       if (!(erro instanceof EstudoMaisNovo)) {
         naoGravados.current.set(estudo.id, estudo);
       } else {
@@ -58,10 +66,11 @@ export function useSalvamento() {
         if (erro.problema === undefined) {
           // Guardar esta edição para depois passaria por cima do estudo mais novo, já com o app atualizado.
           esquecerPendente(estudo.id);
-        } else {
+        } else if (pendente.current?.id === estudo.id || reterPendente(estudo, new Date().toISOString())) {
           // Se já se digitou mais, a cópia mais nova é a que vale.
-          if (pendente.current?.id !== estudo.id) reterPendente(estudo, new Date().toISOString());
-          Object.assign(falha, { mensagem: `${falha.mensagem} ${CONTINUA} ${DEPOIS}`, acao: 'descartar' });
+          falha = aEspera(estudo.id, estudo.nome, erro);
+        } else {
+          naoGravados.current.set(estudo.id, estudo); // sem onde guardá-la, só existe aqui
         }
       }
       definirFalhas((lista) => [...semFalha(lista), falha]);
@@ -92,6 +101,56 @@ export function useSalvamento() {
     relogio.current = setTimeout(() => void descarregar(), ESPERA);
   }, [descarregar]);
 
+  // Sem nada mudado, "Salvar" não troca a edição guardada, que não é a da tela, nem tira o aviso dela.
+  const salvar = useCallback(async (estudo: Estudo) => {
+    const { id } = estudo;
+    const naFila = () => pendente.current?.id === id || naoGravados.current.has(id);
+    if (!naFila() && lerPendentes().some((p) => p.id === id)) {
+      let guardado: Estudo | undefined;
+      try {
+        guardado = await abrirEstudo(id);
+      } catch {
+        return definirSituacao('Não salvo'); // o aviso já diz por quê
+      }
+      if (naFila()) return; // digitou-se enquanto isso: vai ser gravado
+      if (guardado && mesmoConteudo(guardado, estudo)) {
+        return definirSituacao((s) => (s === 'Não salvo' ? s : 'Salvo'));
+      }
+    }
+    agendar(estudo);
+    await descarregar();
+  }, [agendar, descarregar]);
+
+  // A edição retida vira um estudo à parte. O id sai do estudo e do momento da edição: repetir não cria outro.
+  const copiar = useCallback(async (id: string) => {
+    const guardada = lerPendentes().find((p) => p.id === id);
+    if (guardada && !guardada.estudo) throw new Error(naoLida(guardada));
+    if (guardada?.estudo) {
+      const { estudo, nome, quando } = guardada;
+      await salvarSeNovo({ ...estudo, id: `${id}-recuperada-${quando}`, nome: nomeDaCopia(nome) });
+      esquecerPendente(id, quando);
+    }
+    definirFalhas((lista) => lista.filter((f) => f.id !== id || !f.acao));
+  }, []);
+
+  const gravarComoCopia = useCallback(async ({ id, nome }: Falha) => {
+    if (pendente.current?.id === id) await descarregar(); // o que se digitou por último vai na cópia
+    try {
+      await copiar(id);
+    } catch (erro) {
+      definirFalhas((lista) => lista.map((f) => (f.id === id ? aEspera(id, nome, erro) : f)));
+    }
+  }, [copiar, descarregar]);
+
+  // O que a exclusão do estudo faz com a edição guardada: vira a cópia `copia` ou, ilegível, vai junto.
+  const edicaoGuardada = useCallback((id: string): { copia?: string } | undefined => {
+    const guardada = lerPendentes().find((p) => p.id === id);
+    if (!guardada) return undefined;
+    if (!guardada.estudo) return {};
+    const retida = guardada.retida || falhas.some((f) => f.id === id && f.copiavel);
+    return retida ? { copia: nomeDaCopia(guardada.nome) } : undefined;
+  }, [falhas]);
+
   // Esquece o que houver por gravar de um estudo que deixou de valer (excluído ou substituído).
   const descartar = useCallback((id: string) => {
     if (pendente.current?.id === id) {
@@ -106,9 +165,12 @@ export function useSalvamento() {
   }, []);
 
   // O que estava por gravar só é descartado se a exclusão der certo; se falhar, é gravado.
+  // A edição retida é gravada antes como cópia; sem isso, nada é excluído.
   const excluir = useCallback(async (id: string, apagar: () => Promise<void>) => {
+    const copia = edicaoGuardada(id)?.copia;
     emExclusao.current.add(id);
     try {
+      if (copia) await copiar(id);
       await apagar();
     } catch (erro) {
       emExclusao.current.delete(id);
@@ -119,7 +181,7 @@ export function useSalvamento() {
     }
     descartar(id);
     emExclusao.current.delete(id);
-  }, [descarregar, descartar, gravar]);
+  }, [copiar, descarregar, descartar, edicaoGuardada, gravar]);
 
   // A versão que não pôde ser gravada vale mais que a do banco.
   const abrir = useCallback(async (id: string) => naoGravados.current.get(id) ?? abrirEstudo(id), []);
@@ -144,23 +206,21 @@ export function useSalvamento() {
   // O que não puder ser gravado é dito, e não impede os outros.
   const recuperar = useCallback(async () => {
     const avisar = (falha: Falha) => definirFalhas((lista) => [...lista.filter((f) => f.id !== falha.id), falha]);
-    for (const { id, nome, quando, estudo, problema, retida } of lerPendentes()) {
+    for (const guardada of lerPendentes()) {
+      const { id, nome, quando, estudo, retida } = guardada;
       if (await gravadoDepoisDe(id, quando)) {
         esquecerPendente(id);
         continue;
       }
       if (!estudo) {
-        avisar({ id, nome, mensagem: naoLida(problema), acao: 'descartar' });
+        avisar({ id, nome, mensagem: naoLida(guardada), acao: 'descartar' });
         continue;
       }
       try {
         const guardado = await abrirEstudo(id);
         if (retida && guardado) {
           // O estudo não estava danificado: era de um app mais novo que o da edição. Ficam os dois.
-          const copia = { ...estudo, id: crypto.randomUUID(), nome: `${nome} (edição recuperada)` };
-          await salvarEstudo(copia).then(() => esquecerPendente(id), (erro) => avisar({
-            id, nome, mensagem: `${mensagemDe(erro)} ${CONTINUA} ${DEPOIS}`, acao: 'descartar',
-          }));
+          await copiar(id).catch((erro) => avisar(aEspera(id, nome, erro)));
         } else {
           await gravar(estudo);
         }
@@ -172,11 +232,11 @@ export function useSalvamento() {
           avisar({ id, nome, mensagem: `${mensagemDe(erro)} A edição que estava por gravar foi descartada.`, acao: 'fechar' });
         } else {
           reterPendente(estudo, quando);
-          avisar({ id, nome, mensagem: `${mensagemDe(erro)} ${CONTINUA} ${DEPOIS}`, acao: 'descartar' });
+          avisar(aEspera(id, nome, erro));
         }
       }
     }
-  }, [gravar]);
+  }, [copiar, gravar]);
 
   // O que se digitou depois, e ainda está indo para o banco, não é descartado.
   const dispensar = useCallback((id: string) => {
@@ -202,8 +262,12 @@ export function useSalvamento() {
 
   return useMemo(
     () => ({
-      situacao, falhas, agendar, descarregar, descartar, dispensar, excluir, abrir, recuperar, tentarDeNovo, gravarTudo, zerar,
+      situacao, falhas, agendar, salvar, gravarComoCopia, edicaoGuardada, descarregar, descartar, dispensar, excluir, abrir, recuperar,
+      tentarDeNovo, gravarTudo, zerar,
     }),
-    [situacao, falhas, agendar, descarregar, descartar, dispensar, excluir, abrir, recuperar, tentarDeNovo, gravarTudo, zerar],
+    [
+      situacao, falhas, agendar, salvar, gravarComoCopia, edicaoGuardada, descarregar, descartar, dispensar, excluir, abrir, recuperar,
+      tentarDeNovo, gravarTudo, zerar,
+    ],
   );
 }

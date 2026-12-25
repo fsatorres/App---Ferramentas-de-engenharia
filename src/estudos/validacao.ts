@@ -2,7 +2,7 @@ import type { Instalacao } from '../modulos/ampacidade/calculo';
 import { METODOS, type TipoCabo } from '../modulos/ampacidade/metodos';
 import { QUEDA_TOTAL } from '../modulos/quadros/calculo';
 import { TABELA_5 } from '../modulos/quadros/ndu';
-import { ondeNoEstudo } from '../modulos/quadros/onde';
+import { CAMPOS, ondeNoEstudo } from '../modulos/quadros/onde';
 import { ordemDosQuadros, type Circuito, type Fase, type Projeto, type Quadro, type Trecho } from '../modulos/quadros/projeto';
 import { TIPOS_DE_CARGA } from '../modulos/quadros/sanear';
 import type { Ajuste, Carga } from '../modulos/quadros/tiposDeCarga';
@@ -232,6 +232,23 @@ export function problemaNaQueda(e: EstudoQueda, caminho: string): string {
     ? `no campo ${caminho}`
     : `no ${citarCenario(rotuloNaMensagem(e, Number(indice)), '"', '"')}, campo ${campo}`;
   return `${estudoDito} tem um valor inválido ${onde}.`;
+}
+
+// Os campos que os quadros não têm, ou chamam de outro jeito.
+const CAMPOS_DA_QUEDA: Record<string, string> = {
+  ...CAMPOS, entrada: 'entradas', rascunho: 'textos por terminar', sistema: 'sistema', tensao: 'tensão', carga: 'carga',
+  a: 'corrente', w: 'potência', rendimento: 'rendimento', natureza: 'natureza da carga', limitePct: 'limite de queda',
+  limiteReferencia: 'norma e item do limite', cabo: 'cabo', condutoresCarregados: 'condutores carregados',
+  circuitos: 'circuitos agrupados',
+};
+
+// 'cenarios[0].entrada.carga.a' → '“Cenário 1”: corrente (valor inválido)'.
+export function lugarNaQueda(e: unknown, caminho: string, motivo: string): string {
+  const [, indice, resto] = /^cenarios\[(\d+)\](.*)$/.exec(caminho) ?? [];
+  if (indice === undefined) return `${ondeNoEstudo(e, caminho) || 'cenários'} (${motivo})`;
+  const campo = resto.split('.').findLast((nome) => Object.hasOwn(CAMPOS_DA_QUEDA, nome));
+  const onde = citarCenario(rotuloNaMensagem(e as EstudoQueda, Number(indice)));
+  return `${onde}${campo ? `: ${CAMPOS_DA_QUEDA[campo]}` : ''} (${motivo})`;
 }
 
 export const lugarNosQuadros = (e: unknown, caminho: string, motivo: string) => `${ondeNoEstudo(e, caminho)} (${motivo})`;

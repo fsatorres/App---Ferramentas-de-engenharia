@@ -42,7 +42,7 @@ async function criar(): Promise<EstudoQueda> {
 // O estudo que está na tela. O texto dos campos vive aqui; gravar nunca o reescreve.
 export function useEstudoAberto() {
   const salvamento = useSalvamento();
-  const { abrir: ler, agendar, descarregar, excluir: apagar, recuperar, zerar } = salvamento;
+  const { abrir: ler, agendar, descarregar, excluir: apagar, recuperar, salvar: gravarJa, zerar } = salvamento;
   const [aberto, definir] = useState<Aberto>();
   // Sempre a versão mais nova, mesmo entre duas renderizações.
   const atual = useRef<Aberto>(undefined);
@@ -199,9 +199,8 @@ export function useEstudoAberto() {
   const salvar = useCallback(() => {
     if (!atual.current) return;
     mostrar({ ...atual.current, intocado: false });
-    agendar(atual.current.estudo);
-    void descarregar();
-  }, [mostrar, agendar, descarregar]);
+    void gravarJa(atual.current.estudo);
+  }, [mostrar, gravarJa]);
 
   // Um estudo novo ainda intocado recebe o perfil preenchido depois de ele ter sido criado.
   const atualizarPerfil = useCallback(async () => {
