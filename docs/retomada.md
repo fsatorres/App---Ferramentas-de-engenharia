@@ -81,7 +81,7 @@ Telas e dados:
 - As páginas do Word não foram vistas no Word.
 
 ## Etapa 1, entrega 3: diagramas
-Projeto escrito e **aguardando aprovação**: [projeto-etapa-1c.md](projeto-etapa-1c.md), com três perguntas ao usuário. Nada construído.
+Projeto escrito e **aguardando aprovação**: [projeto-etapa-1c.md](projeto-etapa-1c.md), com as três respostas do usuário: unifilar primeiro, símbolos da IEC 60617, transformador principalmente para carga específica e geração solar. Partes: 1) unifilar; 2) blocos; 3) transformador entre quadros. Nada construído.
 
 ## Etapa 0
 

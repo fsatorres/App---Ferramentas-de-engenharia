@@ -1,6 +1,20 @@
 # Projeto da etapa 1, entrega 3: diagrama de blocos e unifilar
 
-Situação: **aguardando aprovação** (25/12/2026). Nada foi construído. Itens com (P) são propostas minhas, não pedidos seus.
+Situação: **aguardando aprovação** (25/12/2026), já com as suas três respostas. Nada foi construído. Itens com (P) são propostas minhas, não pedidos seus.
+
+## Ordem de construção
+| Parte | Entrega | Mexe no cálculo? |
+|---|---|---|
+| 1 | Unifilar, a partir dos quadros que já existem | Não |
+| 2 | Diagrama de blocos, com transformador para carga específica e para geração solar, geradores, baterias e DPS | Sim, nos circuitos com transformador ou inversor |
+| 3 | Transformador entre quadros | Sim, em tudo o que fica abaixo dele |
+
+Cada parte é revisada e testada por você antes da seguinte. O unifilar ganha os blocos novos na parte 2.
+
+## Suas respostas (25/12/2026)
+- Unifilar primeiro.
+- Símbolos da IEC 60617.
+- Transformador entre quadros pode acontecer, mas o comum é para uma carga específica ou, na geração solar, para adequar a tensão da rede à dos inversores.
 
 ## Objetivo
 Desenhar a instalação da fonte até as cargas, conferir se as tensões batem e gerar o unifilar sem redigitar o que já está nos quadros.
@@ -77,20 +91,23 @@ A **transferência** não estava na sua lista. Proponho incluí-la porque, sem e
 
 A conferência avisa; não impede de desenhar.
 
-## Transformador entre quadros: muda o cálculo
-Hoje, o projeto inteiro tem uma só tensão. Com um transformador no meio, os quadros abaixo dele passam a usar a tensão do secundário na corrente, no disjuntor e na queda.
+## Transformador
+**Para uma carga específica (parte 2).** O circuito passa a ter dois trechos: do quadro ao transformador, na tensão do quadro, e do transformador à carga, na tensão do secundário. Cada trecho tem cabo, disjuntor e queda próprios. O quadro recebe a potência da carga mais as perdas do transformador.
 
-- A queda acumulada recomeça no secundário do transformador, e o limite total passa a ser o de instalação com transformador próprio (P). A queda interna do transformador é mostrada à parte.
+**Para a geração solar (parte 2).** O mesmo, no outro sentido: do inversor ao transformador na tensão do inversor, e do transformador ao quadro na tensão da rede. Os dois trechos usam a corrente nominal do inversor.
+
+**Entre quadros (parte 3).** Os quadros abaixo passam a usar a tensão do secundário na corrente, no disjuntor e na queda. Até essa parte ficar pronta, um quadro com tensão diferente da do quadro que o alimenta fica **pendente**, nunca "ATENDE".
+
+Para os três casos:
+- A queda interna do transformador é mostrada à parte. Como contar a queda antes e depois dele será conferido na sua cópia da NBR 5410 antes de construir a parte 2.
 - O lado de média tensão é só desenhado. O dimensionamento de cabos de MT continua fora.
 - Projetos sem transformador não mudam em nada; a comparação automática com os resultados atuais faz parte da entrega.
-
-É a parte de maior risco, por isso seria construída e revisada primeiro.
 
 ## Geração e baterias
 O alimentador continua dimensionado para a demanda cheia, **sem descontar a geração**, porque ela pode faltar. O circuito do inversor é dimensionado pela corrente nominal dele. Dimensionar arranjo, bateria e retorno financeiro fica para a etapa 3.
 
 ## Unifilar
-Gerado automaticamente, com uma folha de entrada (fonte, medição, transformador, geração) e uma por quadro (P):
+Símbolos da IEC 60617. Gerado automaticamente, com uma folha por quadro (P). Na parte 2 entra a folha de entrada, com fonte, medição, transformador e geração:
 
 ```
  Fonte 380/220 V
@@ -110,24 +127,31 @@ Gerado automaticamente, com uma folha de entrada (fonte, medição, transformado
 - Cada circuito mostra número, nome, fases, disjuntor, seção, eletroduto e potência.
 - **Não se edita o desenho:** muda-se o dado e ele se refaz. Assim o unifilar nunca discorda do cálculo.
 - O que estiver pendente ou não atender sai marcado, também na impressão.
+- Na parte 1, o medidor é um símbolo fixo na entrada do primeiro quadro, que você pode ocultar (P).
+- Quadro com muitos circuitos continua em outra folha, com a indicação da continuação (P).
 - Saídas: página do relatório Word, em imagem, e arquivo SVG para abrir em programas de desenho (P). DXF para CAD fica para depois, se você precisar.
 
 ## Formas de construir
 1. **Desenho próprio em SVG, sem biblioteca nova (escolhida, P).** O mesmo código desenha a tela, o unifilar e a imagem do Word, e funciona sem internet. Dá mais trabalho em arrastar e ligar.
 2. **Biblioteca pronta de diagramas.** Arrastar e ligar vem pronto, mas aumenta o app, cria dependência externa e não serve para o unifilar.
-3. **Unifilar primeiro, blocos depois.** Entrega valor mais cedo e sem mexer no cálculo, mas deixa transformador e geração para uma segunda parte. Boa opção se o unifilar for o mais urgente para você.
+
+A ordem das partes não muda a escolha: o unifilar já nasce com o desenho próprio, e o diagrama de blocos usa a mesma base.
 
 ## Fora desta entrega
 Curto-circuito, seletividade, escolha de DPS e de DR, cabos de média tensão, diagrama multifilar, planta baixa e DXF.
 
 ## Critérios de aceite
+Parte 1:
+- Um projeto de quadros já existente mostra o unifilar sem digitar nada, e os resultados continuam idênticos.
+- Mudar a seção na aba Quadros muda o unifilar.
+- Pendência e "não atende" aparecem marcados na tela, no SVG e no Word.
+- Um projeto de 5 quadros e 86 circuitos abre sem travar, e nenhum texto fica por cima de outro.
+
+Parte 2:
 - O projeto de quadros abre no diagrama sem digitar nada, e os resultados continuam idênticos.
 - Um motor de 440 V num quadro de 380 V gera o aviso, e inserir o transformador resolve.
-- Mudar a seção na aba Quadros muda o unifilar.
-- Diagrama e unifilar entram no backup e na troca de arquivos entre aparelhos.
+- Diagrama entra no backup e na troca de arquivos entre aparelhos.
 - Um projeto de 5 quadros e 86 circuitos abre e arrasta sem travar.
 
 ## Preciso de você
-1. **O que vem primeiro:** blocos com transformador e geração, ou o unifilar?
-2. **Símbolos do unifilar:** os da NBR 5444, cancelada mas ainda comum em projetos, ou os da IEC 60617? Se tiver um unifilar seu como modelo, ele resolve essa dúvida.
-3. **Transformador entre quadros:** é comum nos seus projetos? Se não for, ele pode ser só desenhado nesta entrega, e o risco cai bastante.
+Se tiver um unifilar seu como modelo, coloque na pasta do Drive. Ele ajuda no layout da folha, mas não trava a construção.
