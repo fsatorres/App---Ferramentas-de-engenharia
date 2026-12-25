@@ -693,3 +693,63 @@ test('no celular, a tabela do quadro só se consulta', async () => {
   expect(celulas(tabela('Parcelas da demanda do quadro QDG'), 'Motivo')).toContain('Medição');
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 });
+
+// ---- Dados para o unifilar ----
+
+test('dados para o unifilar: campos do quadro, DPS, reserva mínima e aviso do barramento, sem mexer na situação', async () => {
+  const { usuario } = await abrir();
+  await aba(usuario, 'Quadros');
+  const titulo = screen.getByText('Dados para o unifilar');
+  expect(titulo.closest('details')).not.toHaveAttribute('open');
+  await usuario.click(titulo);
+  // QDG: dois circuitos e um quadro.
+  const reservas = screen.getByLabelText('Espaços de reserva');
+  expect(reservas).toHaveAttribute('placeholder', '2');
+  await usuario.type(reservas, '1');
+  expect(screen.getByText('A Tabela 59 da NBR 5410 pede ao menos 2.')).toBeInTheDocument();
+  expect(screen.getByText(/campo “Reserva para crescimento”/)).toBeInTheDocument();
+
+  const barramento = screen.getByLabelText('Corrente do barramento');
+  await usuario.type(barramento, '5');
+  const menor = /^Barramento de 5 A menor que o disjuntor geral de \d+ A\.$/;
+  expect(barramento).toHaveAccessibleDescription(expect.stringMatching(/Barramento de 5 A menor/));
+  await usuario.type(barramento, ',');
+  expect(screen.queryByText(menor)).not.toBeInTheDocument();
+  expect(barramento).toBeInvalid();
+  expect(situacao()).toHaveTextContent('ATENDE');
+  await usuario.type(barramento, '{Backspace}');
+  expect(screen.getByText(menor)).toBeInTheDocument();
+
+  expect(screen.queryByLabelText('Quantidade de DPS')).not.toBeInTheDocument();
+  await usuario.click(screen.getByLabelText('Tem DPS'));
+  await usuario.type(screen.getByLabelText('Quantidade de DPS'), '4');
+  await usuario.type(screen.getByLabelText('Tensão do DPS'), '275');
+  await usuario.selectOptions(screen.getByLabelText('Classe do DPS'), 'I+II');
+  await usuario.type(screen.getByLabelText('Corrente nominal do DPS'), '12,5');
+  await usuario.type(screen.getByLabelText('Observação na entrada'), 'aparente');
+  await waitFor(async () => expect((await gravado()).projeto.quadros[0].unifilar).toEqual({
+    barramento: 5, dps: { quantidade: 4, tensao: 275, classe: 'I+II', corrente: 12.5 }, reservas: 1, entrada: 'aparente',
+  }));
+  expect(situacao()).toHaveTextContent('ATENDE');
+  await aba(usuario, 'Verificações');
+  expect(within(screen.getByRole('list', { name: 'Avisos' })).getByText(menor)).toBeInTheDocument();
+});
+
+test('número negativo ou quebrado num campo do desenho: a mensagem diz o que o campo aceita', async () => {
+  const { usuario } = await abrir();
+  await aba(usuario, 'Quadros');
+  await usuario.type(screen.getByLabelText('Espaços de reserva'), '2,5');
+  expect(screen.getByText('Informe um número inteiro, a partir de 0.')).toBeInTheDocument();
+  await usuario.type(screen.getByLabelText('Corrente do barramento'), '0');
+  expect(screen.getByText('Informe um número maior que zero.')).toBeInTheDocument();
+});
+
+test('observação no unifilar: no detalhe do circuito, até 60 caracteres', async () => {
+  const { usuario } = await abrir();
+  await aba(usuario, 'Quadros');
+  await usuario.click(screen.getByRole('button', { name: 'Detalhar circuito 1' }));
+  const observacao = screen.getByLabelText('Observação no unifilar');
+  await usuario.type(observacao, 'x'.repeat(61));
+  expect(observacao).toHaveValue('x'.repeat(60));
+  await waitFor(async () => expect((await gravado()).projeto.circuitos[0].observacao).toBe('x'.repeat(60)));
+});

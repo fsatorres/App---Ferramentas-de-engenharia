@@ -10,7 +10,7 @@ import {
 } from './validacao';
 
 const FORMATO = 'ferramentas-eng';
-const VERSOES: Versao[] = [1, 2, 3, 4]; // as que este app lê
+const VERSOES: Versao[] = [1, 2, 3, 4, 5]; // as que este app lê
 const versaoAceita = um(...VERSOES);
 const VERSAO_NOVA = 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.';
 

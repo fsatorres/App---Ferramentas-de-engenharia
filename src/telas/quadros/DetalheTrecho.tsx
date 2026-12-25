@@ -20,8 +20,8 @@ import { SeletorFamilia } from '../SeletorCabo';
 import { useConsulta } from '../useConsulta';
 import { CamposDaCarga } from './Cargas';
 import {
-  adicionarCarga, atualizarFamilia, caboDesatualizado, escolherFamilia, escreverNoTrecho, mudarCircuito, mudarInstalacao,
-  mudarTrecho, novaCarga, temAutomatico,
+  adicionarCarga, atualizarFamilia, caboDesatualizado, escolherFamilia, escreverNoTrecho, escreverObservacao, mudarCircuito,
+  mudarInstalacao, mudarTrecho, novaCarga, temAutomatico,
 } from './edicao';
 import { CampoNumero, Marca } from './Entradas';
 import { FASES_POSSIVEIS, nomeDoCircuito, nomeDoQuadro, textoDasFases } from './rotulos';
@@ -240,6 +240,8 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
           </div>
           <Marca rotulo="Com neutro" marcada={circuito.comNeutro}
             aoMudar={(comNeutro) => editar(mudarCircuito(alvoId, { comNeutro }))} />
+          <Campo rotulo="Observação no unifilar" maxLength={60} valor={circuito.observacao ?? ''}
+            aoMudar={(t) => editar(escreverObservacao(alvoId, t))} />
           {circuito.cargas.map((c, i) => (
             <CamposDaCarga key={c.id} carga={c} rascunhos={estudo.rascunhos[c.id]} rotulo={`Carga ${i + 1}`} editar={editar} />
           ))}

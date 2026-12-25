@@ -1,7 +1,7 @@
 // Verificações: tudo o que está pendente ou pede atenção, e o que o app não confere.
 import type { Projeto } from '../../modulos/quadros/projeto';
 import { avisosDo, NAO_VERIFICA, PREMISSAS_DO_CALCULO } from '../../modulos/quadros/resumo';
-import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
+import type { Rascunhos, ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import { AVISO_DIMENSIONAMENTO } from '../../modulos/quadros/dimensionamento';
 import { nomeDoAlvo } from './rotulos';
 
@@ -30,10 +30,10 @@ function Lista({ itens, projeto, aoIr, rotulo }: {
   );
 }
 
-export function Verificacoes({ projeto, resultado, aoIr }: {
-  projeto: Projeto; resultado: ResultadoNaTela; aoIr?: (alvoId: string | null) => void;
+export function Verificacoes({ projeto, rascunhos, resultado, aoIr }: {
+  projeto: Projeto; rascunhos: Rascunhos; resultado: ResultadoNaTela; aoIr?: (alvoId: string | null) => void;
 }) {
-  const avisos = avisosDo(projeto, resultado);
+  const avisos = avisosDo(projeto, resultado, rascunhos);
   return (
     <>
       <h3>Pendências</h3>

@@ -256,7 +256,7 @@ describe('arquivos recusados', () => {
   });
 
   test('versão mais nova pede para atualizar o app', () => {
-    expect(mensagem(alterado((a) => { a.versao = 5; a.estudo = { formatoNovo: true }; })))
+    expect(mensagem(alterado((a) => { a.versao = 6; a.estudo = { formatoNovo: true }; })))
       .toContain('atualize o app');
   });
 
@@ -318,7 +318,7 @@ describe('arquivos recusados', () => {
   );
 
   test.each<[string, () => string]>([
-    ['versão 5', () => alterado((a) => { a.versao = 5; })],
+    ['versão 6', () => alterado((a) => { a.versao = 6; })],
     ['JSON truncado', () => texto().slice(0, -20)],
     ['tensão em texto', () => alterado((a) => { a.estudo.cenarios[0].entrada.tensao = '380'; })],
   ])('%s: recusado e o banco fica igual', async (_, arquivo) => {
@@ -661,10 +661,10 @@ describe('versão 2: instalação e descrições dos métodos', () => {
   });
 });
 
-describe('versões 3 e 4: projeto de quadros', () => {
+describe('versões 3 a 5: projeto de quadros', () => {
   test('ida e volta idêntica do estudo', async () => {
     const texto = exportarEstudo(estudoQuadros());
-    expect(texto).toBe(JSON.stringify({ formato: 'ferramentas-eng', versao: 4, tipo: 'estudo', estudo: estudoQuadros() }));
+    expect(texto).toBe(JSON.stringify({ formato: 'ferramentas-eng', versao: 5, tipo: 'estudo', estudo: estudoQuadros() }));
     await importar(ler(texto), 'substituir');
     expect(await banco.estudos.toArray()).toEqual([estudoQuadros()]);
     expect(exportarEstudo((await banco.estudos.toArray())[0])).toHaveLength(texto.length);
@@ -674,7 +674,7 @@ describe('versões 3 e 4: projeto de quadros', () => {
     await banco.estudos.bulkPut([estudo(), estudoQuadros()]);
     const antes = await banco.estudos.toArray();
     const texto = await textoDoBackup();
-    expect(JSON.parse(texto).versao).toBe(4);
+    expect(JSON.parse(texto).versao).toBe(5);
     await limpar();
     await importar(ler(texto), 'manter-ambos');
     expect(await banco.estudos.toArray()).toEqual(antes);

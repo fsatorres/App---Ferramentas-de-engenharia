@@ -1,3 +1,4 @@
+import { doUnifilar } from '../modulos/quadros/rascunhos';
 import { detalharDivergencias, detalharDivergenciasQuadros } from './emissao';
 import type { Estudo, EstudoQuadros, EstudoQueda, Versao } from './tipos';
 import {
@@ -24,6 +25,10 @@ const temAmpacidade = (e: EstudoQueda) => e.cenarios.some((c) => c.entrada?.inst
 // só no total.
 const temFatoresPorQuadro = ({ projeto: p }: EstudoQuadros) => p.fatoresSoNoTotal !== undefined || p.quadros.some((q) => q.ajustes);
 
+// O que a 0.3.1 descartaria: os dados do unifilar. Um texto por terminar deles ela tomaria por pendência do cálculo.
+const temUnifilar = ({ projeto: p, rascunhos }: EstudoQuadros) => p.semMedidor !== undefined || p.quadros.some((q) => q.unifilar)
+  || p.circuitos.some((c) => c.observacao !== undefined) || Object.values(rascunhos).some((campos) => Object.keys(campos).some(doUnifilar));
+
 export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo: M }>> } = {
   'queda-tensao': {
     ler: estudoQueda,
@@ -37,7 +42,7 @@ export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo
     problema: problemaNosQuadros,
     lugar: lugarNosQuadros,
     lugarNaEdicao: lugarNosQuadros,
-    versaoMinima: (e) => (temFatoresPorQuadro(e) ? 4 : 3),
+    versaoMinima: (e) => (temUnifilar(e) ? 5 : temFatoresPorQuadro(e) ? 4 : 3),
     divergencias: (e) => detalharDivergenciasQuadros(e).map((d) => d.alvoId),
   },
 };

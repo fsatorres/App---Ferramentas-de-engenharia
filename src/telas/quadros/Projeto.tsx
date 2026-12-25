@@ -108,7 +108,9 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
         <Quadros estudo={estudo} resultado={resultado} catalogo={catalogo} editar={editar} quadroId={quadroId}
           aoEscolher={escolherQuadro} detalhado={detalhado} aoDetalhar={definirDetalhado} />
       ) : <ConsultaDosQuadros estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} />)}
-      {aba === 'verificacoes' && <Verificacoes projeto={projeto} resultado={resultado} aoIr={edita ? irPara : undefined} />}
+      {aba === 'verificacoes' && (
+        <Verificacoes projeto={projeto} rascunhos={estudo.rascunhos} resultado={resultado} aoIr={edita ? irPara : undefined} />
+      )}
       {aba === 'relatorio' && <AbaRelatorio aberto={aberto} estudo={estudo} resultado={resultado} aoFalhar={aoFalhar} />}
     </section>
   );

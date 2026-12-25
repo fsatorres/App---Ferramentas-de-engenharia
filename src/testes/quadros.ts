@@ -52,23 +52,25 @@ export const estudoQuadros = (dados: Partial<EstudoQuadros> = {}): EstudoQuadros
   projeto: projeto({
     ajustes: { d1: { fator: 0.9, motivo: 'Medição', daTabela: 0.86 } },
     fatoresSoNoTotal: true,
+    semMedidor: true,
     quadros: [
       quadro('QDG', { alimentador: { comprimento: 12.5, secao: 25, disjuntor: 63 } }),
       quadro('QD1', { paiId: 'QDG', local: 'Sala', reservaPct: 20, ajuste: { fator: 1, motivo: 'Uso contínuo', daTabela: null },
-        ajustes: { d1: { fator: 0.8, motivo: 'Medição', daTabela: 0.86 } } }),
+        ajustes: { d1: { fator: 0.8, motivo: 'Medição', daTabela: 0.86 } },
+        unifilar: { barramento: 125, dps: { quantidade: 4, tensao: 275, classe: 'II', corrente: 20 }, reservas: 3, entrada: 'Eletroduto aparente' } }),
       quadro('QD2', { paiId: 'QD1' }),
     ],
     circuitos: [
       circuito('c1', 'QDG', 'ABC', [
         carga({ id: 'k1', tipo: 'motor-tri', cv: '7.1/2' }),
         carga({ id: 'k2', reserva: true, ajuste: { fator: 0.5, motivo: 'Simultaneidade', daTabela: null } }),
-      ], { trecho: { eletroduto: 'E1', circuitosInformados: null, arranjo: '3 condutores em trifólio' } }),
+      ], { observacao: 'Comando por temporizador', trecho: { eletroduto: 'E1', circuitosInformados: null, arranjo: '3 condutores em trifólio' } }),
       circuito('c2', 'QD2', 'A', [carga({ id: 'k3', tipo: 'iluminacao', unidade: 'VA', fp: 0.92 })], { uso: 'iluminacao' }),
     ],
     aDistribuir: [carga({ id: 'k4' })],
     cabos: corfio.slice(0, 3),
   }),
-  rascunhos: { c2: { comprimento: '12,' }, k3: { potencia: '1.250' } },
+  rascunhos: { c2: { comprimento: '12,' }, k3: { potencia: '1.250' }, QD1: { 'unifilar:barramento': '12,' } },
   textos: { objetivo: 'Objetivo', conclusao: 'Conclusão' },
   emissoes: [{
     revisao: '00', data: '2026-01-10', descricao: 'Emissão inicial', versaoApp: '0.2.0', atende: false, demandaKva: 12.5,

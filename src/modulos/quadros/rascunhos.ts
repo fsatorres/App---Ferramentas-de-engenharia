@@ -9,6 +9,10 @@ export type Rascunhos = Record<string, Record<string, string>>; // alvoId → ca
 export const DO_PROJETO = 'projeto'; // alvo dos dados gerais e dos fatores das parcelas
 export const ESPECIFICO = 'especifico-'; // o id da parcela de uma carga específica é este mais o da carga
 
+// Os campos do desenho levam este prefixo. Nenhum entra no cálculo: por terminar, não são pendência nem prendem resultado.
+export const DO_UNIFILAR = 'unifilar:';
+export const doUnifilar = (campo: string) => campo.startsWith(DO_UNIFILAR);
+
 const NOMES: Record<string, string> = {
   tensaoLinha: 'Tensão de linha', tensaoFase: 'Tensão de fase', quedaInicialPct: 'Queda inicial', disjuntores: 'Disjuntores',
   reservaPct: 'Reserva para crescimento', comprimento: 'Comprimento', condutoresPorFase: 'Condutores por fase',
@@ -69,6 +73,7 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
   const guardado = calcularProjeto(p);
   // O fator por terminar de uma parcela que deixou de existir, ou que o fator único do quadro substitui, não prende nada.
   const vale = (alvo: string, campo: string) => {
+    if (doUnifilar(campo)) return false;
     const parcela = doAjuste(campo)?.[1];
     if (!parcela) return true;
     if (p.quadros.some((q) => q.id === alvo && q.ajuste)) return false;

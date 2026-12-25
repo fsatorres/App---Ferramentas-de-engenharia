@@ -4,10 +4,11 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import { classeDaIsolacao, sugerirTipo, type Instalacao } from '../../modulos/ampacidade/calculo';
 import { METODOS } from '../../modulos/ampacidade/metodos';
 import {
-  ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, novoCircuito, type Circuito, type Fase, type Projeto, type Quadro, type Trecho,
+  ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, novoCircuito, type Circuito, type DadosDoUnifilar, type Dps,
+  type Fase, type Projeto, type Quadro, type Trecho,
 } from '../../modulos/quadros/projeto';
 import { comFases } from '../../modulos/quadros/fases';
-import { DO_PROJETO, ESPECIFICO } from '../../modulos/quadros/rascunhos';
+import { DO_PROJETO, DO_UNIFILAR, doUnifilar, ESPECIFICO } from '../../modulos/quadros/rascunhos';
 import { subarvore } from '../../modulos/quadros/resumo';
 import { eMotor, type Ajuste, type Carga, type TipoCarga } from '../../modulos/quadros/tiposDeCarga';
 import { cabosDiferem } from '../../nucleo/cabos';
@@ -338,6 +339,53 @@ export const excluirQuadro = (id: string): Mudanca => (e) => {
   novo = noProjeto((p) => ({ ...p, quadros: p.quadros.filter((q) => !fora.quadros.includes(q.id)) }))(novo);
   return semRascunhosDe(novo, fora.quadros);
 };
+
+// ---- Dados do unifilar ----
+
+const SEM_DADOS: DadosDoUnifilar = { barramento: null, dps: null, reservas: null, entrada: '' };
+
+// O campo do quadro existe enquanto há dado, gravado ou por terminar. Só com o texto por terminar, um app que não
+// conhece estes dados abriria o estudo e o tomaria por pendência.
+const noUnifilar = (id: string, mudar: (u: DadosDoUnifilar) => DadosDoUnifilar = (u) => u): Mudanca => (e) =>
+  noProjeto((p) => ({ ...p, quadros: naLista(p.quadros, id, ({ unifilar, ...q }) => {
+    const novo = mudar(unifilar ?? SEM_DADOS);
+    const existe = novo.barramento !== null || novo.dps || novo.reservas !== null || novo.entrada
+      || Object.keys(e.rascunhos[id] ?? {}).some(doUnifilar);
+    return existe ? { ...q, unifilar: novo } : q;
+  }) }))(e);
+
+const DO_DPS = ['quantidade', 'tensao', 'corrente'] as const;
+export type CampoDoUnifilar = 'barramento' | 'reservas' | (typeof DO_DPS)[number];
+const doDps = (campo: CampoDoUnifilar) => DO_DPS.some((x) => x === campo);
+
+// Nenhuma conta recusaria estes números depois: o que não serve fica por terminar já aqui.
+export function recusaNoUnifilar(campo: CampoDoUnifilar, valor: number): string | null {
+  const minimo = { quantidade: 1, reservas: 0 }[campo as string];
+  if (minimo === undefined) return valor > 0 ? null : 'Informe um número maior que zero.';
+  return Number.isInteger(valor) && valor >= minimo ? null : `Informe um número inteiro, a partir de ${minimo}.`;
+}
+
+export const escreverNoUnifilar = (quadroId: string, campo: CampoDoUnifilar, texto: string): Mudanca => (e) => {
+  const valor = lerNumero(texto);
+  const chave = DO_UNIFILAR + campo;
+  if (texto.trim() && (valor === null || recusaNoUnifilar(campo, valor))) {
+    return noUnifilar(quadroId)(comRascunho(e, quadroId, chave, texto));
+  }
+  return noUnifilar(quadroId, (u) => (doDps(campo) ? { ...u, dps: u.dps && { ...u.dps, [campo]: valor } } : { ...u, [campo]: valor }))(
+    comRascunho(e, quadroId, chave, null));
+};
+
+export const escreverEntrada = (quadroId: string, entrada: string): Mudanca => noUnifilar(quadroId, (u) => ({ ...u, entrada }));
+
+export const marcarDps = (quadroId: string, tem: boolean): Mudanca => (e) => (tem
+  ? noUnifilar(quadroId, (u) => ({ ...u, dps: { quantidade: null, tensao: null, classe: 'II', corrente: null } }))(e)
+  : noUnifilar(quadroId, (u) => ({ ...u, dps: null }))(DO_DPS.reduce((x, campo) => comRascunho(x, quadroId, DO_UNIFILAR + campo, null), e)));
+
+export const mudarClasseDoDps = (quadroId: string, classe: Dps['classe']): Mudanca =>
+  noUnifilar(quadroId, (u) => ({ ...u, dps: u.dps && { ...u.dps, classe } }));
+
+export const escreverObservacao = (circuitoId: string, texto: string): Mudanca => noProjeto((p) =>
+  ({ ...p, circuitos: naLista(p.circuitos, circuitoId, ({ observacao: _, ...c }) => (texto ? { ...c, observacao: texto } : c)) }));
 
 // ---- Fatores de demanda ----
 

@@ -8,7 +8,7 @@ import { carregadosDe, fatorDaTabela, QUEDA_TERMINAL, QUEDA_TOTAL, type Resultad
 import { AVISO_DIMENSIONAMENTO, type Criterio } from './dimensionamento';
 import { ARRANJO_AUTOMATICO, chaveDeTexto, ordemDosQuadros, type Circuito, type Projeto, type Quadro, type Trecho } from './projeto';
 import type { ParcelaDemanda } from './demanda';
-import { calcularComRascunhos, DO_PROJETO, ESPECIFICO, type ResultadoNaTela } from './rascunhos';
+import { calcularComRascunhos, DO_PROJETO, doUnifilar, ESPECIFICO, type ResultadoNaTela } from './rascunhos';
 import {
   ATIVIDADES, avisosDo, cargasPorTerminar, nomeDoAlvo, nomeDoQuadro, notaADistribuir, ORIGENS, passosDaMemoria,
   passosDosMotores, potenciaDoCircuito, PREMISSAS_DO_CALCULO, relacaoDeCarga, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTrecho,
@@ -71,7 +71,7 @@ function rascunho(c: Contexto): string {
   const dimensionados = (ids: { id: string }[], de: Record<string, ResultadoTrecho>) =>
     ids.filter(({ id }) => de[id].dimensionado).length;
   const soReserva = c.circuitos.filter((x) => x.cargas.length && x.cargas.every((carga) => carga.reserva));
-  const avisos = avisosDo(p, r).length;
+  const avisos = avisosDo(p, r, c.e.rascunhos).length;
   return [
     `Situação do projeto: ${texto}.`,
     demandaEmTexto(c),
@@ -225,7 +225,7 @@ function dados(c: Contexto): Bloco[] {
   const { p, r } = c;
   const d = r.demanda;
   const geral = (campo: string, valor: string) => (c.porTerminar(DO_PROJETO, campo) ? '–' : valor);
-  const porTerminar = Object.values(c.e.rascunhos).reduce((n, campos) => n + Object.keys(campos).length, 0);
+  const porTerminar = Object.values(c.e.rascunhos).reduce((n, campos) => n + Object.keys(campos).filter((x) => !doUnifilar(x)).length, 0);
   return [
     { tabela: { titulo: 'Resumo', colunas: ['Item', 'Resultado'], proporcoes: [1, 1], linhas: [
       ['Situação do projeto', situacaoDoProjeto(p, r).texto],
@@ -413,7 +413,7 @@ function pendenciasEAvisos(c: Contexto): Bloco[] {
   ];
   return [
     ...lista('Pendências', 'Pendência', r.pendencias, 'Nenhuma pendência.'),
-    ...lista('Avisos', 'Aviso', avisosDo(p, r), 'Nenhum aviso.'),
+    ...lista('Avisos', 'Aviso', avisosDo(p, r, c.e.rascunhos), 'Nenhum aviso.'),
   ];
 }
 

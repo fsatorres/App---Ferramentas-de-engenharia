@@ -25,6 +25,18 @@ export type Trecho = {
   neutroReduzido: boolean;
 };
 
+// Só para o desenho: nada disto entra no cálculo. Tensão em V e corrente em kA.
+export const CLASSES_DE_DPS = ['I', 'II', 'I+II', 'III'] as const;
+export type Dps = {
+  quantidade: number | null; tensao: number | null; classe: (typeof CLASSES_DE_DPS)[number]; corrente: number | null;
+};
+export type DadosDoUnifilar = {
+  barramento: number | null; // A
+  dps: Dps | null; // null: sem DPS
+  reservas: number | null; // espaços; null: o mínimo da Tabela 59
+  entrada: string; // observação do alimentador
+};
+
 export type Quadro = {
   id: string;
   nome: string;
@@ -34,6 +46,7 @@ export type Quadro = {
   reservaPct: number;
   ajuste?: Ajuste; // substitui todos os fatores de demanda do alimentador
   ajustes?: Partial<Record<string, Ajuste>>; // só do alimentador dele, pelo id da parcela da demanda
+  unifilar?: DadosDoUnifilar;
 };
 
 export type Circuito = {
@@ -46,6 +59,7 @@ export type Circuito = {
   comNeutro: boolean;
   cargas: Carga[];
   trecho: Trecho;
+  observacao?: string; // no unifilar
 };
 
 export type Projeto = {
@@ -63,6 +77,7 @@ export type Projeto = {
   aDistribuir: Carga[];
   disjuntores: number[];
   cabos: Cabo[]; // cópia das famílias usadas
+  semMedidor?: true; // o unifilar não mostra o medidor
 };
 
 export const ARRANJO_AUTOMATICO = { dois: '2 condutores justapostos', tres: '3 condutores em trifólio' } as const;
@@ -127,6 +142,17 @@ export function ordemDosQuadros(p: Projeto): Quadro[] | null {
   }
   // Quem está num ciclo, ou abaixo de um pai que não existe, não é alcançado a partir da origem.
   return ordem.length === p.quadros.length ? ordem : null;
+}
+
+// Circuitos e quadros ligados direto nele.
+export const circuitosDoQuadro = (p: Projeto, quadroId: string): number =>
+  p.circuitos.filter((c) => c.quadroId === quadroId).length + p.quadros.filter((q) => q.paiId === quadroId).length;
+
+// Espaços de reserva da NBR 5410, Tabela 59. Acima de 30 circuitos, 15% deles, para cima.
+export function reservasMinimas(circuitos: number): number {
+  if (circuitos <= 6) return 2;
+  if (circuitos <= 12) return 3;
+  return circuitos <= 30 ? 4 : Math.ceil((circuitos * 15) / 100);
 }
 
 // Como o usuário conhece cada coisa.

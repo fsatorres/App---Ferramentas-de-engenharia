@@ -11,6 +11,7 @@ import { Campo, Selecao } from '../Campo';
 import { Dialogo } from '../Dialogo';
 import { CamposDoAjuste } from './Ajuste';
 import { Colar } from './Colar';
+import { DadosDoUnifilar } from './DadosDoUnifilar';
 import { Parcelas } from './Demanda';
 import { DetalheTrecho } from './DetalheTrecho';
 import { adicionarQuadro, escreverNumero, excluirQuadro, mudarQuadro } from './edicao';
@@ -131,6 +132,7 @@ function DadosDoQuadro({ quadro, estudo, resultado, editar, aoDetalhar, aoEscolh
       <FatoresDoQuadro quadro={quadro} estudo={estudo} resultado={resultado} editar={editar} />
       <NumerosDoQuadro resultado={resultado} quadroId={id} />
       <Fases estudo={estudo} resultado={resultado} quadroId={id} editar={editar} />
+      <DadosDoUnifilar quadro={quadro} estudo={estudo} resultado={resultado} editar={editar} />
       <div className="botoes">
         <button type="button" onClick={() => aoDetalhar(id)}>Alimentador: cabo, proteção e memória</button>
         <button type="button" onClick={() => {

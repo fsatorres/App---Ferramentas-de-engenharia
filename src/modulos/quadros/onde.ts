@@ -23,8 +23,13 @@ export const CAMPOS: Record<string, string> = {
   disposicao: 'disposição', distancia: 'distância entre cabos',
   material: 'material', isolacao: 'isolação', r: 'resistência', x: 'reatância', tempRef: 'temperatura de referência', fonte: 'fonte',
   emissoes: 'revisões emitidas', data: 'data', resultados: 'resultados', atende: 'situação', demandaKva: 'demanda',
+  unifilar: 'dados do unifilar', barramento: 'corrente do barramento', dps: 'DPS', reservas: 'espaços de reserva',
+  entrada: 'observação na entrada', observacao: 'observação no unifilar', semMedidor: 'medidor no unifilar',
   alvoId: 'identificação', in: 'corrente do disjuntor', ib: 'corrente de projeto', iz: 'capacidade do cabo',
   quedaAcumuladaPct: 'queda acumulada',
+};
+const DO_DPS: Record<string, string> = {
+  quantidade: 'quantidade de DPS', tensao: 'tensão do DPS', classe: 'classe do DPS', corrente: 'corrente nominal do DPS',
 };
 // Um item de cada lista.
 const ITENS: Record<string, string> = {
@@ -49,6 +54,8 @@ export function ondeNoEstudo(estudo: unknown, caminho: string): string {
       const chamado = escrito(item?.nome);
       partes.push(`${ITENS[anterior] ?? 'item'} ${numero}${chamado && ` “${chamado}”`}`);
       campo = '';
+    } else if (anterior === 'dps' && Object.hasOwn(DO_DPS, nome)) {
+      campo = DO_DPS[nome];
     } else if (Object.hasOwn(CAMPOS, nome)) {
       if (anterior === 'alimentador') partes.push(CAMPOS.alimentador);
       campo = CAMPOS[nome];

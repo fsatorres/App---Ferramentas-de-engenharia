@@ -5,8 +5,9 @@ import { circuitosAbaixo, QUEDA_TOTAL, type ResultadoProjeto, type ResultadoTrec
 import { calcularDemanda, potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
 import {
-  cabosEmUso, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, ordemDosQuadros, type Circuito, type Projeto, type Trecho,
+  cabosEmUso, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, ordemDosQuadros, type Circuito, type Projeto, type Quadro, type Trecho,
 } from './projeto';
+import { DO_UNIFILAR, type Rascunhos } from './rascunhos';
 import { faltasDaCarga } from './sanear';
 import { pedeRendimento, type Atividade, type Carga } from './tiposDeCarga';
 
@@ -134,8 +135,17 @@ export function situacaoDoProjeto(p: Projeto, r: ResultadoProjeto): SituacaoDoPr
   return { texto, naoAtendem };
 }
 
+// Do desenho, e não do cálculo: não é pendência nem muda a situação. O valor antigo de um campo por terminar não avisa.
+export function avisoDoBarramento({ id, unifilar }: Quadro, r: ResultadoProjeto, rascunhos: Rascunhos = {}): string | null {
+  const barramento = unifilar?.barramento ?? null;
+  const geral = r.quadros[id]?.dimensionado?.in;
+  if (barramento === null || geral === undefined || barramento >= geral) return null;
+  if (rascunhos[id]?.[`${DO_UNIFILAR}barramento`] !== undefined) return null;
+  return `Barramento de ${paraCampo(barramento)} A menor que o disjuntor geral de ${paraCampo(geral)} A.`;
+}
+
 // Os avisos do projeto, dos quadros e dos circuitos; sem `alvoId`, é do projeto.
-export function avisosDo(p: Projeto, r: ResultadoProjeto): { alvoId: string | null; mensagem: string }[] {
+export function avisosDo(p: Projeto, r: ResultadoProjeto, rascunhos: Rascunhos = {}): { alvoId: string | null; mensagem: string }[] {
   // Só os da demanda que vale: com uma carga por terminar, os do que está gravado são de valores antigos.
   const { demanda } = r;
   const doProjeto = [
@@ -147,6 +157,10 @@ export function avisosDo(p: Projeto, r: ResultadoProjeto): { alvoId: string | nu
     ...doProjeto.map((mensagem) => ({ alvoId: null, mensagem })),
     ...[...p.quadros, ...p.circuitos].flatMap(({ id }) => ((r.quadros[id] ?? r.circuitos[id])?.avisos ?? [])
       .map((mensagem) => ({ alvoId: id, mensagem }))),
+    ...p.quadros.flatMap((q) => {
+      const mensagem = avisoDoBarramento(q, r, rascunhos);
+      return mensagem ? [{ alvoId: q.id, mensagem }] : [];
+    }),
   ];
 }
 

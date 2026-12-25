@@ -118,6 +118,14 @@ describe('forma errada é dano: o arquivo é recusado, não se grava e não se a
     [`${P}.quadros[1].ajustes`, (e) => { e.projeto.quadros[1].ajustes = null; }],
     [`${P}.quadros[1].ajustes.d1.motivo`, (e) => { delete e.projeto.quadros[1].ajustes.d1.motivo; }],
     [`${P}.fatoresSoNoTotal`, (e) => { e.projeto.fatoresSoNoTotal = 'sim'; }],
+    [`${P}.semMedidor`, (e) => { e.projeto.semMedidor = false; }],
+    [`${P}.quadros[1].unifilar`, (e) => { e.projeto.quadros[1].unifilar = null; }],
+    [`${P}.quadros[1].unifilar.barramento`, (e) => { e.projeto.quadros[1].unifilar.barramento = '125'; }],
+    [`${P}.quadros[1].unifilar.reservas`, (e) => { delete e.projeto.quadros[1].unifilar.reservas; }],
+    [`${P}.quadros[1].unifilar.entrada`, (e) => { e.projeto.quadros[1].unifilar.entrada = null; }],
+    [`${P}.quadros[1].unifilar.dps.classe`, (e) => { e.projeto.quadros[1].unifilar.dps.classe = 'IV'; }],
+    [`${P}.quadros[1].unifilar.dps.tensao`, (e) => { e.projeto.quadros[1].unifilar.dps.tensao = '275'; }],
+    [`${C}.observacao`, (e) => { e.projeto.circuitos[0].observacao = 1; }],
     [`${P}.quadros[0].alimentador`, (e) => { e.projeto.quadros[0].alimentador = null; }],
     [`${C}.numero`, (e) => { e.projeto.circuitos[0].numero = 1; }],
     [`${C}.uso`, (e) => { e.projeto.circuitos[0].uso = 'misto'; }],
@@ -208,7 +216,7 @@ test.each<[string, (e: any) => void]>([
 });
 
 test('o registro responde pelos dois tipos', () => {
-  expect([versaoMinima(estudoQueda()), versaoMinima(estudoQuadros())]).toEqual([1, 4]);
+  expect([versaoMinima(estudoQueda()), versaoMinima(estudoQuadros())]).toEqual([1, 5]);
   expect(divergencias(estudoQuadros({ emissoes: [] }))).toEqual([]);
   expect(divergencias(estudoQuadros())).toContain('c1'); // não estava na emissão
 });
@@ -245,6 +253,9 @@ test.each<[string, (e: any) => void]>([
   ['circuito 1: eletroduto', (e) => { Object.assign(e.projeto.circuitos[0], { numero: '', nome: '' }).trecho.eletroduto = null; }],
   ['quadro 2 “QD1”, alimentador: método de instalação', (e) => { e.projeto.quadros[1].alimentador.instalacao.metodo = 'x'; }],
   ['quadro 2 “QD1”: quadro de origem', (e) => { e.projeto.quadros[1].paiId = 'x'; }],
+  ['quadro 2 “QD1”: classe do DPS', (e) => { e.projeto.quadros[1].unifilar.dps.classe = 'x'; }],
+  ['quadro 2 “QD1”: corrente do barramento', (e) => { e.projeto.quadros[1].unifilar.barramento = 'x'; }],
+  ['circuito 1 “c1”: observação no unifilar', (e) => { e.projeto.circuitos[0].observacao = 7; }],
   ['carga a distribuir 1: fator de potência', (e) => { e.projeto.aDistribuir[0].fp = null; }],
   ['cliente', (e) => { e.cliente = null; }],
 ])('a mensagem diz onde: %s', (onde, mudar) => {

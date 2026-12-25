@@ -10,7 +10,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import {
   adicionarCircuito, adicionarQuadro, atualizarFamilia, distribuirCarga, duplicarCircuito, enxugar, escolherFamilia, escreverDisjuntores, voltarTodosOsFatores,
   colarCircuitos, escreverAjuste, escreverCarga, escreverNaCarga, escreverNoTrecho, excluirCircuito, excluirQuadro, moverCircuito, mudarCarga, mudarInstalacao,
-  mudarTrecho, tipoDaCarga,
+  escreverEntrada, escreverNoUnifilar, escreverObservacao, marcarDps, mudarTrecho, tipoDaCarga,
 } from './edicao';
 
 const inicial = (): EstudoQuadros => estudoQuadros({
@@ -247,4 +247,50 @@ test('rendimento: vazio é não informado, o ilegível fica por terminar, e some
   const outra = mudarCarga('k1', { tipo: 'tug' })(e);
   expect(outra.rascunhos).toEqual({});
   expect(c(outra, 'c1').cargas[0].rendimento).toBeUndefined();
+});
+
+// ---- Dados do unifilar ----
+
+const VAZIO = { barramento: null, dps: null, reservas: null, entrada: '' };
+
+test('unifilar: o campo do quadro existe enquanto há dado, gravado ou por terminar', async () => {
+  const antes = inicial();
+  let e = escreverNoUnifilar('QD1', 'barramento', '12,')(antes);
+  expect(e.projeto.quadros[1].unifilar).toEqual(VAZIO); // sem ele, a 0.3.1 abriria do banco e tomaria o texto por pendência
+  expect(e.rascunhos).toEqual({ QD1: { 'unifilar:barramento': '12,' } });
+  expect(versaoMinima(e)).toBe(5);
+  await gravavel(e);
+  e = escreverNoUnifilar('QD1', 'barramento', '125')(e);
+  expect(e.projeto.quadros[1].unifilar).toEqual({ ...VAZIO, barramento: 125 });
+  expect(e.rascunhos).toEqual({});
+  await gravavel(e);
+  expect(escreverNoUnifilar('QD1', 'barramento', '')(e)).toStrictEqual(antes);
+  expect(escreverEntrada('QD1', '')(escreverEntrada('QD1', 'aparente')(antes))).toStrictEqual(antes);
+});
+
+test('unifilar: número que não serve ao campo fica por terminar', () => {
+  const texto = (campo: 'barramento' | 'reservas', valor: string) =>
+    escreverNoUnifilar('QDG', campo, valor)(inicial()).rascunhos.QDG?.[`unifilar:${campo}`];
+  expect(['0', '-63', '1.250'].map((v) => texto('barramento', v))).toEqual(['0', '-63', '1.250']);
+  expect(['-1', '2,5'].map((v) => texto('reservas', v))).toEqual(['-1', '2,5']);
+  expect([texto('reservas', '0'), texto('barramento', '62,5')]).toEqual([undefined, undefined]);
+});
+
+test('unifilar: tirar o DPS leva os dados e os textos por terminar dele, e só dele', () => {
+  const antes = escreverNoUnifilar('QDG', 'reservas', '2,')(inicial());
+  let e = marcarDps('QDG', true)(antes);
+  e = escreverNoUnifilar('QDG', 'tensao', '275')(e);
+  e = escreverNoUnifilar('QDG', 'corrente', '20,')(e);
+  expect(e.projeto.quadros[0].unifilar!.dps).toEqual({ quantidade: null, tensao: 275, classe: 'II', corrente: null });
+  expect(marcarDps('QDG', false)(e)).toStrictEqual(antes);
+});
+
+test('unifilar: excluir o quadro leva os textos por terminar; duplicar copia a observação, e colar não', () => {
+  expect(excluirQuadro('QD1')(escreverNoUnifilar('QD1', 'reservas', 'x')(inicial())).rascunhos).toEqual({});
+  const e = duplicarCircuito('c1', 'copia')(escreverObservacao('c1', 'Temporizador')(inicial()));
+  expect(c(e, 'copia').observacao).toBe('Temporizador');
+  expect(escreverObservacao('c1', '')(escreverObservacao('c1', 'x')(inicial()))).toStrictEqual(inicial());
+  const colada = lerColagem(`${CABECALHO}\n9\tCopa\tF\tTomadas de uso geral\t10\t100\t0,92\tA\t\t1`, c(e, 'c1'))[0];
+  if (!colada.ok) throw new Error(colada.motivo);
+  expect(c(colarCircuitos('QDG', [colada.circuito], ['colado'])(e), 'colado')).not.toHaveProperty('observacao');
 });
