@@ -1,5 +1,5 @@
 // A tabela das cargas: no detalhe do circuito e na lista a distribuir. Tab segue a linha; Enter, a coluna.
-import { memo, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { TABELA_12, TABELA_13 } from '../../modulos/quadros/ndu';
 import type { Rascunhos } from '../../modulos/quadros/rascunhos';
 import { TIPOS_DE_CARGA } from './rotulos';
@@ -34,8 +34,8 @@ function errosDaCarga(carga: Carga, rascunhos: Record<string, string> = {}): [Nu
 
 const idDoErro = (carga: Carga, campo: Numerico) => `erro-${campo}-${carga.id}`;
 
-const LinhaDaCarga = memo(function LinhaDaCarga({ carga, rascunhos, rotulo, editar, nova, destino, children }: {
-  carga: Carga; rascunhos: Record<string, string> | undefined; rotulo: string; editar: Editar; nova: boolean;
+const LinhaDaCarga = memo(function LinhaDaCarga({ carga, rascunhos, rotulo, editar, aoExcluir, nova, destino, children }: {
+  carga: Carga; rascunhos: Record<string, string> | undefined; rotulo: string; editar: Editar; nova: boolean; aoExcluir: (id: string) => void;
   destino?: boolean; // a carga a distribuir é alvo de "ir até ela"
   children?: ReactNode;
 }) {
@@ -51,7 +51,7 @@ const LinhaDaCarga = memo(function LinhaDaCarga({ carga, rascunhos, rotulo, edit
       aria-describedby={erros.has(campo) ? idDoErro(carga, campo) : undefined} title={erros.get(campo)} />
   );
   return (
-    <tr {...(destino && { id: `a-distribuir-${id}`, 'data-alvo': id, tabIndex: -1 })}>
+    <tr data-carga={id} {...(destino && { id: `a-distribuir-${id}`, 'data-alvo': id, tabIndex: -1 })}>
       <td className="descricao">
         <input type="text" autoComplete="off" autoFocus={nova} {...dele('Descrição')} value={carga.descricao}
           onChange={(e) => editar(mudarCarga(id, { descricao: e.target.value }))} />
@@ -95,7 +95,7 @@ const LinhaDaCarga = memo(function LinhaDaCarga({ carga, rascunhos, rotulo, edit
       {children}
       <td>
         <button type="button" className="excluir" aria-label={`Excluir ${quem}`} title={`Excluir ${quem}`}
-          onClick={() => editar(excluirCarga(id))}>×</button>
+          onClick={() => aoExcluir(id)}>×</button>
       </td>
     </tr>
   );
@@ -107,6 +107,23 @@ export function TabelaDeCargas({ nome, alvo, cargas, rascunhos, editar, adiciona
   mover?: (carga: Carga, numero: number) => ReactNode;
 }) {
   const [nova, definirNova] = useState<string>();
+  // Excluída a linha, o foco não pode cair no começo da página: vai à vizinha ou, sem nenhuma, a "Adicionar".
+  const tabela = useRef<HTMLTableSectionElement>(null);
+  const botao = useRef<HTMLButtonElement>(null);
+  const [vizinha, definirVizinha] = useState<{ id?: string }>();
+  useEffect(() => {
+    if (!vizinha) return;
+    const excluir = vizinha.id && tabela.current?.querySelector<HTMLElement>(`[data-carga="${CSS.escape(vizinha.id)}"] .excluir`);
+    (excluir || botao.current)?.focus();
+  }, [vizinha]);
+  // As linhas são memorizadas: a função não muda, e lê a lista de agora.
+  const lista = useRef(cargas);
+  lista.current = cargas;
+  const aoExcluir = useCallback((id: string) => {
+    const i = lista.current.findIndex((c) => c.id === id);
+    definirVizinha({ id: (lista.current[i + 1] ?? lista.current[i - 1])?.id });
+    editar(excluirCarga(id));
+  }, [editar]);
   const rotulo = (i: number) => `${alvo === null ? 'Carga a distribuir' : 'Carga'} ${i + 1}`;
   const erros = cargas.flatMap((c, i) => errosDaCarga(c, rascunhos[c.id]).map(([campo, erro]) => (
     <li key={idDoErro(c, campo)} id={idDoErro(c, campo)}>{`${rotulo(i)}, ${NOMES_DOS_CAMPOS[campo]}: ${erro}`}</li>
@@ -128,9 +145,9 @@ export function TabelaDeCargas({ nome, alvo, cargas, rascunhos, editar, adiciona
                 <th scope="col">Excluir</th>
               </tr>
             </thead>
-            <tbody onKeyDown={teclar}>
+            <tbody ref={tabela} onKeyDown={teclar}>
               {cargas.map((c, i) => (
-                <LinhaDaCarga key={c.id} carga={c} rascunhos={rascunhos[c.id]} rotulo={rotulo(i)} editar={editar}
+                <LinhaDaCarga key={c.id} carga={c} rascunhos={rascunhos[c.id]} rotulo={rotulo(i)} editar={editar} aoExcluir={aoExcluir}
                   nova={nova === c.id} destino={alvo === null}>
                   {mover && <td className="mover">{mover(c, i + 1)}</td>}
                 </LinhaDaCarga>
@@ -141,7 +158,7 @@ export function TabelaDeCargas({ nome, alvo, cargas, rascunhos, editar, adiciona
       )}
       {erros.length > 0 && <ul className="erro erros-das-cargas">{erros}</ul>}
       {dicas.map((d) => <p className="ajuda" key={d}>{d}</p>)}
-      <button type="button" className="ao-inicio" onClick={() => {
+      <button type="button" ref={botao} className="ao-inicio" onClick={() => {
         const carga = novaCarga();
         definirNova(carga.id);
         editar(adicionarCarga(alvo, carga));

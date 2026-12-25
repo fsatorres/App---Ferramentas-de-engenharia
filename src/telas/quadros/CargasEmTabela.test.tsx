@@ -91,3 +91,41 @@ test('a distribuir: a mesma tabela, com o mover', async () => {
     estudoComQuadroAbaixo().projeto.circuitos[0].id);
   expect(solta().queryByLabelText('Descrição, carga a distribuir 2')).not.toBeInTheDocument();
 });
+
+test('excluir pelo teclado leva o foco à carga seguinte, à anterior ou a "Adicionar carga"', async () => {
+  const usuario = await abrirDetalhe((e) => {
+    e.projeto.circuitos[0].cargas = ['um', 'dois', 'três'].map((d) => carga({ id: d, descricao: d }));
+  });
+  const excluir = async (n: number) => {
+    campo(`Excluir carga ${n}`).focus();
+    await usuario.keyboard('{Enter}');
+  };
+  await excluir(2);
+  expect(campo('Excluir carga 2')).toHaveFocus();
+  expect(campo('Descrição, carga 2').value).toBe('três');
+  await excluir(2);
+  expect(campo('Excluir carga 1')).toHaveFocus();
+  await excluir(1);
+  expect(screen.getByRole('button', { name: 'Adicionar carga' })).toHaveFocus();
+});
+
+test('Enter pula as cargas sem aquele campo e para na próxima que o tem', async () => {
+  const usuario = await abrirDetalhe((e) => {
+    e.projeto.circuitos[0].cargas = [carga(), carga({ tipo: 'motor-mono', cv: '1/2' }), carga()];
+  });
+  await usuario.click(campo('FP, carga 1'));
+  await usuario.keyboard('{Enter}');
+  expect(campo('FP, carga 3')).toHaveFocus();
+  await usuario.keyboard('{Shift>}{Enter}{/Shift}');
+  expect(campo('FP, carga 1')).toHaveFocus();
+});
+
+test('na tabela de circuitos o Enter pula o circuito sem o campo e não passa aos quadros abaixo', async () => {
+  const usuario = await abrir((e) => { e.projeto.circuitos[1].cargas = [carga(), carga()]; }, 'Quadros');
+  const fp = (n: number) => screen.getByRole('textbox', { name: `FP, circuito ${n}` });
+  await usuario.click(fp(1));
+  await usuario.keyboard('{Enter}');
+  expect(fp(3)).toHaveFocus();
+  await usuario.keyboard('{Enter}');
+  expect(fp(3)).toHaveFocus();
+});
