@@ -125,3 +125,17 @@ export function ordemDosQuadros(p: Projeto): Quadro[] | null {
   // Quem está num ciclo, ou abaixo de um pai que não existe, não é alcançado a partir da origem.
   return ordem.length === p.quadros.length ? ordem : null;
 }
+
+// Como o usuário conhece cada coisa.
+export const nomeDoQuadro = ({ nome }: { nome: string }) => nome.trim() || 'sem nome';
+export const nomeDoCircuito = ({ numero, nome }: { numero: string; nome: string }) =>
+  ['Circuito', numero.trim() || 'sem número', nome.trim() && `“${nome.trim()}”`].filter(Boolean).join(' ');
+
+export function nomeDoAlvo(p: Projeto, alvoId: string | null): string {
+  const quadro = p.quadros.find((q) => q.id === alvoId);
+  if (quadro) return `Quadro ${nomeDoQuadro(quadro)}`;
+  const circuito = p.circuitos.find((c) => c.id === alvoId);
+  if (!circuito) return 'Projeto';
+  const dono = p.quadros.find((q) => q.id === circuito.quadroId);
+  return `${dono ? `${nomeDoQuadro(dono)}, ` : ''}${nomeDoCircuito(circuito)}`;
+}

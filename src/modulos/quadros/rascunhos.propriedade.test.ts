@@ -114,3 +114,67 @@ test('o que atende com um campo por terminar atende igual com qualquer fim dele'
   expect(falhas.slice(0, 5)).toEqual([]);
   expect(conferidos).toBeGreaterThan(300); // o teste não passa por ter tudo à espera
 }, 20000); // folga para a máquina ocupada: sozinho, leva 2 a 3 s
+
+// O mesmo com um dado obrigatório em falta no projeto gravado, sem campo por terminar.
+function faltasDe(p: Projeto): { nome: string; tirar: (x: Projeto) => void; fins: ((x: Projeto) => void)[] }[] {
+  const doTrecho = (id: string, trechoDe: (x: Projeto) => Trecho) => [
+    { nome: `${id} comprimento`, tirar: (x: Projeto) => void (trechoDe(x).comprimento = null),
+      fins: [3, 40, 150].map((v) => (x: Projeto) => void (trechoDe(x).comprimento = v)) },
+    { nome: `${id} condutores`, tirar: (x: Projeto) => void (trechoDe(x).condutoresPorFase = NaN),
+      fins: [1, 2, 4].map((v) => (x: Projeto) => void (trechoDe(x).condutoresPorFase = v)) },
+    { nome: `${id} temperatura`, tirar: (x: Projeto) => void (trechoDe(x).instalacao.temperatura = NaN),
+      fins: [25, 40, 50].map((v) => (x: Projeto) => void (trechoDe(x).instalacao.temperatura = v)) },
+    { nome: `${id} cabo`, tirar: (x: Projeto) => void (trechoDe(x).origemCabo = ''),
+      fins: [1, 4, 35].map((secao) => (x: Projeto) => void (trechoDe(x).secao = secao === 1 ? null : secao)) },
+  ];
+  return [
+    ...p.quadros.flatMap(({ id }, i) => [
+      ...doTrecho(id, (x) => x.quadros[i].alimentador),
+      { nome: `${id} reserva`, tirar: (x: Projeto) => void (x.quadros[i].reservaPct = NaN),
+        fins: [0, 30, 150].map((v) => (x: Projeto) => void (x.quadros[i].reservaPct = v)) },
+    ]),
+    ...p.circuitos.flatMap(({ id, cargas: [k] }, i) => [
+      ...doTrecho(id, (x) => x.circuitos[i].trecho),
+      { nome: `${id} potência`, tirar: (x: Projeto) => void (x.circuitos[i].cargas[0].potencia = 0),
+        fins: [50, 3000, 15000].map((v) => (x: Projeto) => void (x.circuitos[i].cargas[0].potencia = v)) },
+      { nome: `${id} carga`, tirar: (x: Projeto) => void (x.circuitos[i].cargas = []),
+        fins: [50, 3000, 15000].map((v) => (x: Projeto) => void (x.circuitos[i].cargas = [{ ...k, potencia: v }])) },
+      { nome: `${id} fases`, tirar: (x: Projeto) => void (x.circuitos[i].fases = []),
+        fins: (['A', 'B', 'ABC'] as const).map((v) => (x: Projeto) => void Object.assign(x.circuitos[i], { fases: [...v], comNeutro: true })) },
+      ...(k.tipo === 'motor-mono' ? [{ nome: `${id} rendimento`, tirar: (x: Projeto) => void (x.circuitos[i].cargas[0].rendimento = null),
+        fins: [0.3, 0.9, 1].map((v) => (x: Projeto) => void (x.circuitos[i].cargas[0].rendimento = v)) }] : []),
+    ]),
+  ];
+}
+
+test('o que atende com um dado em falta atende igual com qualquer valor dele', () => {
+  const falhas: unknown[] = [];
+  let conferidos = 0;
+  let esperam = 0;
+  for (let semente = 1; semente <= 40; semente++) {
+    const p = sortearProjeto(semente);
+    for (const { nome, tirar, fins } of faltasDe(p)) {
+      const incompleto = structuredClone(p);
+      tirar(incompleto);
+      const r = calcularProjeto(incompleto);
+      esperam += trechos(r).filter(([, t]) => t.pendencias.some((m) => m.startsWith('Espera '))).length;
+      const [id] = nome.split(' ');
+      if (!(r.quadros[id] ?? r.circuitos[id]).pendencias.length) continue; // só com reservas: o dado não é obrigatório
+      const atendem = trechos(r).filter(([, t]) => t.dimensionado?.atende && !t.pendencias.length).map(([outro]) => outro);
+      if (!atendem.length) continue;
+      for (const [i, preencher] of fins.entries()) {
+        const completo = structuredClone(p);
+        preencher(completo);
+        const fim = calcularProjeto(completo);
+        for (const outro of atendem) {
+          conferidos++;
+          const [antes, depois] = [resumo(r, outro), resumo(fim, outro)];
+          if (JSON.stringify(antes) !== JSON.stringify(depois)) falhas.push({ semente, nome, fim: i, outro, antes, depois });
+        }
+      }
+    }
+  }
+  expect(falhas.slice(0, 5)).toEqual([]);
+  expect(conferidos).toBeGreaterThan(300);
+  expect(esperam).toBeGreaterThan(100);
+}, 30000);

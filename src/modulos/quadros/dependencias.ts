@@ -1,0 +1,123 @@
+// Quem depende de quem num projeto: a árvore dos quadros e os eletrodutos com nome.
+import { chaveDoEletroduto } from './eletrodutos';
+import { nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Projeto, type Trecho } from './projeto';
+
+export function dependencias(p: Projeto) {
+  const ordem = ordemDosQuadros(p) ?? [];
+  const paiDe = new Map(ordem.map((q) => [q.id, q.paiId]));
+  const abaixoDe = new Map<string, string[]>(ordem.map((q) => [q.id, []]));
+  const comCarga = new Set<string>();
+  const grupoDe = new Map<string, string>();
+  const doGrupo = new Map<string, string[]>();
+  const donoDe = new Map<string, string | null>();
+  const incluir = (id: string, acima: string | null, { eletroduto }: Trecho) => {
+    donoDe.set(id, acima);
+    if (acima !== null) abaixoDe.get(acima)!.push(id);
+    const grupo = chaveDoEletroduto(eletroduto);
+    if (!grupo) return;
+    grupoDe.set(id, grupo);
+    doGrupo.set(grupo, [...(doGrupo.get(grupo) ?? []), id]);
+  };
+  for (const q of ordem) incluir(q.id, q.paiId, q.alimentador);
+  for (const c of p.circuitos) {
+    if (!paiDe.has(c.quadroId)) continue;
+    incluir(c.id, c.quadroId, c.trecho);
+    if (c.cargas.every((x) => x.reserva)) continue;
+    comCarga.add(c.id);
+    for (let id: string | null = c.quadroId; id; id = paiDe.get(id)!) comCarga.add(id);
+  }
+  const vizinhos = (id: string) => doGrupo.get(grupoDe.get(id) ?? '') ?? [];
+
+  return {
+    comCarga: (id: string) => comCarga.has(id),
+    vizinhos,
+    logoAbaixo: (id: string) => abaixoDe.get(id) ?? [],
+    acimaDe(id: string): string[] {
+      const acima: string[] = [];
+      for (let x = donoDe.get(id); x; x = donoDe.get(x)) acima.push(x);
+      return acima;
+    },
+    // O mais alto dos alimentadores que levam a este quadro: a espera dele alcança os do caminho.
+    topo(quadroId: string): string {
+      let id = quadroId;
+      while (paiDe.get(id)) id = paiDe.get(id)!;
+      return id;
+    },
+    espalhar(primeiros: string[]): string[] {
+      const alcancados = new Set<string>();
+      const fila = [...primeiros];
+      for (let id = fila.pop(); id !== undefined; id = fila.pop()) {
+        if (alcancados.has(id)) continue;
+        alcancados.add(id);
+        fila.push(...(abaixoDe.get(id) ?? []), ...(comCarga.has(id) ? vizinhos(id) : []));
+      }
+      return [...alcancados].filter((id) => comCarga.has(id));
+    },
+  };
+}
+
+// Um trecho já calculado, como a espera o vê.
+export type Calculado = {
+  temSecao: boolean;
+  temCorrente: boolean;
+  soReserva: boolean; // não é dimensionado
+  contaIncerta: boolean; // falta-lhe o que muda a conta dos vizinhos mesmo sem ser dimensionado: condutores ou classe
+};
+export type Esperas = {
+  mensagens: Map<string, string>;
+  semSecao: Set<string>; // pelo eletroduto: a própria capacidade pode mudar
+  semAcumulada: Set<string>; // abaixo de um alimentador que pode mudar
+};
+
+// O que não vale enquanto há trecho sem seção, por falta de dado ou porque nenhuma serviu. A espera se espalha como a de
+// um campo por terminar: abaixo de um alimentador, pela queda; no eletroduto, em qualquer quadro, pela seção.
+// Para cima só passa o que muda a corrente ou a meta de queda: trecho sem corrente e alimentador sem comprimento.
+export function esperasDe(p: Projeto, calculados: ReadonlyMap<string, Calculado>): Esperas {
+  const saida: Esperas = { mensagens: new Map(), semSecao: new Set(), semAcumulada: new Set() };
+  const origens = [...calculados].filter(([, x]) => (x.soReserva ? x.contaIncerta : !x.temSecao)).map(([id]) => id);
+  if (!origens.length) return saida;
+
+  const { vizinhos, logoAbaixo, acimaDe } = dependencias(p);
+  const quadros = new Map(p.quadros.map((q) => [q.id, q]));
+  const trechoDe = new Map([...p.quadros.map((q) => [q.id, q.alimentador] as const), ...p.circuitos.map((c) => [c.id, c.trecho] as const)]);
+  const temSecao = (id: string) => calculados.get(id)!.temSecao;
+  const nome = (id: string) => (quadros.has(id) ? `o alimentador de ${nomeDoQuadro(quadros.get(id)!)}` : nomeDoAlvo(p, id));
+  const fila = [...origens];
+  const alcancados = new Set(origens);
+  // Tudo o que está abaixo entra antes dos eletrodutos: ali a seção fica à vista, só a queda acumulada é que falta.
+  const alcancar = (id: string, passaAdiante = temSecao(id)) => {
+    if (!alcancados.has(id)) {
+      alcancados.add(id);
+      if (passaAdiante) fila.push(id);
+    }
+    for (const x of logoAbaixo(id)) {
+      if (saida.semAcumulada.has(x)) continue;
+      saida.semAcumulada.add(x);
+      alcancar(x);
+    }
+  };
+  for (const id of origens) {
+    const { soReserva, temCorrente } = calculados.get(id)!;
+    if (soReserva) continue;
+    const semComprimento = quadros.has(id) && !(trechoDe.get(id)!.comprimento! > 0);
+    for (const acima of !temCorrente || semComprimento ? acimaDe(id) : []) {
+      if (!alcancados.has(acima) && temSecao(acima)) {
+        saida.mensagens.set(acima, !temCorrente ? `Espera ${nome(id)}, que ainda não tem a corrente calculada.`
+          : `Espera o comprimento do alimentador de ${nomeDoQuadro(quadros.get(id)!)}: a meta de queda se reparte por todo o caminho.`);
+      }
+      alcancar(acima, true); // um quadro só com reservas ganha seção com a carga que falta
+    }
+  }
+  for (const id of origens) if (!calculados.get(id)!.soReserva) alcancar(id);
+  for (const id of fila) { // cresce enquanto se percorre
+    const falta = calculados.get(id)!.soReserva && origens.includes(id) ? 'em que falta o número de condutores por fase ou a classe da isolação'
+      : temSecao(id) && !saida.semSecao.has(id) ? 'cuja seção ainda pode mudar' : 'que ainda não tem seção';
+    for (const x of vizinhos(id)) {
+      if (alcancados.has(x) || !temSecao(x)) continue;
+      saida.mensagens.set(x, `Espera ${nome(id)}, no mesmo eletroduto ${trechoDe.get(x)!.eletroduto.trim()}, ${falta}.`);
+      saida.semSecao.add(x);
+      alcancar(x);
+    }
+  }
+  return saida;
+}

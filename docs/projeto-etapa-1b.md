@@ -122,3 +122,4 @@ Avisado na tela e no relatório: curto-circuito, capacidade de interrupção, se
 - **Duas fases com neutro:** a queda é verificada também entre fase e neutro, com metade da carga em cada fase; a corrente é a da carga entre fases. Nos trifásicos, a carga é suposta equilibrada.
 - **Situação:** uma só regra na tela e no relatório. Queda acumulada acima do total é NÃO ATENDE.
 - **Duas janelas no mesmo estudo:** a segunda gravação não apaga a primeira; o app pergunta qual versão fica, ou guarda uma cópia.
+- **Trecho sem seção no eletroduto:** enquanto falta a seção de um, por dado ausente ou porque nenhuma serviu, os outros do mesmo eletroduto, em qualquer quadro, esperam, e também o que depende deles.

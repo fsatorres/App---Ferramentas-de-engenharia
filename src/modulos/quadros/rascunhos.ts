@@ -1,9 +1,8 @@
 // Texto por terminar nos campos numéricos. O projeto guarda o último valor válido; aqui o resultado nunca se apoia
 // nele: o campo entra no cálculo como o que falta, e o alvo ganha uma pendência que diz o texto.
 import { calcularProjeto, type ResultadoProjeto } from './calculo';
-import { chaveDoEletroduto } from './eletrodutos';
-import { ordemDosQuadros, type Projeto, type Trecho } from './projeto';
-import { nomeDoAlvo, nomeDoQuadro } from './resumo';
+import { dependencias } from './dependencias';
+import { nomeDoAlvo, nomeDoQuadro, type Projeto, type Trecho } from './projeto';
 import type { Ajuste, Carga } from './tiposDeCarga';
 
 export type Rascunhos = Record<string, Record<string, string>>; // alvoId → campo → texto
@@ -134,52 +133,6 @@ const GERAIS: Record<string, string> = { tensaoFase: 'tensaoLinha' }; // o cálc
 //   ainda ser recusado.
 // Da seção não se volta à corrente: os alimentadores acima de quem só mudou de seção não esperam.
 // Um trecho sem carga ligada não é dimensionado: não espera, e só passa a espera pelos seus condutores por fase.
-function dependencias(p: Projeto) {
-  const ordem = ordemDosQuadros(p) ?? [];
-  const paiDe = new Map(ordem.map((q) => [q.id, q.paiId]));
-  const abaixoDe = new Map<string, string[]>(ordem.map((q) => [q.id, []]));
-  const comCarga = new Set<string>();
-  const grupoDe = new Map<string, string>();
-  const doGrupo = new Map<string, string[]>();
-  const incluir = (id: string, acima: string | null, { eletroduto }: Trecho) => {
-    if (acima !== null) abaixoDe.get(acima)!.push(id);
-    const grupo = chaveDoEletroduto(eletroduto);
-    if (!grupo) return;
-    grupoDe.set(id, grupo);
-    doGrupo.set(grupo, [...(doGrupo.get(grupo) ?? []), id]);
-  };
-  for (const q of ordem) incluir(q.id, q.paiId, q.alimentador);
-  for (const c of p.circuitos) {
-    if (!paiDe.has(c.quadroId)) continue;
-    incluir(c.id, c.quadroId, c.trecho);
-    if (c.cargas.every((x) => x.reserva)) continue;
-    comCarga.add(c.id);
-    for (let id: string | null = c.quadroId; id; id = paiDe.get(id)!) comCarga.add(id);
-  }
-  const vizinhos = (id: string) => doGrupo.get(grupoDe.get(id) ?? '') ?? [];
-
-  return {
-    comCarga: (id: string) => comCarga.has(id),
-    vizinhos,
-    // O mais alto dos alimentadores que levam a este quadro: a espera dele alcança os do caminho.
-    topo(quadroId: string): string {
-      let id = quadroId;
-      while (paiDe.get(id)) id = paiDe.get(id)!;
-      return id;
-    },
-    espalhar(primeiros: string[]): string[] {
-      const alcancados = new Set<string>();
-      const fila = [...primeiros];
-      for (let id = fila.pop(); id !== undefined; id = fila.pop()) {
-        if (alcancados.has(id)) continue;
-        alcancados.add(id);
-        fila.push(...(abaixoDe.get(id) ?? []), ...(comCarga.has(id) ? vizinhos(id) : []));
-      }
-      return [...alcancados].filter((id) => comCarga.has(id));
-    },
-  };
-}
-
 function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem[] {
   const { comCarga, vizinhos, topo, espalhar } = dependencias(p);
   const cargas = [...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir];

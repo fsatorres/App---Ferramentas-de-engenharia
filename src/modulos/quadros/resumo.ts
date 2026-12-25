@@ -4,7 +4,9 @@ import type { Cabo, Passo } from '../../nucleo/tipos';
 import { circuitosAbaixo, QUEDA_TOTAL, type ResultadoProjeto, type ResultadoTrecho } from './calculo';
 import { calcularDemanda, potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
-import { cabosEmUso, ordemDosQuadros, type Circuito, type Projeto, type Trecho } from './projeto';
+import {
+  cabosEmUso, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, ordemDosQuadros, type Circuito, type Projeto, type Trecho,
+} from './projeto';
 import { faltasDaCarga } from './sanear';
 import { pedeRendimento, type Atividade, type Carga } from './tiposDeCarga';
 
@@ -36,6 +38,8 @@ export function potenciaDoCircuito(c: Circuito, semValor = NENHUMA): { w: number
   const kva = soma(potencias.map((x) => x.kva));
   return valida(kw, kva) ? { w: kw * 1000, fp: kw / kva } : null;
 }
+
+export { nomeDoAlvo, nomeDoCircuito, nomeDoQuadro };
 
 export type LinhaDaRelacao = {
   chave: string; tipo: Carga['tipo']; descricao: string; cv?: string; reserva: boolean;
@@ -128,20 +132,6 @@ export function situacaoDoProjeto(p: Projeto, r: ResultadoProjeto): SituacaoDoPr
   const texto = naoAtendem.length ? (incompleto ? 'NÃO ATENDE, COM PENDÊNCIAS' : 'NÃO ATENDE')
     : r.pendencias.length ? 'COM PENDÊNCIAS' : r.atende ? 'ATENDE' : 'SEM RESULTADO';
   return { texto, naoAtendem };
-}
-
-// Como o usuário conhece cada coisa.
-export const nomeDoQuadro = ({ nome }: { nome: string }) => nome.trim() || 'sem nome';
-export const nomeDoCircuito = ({ numero, nome }: { numero: string; nome: string }) =>
-  ['Circuito', numero.trim() || 'sem número', nome.trim() && `“${nome.trim()}”`].filter(Boolean).join(' ');
-
-export function nomeDoAlvo(p: Projeto, alvoId: string | null): string {
-  const quadro = p.quadros.find((q) => q.id === alvoId);
-  if (quadro) return `Quadro ${nomeDoQuadro(quadro)}`;
-  const circuito = p.circuitos.find((c) => c.id === alvoId);
-  if (!circuito) return 'Projeto';
-  const dono = p.quadros.find((q) => q.id === circuito.quadroId);
-  return `${dono ? `${nomeDoQuadro(dono)}, ` : ''}${nomeDoCircuito(circuito)}`;
 }
 
 // Os avisos do projeto, dos quadros e dos circuitos; sem `alvoId`, é do projeto.

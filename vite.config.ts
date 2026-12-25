@@ -6,7 +6,7 @@ import pacote from './package.json' with { type: 'json' };
 export default defineConfig({
   // Caminhos relativos: o app pode ser publicado na raiz ou numa subpasta.
   base: './',
-  build: { chunkSizeWarningLimit: 600 }, // kB; o app inteiro fica guardado no aparelho na primeira visita
+  build: { chunkSizeWarningLimit: 650 }, // kB; o app inteiro fica guardado no aparelho na primeira visita
   plugins: [
     react(),
     VitePWA({

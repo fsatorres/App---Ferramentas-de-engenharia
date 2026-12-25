@@ -4,6 +4,7 @@ import type { Cabo, Erro } from '../../nucleo/tipos';
 import { classeDaIsolacao, paralelosPorFase } from '../ampacidade/calculo';
 import { TOLERANCIA, type CasoDeCarga } from '../queda-tensao/calculo';
 import { calcularDemanda, potenciaDaCarga, type Demanda } from './demanda';
+import { esperasDe } from './dependencias';
 import { dimensionar, type Dimensionado, type Pedido } from './dimensionamento';
 import { agruparEletrodutos, chaveDoEletroduto, pendenciaDoNome, type Membro } from './eletrodutos';
 import { TABELA_5 } from './ndu';
@@ -129,6 +130,7 @@ type Caso = Membro & {
   avisos: string[];
   pedido: Omit<Pedido, 'instalacao' | 'limiteQuedaPct'> | null; // null: não há o que dimensionar
   carregados: 2 | 3 | 4;
+  soReserva?: true;
 };
 type Saida = {
   circuitos: number;
@@ -263,7 +265,7 @@ function casoDoCircuito(
   if (c.cargas.length && !cargas.length) {
     return {
       trecho: c.trecho, grupo: chaveDoEletroduto(c.trecho.eletroduto), classe: classeDoTrecho(c.trecho, indice), carregados, ib: 0, fp: 0, pendencias, pedido: null,
-      avisos: ['Só há cargas de reserva: o circuito não foi dimensionado.'],
+      soReserva: true, avisos: ['Só há cargas de reserva: o circuito não foi dimensionado.'],
     };
   }
   if (!c.cargas.length) pendencias.push('Circuito sem carga: lance ao menos uma.');
@@ -375,7 +377,7 @@ function casoDoQuadro(
       doQuadro,
       caso: {
         trecho: q.alimentador, grupo: chaveDoEletroduto(q.alimentador.eletroduto), classe: classeDoTrecho(q.alimentador, indice), carregados, ib: 0, fp: 0, pendencias, pedido: null,
-        avisos: ['Só há cargas de reserva abaixo deste quadro: o alimentador não foi dimensionado.'],
+        soReserva: true, avisos: ['Só há cargas de reserva abaixo deste quadro: o alimentador não foi dimensionado.'],
       },
     };
   }
@@ -633,18 +635,35 @@ function calcularTrechos(
     final = dimensionarTudo();
   }
 
+  const esperas = esperasDe(p, new Map([...casos].map(([id, caso]) => [id, {
+    temSecao: final.saidas.get(caso)!.dimensionado !== null, temCorrente: caso.ib > 0, soReserva: caso.soReserva === true,
+    contaIncerta: caso.classe === null || !inteiro(caso.trecho.condutoresPorFase),
+  }])));
+
   function resultado(id: string): ResultadoTrecho {
     const caso = casos.get(id)!;
-    const { circuitos, dimensionado, pendencias } = final.saidas.get(caso)!;
-    const acumulada = final.acumulada.get(id)!;
+    const { circuitos, dimensionado: calculado, pendencias: doCalculo } = final.saidas.get(caso)!;
+    const calculada = final.acumulada.get(id)!;
+    // Quem já não atende continua assim, com o motivo à vista.
+    const reprovado = calculado !== null && (!calculado.atende || (calculada ?? 0) > total * (1 + TOLERANCIA));
+    const semSecao = esperas.semSecao.has(id) && !reprovado;
+    const [dimensionado, pendencias] = semSecao ? [null, []] : [calculado, doCalculo];
+    const acumulada = semSecao || (esperas.semAcumulada.has(id) && !reprovado) ? null : calculada;
+    const espera = esperas.mensagens.get(id);
     // A contagem de quem espera pode ser menor que a real.
     const contou = inteiro(circuitos) && !porTerminar.esperam.has(id) && !porTerminar.campos.has(`${id}.condutoresPorFase`);
     return {
       ib: caso.ib, circuitosNoEletroduto: contou ? circuitos : 0,
       quedaPct: dimensionado?.calculo.quedaPct ?? 0, quedaAcumuladaPct: acumulada ?? 0, dimensionado,
-      pendencias: [...caso.pendencias, ...pendencias, ...(dimensionado && acumulada === null ? [SEM_ACUMULADA] : [])],
-      avisos: [...caso.avisos, ...(dimensionado?.avisos ?? []), ...eletrodutos.avisos(caso, final.leves, espalhados, p.desprezarLeves)],
-      ...(final.leves.has(caso) && { desprezado: true as const }),
+      pendencias: [
+        ...caso.pendencias, ...pendencias, ...(espera ? [espera] : []), ...(dimensionado && acumulada === null ? [SEM_ACUMULADA] : []),
+      ],
+      avisos: [
+        ...caso.avisos, ...(dimensionado?.avisos ?? []),
+        // Sem a seção dele, também não se diz quem é pouco carregado nem que seções se espalharam.
+        ...(semSecao ? eletrodutos.avisos(caso, new Set(), new Set(), false) : eletrodutos.avisos(caso, final.leves, espalhados, p.desprezarLeves)),
+      ],
+      ...(final.leves.has(caso) && !semSecao && { desprezado: true as const }),
     };
   }
 
