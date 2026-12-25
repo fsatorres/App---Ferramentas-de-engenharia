@@ -3,9 +3,11 @@ import {
   circuitosAbaixo, correnteDoCircuito, demandaDoQuadro, desequilibrio, fasesValidas, somarPorFase,
 } from './calculo';
 import { ordemDosQuadros, type Fase, type Projeto } from './projeto';
+import { sanear } from './sanear';
 
 // id de cada circuito do quadro → fases. Os quadros abaixo ficam como estão.
-export function sugerirFases(p: Projeto, quadroId: string): Record<string, Fase[]> {
+export function sugerirFases(recebido: Projeto, quadroId: string): Record<string, Fase[]> {
+  const p = sanear(recebido);
   const proprios = p.circuitos.filter((c) => c.quadroId === quadroId);
   const atuais = Object.fromEntries(proprios.map((c) => [c.id, [...c.fases]]));
   const ordem = ordemDosQuadros(p);
@@ -25,6 +27,8 @@ export function sugerirFases(p: Projeto, quadroId: string): Record<string, Fase[
     for (const f of menores) total[f] += corrente;
     sugeridas[c.id] = menores;
   }
-  // Sem ganho, fica como está; o limiar descarta o ruído da soma.
-  return desequilibrio(total) < desequilibrio(somarPorFase(parcelas)) - 1e-9 ? sugeridas : atuais;
+  // Sem ganho, ou com mais corrente na fase que define o alimentador, fica como está; o limiar descarta o ruído da soma.
+  const antes = somarPorFase(parcelas);
+  const maior = (correntes: Record<Fase, number>) => Math.max(...Object.values(correntes));
+  return desequilibrio(total) < desequilibrio(antes) - 1e-9 && maior(total) <= maior(antes) * (1 + 1e-9) ? sugeridas : atuais;
 }

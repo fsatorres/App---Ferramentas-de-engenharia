@@ -1,5 +1,7 @@
 import { carga, circuito, corfio, HEPR, projeto, quadro, trechoHepr } from '../../testes/quadros';
+import { equacao } from '../../relatorio/equacao';
 import { calcularProjeto, fatorDaTabela, type ResultadoProjeto } from './calculo';
+import { SERIE } from './dimensionamento';
 import { novoCircuito, novoProjeto, type Fase, type Projeto, type Trecho } from './projeto';
 import type { Ajuste, Carga, TipoCarga } from './tiposDeCarga';
 
@@ -110,15 +112,17 @@ describe('casos do plano', () => {
 });
 
 /*
-  Dois quadros, conferidos à mão. 220/127 V, FP 1 (só a resistência conta), cargas específicas (fator 1).
-  QDG (10 m, 10 mm², R = 2,285) alimenta o QDS e C3; QDS (10 m, 4 mm², R = 5,923) alimenta C1 e C2 (2,5 mm², R = 9,548).
+  Dois quadros, conferidos à mão. 220/127 V, FP 1 (cos φ = 1, sen φ = 0), cargas específicas (fator 1).
+  QDG (10 m, 10 mm², R = 2,285, X = 0,1017) alimenta o QDS e C3; QDS (10 m, 4 mm², R = 5,923, X = 0,109) alimenta C1 e C2 (2,5 mm², R = 9,548).
   C1: 1.270 W em A = 1270 / 127 = 10 A.   C2: 4.400 W em BC = 4400 / 220 = 20 A.   C3: √3 · 220 · 30 W em ABC = 30 A.
   QDS: A 10, B 20, C 20 → Ib 20 A; média 50/3; desequilíbrio (20 - 10) / (50/3) = 60%.
   QDG: A 40, B 50, C 50 → Ib 50 A; média 140/3; desequilíbrio 10 / (140/3) = 21,43%.
-  Quedas: QDG  √3 · 50 · 0,010 · 2,285 = 1,97887 V / 220 = 0,89949%
-          QDS  √3 · 20 · 0,010 · 5,923 = 2,05179 V / 220 = 0,93263%  → acumulada 1,83212%
-          C1   2 · 10 · 0,010 · 9,548  = 1,9096 V / 127  = 1,50362%  → acumulada 3,33574%
-          C2   2 · 20 · 0,010 · 9,548  = 3,8192 V / 220  = 1,73600%  → acumulada 3,56812%
+  Quedas dos alimentadores na fase B, com o retorno pelo neutro: L · (R · (2 · IB - (IA + IC) / 2) + X · √3/2 · |IA - IC|),
+  sobre 220 / √3 = 127,0171 V. O cálculo equilibrado daria 0,89949% e 0,93263%.
+          QDG  0,010 · (2,285 · (100 - 45) + 0,1017 · 0,866025 · 10) = 1,265557 V → 0,99637%
+          QDS  0,010 · (5,923 · (40 - 15) + 0,109 · 0,866025 · 10)   = 1,490190 V → 1,17322%  → acumulada 2,16959%
+          C1   2 · 10 · 0,010 · 9,548  = 1,9096 V / 127  = 1,50362%  → acumulada 3,67321%
+          C2   2 · 20 · 0,010 · 9,548  = 3,8192 V / 220  = 1,73600%  → acumulada 3,90559%
 */
 const doisQuadros = (dados: Partial<Projeto> = {}) => projeto({
   quadros: [quadro('QDS', { paiId: 'QDG', alimentador: { comprimento: 10, secao: 4 } }),
@@ -141,19 +145,19 @@ describe('dois quadros', () => {
     expect([QDS.ib, QDG.ib].map((i) => Number(i.toFixed(9)))).toEqual([20, 50]);
     expect(QDS.desequilibrioPct).toBeCloseTo(60, 9);
     expect(QDG.desequilibrioPct).toBeCloseTo(21.4286, 4);
-    expect(QDG.quedaPct).toBeCloseTo(0.89949, 5);
-    expect(QDG.quedaAcumuladaPct).toBeCloseTo(0.89949, 5);
-    expect(QDS.quedaPct).toBeCloseTo(0.93263, 5);
-    expect(QDS.quedaAcumuladaPct).toBeCloseTo(1.83212, 5);
-    expect(r.circuitos.C1.quedaAcumuladaPct).toBeCloseTo(3.33574, 5);
-    expect(r.circuitos.C2.quedaAcumuladaPct).toBeCloseTo(3.56812, 5);
+    expect(QDG.quedaPct).toBeCloseTo(0.99637, 5);
+    expect(QDG.quedaAcumuladaPct).toBeCloseTo(0.99637, 5);
+    expect(QDS.quedaPct).toBeCloseTo(1.17322, 5);
+    expect(QDS.quedaAcumuladaPct).toBeCloseTo(2.16959, 5);
+    expect(r.circuitos.C1.quedaAcumuladaPct).toBeCloseTo(3.67321, 5);
+    expect(r.circuitos.C2.quedaAcumuladaPct).toBeCloseTo(3.90559, 5);
     expect(r.atende).toBe(true);
   });
 
   test('a queda inicial entra no acumulado e aperta o limite do terminal', () => {
-    // C2 com 2,5 mm² chegaria a 5,07%: vai a 4 mm² (acumulado de 3,33 + 1,08).
+    // C2 com 2,5 mm² chegaria a 5,41%: vai a 4 mm² (acumulado de 3,67 + 1,08).
     const r = calcularProjeto(doisQuadros({ quedaInicialPct: 1.5 }));
-    expect(r.quadros.QDS.quedaAcumuladaPct).toBeCloseTo(3.33212, 5);
+    expect(r.quadros.QDS.quedaAcumuladaPct).toBeCloseTo(3.66959, 5);
     expect(r.circuitos.C2.dimensionado).toMatchObject({ secao: 4, criterio: 'queda' });
     expect(r.circuitos.C2.quedaAcumuladaPct).toBeLessThan(5);
     // Com transformador próprio o total é de 7%, e o terminal fica com os 4%.
@@ -163,7 +167,7 @@ describe('dois quadros', () => {
 
   test('acumulado no quadro acima do total: pendência no quadro e nos circuitos', () => {
     const r = calcularProjeto(doisQuadros({ quedaInicialPct: 4.5 }));
-    expect(r.quadros.QDG.pendencias.join()).toMatch(/acumulada.*5,40%.*5(,00)?%/);
+    expect(r.quadros.QDG.pendencias.join()).toMatch(/acumulada.*5,50%.*5(,00)?%/);
     expect(r.circuitos.C1.pendencias.join()).toMatch(/não sobra queda/i);
     expect(r.atende).toBe(false);
   });
@@ -188,7 +192,7 @@ describe('dois quadros', () => {
     p.quadros[0].paiId = null;
     const r = calcularProjeto(p);
     expect(r.quadros.QDG.ib).toBeCloseTo(30, 9);
-    expect(r.quadros.QDS.quedaAcumuladaPct).toBeCloseTo(0.5 + 0.93263, 5);
+    expect(r.quadros.QDS.quedaAcumuladaPct).toBeCloseTo(0.5 + 1.17322, 5);
   });
 });
 
@@ -366,8 +370,14 @@ describe('circuito', () => {
     expect(um('A', [w(1000)], {}, { cabos }).pendencias.join()).toMatch(/mais de um material ou isolação/);
   });
 
-  test('menos circuitos informados que condutores por fase: calcula, com o aviso', () => {
-    const r = um('ABC', [w(20000)], { trecho: { condutoresPorFase: 2, circuitosInformados: 1 } });
+  test('menos circuitos informados que condutores por fase: pendência até conferir, e depois aviso', () => {
+    const paralelos = { condutoresPorFase: 2, circuitosInformados: 1 };
+    const sem = um('ABC', [w(20000)], { trecho: paralelos });
+    expect(sem.dimensionado).toBeNull();
+    expect(sem.pendencias.join()).toMatch(/1 circuito para 2 condutores por fase/);
+    expect(sem.projeto.atende).toBe(false);
+    const r = um('ABC', [w(20000)], { trecho: { ...paralelos, paralelosConferidos: true } });
+    expect(r.pendencias).toEqual([]);
     expect(r.dimensionado).not.toBeNull();
     expect(r.avisos.join()).toMatch(/2 condutores por fase e 1 circuito informado/);
   });
@@ -434,7 +444,7 @@ describe('eletroduto', () => {
     expect(calcularProjeto(p).circuitos.hepr.dimensionado!.iz).toBeCloseTo(19.2, 10);
   });
 
-  test('seções fora de três consecutivas: aviso em todos', () => {
+  test('seções fora de três consecutivas: fator 1/√n e aviso em todos', () => {
     const com = (secao: number) => calcularProjeto(projeto({
       circuitos: [
         circuito('a', 'QDG', 'A', [luz(100)], { uso: 'iluminacao', trecho: noE1({ secao: 1.5 }) }),
@@ -442,7 +452,104 @@ describe('eletroduto', () => {
       ],
     }));
     expect(com(4).circuitos.a.avisos).toEqual([]);
-    for (const id of ['a', 'b']) expect(com(6).circuitos[id].avisos.join()).toMatch(/três seções consecutivas/);
+    for (const id of ['a', 'b']) {
+      const { avisos, dimensionado } = com(6).circuitos[id];
+      expect(avisos.join()).toMatch(/três seções consecutivas.*1\/√2/);
+      const { fatores, passos } = dimensionado!.calculo.ampacidade!;
+      expect(fatores.find((f) => f.simbolo === 'fa')!.valor).toBeCloseTo(1 / Math.sqrt(2), 12);
+      expect(passos.find((x) => x.titulo === 'Fator de agrupamento')!.referencia).toMatch(/6\.2\.5\.5\.5.*1\/√2/);
+    }
+  });
+
+  test('três circuitos de 3 kW e um de 45 kW juntos: refaz todos com 1/√4', () => {
+    const pequenos = ['a', 'b', 'c'].map((id) => circuito(id, 'QDG', 'ABC', [w(3000)], { trecho: noE1() }));
+    const grande = circuito('grande', 'QDG', 'ABC', [w(45000)], { trecho: noE1() });
+    const r = calcularProjeto(projeto({ circuitos: [...pequenos, grande] }));
+    // 118,1 A: 95 mm² conduz 207 × 0,65 = 134,6 A, mas 207 × 0,5 = 103,5 A.
+    const d = r.circuitos.grande.dimensionado!;
+    expect(d.secao).toBeGreaterThan(95);
+    expect(d.iz).toBeGreaterThanOrEqual(125);
+    for (const c of Object.values(r.circuitos)) {
+      expect(c.dimensionado!.calculo.ampacidade!.fatores.find((f) => f.simbolo === 'fa')!.valor).toBe(0.5);
+    }
+    // A ordem não muda nada, e a opção dos pouco carregados não vale nesse eletroduto.
+    expect(calcularProjeto(projeto({ circuitos: [grande, ...pequenos].reverse() })).circuitos).toEqual(r.circuitos);
+    const leves = calcularProjeto(projeto({ desprezarLeves: true, circuitos: [...pequenos, grande] }));
+    expect(leves.circuitos.grande.dimensionado).toEqual(d);
+    expect(leves.circuitos.grande.circuitosNoEletroduto).toBe(4);
+    expect(leves.circuitos.a.avisos.join()).toMatch(/pouco carregados não foi aplicada/);
+  });
+
+  // Seis circuitos trifásicos de 9 kW em HEPR, enterrados, todos no E1.
+  const enterrados = (instalacao: Partial<Trecho['instalacao']>) => projeto({
+    circuitos: Array.from({ length: 6 }, (_, i) => {
+      const t = trechoHepr(noE1());
+      return {
+        ...circuito(`c${i}`, 'QDG', 'ABC', [w(9000)]),
+        trecho: { ...t, instalacao: { ...t.instalacao, metodo: '61A', temperatura: 20, resistividadeSolo: 2.5, ...instalacao } },
+      };
+    }),
+  });
+
+  test('nome de eletroduto só vale com o agrupamento em feixe', () => {
+    const espacados = calcularProjeto(enterrados({ agrupamento: 'eletrodutos-enterrados', distancia: '1,0' }));
+    expect(espacados.circuitos.c0.dimensionado).toBeNull();
+    expect(espacados.circuitos.c0.pendencias.join()).toMatch(/feixe.*apague o nome/i);
+    const feixe = calcularProjeto(enterrados({ agrupamento: 'feixe' }));
+    expect(feixe.circuitos.c0.pendencias).toEqual([]);
+    expect(feixe.circuitos.c0.dimensionado!.secao).toBe(6);
+    expect(feixe.circuitos.c0.avisos.join()).toMatch(/eletrodutos enterrados vizinhos/);
+  });
+
+  test.each([
+    ['63', 'diretamente-enterrados', /não se aplica/], ['11', 'camada-parede', /feixe/],
+  ] as const)('método %s em %s com nome de eletroduto: pendência, mesmo sozinho', (metodo, agrupamento, texto) => {
+    const p = enterrados({ metodo, agrupamento, distancia: 'nula' });
+    p.circuitos.length = 1;
+    const r = calcularProjeto(p);
+    expect(r.circuitos.c0.dimensionado).toBeNull();
+    expect(r.circuitos.c0.pendencias.join()).toMatch(texto);
+    expect(r.atende).toBe(false);
+  });
+
+  test('nomes iguais aos olhos são o mesmo eletroduto', () => {
+    const r = calcularProjeto(projeto({
+      circuitos: ['E1', 'Ｅ１', 'e\u200b1', ' é\u00ad 1'].map((eletroduto, i) =>
+        circuito(`c${i}`, 'QDG', 'A', [w(100)], { trecho: noE1({ eletroduto }) })),
+    }));
+    expect(Object.values(r.circuitos).map((c) => c.circuitosNoEletroduto)).toEqual([4, 4, 4, 4]);
+  });
+
+  test('temperatura ou método diferentes no mesmo eletroduto: aviso', () => {
+    const com = (instalacao: Partial<Trecho['instalacao']>) => {
+      const p = projeto({ circuitos: ['a', 'b'].map((id) => circuito(id, 'QDG', 'A', [w(100)], { trecho: noE1() })) });
+      Object.assign(p.circuitos[1].trecho.instalacao, instalacao);
+      return calcularProjeto(p).circuitos.a.avisos.join();
+    };
+    expect(com({})).toBe('');
+    expect(com({ temperatura: 40 })).toMatch(/temperaturas ambientes ou métodos/);
+    expect(com({ metodo: '3' })).toMatch(/temperaturas ambientes ou métodos/);
+  });
+
+  test('pouco carregado não perde seção quando o limite de queda afrouxa', () => {
+    // Catálogo com o cabo de 6 mm² pior que o de 4: sem os leves o alimentador cai para 4 e a queda dele diminui.
+    const cabos = corfio.map((c) => (c.secao === 6 && c.arranjo.includes('trifólio') ? { ...c, r: 12 } : c));
+    const r = (desprezarLeves: boolean) => calcularProjeto(projeto({
+      // Sem meta a cumprir, o alimentador fica com a menor seção que conduz.
+      cabos, desprezarLeves, quedaInicialPct: 1,
+      quadros: [quadro('QDG', { ajuste: ajuste(0), alimentador: noE1({ comprimento: 10 }) })],
+      circuitos: [
+        circuito('tri', 'QDG', 'ABC', [w(24 * 220 * Math.sqrt(3))]),
+        circuito('leve', 'QDG', 'A', [w(127 * 6)], { trecho: noE1({ comprimento: 25 }) }),
+      ],
+    }));
+    const [antes, depois] = [r(false), r(true)];
+    expect(antes.quadros.QDG.dimensionado!.secao).toBe(6);
+    expect(depois.quadros.QDG.dimensionado!.secao).toBe(4);
+    expect(depois.quadros.QDG.quedaPct).toBeLessThan(antes.quadros.QDG.quedaPct);
+    expect(depois.circuitos.leve.avisos.join()).toMatch(/tratado como pouco/i);
+    expect(depois.circuitos.leve.dimensionado!.secao).toBe(antes.circuitos.leve.dimensionado!.secao);
+    expect(depois.circuitos.leve.ib).toBeLessThanOrEqual(0.3 * depois.circuitos.leve.dimensionado!.iz);
   });
 
   test('desprezar leves: o pendente continua contando, e sem nome de eletroduto não vale', () => {
@@ -460,6 +567,152 @@ describe('eletroduto', () => {
     expect(r.circuitos.cheio.avisos.join()).toMatch(/1 circuito pouco carregado/);
     expect(r.circuitos.solto).toMatchObject({ circuitosNoEletroduto: 3, avisos: [] });
   });
+});
+
+describe('queda do alimentador desequilibrado', () => {
+  const um = (dados: Partial<Trecho>, terminal: Partial<Trecho>, fases = 'A') => calcularProjeto(projeto({
+    quadros: [quadro('QDG', { alimentador: { comprimento: 60, ...dados } })],
+    circuitos: [circuito('c', 'QDG', fases, [w(4000)], { trecho: terminal })],
+  }));
+  const equilibrada = (r: ResultadoProjeto) => {
+    const { calculo } = r.quadros.QDG.dimensionado!;
+    return (Math.sqrt(3) * r.quadros.QDG.ib * 0.06 * calculo.rCorrigido) / 220 * 100;
+  };
+
+  test('equilibrado: exatamente o de antes, com os mesmos passos', () => {
+    const r = um({ secao: 25 }, {}, 'ABC');
+    expect(r.quadros.QDG.quedaPct).toBeCloseTo(equilibrada(r), 12);
+    expect(r.quadros.QDG.dimensionado!.calculo.passos.find((x) => x.titulo === 'Queda de tensão')!.formula).toContain('√3 · I ·');
+  });
+
+  test('uma fase só: o dobro da queda por fase, no resultado, nos passos e no limite do circuito', () => {
+    // 35 mm² era a seção automática no cálculo equilibrado. O terminal, com 6 mm², tem 3,9% e caberia nos 5%.
+    const r = um({ secao: 35 }, { comprimento: 20, secao: 6 });
+    const { QDG } = r.quadros;
+    expect(QDG.quedaPct).toBeCloseTo(2 * equilibrada(r), 2);
+    expect(equilibrada(r) + r.circuitos.c.quedaPct).toBeLessThan(5);
+    expect(r.circuitos.c.quedaAcumuladaPct).toBeGreaterThan(5);
+    expect(r.circuitos.c.pendencias.join()).toMatch(/acima do limite/);
+    expect(r.atende).toBe(false);
+    const { calculo } = QDG.dimensionado!;
+    const passo = (titulo: string) => calculo.passos.find((x) => x.titulo === titulo)!;
+    expect(passo('Queda percentual').valor).toBe(QDG.quedaPct);
+    expect(passo('Queda de tensão').formula).toContain('2 · IA - (IB + IC) / 2');
+    expect(passo('Queda de tensão').valor).toBeCloseTo(calculo.quedaV, 12);
+    expect(calculo.quedaV / (220 / Math.sqrt(3)) * 100).toBeCloseTo(QDG.quedaPct, 12);
+    // Automáticas, as duas seções crescem.
+    const automatico = um({}, { comprimento: 20 });
+    expect(automatico.quadros.QDG.dimensionado!.secao).toBeGreaterThan(35);
+    expect(automatico.atende).toBe(true);
+  });
+
+  test('a substituição escrita dá o valor do passo, e o Word a entende', () => {
+    for (const dados of [{ secao: 50 }, { secao: 50, neutroReduzido: true }, { secao: 16, condutoresPorFase: 2, circuitosInformados: 2 }]) {
+      for (const fp of [1, 0.95, 0.6]) {
+        const p = projeto({
+          quadros: [quadro('QDG', { alimentador: { comprimento: 60, ...dados } })],
+          circuitos: [circuito('a', 'QDG', 'A', [w(4000, { fp })]), circuito('b', 'QDG', 'B', [w(1500, { fp })])],
+        });
+        const { passos } = calcularProjeto(p).quadros.QDG.dimensionado!.calculo;
+        for (const titulo of ['Queda de tensão', 'Queda percentual', 'Tensão na carga']) {
+          const passo = passos.find((x) => x.titulo === titulo)!;
+          const conta = passo.substituicao.split(' = ')[1].replaceAll('.', '').replaceAll(',', '.').replaceAll('·', '*').replace(/√3/g, 'Math.sqrt(3)');
+          expect(Number(new Function(`return ${conta}`)()), passo.substituicao).toBeCloseTo(passo.valor, 3);
+          // Uma equação que o Word não entende sai como um texto só.
+          expect(equacao(passo.formula).length).toBeGreaterThan(1);
+          expect(equacao(passo.substituicao).length).toBeGreaterThan(1);
+        }
+      }
+    }
+  });
+
+  test('neutro reduzido aumenta a parte dele', () => {
+    const cheio = um({ secao: 50 }, {}).quadros.QDG;
+    const reduzido = um({ secao: 50, neutroReduzido: true }, {}).quadros.QDG;
+    // 50 mm² com neutro de 25: 1 + 2 no lugar de 1 + 1.
+    expect(reduzido.dimensionado!.neutro).toBe(25);
+    expect(reduzido.quedaPct / cheio.quedaPct).toBeCloseTo(1.5, 12);
+    expect(reduzido.dimensionado!.calculo.passos.find((x) => x.titulo === 'Queda de tensão')!.formula).toContain('Sfase / Sneutro');
+  });
+
+  test('igual à soma vetorial, com a sequência de fases mais desfavorável', () => {
+    const p = projeto({
+      quadros: [quadro('QDG', { reservaPct: 10, alimentador: { comprimento: 40, secao: 16 } })],
+      circuitos: [['A', 5000], ['B', 2000], ['C', 700]].map(([f, pot]) =>
+        circuito(String(f), 'QDG', String(f), [w(Number(pot), { fp: 0.8 })])),
+    });
+    const { QDG } = calcularProjeto(p).quadros;
+    const { rCorrigido: r } = QDG.dimensionado!.calculo;
+    const x = 0.09648;
+    const correntes = [5000, 2000, 700].map((pot) => pot / 0.8 / 127 * 1.1);
+    const quedas = [1, -1].flatMap((sequencia) => [0, 1, 2].map((fase) => {
+      // Fasores em relação à tensão da própria fase, com o retorno pelo neutro igual à fase.
+      let re = 0;
+      let im = 0;
+      correntes.forEach((i, k) => {
+        const angulo = -Math.acos(0.8) + sequencia * (fase - k) * 2 * Math.PI / 3;
+        const vezes = k === fase ? 2 : 1;
+        re += vezes * i * Math.cos(angulo);
+        im += vezes * i * Math.sin(angulo);
+      });
+      return 0.04 * (r * re - x * im);
+    }));
+    expect(QDG.quedaPct).toBeCloseTo(Math.max(...quedas) / (220 / Math.sqrt(3)) * 100, 9);
+  });
+});
+
+test('motor trifásico fora das três fases e monofásico em trifásico: pendência', () => {
+  const de = (fases: string, tipo: TipoCarga, quantidade = 1, reserva = false) => calcularProjeto(projeto({
+    circuitos: [circuito('c', 'QDG', fases, [w(500), carga({ tipo, cv: '1', quantidade, reserva })])],
+  })).circuitos.c;
+  for (const fases of ['A', 'AB']) {
+    expect(de(fases, 'motor-tri').dimensionado).toBeNull();
+    expect(de(fases, 'motor-tri').pendencias.join()).toMatch(/motor trifásico.*três fases/i);
+    expect(de(fases, 'motor-mono').pendencias).toEqual([]);
+  }
+  expect(de('ABC', 'motor-tri').pendencias).toEqual([]);
+  expect(de('ABC', 'motor-mono', 2).pendencias.join()).toMatch(/múltipla de 3/);
+  expect(de('ABC', 'motor-mono', 3).pendencias).toEqual([]);
+  expect(de('A', 'motor-tri', 1, true).pendencias).toEqual([]);
+});
+
+test('campo ausente, null ou de outro tipo: pendência legível, sem exceção', () => {
+  const caminhos = (valor: unknown, caminho: string[] = []): string[][] =>
+    (valor && typeof valor === 'object' ? Object.entries(valor).flatMap(([k, v]) =>
+      (caminho[0] === 'cabos' && caminho.length === 1 && Number(k) > 0 ? [] : [[...caminho, k], ...caminhos(v, [...caminho, k])])) : []);
+  const original = doisQuadros({ aDistribuir: [luz(100)], ajustes: { d1: ajuste(0.5) } });
+  original.quadros[0].ajuste = ajuste(0.5);
+  original.circuitos[0].cargas[0].ajuste = ajuste(0.5);
+  original.circuitos[0].trecho.eletroduto = 'E1';
+  const todos = caminhos(original);
+  expect(todos.length).toBeGreaterThan(150);
+  for (const caminho of todos) {
+    for (const valor of [undefined, null, 7, 'x']) {
+      const p = structuredClone(original);
+      const dono = caminho.slice(0, -1).reduce<Record<string, unknown>>((o, k) => o[k] as Record<string, unknown>, p);
+      dono[caminho.at(-1)!] = valor;
+      const onde = `${caminho.join('.')} = ${valor}`;
+      const r = calcularProjeto(p);
+      expect(naoFinitos(r), onde).toEqual([]);
+      expect(r.pendencias.every((x) => x.mensagem && !/undefined|null/.test(x.mensagem)), onde).toBe(true);
+    }
+  }
+  const sem = (mudar: (p: Projeto) => void) => {
+    const p = doisQuadros();
+    mudar(p);
+    return calcularProjeto(p);
+  };
+  const nada = null as never;
+  expect(sem((p) => { p.circuitos[0].trecho = nada; }).circuitos.C1.pendencias.join()).toMatch(/comprimento.*cabo.*instalação/i);
+  expect(sem((p) => { p.circuitos[0].cargas = nada; }).circuitos.C1.pendencias.join()).toMatch(/sem carga/);
+  expect(sem((p) => { p.circuitos[0].fases = nada; }).circuitos.C1.pendencias.join()).toMatch(/fases/);
+  expect(sem((p) => { p.disjuntores = nada; }).circuitos.C1.pendencias.join()).toMatch(/disjuntores/);
+  expect(sem((p) => { p.quadros[1].alimentador = nada; }).quadros.QDG.pendencias.join()).toMatch(/comprimento/);
+  expect(mensagens(sem((p) => { p.atividade = nada; }), null).join()).toMatch(/atividade/);
+  expect(mensagens(sem((p) => { p.origem = nada; }), null).join()).toMatch(/origem/);
+  // Sem o tipo, a carga ficaria fora da demanda; sem a unidade, W valeria como VA.
+  expect(sem((p) => { p.circuitos[0].cargas[0].tipo = nada; }).circuitos.C1.pendencias.join()).toMatch(/tipo da carga/);
+  expect(sem((p) => { p.circuitos[0].cargas[0].unidade = nada; }).circuitos.C1.pendencias.join()).toMatch(/unidade/);
 });
 
 // Sorteio com semente fixa (mulberry32).
@@ -483,13 +736,14 @@ function projetoSorteado(semente: number, sujo: number): Projeto {
     condutoresPorFase: ruim(sim(0.1) ? 2 : 1, 0, 1.5, NaN),
     secao: sim(sujo) ? um([1.5, 4, 25, 77]) : null, disjuntor: sim(sujo) ? um([0, 10, 63]) : null,
     eletroduto: sim(0.6) ? um(['E1', 'e 1', 'E2', 'E3', 'E4']) : '', circuitosInformados: ruim<number | null>(um([1, 2, 3]), null, 0, NaN),
-    neutroCarregado: sim(0.2), neutroReduzido: sim(0.2), origemCabo: ruim(corfio[0].origem, '', 'Outro'),
+    neutroCarregado: sim(0.2), neutroReduzido: sim(0.2), paralelosConferidos: !sim(sujo), origemCabo: ruim(corfio[0].origem, '', 'Outro'),
   });
-  const cargaSorteada = () => {
-    const tipo = um<TipoCarga>(['iluminacao', 'tug', 'agua', 'ar-unitario', 'motor-tri', 'solda-arco', 'especifico']);
+  const cargaSorteada = (fases: string) => {
+    const tipo = um<TipoCarga>(['iluminacao', 'tug', 'agua', 'ar-unitario', 'solda-arco', 'especifico',
+      ruim<TipoCarga>(fases.length === 3 ? 'motor-tri' : 'motor-mono', 'motor-tri', 'motor-mono')]);
     return carga({
-      tipo, potencia: ruim(50 + n() * 1500, 0, NaN, 1e308, 1e-320), quantidade: ruim(um([1, 1, 2]), 0, 1.5), fp: ruim(0.7 + n() * 0.3, 0, 2),
-      unidade: um(['W', 'VA']), reserva: sim(0.1), ...(tipo === 'motor-tri' && sim(0.5) && { cv: ruim(um(['1', '3']), '99') }),
+      tipo, potencia: ruim(50 + n() * (sim(0.1) ? 9000 : 1500), 0, NaN, 1e308, 1e-320), quantidade: ruim(um([1, 1, 2]), 0, 1.5), fp: ruim(0.7 + n() * 0.3, 0, 2),
+      unidade: um(['W', 'VA']), reserva: sim(0.1), ...(tipo.startsWith('motor') && sim(0.5) && { cv: ruim(um(['1', '3']), '99') }),
     });
   };
   const quadros = Array.from({ length: 1 + Math.floor(n() * 4) }, (_, i) => {
@@ -501,9 +755,10 @@ function projetoSorteado(semente: number, sujo: number): Projeto {
   });
   const circuitos = Array.from({ length: Math.floor(n() * 14) }, (_, i) => {
     const fases = um(['A', 'B', 'C', 'AB', 'BC', 'CA', 'ABC']);
-    const c = circuito(`c${i}`, um(quadros).id, ruim(fases, '', 'AA'), sim(sujo) ? [] : Array.from({ length: um([1, 1, 2]) }, cargaSorteada), {
+    const c = circuito(`c${i}`, um(quadros).id, ruim(fases, '', 'AA'), sim(sujo) ? [] : Array.from({ length: um([1, 1, 2]) }, () => cargaSorteada(fases)), {
       uso: um(['iluminacao', 'forca']), trecho: trecho(15), ...(fases.length === 2 && { comNeutro: sim(0.5) }),
     });
+    if (sim(sujo)) Object.assign(c.trecho.instalacao, { metodo: '61A', tipoCabo: 'unipolar', agrupamento: 'eletrodutos-enterrados', distancia: '1,0', resistividadeSolo: 2.5 });
     return sim(0.2) ? { ...c, trecho: trechoHepr({ ...c.trecho, origemCabo: HEPR }) } : c;
   });
   // Todo quadro com ao menos um circuito, para que alguns projetos atendam.
@@ -513,7 +768,7 @@ function projetoSorteado(semente: number, sujo: number): Projeto {
   return projeto({
     quadros, circuitos, desprezarLeves: sim(0.5), origem: um(['entrega-bt', 'trafo-ou-gerador']),
     atividade: um(['escritorio', 'residencia', 'loja', 'escola']), quedaInicialPct: ruim(sim(0.3) ? n() : 0, 6, NaN, -1),
-    aDistribuir: sim(sujo) ? [cargaSorteada()] : [], ajustes: sim(sujo) ? { d1: ajuste(um([0.5, 7])) } : {},
+    aDistribuir: sim(sujo) ? [cargaSorteada('A')] : [], ajustes: sim(sujo) ? { d1: ajuste(um([0.5, 7])) } : {},
   });
 }
 
@@ -521,6 +776,7 @@ test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', 
   const FOLGA = 1 + 1e-9;
   let atendem = 0;
   let recusados = 0;
+  let espalhados = 0;
   for (let semente = 1; semente <= 600; semente++) {
     const p = projetoSorteado(semente, [0, 0.01, 0.1][semente % 3]);
     const antes = structuredClone(p);
@@ -548,6 +804,24 @@ test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', 
       expect(t.ib).toBeLessThanOrEqual(t.dimensionado.in * FOLGA);
       expect(t.dimensionado.in).toBeLessThanOrEqual(t.dimensionado.iz * FOLGA);
     }
+    // Eletroduto com nome: sempre em feixe e, com seções espalhadas, no máximo 1/√n.
+    const comNome = [...p.quadros.map((q) => ({ t: q.alimentador, r: r.quadros[q.id] })), ...p.circuitos.map((c) => ({ t: c.trecho, r: r.circuitos[c.id] }))]
+      .filter(({ t }) => t.eletroduto);
+    const nomeDe = (t: Trecho) => t.eletroduto.replace(' ', '').toUpperCase();
+    for (const nome of new Set(comNome.map(({ t }) => nomeDe(t)))) {
+      const membros = comNome.filter(({ t }) => nomeDe(t) === nome);
+      const dimensionados = membros.filter((m) => m.r.dimensionado);
+      expect(dimensionados.every(({ t }) => t.instalacao.agrupamento === 'feixe')).toBe(true);
+      const posicoes = dimensionados.map((m) => SERIE.indexOf(m.r.dimensionado!.secao));
+      if (Math.max(...posicoes) - Math.min(...posicoes) <= 2) continue;
+      espalhados++;
+      const quantos = membros.reduce((total, { t }) => total + t.condutoresPorFase, 0);
+      for (const m of dimensionados) {
+        expect(m.r.circuitosNoEletroduto, `semente ${semente}`).toBe(quantos);
+        const { fatores } = m.r.dimensionado!.calculo.ampacidade!;
+        expect(fatores.find((f) => f.simbolo === 'fa')!.valor).toBeLessThanOrEqual(FOLGA / Math.sqrt(quantos));
+      }
+    }
     for (const c of p.circuitos) {
       expect(r.quadros[c.quadroId].ib).toBeGreaterThanOrEqual(r.circuitos[c.id].ib / FOLGA);
       // Quem foi desprezado na contagem está mesmo com até 30% da capacidade final.
@@ -559,6 +833,7 @@ test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', 
   // O sorteio cobre os dois lados.
   expect(atendem).toBeGreaterThan(60);
   expect(recusados).toBeGreaterThan(60);
+  expect(espalhados).toBeGreaterThan(10);
 });
 
 test('80 circuitos: rápido o bastante para calcular a cada tecla', () => {

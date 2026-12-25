@@ -27,7 +27,8 @@ describe('projeto novo', () => {
     expect(p.quadros[0].alimentador).toMatchObject({
       origemCabo: ORIGEM_PADRAO, arranjo: null, comprimento: null, condutoresPorFase: 1, tempCondutor: 70,
       secao: null, disjuntor: null, eletroduto: '', circuitosInformados: null,
-      instalacao: { metodo: '7', tipoCabo: 'isolado', classe: 70 },
+      paralelosConferidos: false,
+      instalacao: { metodo: '7', tipoCabo: 'isolado', classe: 70, agrupamento: 'feixe' },
     });
   });
 

@@ -1,14 +1,16 @@
 // O projeto inteiro: correntes, eletrodutos, dimensionamento de cada trecho e queda acumulada.
-import { semCaixa } from '../../nucleo/nomes';
 import { formatar, parComparado } from '../../nucleo/numeros';
 import type { Cabo, Erro } from '../../nucleo/tipos';
-import { classeDaIsolacao } from '../ampacidade/calculo';
+import { classeDaIsolacao, paralelosPorFase } from '../ampacidade/calculo';
 import { TOLERANCIA } from '../queda-tensao/calculo';
 import { calcularDemanda, potenciaDaCarga, type Demanda } from './demanda';
-import { dimensionar, SERIE, type Dimensionado, type Pedido } from './dimensionamento';
+import { dimensionar, type Dimensionado, type Pedido } from './dimensionamento';
+import { agruparEletrodutos, chaveDoEletroduto, pendenciaDoNome, type Membro } from './eletrodutos';
+import { TABELA_5 } from './ndu';
 import {
   ARRANJO_AUTOMATICO, chaveDeTexto, ordemDosQuadros, type Circuito, type Fase, type Projeto, type Quadro, type Trecho,
 } from './projeto';
+import { faltasDaCarga, sanear } from './sanear';
 import type { Ajuste, Carga } from './tiposDeCarga';
 
 export type ResultadoTrecho = {
@@ -103,9 +105,7 @@ export function demandaDoQuadro(p: Projeto, quadro: Quadro, circuitos: Circuito[
 // ---- Trechos ----
 
 // O que se sabe de um trecho antes de contar o eletroduto e de haver limite de queda.
-type Caso = {
-  trecho: Trecho;
-  grupo: string; // '' = sem eletroduto com nome
+type Caso = Membro & {
   ib: number;
   pendencias: string[];
   avisos: string[];
@@ -118,11 +118,7 @@ type Saida = {
   dimensionado: Dimensionado | null;
   pendencias: string[];
 };
-type Eletrico = Pick<Pedido, 'uso' | 'sistema' | 'tensao' | 'ib' | 'fp' | 'comNeutro' | 'limiteRigido'>;
-
-const chaveDoEletroduto = (nome: string) => semCaixa(nome).replace(/\s/g, '');
-// Um número inválido é pendência do próprio trecho; para os vizinhos, conta por cima.
-const conjuntosDe = ({ condutoresPorFase: n }: Trecho) => (positivo(n) ? Math.ceil(n) : 1);
+type Eletrico = Pick<Pedido, 'uso' | 'sistema' | 'tensao' | 'ib' | 'fp' | 'comNeutro' | 'limiteRigido' | 'correntesPorFase'>;
 
 function indexarCabos(cabos: Cabo[]) {
   const porOrigem = new Map<string, Map<string, Cabo[]>>();
@@ -167,18 +163,38 @@ function montarCaso(
   if (!positivo(trecho.comprimento)) faltas.push('Informe o comprimento, maior que zero.');
   if (typeof familia === 'string') faltas.push(familia);
   if (!trecho.instalacao) faltas.push('Informe a instalação do cabo.');
+  else if (!['isolado', 'unipolar', 'multipolar'].includes(trecho.instalacao.tipoCabo)) faltas.push('Escolha o tipo de cabo da instalação.');
   if (!grupo && !inteiro(trecho.circuitosInformados)) {
     faltas.push('Informe o eletroduto ou o número de circuitos agrupados, um inteiro a partir de 1.');
+  } else if (!grupo && trecho.circuitosInformados! < trecho.condutoresPorFase && trecho.paralelosConferidos !== true) {
+    faltas.push(`Circuitos agrupados: ${paralelosPorFase(trecho.circuitosInformados!, trecho.condutoresPorFase)}. No mesmo eletroduto, `
+      + 'cada conjunto em paralelo conta como um circuito: corrija o número ou confirme que há conjuntos separados.');
   }
+  const doNome = pendenciaDoNome(trecho);
+  if (doNome) faltas.push(doNome);
   const { condutoresPorFase, tempCondutor, secao, disjuntor, neutroReduzido } = trecho;
   const pronto = eletrico && !faltas.length && positivo(trecho.comprimento) && typeof familia !== 'string';
   return {
-    trecho, grupo, carregados, ib: eletrico?.ib ?? 0, pendencias: faltas, avisos,
+    trecho, grupo, classe: classeDoTrecho(trecho, indice), carregados, ib: eletrico?.ib ?? 0, pendencias: faltas, avisos,
     pedido: pronto ? {
       ...eletrico, natureza: 'indutiva', comprimento: trecho.comprimento!, condutoresPorFase, tempCondutor, familia,
       secao, disjuntor, disjuntores: p.disjuntores, neutroReduzido,
     } : null,
   };
+}
+
+function motoresForaDoLugar(cargas: Carga[], numeroDeFases: number): string[] {
+  return cargas.flatMap(({ tipo, quantidade, descricao }) => {
+    if (tipo === 'motor-tri' && numeroDeFases !== 3) {
+      return [`${descricao || 'Carga'}: motor trifásico precisa das três fases. Escolha A, B e C ou mude o tipo da carga.`];
+    }
+    // Em múltiplo de três, um em cada fase, a corrente fica igual nas três.
+    if (tipo === 'motor-mono' && numeroDeFases === 3 && quantidade % 3 !== 0) {
+      return [`${descricao || 'Carga'}: motor monofásico em circuito de três fases só em quantidade múltipla de 3. `
+        + 'Mude a quantidade, o tipo da carga ou as fases do circuito.'];
+    }
+    return [];
+  });
 }
 
 function casoDoCircuito(p: Projeto, c: Circuito, errosDasCargas: string[], indice: Indice): Caso {
@@ -190,13 +206,16 @@ function casoDoCircuito(p: Projeto, c: Circuito, errosDasCargas: string[], indic
   // Só com reservas, o circuito não é dimensionado, mas continua contando no eletroduto.
   if (c.cargas.length && !cargas.length) {
     return {
-      trecho: c.trecho, grupo: chaveDoEletroduto(c.trecho.eletroduto), carregados, ib: 0, pendencias, pedido: null,
+      trecho: c.trecho, grupo: chaveDoEletroduto(c.trecho.eletroduto), classe: classeDoTrecho(c.trecho, indice), carregados, ib: 0, pendencias, pedido: null,
       avisos: ['Só há cargas de reserva: o circuito não foi dimensionado.'],
     };
   }
   if (!c.cargas.length) pendencias.push('Circuito sem carga: lance ao menos uma.');
   if (!validas) pendencias.push('Escolha as fases do circuito, sem repetir.');
-  else if (n === 1 && !c.comNeutro) pendencias.push('Um circuito de uma fase precisa do neutro.');
+  else {
+    if (n === 1 && !c.comNeutro) pendencias.push('Um circuito de uma fase precisa do neutro.');
+    pendencias.push(...motoresForaDoLugar(cargas, n));
+  }
 
   let eletrico: Eletrico | null = null;
   if (cargas.length && validas && !errosDasCargas.length) {
@@ -231,7 +250,7 @@ function casoDoQuadro(
     return {
       doQuadro,
       caso: {
-        trecho: q.alimentador, grupo: chaveDoEletroduto(q.alimentador.eletroduto), carregados, ib: 0, pendencias, pedido: null,
+        trecho: q.alimentador, grupo: chaveDoEletroduto(q.alimentador.eletroduto), classe: classeDoTrecho(q.alimentador, indice), carregados, ib: 0, pendencias, pedido: null,
         avisos: ['Só há cargas de reserva abaixo deste quadro: o alimentador não foi dimensionado.'],
       },
     };
@@ -265,7 +284,7 @@ function casoDoQuadro(
       };
       const fp = fpDe((c) => fatorPorCarga[c.id]);
       eletrico = {
-        uso: 'forca', sistema: 'tri', tensao: p.tensaoLinha, ib, comNeutro: true, limiteRigido: false,
+        uso: 'forca', sistema: 'tri', tensao: p.tensaoLinha, ib, comNeutro: true, limiteRigido: false, correntesPorFase: porFase,
         // Com todos os fatores em zero, resta o piso: vale o FP das cargas cheias.
         fp: positivo(fp) ? fp : fpDe(() => 1),
       };
@@ -308,13 +327,15 @@ function errosDoProjeto(p: Projeto): Erro[] {
   }
   if (!tensaoValida(p.tensaoLinha) || !tensaoValida(p.tensaoFase)) {
     erros.push({ campo: 'tensaoLinha', mensagem: 'Informe as tensões de linha e de fase, maiores que zero e até 1000 V.' });
-  } else if (Math.abs(p.tensaoLinha / p.tensaoFase / Math.sqrt(3) - 1) > 0.05) {
+  } else if (Math.abs(p.tensaoLinha / p.tensaoFase / Math.sqrt(3) - 1) > 0.01) {
     // As correntes por fase supõem rede trifásica em estrela.
     erros.push({ campo: 'tensaoLinha', mensagem: 'A tensão de linha deve ser √3 vezes a de fase, como em 220/127 V e 380/220 V.' });
   }
   if (!(Number.isFinite(p.quedaInicialPct) && p.quedaInicialPct >= 0)) {
     erros.push({ campo: 'quedaInicialPct', mensagem: 'Informe a queda inicial, em %, zero ou maior.' });
   }
+  if (!Object.hasOwn(TABELA_5, p.atividade)) erros.push({ campo: 'atividade', mensagem: 'Escolha a atividade da instalação.' });
+  if (!Object.hasOwn(QUEDA_TOTAL, p.origem)) erros.push({ campo: 'origem', mensagem: 'Escolha a origem da instalação.' });
   return erros;
 }
 
@@ -322,14 +343,20 @@ const semResultado = (pendencias: string[]): ResultadoTrecho => ({
   ib: 0, circuitosNoEletroduto: 0, quedaPct: 0, quedaAcumuladaPct: 0, dimensionado: null, pendencias, avisos: [],
 });
 
-export function calcularProjeto(p: Projeto): ResultadoProjeto {
+export function calcularProjeto(recebido: Projeto): ResultadoProjeto {
+  const p = sanear(recebido);
   const erros = errosDoProjeto(p);
-  const geral = calcularDemanda([...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir], p.atividade, p.ajustes);
+  const geral = erros.some((e) => e.campo === 'atividade') ? { ok: false as const, erros: [] }
+    : calcularDemanda([...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir], p.atividade, p.ajustes);
   const doProjeto = erros.map((e) => e.mensagem);
 
   // Cada erro de carga vai para o circuito dela; o resto é do projeto.
   const dono = new Map(p.circuitos.flatMap((c) => c.cargas.map((carga) => [carga.id, c.id] as const)));
   const errosPorCircuito = new Map<string, string[]>();
+  for (const c of p.circuitos) {
+    const faltas = ativas(c.cargas).flatMap(faltasDaCarga);
+    if (faltas.length) errosPorCircuito.set(c.id, faltas);
+  }
   for (const { campo, mensagem } of geral.ok ? [] : geral.erros) {
     const circuitoId = dono.get(campo.slice(0, campo.lastIndexOf('.')));
     if (circuitoId === undefined) doProjeto.push(mensagem);
@@ -384,30 +411,25 @@ function calcularTrechos(p: Projeto, ordem: Quadro[], errosPorCircuito: Map<stri
     if (q.paiId !== null) elevarPiso(q.paiId, r.caso.ib);
   }
 
-  // Eletrodutos com nome: todo trecho conta, mesmo pendente ou só com reservas.
-  const grupos = new Map<string, Caso[]>();
-  for (const caso of casos.values()) if (caso.grupo) grupos.set(caso.grupo, [...(grupos.get(caso.grupo) ?? []), caso]);
-  const mistos = new Set([...grupos].filter(([, membros]) =>
-    new Set(membros.map((m) => classeDoTrecho(m.trecho, indice))).size > 1).map(([grupo]) => grupo));
-  const contarSem = (leves: Set<Caso>) => new Map([...grupos].map(([grupo, membros]) =>
-    [grupo, soma(membros.filter((m) => !leves.has(m)).map((m) => conjuntosDe(m.trecho)))]));
-
+  const eletrodutos = agruparEletrodutos(casos.values());
   const total = QUEDA_TOTAL[p.origem];
   const caminhos = maioresCaminhos(ordem);
-  const cheia = contarSem(new Set());
 
-  // Uma passagem dimensiona tudo, da origem para as pontas. A segunda refaz só o que mudou de contagem ou de limite.
-  function passagem(leves: Set<Caso>, anterior?: Map<Caso, Saida>) {
-    const contagem = contarSem(leves);
+  // Uma passagem dimensiona tudo, da origem para as pontas. As seguintes refazem só o que mudou.
+  const feitos = new Map<Caso, Map<string, Saida>>([...casos.values()].map((caso) => [caso, new Map()]));
+  function passagem(leves: Set<Caso>, espalhados: Set<string>, anterior?: Map<Caso, Saida>) {
+    const contagem = eletrodutos.contagem(leves);
     const saidas = new Map<Caso, Saida>();
     const acumulada = new Map<string, number | null>(); // null: não calculada
     const resolver = (caso: Caso, limite: number) => {
-      const antes = anterior?.get(caso);
-      const circuitos = caso.grupo ? (leves.has(caso) ? cheia : contagem).get(caso.grupo)! : caso.trecho.circuitosInformados ?? 0;
+      const circuitos = contagem(caso);
       // Um limite mais folgado poderia dar ao pouco carregado uma seção menor, em que ele já não o seria.
-      const usado = antes && leves.has(caso) ? Math.min(limite, antes.limite) : limite;
-      const saida = antes?.circuitos === circuitos && antes.limite === usado ? antes
-        : dimensionarCaso(caso, circuitos, usado, mistos.has(caso.grupo));
+      const usado = anterior && leves.has(caso) ? Math.min(limite, anterior.get(caso)!.limite) : limite;
+      const espalhado = espalhados.has(caso.grupo);
+      const chave = `${circuitos} ${usado} ${espalhado}`;
+      const saida = feitos.get(caso)!.get(chave)
+        ?? dimensionarCaso(caso, circuitos, usado, eletrodutos.mistos.has(caso.grupo), espalhado);
+      feitos.get(caso)!.set(chave, saida);
       saidas.set(caso, saida);
       return saida.dimensionado?.calculo.quedaPct ?? null;
     };
@@ -423,44 +445,26 @@ function calcularTrechos(p: Projeto, ordem: Quadro[], errosPorCircuito: Map<stri
       const queda = resolver(casos.get(c.id)!, antes === null ? QUEDA_TERMINAL : Math.min(QUEDA_TERMINAL, total - antes));
       acumulada.set(c.id, antes === null || queda === null ? null : antes + queda);
     }
-    return { saidas, acumulada, contagem };
+    return { saidas, acumulada };
   }
 
-  let final = passagem(new Set());
-  let leves = new Set<Caso>();
-  if (p.desprezarLeves) {
+  // Trocar o fator de um eletroduto muda seções e quedas, e pode espalhar outro: repete até nenhum entrar. Quem
+  // entrou não sai, então termina, e todos entram juntos, então a ordem não importa.
+  const espalhados = new Set<string>();
+  const dimensionarTudo = () => {
+    const primeira = passagem(new Set(), espalhados);
+    if (!p.desprezarLeves) return { ...primeira, leves: new Set<Caso>() };
     // 6.2.5.5.2: até 30% da capacidade, já com o eletroduto cheio.
-    leves = new Set([...final.saidas].filter(([caso, { dimensionado }]) =>
-      caso.grupo && dimensionado && caso.ib <= 0.3 * dimensionado.iz * (1 + TOLERANCIA)).map(([caso]) => caso));
-    if (leves.size) final = passagem(leves, final.saidas);
-  }
-
-  const espalhados = new Set([...grupos].filter(([, membros]) => {
-    const posicoes = membros.flatMap((m) => {
-      const secao = final.saidas.get(m)!.dimensionado?.secao;
-      return secao === undefined ? [] : [SERIE.findIndex((s) => s >= secao)];
-    });
-    return Math.max(...posicoes) - Math.min(...posicoes) > 2;
-  }).map(([grupo]) => grupo));
-
-  function avisosDoGrupo(caso: Caso): string[] {
-    const membros = grupos.get(caso.grupo);
-    if (!membros || membros.length < 2) return [];
-    const nome = `eletroduto ${caso.trecho.eletroduto.trim()}`;
-    const avisos: string[] = [];
-    const quantos = membros.filter((m) => leves.has(m)).length;
-    if (leves.has(caso)) {
-      avisos.push(`Tratado como pouco carregado, com até 30% da capacidade: não conta para os demais do ${nome}. Reveja se a carga crescer.`);
-    } else if (quantos) {
-      avisos.push(`${contar(quantos, 'circuito pouco carregado', 'circuitos pouco carregados')} do ${nome} não ${quantos === 1 ? 'entrou' : 'entraram'} na contagem. Reveja se a carga deles crescer.`);
-    }
-    if (mistos.has(caso.grupo)) {
-      avisos.push(`Há isolações de 70 °C e de 90 °C no ${nome}: a capacidade de todos foi calculada com 70 °C.`);
-    }
-    if (espalhados.has(caso.grupo)) {
-      avisos.push(`As seções no ${nome} não cabem em três seções consecutivas da série: o fator de agrupamento da tabela não se aplica diretamente.`);
-    }
-    return avisos;
+    const leves = new Set([...primeira.saidas].filter(([caso, { dimensionado }]) => caso.grupo && !espalhados.has(caso.grupo)
+      && dimensionado && caso.ib <= 0.3 * dimensionado.iz * (1 + TOLERANCIA)).map(([caso]) => caso));
+    return { ...(leves.size ? passagem(leves, espalhados, primeira.saidas) : primeira), leves };
+  };
+  let final = dimensionarTudo();
+  for (;;) {
+    const novos = [...eletrodutos.espalhados((caso) => final.saidas.get(caso)!.dimensionado?.secao)].filter((g) => !espalhados.has(g));
+    if (!novos.length) break;
+    novos.forEach((g) => espalhados.add(g));
+    final = dimensionarTudo();
   }
 
   function resultado(id: string): ResultadoTrecho {
@@ -471,7 +475,7 @@ function calcularTrechos(p: Projeto, ordem: Quadro[], errosPorCircuito: Map<stri
       ib: caso.ib, circuitosNoEletroduto: inteiro(circuitos) ? circuitos : 0,
       quedaPct: dimensionado?.calculo.quedaPct ?? 0, quedaAcumuladaPct: acumulada ?? 0, dimensionado,
       pendencias: [...caso.pendencias, ...pendencias, ...(dimensionado && acumulada === null ? [SEM_ACUMULADA] : [])],
-      avisos: [...caso.avisos, ...(dimensionado?.avisos ?? []), ...avisosDoGrupo(caso)],
+      avisos: [...caso.avisos, ...(dimensionado?.avisos ?? []), ...eletrodutos.avisos(caso, final.leves, espalhados, p.desprezarLeves)],
     };
   }
 
@@ -490,15 +494,17 @@ function calcularTrechos(p: Projeto, ordem: Quadro[], errosPorCircuito: Map<stri
   };
 }
 
-function dimensionarCaso({ pedido, trecho, carregados }: Caso, circuitos: number, limite: number, misto: boolean): Saida {
+function dimensionarCaso(
+  { pedido, trecho, carregados }: Caso, circuitos: number, limite: number, misto: boolean, espalhado: boolean,
+): Saida {
   const base = { circuitos, limite, dimensionado: null };
   if (!pedido) return { ...base, pendencias: [] };
   const saida = dimensionar({
-    ...pedido, limiteQuedaPct: limite,
+    ...pedido, limiteQuedaPct: limite, secoesEspalhadas: espalhado,
     instalacao: {
       ...trecho.instalacao, ...(misto && { classe: 70 as const }), circuitos, condutoresCarregados: carregados,
-      // O número foi digitado: calcula e avisa que há conjuntos fora do grupo.
-      ...(circuitos < pedido.condutoresPorFase && { paralelosConferidos: true }),
+      // Sem a conferência, `montarCaso` já recusou.
+      paralelosConferidos: trecho.paralelosConferidos,
     },
   });
   if (!saida.ok) return { ...base, pendencias: saida.pendencias };

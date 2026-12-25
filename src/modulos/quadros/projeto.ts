@@ -20,6 +20,7 @@ export type Trecho = {
   instalacao: Omit<Instalacao, 'circuitos' | 'condutoresCarregados' | 'paralelosConferidos'>;
   eletroduto: string; // '' = usa circuitosInformados
   circuitosInformados: number | null;
+  paralelosConferidos: boolean; // o usuário confirmou menos circuitos informados que condutores por fase
   neutroCarregado: boolean;
   neutroReduzido: boolean;
 };
@@ -84,7 +85,7 @@ function novoTrecho(cabos: Cabo[]): Trecho {
     tempCondutor: classe, secao: null, disjuntor: null, curva: 'C', tipoDisjuntor: 'Termomagnético',
     // Eletroduto embutido em alvenaria.
     instalacao: { metodo: tipoCabo === 'multipolar' ? '8' : '7', tipoCabo, classe, agrupamento: 'feixe', temperatura: 30 },
-    eletroduto: '', circuitosInformados: null, neutroCarregado: false, neutroReduzido: false,
+    eletroduto: '', circuitosInformados: null, paralelosConferidos: false, neutroCarregado: false, neutroReduzido: false,
   };
 }
 

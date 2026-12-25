@@ -48,6 +48,15 @@ test('sem ganho, ou sem como calcular, devolve as fases atuais', () => {
   expect(sugerirFases(projeto(), 'QDG')).toEqual({});
 });
 
+test('mantém as fases quando o desequilíbrio cairia, mas a maior corrente de fase subiria', () => {
+  const p = projeto({
+    circuitos: ([['B', 11], ['CA', 6], ['AB', 12], ['C', 10], ['BC', 11], ['CA', 9]] as const).map(([fases, amperes], i) =>
+      circuito(`c${i}`, 'QDG', fases, w(amperes * (fases.length === 1 ? 127 : 220)))),
+  });
+  // Atual: A 27, B 34, C 36. Do maior ao menor daria uma fase acima de 36 A, com diferença menor que 9 A.
+  expect(sugerirFases(p, 'QDG')).toEqual(Object.fromEntries(p.circuitos.map((c) => [c.id, c.fases])));
+});
+
 test('nunca piora o desequilíbrio', () => {
   // Congruente linear, com semente fixa.
   let s = 7;

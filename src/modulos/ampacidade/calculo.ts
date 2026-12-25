@@ -187,8 +187,18 @@ export const avisoDosParalelos = (circuitos: number, condutoresPorFase: number) 
   + 'no mesmo grupo, cada conjunto em paralelo conta como um circuito, e a capacidade é menor. '
   + 'O cálculo supõe que há conjuntos fora do grupo, separados.';
 
+// 6.2.5.5.5: com seções fora de três tamanhos consecutivos, 1/√n no lugar de um fator de tabela maior.
+function comSecoesEspalhadas(fator: Fator, n: number): Fator {
+  const valor = 1 / Math.sqrt(n);
+  if (fator.valor <= valor) return fator;
+  return {
+    simbolo: fator.simbolo, nome: fator.nome, valor, tabela: 'item 6.2.5.5.5',
+    detalhe: `1/√${n}, para ${n} circuitos com seções fora de três tamanhos consecutivos`,
+  };
+}
+
 export function calcularAmpacidade(
-  i: Instalacao, cabo: CaboDaTabela, condutoresPorFase: number,
+  i: Instalacao, cabo: CaboDaTabela, condutoresPorFase: number, secoesEspalhadas = false,
 ): { ok: true; resultado: ResultadoAmpacidade } | { ok: false; erros: Erro[] } {
   const erros: Erro[] = [];
   const recusar = (campo: string, mensagem: string) => { erros.push({ campo, mensagem }); };
@@ -222,7 +232,7 @@ export function calcularAmpacidade(
     } else if (circuitosValidos) {
       const saida = fatorAgrupamento(i);
       if ('campo' in saida) erros.push(saida);
-      else agrupamento = saida;
+      else agrupamento = secoesEspalhadas ? comSecoesEspalhadas(saida, i.circuitos) : saida;
     }
     if (classeValida && carregadosValidos) {
       const numero = numeroDaTabela(referencia, i.classe);

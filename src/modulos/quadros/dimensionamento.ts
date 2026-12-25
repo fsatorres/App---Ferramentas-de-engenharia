@@ -26,6 +26,8 @@ export type Pedido = {
   limiteQuedaPct: number;
   limiteRigido: boolean; // a meta (false) só avisa
   neutroReduzido: boolean; // o usuário confirmou as três condições de 6.2.6.2.6
+  correntesPorFase?: Record<'A' | 'B' | 'C', number>; // trifásico com neutro: a queda é a da pior fase
+  secoesEspalhadas?: boolean; // no eletroduto, fora de três tamanhos consecutivos (6.2.5.5.5)
 };
 
 export type Criterio = 'secao-minima' | 'ampacidade' | 'protecao' | 'queda';
@@ -80,6 +82,10 @@ export function secaoDoNeutro(
   return p.neutroReduzido && p.sistema === 'tri' ? TABELA_48[igual] ?? igual : igual;
 }
 
+// Neutro carregado por harmônicas contraria as condições da redução.
+const neutroCarregado = (p: Pedido) => p.instalacao.condutoresCarregados === 4;
+const neutroUsado = (p: Pedido, fase: number) => secaoDoNeutro(fase, { ...p, neutroReduzido: p.neutroReduzido && !neutroCarregado(p) });
+
 const positivo = (v: number) => Number.isFinite(v) && v > 0;
 const cabe = (corrente: number, limite: number) => corrente <= limite * (1 + TOLERANCIA);
 const mm2 = (secao: number) => `${paraCampo(secao)} mm²`;
@@ -114,7 +120,13 @@ function avaliarSecao(p: Pedido, cabos: Cabo[]): Avaliacao {
       limitePct: p.limiteQuedaPct <= 0 ? 1 : p.limiteQuedaPct,
       limiteReferencia: '', instalacao: p.instalacao,
     };
-    const saida = calcular(entrada);
+    const neutro = neutroUsado(p, cabo.secao);
+    const saida = calcular(entrada, {
+      secoesEspalhadas: p.secoesEspalhadas,
+      ...(p.correntesPorFase && neutro !== null && {
+        desequilibrio: { correntes: p.correntesPorFase, neutro: Math.max(1, cabo.secao / neutro) },
+      }),
+    });
     if (!saida.ok) return { motivos: saida.erros.map((e) => e.mensagem) };
     const calculo = p.limiteQuedaPct <= 0 ? semLimite(saida.resultado) : saida.resultado;
     if (!calculo.ampacidade) return { motivos: ['Informe a instalação.'] };
@@ -285,10 +297,8 @@ export function dimensionar(p: Pedido): { ok: true; resultado: Dimensionado } | 
     else avisos.push(`${texto} acima da meta de ${limite}${p.secao === null ? ': nenhuma seção desta família a cumpre' : ''}.`);
   }
 
-  // Neutro carregado por harmônicas contraria as condições da redução.
-  const carregado = p.instalacao.condutoresCarregados === 4;
-  const neutro = secaoDoNeutro(secao, { ...p, neutroReduzido: p.neutroReduzido && !carregado });
-  if (carregado && secaoDoNeutro(secao, p) !== neutro) {
+  const neutro = neutroUsado(p, secao);
+  if (neutroCarregado(p) && secaoDoNeutro(secao, p) !== neutro) {
     avisos.push('Neutro não reduzido: com 4 condutores carregados, ele fica igual à fase.');
   }
   if (p.condutoresPorFase > 1) {
