@@ -148,7 +148,7 @@ function Previa({ linha }: { linha: LinhaColada }) {
       <td>
         {TIPOS_DE_CARGA[carga.tipo]}
         {carga.tipo.startsWith('motor') && (
-          <span className="ajuda"> Vale a potência em W: para usar a tabela da NDU, escolha o cv depois.</span>
+          <span className="ajuda"> A potência em W é a do eixo: depois de adicionar, informe o cv ou o rendimento no detalhe do circuito; até lá ele fica pendente.</span>
         )}
       </td>
       <td>{carga.quantidade}</td>

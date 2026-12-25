@@ -3,12 +3,19 @@ import { useEffect, useState, type ComponentProps } from 'react';
 import { FalhaAoCarregar } from '../FalhaAoCarregar';
 import type { RelatorioQuadros } from './RelatorioQuadros';
 
+// Uma vez carregado, fica: voltar à aba não mostra “Carregando” de novo.
+let carregado: { Tela: typeof RelatorioQuadros } | null = null;
+
 export function AbaRelatorio(props: ComponentProps<typeof RelatorioQuadros>) {
-  const [carga, definirCarga] = useState<{ Tela: typeof RelatorioQuadros } | 'falhou' | null>(null);
+  const [carga, definirCarga] = useState<{ Tela: typeof RelatorioQuadros } | 'falhou' | null>(carregado);
   useEffect(() => {
+    if (carregado) return undefined;
     let naTela = true;
     import('./RelatorioQuadros').then(
-      (m) => naTela && definirCarga({ Tela: m.RelatorioQuadros }),
+      (m) => {
+        carregado = { Tela: m.RelatorioQuadros };
+        if (naTela) definirCarga(carregado);
+      },
       () => naTela && definirCarga('falhou'),
     );
     return () => {

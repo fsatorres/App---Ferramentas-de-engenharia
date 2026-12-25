@@ -155,7 +155,7 @@ test('comprimento de um alimentador por terminar: os circuitos abaixo esperam, s
 // ---- O que espera por um campo por terminar ----
 
 const E1 = { eletroduto: 'E1', circuitosInformados: null };
-const ATENDE = (t: Parameters<typeof situacaoDoTrecho>[0]) => situacaoDoTrecho(t).classe === 'atende';
+const ATENDE = (t: Parameters<typeof situacaoDoTrecho>[1]) => situacaoDoTrecho({ origem: 'entrega-bt' }, t).classe === 'atende';
 const ESPERA = expect.stringMatching(/^Espera o campo por terminar em /);
 
 // c1 e c2 dividem o E1, em quadros diferentes; c3 está à parte, noutra origem.

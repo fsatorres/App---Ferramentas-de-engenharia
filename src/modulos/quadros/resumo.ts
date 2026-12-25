@@ -1,6 +1,7 @@
 // O que a tela (e o relatório) mostra além do resultado do cálculo, para que nenhuma conta fique nela.
+import { computado, paraCampo } from '../../nucleo/numeros';
 import type { Cabo, Passo } from '../../nucleo/tipos';
-import { circuitosAbaixo, type ResultadoProjeto, type ResultadoTrecho } from './calculo';
+import { circuitosAbaixo, QUEDA_TOTAL, type ResultadoProjeto, type ResultadoTrecho } from './calculo';
 import { calcularDemanda, potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
 import { cabosEmUso, ordemDosQuadros, type Circuito, type Projeto, type Trecho } from './projeto';
@@ -42,12 +43,15 @@ export type LinhaDaRelacao = {
   quantidade: number; kw: number; // instalada; NaN: carga incompleta
 };
 
+export const textoDoRendimento = ({ rendimento }: Pick<LinhaDaRelacao, 'rendimento'>) => (rendimento === undefined ? ''
+  : `(rendimento ${rendimento === null || !Number.isFinite(rendimento) ? 'por informar' : paraCampo(rendimento)})`);
+
 // Cargas iguais, dos circuitos e das a distribuir, numa linha só.
-export function relacaoDeCarga(p: Projeto, semValor = NENHUMA, semQuantidade = NENHUMA): LinhaDaRelacao[] {
+export function relacaoDeCarga(p: Projeto, semValor = NENHUMA, semQuantidade = NENHUMA, semRendimento = NENHUMA): LinhaDaRelacao[] {
   const linhas = new Map<string, LinhaDaRelacao>();
   for (const c of [...p.circuitos.flatMap((x) => x.cargas), ...p.aDistribuir]) {
     const { tipo, descricao, cv, reserva } = c;
-    const rendimento = pedeRendimento(c) ? c.rendimento ?? null : undefined;
+    const rendimento = pedeRendimento(c) ? (semRendimento.has(c.id) ? null : c.rendimento ?? null) : undefined;
     const chave = JSON.stringify([tipo, descricao.trim(), cv ?? c.potencia, cv ? '' : c.unidade, cv ? '' : c.fp, reserva, rendimento ?? '']);
     const antes = linhas.get(chave);
     linhas.set(chave, {
@@ -79,22 +83,51 @@ export const secoesDoTrecho = (t: Trecho, cabos: Cabo[]): number[] =>
 
 export type Situacao = { classe: 'atende' | 'nao-atende' | 'pendente' | 'sem'; texto: string };
 
-export function situacaoDoTrecho({ dimensionado, pendencias }: ResultadoTrecho): Situacao {
-  if (dimensionado && !dimensionado.atende) return { classe: 'nao-atende', texto: 'NÃO ATENDE' };
+// O quadro cuja queda acumulada passa do total admitido: não atende, mesmo com o alimentador dimensionado.
+type ComOrigem = Pick<Projeto, 'origem'>;
+const acimaDoTotal = (p: ComOrigem, r: ResultadoTrecho) => r.quedaAcumuladaPct > QUEDA_TOTAL[p.origem] * (1 + 1e-9);
+const reprovado = (p: ComOrigem, r: ResultadoTrecho) => r.dimensionado?.atende === false || acimaDoTotal(p, r);
+
+// Pendência que não é a própria reprovação: falta um dado, e o resultado está incompleto.
+const faltaDado = ({ dimensionado }: ResultadoTrecho, mensagem: string) =>
+  !dimensionado?.pendencias.includes(mensagem) && !mensagem.startsWith('Queda acumulada de ');
+
+// A mesma regra na tela e no relatório.
+function situacaoDe(p: ComOrigem, trechos: ResultadoTrecho[], dimensionado: Dimensionado | null): Situacao {
+  if (trechos.some((t) => reprovado(p, t))) {
+    const incompleto = trechos.some((t) => t.pendencias.some((m) => faltaDado(t, m)));
+    return { classe: 'nao-atende', texto: incompleto ? 'NÃO ATENDE, COM PENDÊNCIAS' : 'NÃO ATENDE' };
+  }
+  const pendencias = trechos.flatMap((t) => t.pendencias);
   if (pendencias.length) {
     return { classe: 'pendente', texto: pendencias.length === 1 ? '1 pendência' : `${pendencias.length} pendências` };
   }
   return dimensionado ? { classe: 'atende', texto: 'ATENDE' } : { classe: 'sem', texto: '–' };
 }
 
+export const situacaoDoTrecho = (p: ComOrigem, r: ResultadoTrecho): Situacao => situacaoDe(p, [r], r.dimensionado);
+
 // O alimentador e os circuitos do quadro juntos: um quadro não atende enquanto um circuito dele não atende.
 export function situacaoDoQuadro(p: Projeto, r: ResultadoProjeto, quadroId: string): Situacao {
   const trechos = [r.quadros[quadroId], ...p.circuitos.filter((c) => c.quadroId === quadroId).map((c) => r.circuitos[c.id])];
-  return situacaoDoTrecho({
-    ...trechos[0],
-    dimensionado: trechos.find((t) => t.dimensionado && !t.dimensionado.atende)?.dimensionado ?? trechos[0].dimensionado,
-    pendencias: trechos.flatMap((t) => t.pendencias),
-  });
+  return situacaoDe(p, trechos, trechos[0].dimensionado);
+}
+
+export type SituacaoDoProjeto = {
+  texto: 'ATENDE' | 'NÃO ATENDE' | 'COM PENDÊNCIAS' | 'NÃO ATENDE, COM PENDÊNCIAS' | 'SEM RESULTADO';
+  naoAtendem: string[]; // ids
+};
+
+export function situacaoDoProjeto(p: Projeto, r: ResultadoProjeto): SituacaoDoProjeto {
+  const naoAtendem = [
+    ...p.quadros.filter(({ id }) => reprovado(p, r.quadros[id])),
+    ...p.circuitos.filter(({ id }) => reprovado(p, r.circuitos[id])),
+  ].map((x) => x.id);
+  const incompleto = r.pendencias.some(({ alvoId, mensagem }) => alvoId === null || !naoAtendem.includes(alvoId)
+    || faltaDado(r.quadros[alvoId] ?? r.circuitos[alvoId], mensagem));
+  const texto = naoAtendem.length ? (incompleto ? 'NÃO ATENDE, COM PENDÊNCIAS' : 'NÃO ATENDE')
+    : r.pendencias.length ? 'COM PENDÊNCIAS' : r.atende ? 'ATENDE' : 'SEM RESULTADO';
+  return { texto, naoAtendem };
 }
 
 // Como o usuário conhece cada coisa.
@@ -127,6 +160,30 @@ export function avisosDo(p: Projeto, r: ResultadoProjeto): { alvoId: string | nu
   ];
 }
 
+// Vai junto de toda situação de alimentador que a tela e o relatório mostram.
+export function notaADistribuir(p: Projeto): string | null {
+  const n = p.aDistribuir.length;
+  if (!n) return null;
+  const [ha, as] = n === 1 ? ['uma carga', 'a'] : [`${n} cargas`, 'as'];
+  return `Atenção: há ${ha} a distribuir; os alimentadores ainda não ${as} incluem, e a situação deles não ${as} considera.`;
+}
+
+// No alimentador, o que a meta de queda fez com a seção automática. null: nada a dizer.
+export function notaDaMeta({ criterio, porCapacidade, calculo }: Dimensionado): string | null {
+  if (criterio === 'fixada') return null;
+  if (!calculo.atendeQueda) return 'nenhuma seção desta família cumpre a meta de queda; ficou a menor que cumpre os outros critérios';
+  return porCapacidade === undefined ? null : `seção pela meta de queda; por capacidade seria ${paraCampo(porCapacidade)} mm²`;
+}
+
+export const PREMISSAS_DO_CALCULO = [
+  'A seção automática de um alimentador procura cumprir a meta de queda, e por isso pode sair maior que a pedida pela '
+    + 'capacidade; não cumpri-la só gera aviso. O que se exige é o limite do circuito terminal e o total desde a origem.',
+  'Circuito de três fases: carga equilibrada entre as três fases.',
+  'Circuito de duas fases com neutro: a queda supõe as cargas ligadas entre fase e neutro, metade em cada fase; a corrente '
+    + 'de projeto, a carga ligada entre as duas fases, que é a maior.',
+  'Motor sem a potência em cv: a potência informada é a do eixo, e a elétrica é ela dividida pelo rendimento.',
+];
+
 export const NAO_VERIFICA = [
   'Curto-circuito e capacidade de interrupção dos disjuntores', 'Seletividade entre proteções (a curva é só registrada)',
   'Partida de motores', 'Proteção contra choques e escolha de dispositivo DR', 'Dimensionamento do eletroduto',
@@ -143,3 +200,14 @@ export function passosDaMemoria({ calculo }: Dimensionado, alimentador = false):
     return p;
   });
 }
+
+// A potência elétrica dos motores que não vêm da tabela, antes dos passos do dimensionamento.
+export const passosDosMotores = (c: Circuito): Passo[] => c.cargas.filter((x) => !x.reserva && pedeRendimento(x)).map((x) => {
+  const { kw, kva } = potencia(x);
+  const [P, unidade, valor] = x.unidade === 'W' ? ['P', 'W', kw * 1000] as const : ['S', 'VA', kva * 1000] as const;
+  return {
+    titulo: `Potência elétrica: ${x.descricao.trim() || 'motor'}`, formula: `${P}el = n · ${P} / η`,
+    substituicao: `${P}el = ${paraCampo(x.quantidade)} · ${computado(x.potencia)} / ${paraCampo(x.rendimento!)}`, valor, unidade,
+    referencia: 'n: quantidade; η: rendimento informado (1 quando a potência já é a elétrica absorvida)',
+  };
+});

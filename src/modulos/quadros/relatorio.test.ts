@@ -331,3 +331,43 @@ test('a legenda das correntes por fase diz o que está a distribuir', async () =
   const legenda = textos.indexOf('Com a demanda e a reserva para crescimento.');
   expect(textos[legenda + 1]).toContain('a distribuir');
 });
+
+test('o relatório diz o rendimento dos motores e a conta da potência elétrica', async () => {
+  const e = estudoDeExemplo();
+  Object.assign(e.projeto.circuitos[4].cargas[0], { cv: undefined, potencia: 2200, fp: 0.85, rendimento: 0.8 });
+  const doc = await gerar(e, { memoriaCompleta: true });
+  expect(doc.corrido).toContain('Motor da bomba (rendimento 0,8)');
+  expect(doc.corrido).toContain('Potência elétrica: Motor da bomba');
+  expect(doc.equacoes).toContain('Pel = 1 · 2.200 / 0,8');
+  e.projeto.circuitos[4].cargas[0].rendimento = null;
+  const sem = await gerar(e);
+  expect(sem.corrido).toContain('Motor da bomba (rendimento por informar)');
+  expect(sem.corrido).toContain('informe o rendimento, ou 1 se a potência já for a elétrica absorvida');
+  expect(situacao(e).texto).toBe('COM PENDÊNCIAS');
+});
+
+test('duas fases com neutro: a queda sai como fase-neutro na tabela e na memória; as premissas dizem o que se supõe', async () => {
+  const e = estudoDeExemplo();
+  e.projeto.circuitos[2].comNeutro = true;
+  const doc = await gerar(e, { memoriaCompleta: true });
+  const quedas = doc.tabelas.find((t) => t[0].includes('ΔV (V)'))!;
+  expect(quedas.find((l) => l[0].includes('Chuveiro 3'))![1]).toBe('fase-neutro');
+  expect(doc.corrido).toMatch(/carga equilibrada entre as três fases/);
+  expect(doc.corrido).toMatch(/duas fases com neutro.*metade em cada fase/);
+});
+
+test('a premissa da meta diz que a seção automática a procura, e o alimentador que ela definiu o diz', async () => {
+  const e = estudoDeExemplo();
+  const { premissas } = montarConteudo(e);
+  expect(premissas.join()).toMatch(/seção automática.*procura cumprir a meta.*não cumpri-la só gera aviso/);
+  expect(premissas.join()).not.toContain('A meta de queda de cada alimentador só gera aviso');
+  e.projeto.quadros[0].alimentador.comprimento = 30;
+  const d = calculo(e).quadros.QDG.dimensionado!;
+  expect(d.criterio).toBe('queda');
+  const doc = await gerar(e);
+  const nota = `seção pela meta de queda; por capacidade seria ${d.porCapacidade} mm²`;
+  expect(doc.corrido).toContain(`Critério: ${nota}.`);
+  expect(doc.corrido).toContain(`QDG: ${nota}.`);
+  e.projeto.quadros[0].alimentador.comprimento = 150;
+  expect((await gerar(e)).corrido).toMatch(/QDG: nenhuma seção desta família cumpre a meta de queda/);
+});

@@ -43,6 +43,7 @@ export type Dimensionado = {
   atende: boolean;
   pendencias: string[];
   avisos: string[];
+  porCapacidade?: number; // onde a meta de queda (não o limite) definiu a seção: a que os outros critérios pediriam
   sugestao?: { secao: number; in: number }; // quando algo fixado não atende
 };
 
@@ -310,13 +311,20 @@ export function dimensionar(p: Pedido): { ok: true; resultado: Dimensionado } | 
   }
   if (material === 'aluminio') avisos.push('O condutor de proteção indicado também é de alumínio, como as fases.');
 
+  const criterio = p.secao === null ? criterioDaSecao(p, secoes, indice, minima, corrente) : 'fixada';
+  const conduz = (s: Secao) => {
+    const x = s.avaliar();
+    return 'iz' in x && s.secao >= minima && cabe(p.ib, x.iz) && cabe(corrente, x.iz);
+  };
+  const porCapacidade = criterio === 'queda' && !p.limiteRigido ? secoes.find(conduz)?.secao : undefined;
+
   const atende = pendencias.length === 0;
   const sugerida = atende ? undefined : sugerir();
   return {
     ok: true,
     resultado: {
       secao, in: corrente, iz: a.iz, calculo: a.calculo, neutro, terra: secaoDoTerra(secao), atende, pendencias, avisos,
-      criterio: p.secao === null ? criterioDaSecao(p, secoes, indice, minima, corrente) : 'fixada',
+      criterio, ...(porCapacidade !== undefined && porCapacidade < secao && { porCapacidade }),
       ...(sugerida?.ok && { sugestao: { secao: secoes[sugerida.indice].secao, in: sugerida.in } }),
     },
   };

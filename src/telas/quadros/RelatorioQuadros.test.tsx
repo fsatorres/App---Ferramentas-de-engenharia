@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { banco } from '../../estudos/banco';
 import type { EstudoQuadros } from '../../estudos/tipos';
@@ -104,4 +104,13 @@ test('memória completa é uma opção, avisada como longa', async () => {
   const marca = screen.getByRole('checkbox', { name: /Memória completa/ });
   expect(marca).not.toBeChecked();
   expect(screen.getByText(/o documento fica longo/i)).toBeInTheDocument();
+});
+
+test('“Carregando” só aparece na primeira vez que se abre a aba', async () => {
+  const usuario = await abrir();
+  await abrirAba(usuario);
+  await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Relatório' })); // sem esperar nada
+  expect(screen.queryByText('Carregando o relatório…')).not.toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Relatório' })).toBeInTheDocument();
 });

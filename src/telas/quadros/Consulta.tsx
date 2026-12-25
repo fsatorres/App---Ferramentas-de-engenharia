@@ -36,7 +36,7 @@ export function ConsultaDosQuadros({ estudo, resultado, quadroId, aoEscolher }: 
         {circuitos.map((c) => {
           const r = resultado.circuitos[c.id];
           const d = r.dimensionado;
-          const situacao = situacaoDoTrecho(r);
+          const situacao = situacaoDoTrecho(projeto, r);
           const potencia = potenciaDoCircuito(c, cargasPorTerminar(estudo.rascunhos));
           const { comprimento, eletroduto } = c.trecho;
           const porTerminar = estudo.rascunhos[c.id]?.comprimento !== undefined;
@@ -57,7 +57,7 @@ export function ConsultaDosQuadros({ estudo, resultado, quadroId, aoEscolher }: 
               {d && (
                 <span>
                   {paraCampo(d.secao)} mm² · disjuntor {paraCampo(d.in)} A · neutro{' '}
-                  {d.neutro === null ? '–' : `${paraCampo(d.neutro)} mm²`} · terra {paraCampo(d.terra)} mm² · queda{' '}
+                  {d.neutro === null ? '–' : `${paraCampo(d.neutro)} mm²`} · terra {paraCampo(d.terra)} mm² · queda{d.calculo.faseNeutro && ' (fase-neutro)'}{' '}
                   {formatar(r.quedaPct, 2)}%{r.quedaAcumuladaPct ? `, acumulada ${formatar(r.quedaAcumuladaPct, 2)}%` : ''}
                 </span>
               )}

@@ -1,6 +1,8 @@
 import { carga, circuito, corfio, HEPR, projeto, quadro, trechoHepr } from '../../testes/quadros';
 import { calcularProjeto } from './calculo';
-import { potenciaDoCircuito, relacaoDeCarga, secoesDoTrecho, situacaoDoQuadro, situacaoDoTrecho, subarvore } from './resumo';
+import {
+  notaDaMeta, passosDosMotores, potenciaDoCircuito, relacaoDeCarga, secoesDoTrecho, situacaoDoQuadro, situacaoDoTrecho, subarvore,
+} from './resumo';
 
 const dois = () => projeto({
   quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG' }), quadro('QD2', { paiId: 'QD1' }), quadro('QD3', { paiId: 'QDG' })],
@@ -35,10 +37,46 @@ test('seções da família, sem repetir e em ordem', () => {
 test('situação: atende, não atende, pendente e sem resultado', () => {
   const p = projeto({ circuitos: [circuito('c1', 'QDG', 'A', [carga()])], cabos: corfio });
   const ok = calcularProjeto(p).circuitos.c1;
-  expect(situacaoDoTrecho(ok)).toEqual({ classe: 'atende', texto: 'ATENDE' });
-  expect(situacaoDoTrecho({ ...ok, pendencias: ['a', 'b'] })).toEqual({ classe: 'pendente', texto: '2 pendências' });
-  expect(situacaoDoTrecho({ ...ok, dimensionado: { ...ok.dimensionado!, atende: false } }).texto).toBe('NÃO ATENDE');
-  expect(situacaoDoTrecho({ ...ok, dimensionado: null }).texto).toBe('–');
+  expect(situacaoDoTrecho(p, ok)).toEqual({ classe: 'atende', texto: 'ATENDE' });
+  expect(situacaoDoTrecho(p, { ...ok, pendencias: ['a', 'b'] })).toEqual({ classe: 'pendente', texto: '2 pendências' });
+  expect(situacaoDoTrecho(p, { ...ok, dimensionado: { ...ok.dimensionado!, atende: false } }).texto).toBe('NÃO ATENDE');
+  expect(situacaoDoTrecho(p, { ...ok, dimensionado: null }).texto).toBe('–');
+});
+
+test('queda acumulada acima do total: o alimentador e o quadro não atendem, também na tela', () => {
+  const p = projeto({ quedaInicialPct: 6, circuitos: [circuito('c1', 'QDG', 'A', [carga()])], cabos: corfio });
+  const r = calcularProjeto(p);
+  expect(r.quadros.QDG.dimensionado!.atende).toBe(true);
+  expect(situacaoDoTrecho(p, r.quadros.QDG)).toEqual({ classe: 'nao-atende', texto: 'NÃO ATENDE' });
+  expect(situacaoDoQuadro(p, r, 'QDG')).toMatchObject({ classe: 'nao-atende' });
+  // Com um dado faltando ao lado da reprovação, são as duas coisas.
+  expect(situacaoDoTrecho(p, { ...r.quadros.QDG, pendencias: [...r.quadros.QDG.pendencias, 'Falta algo.'] }).texto).toBe('NÃO ATENDE, COM PENDÊNCIAS');
+});
+
+test('a memória do circuito começa pela potência elétrica dos motores sem cv', () => {
+  const c = circuito('c1', 'QDG', 'ABC', [
+    carga({ descricao: 'Bomba', tipo: 'motor-tri', potencia: 7360, quantidade: 2, rendimento: 0.92 }),
+    carga({ tipo: 'motor-tri', cv: '3' }), carga({ tipo: 'motor-tri', reserva: true }),
+  ]);
+  expect(passosDosMotores(c)).toEqual([{
+    titulo: 'Potência elétrica: Bomba', formula: 'Pel = n · P / η', substituicao: 'Pel = 2 · 7.360 / 0,92', valor: expect.closeTo(16000, 6), unidade: 'W',
+    referencia: expect.any(String),
+  }]);
+  c.cargas[0].unidade = 'VA';
+  expect(passosDosMotores(c)[0]).toMatchObject({ formula: 'Sel = n · S / η', unidade: 'VA' });
+});
+
+test('a meta de queda que define a seção diz a que a capacidade pediria', () => {
+  const de = (comprimento: number, secao: number | null = null) => calcularProjeto(projeto({
+    quadros: [quadro('QDG', { alimentador: { comprimento, secao } })],
+    circuitos: [circuito('c1', 'QDG', 'ABC', [carga({ potencia: 51000 })], { trecho: { comprimento: 5 } })],
+  })).quadros.QDG.dimensionado!;
+  expect(de(80)).toMatchObject({ secao: 240, criterio: 'queda', porCapacidade: 70 });
+  expect(notaDaMeta(de(80))).toBe('seção pela meta de queda; por capacidade seria 70 mm²');
+  expect(de(100)).toMatchObject({ secao: 70 });
+  expect(notaDaMeta(de(100))).toBe('nenhuma seção desta família cumpre a meta de queda; ficou a menor que cumpre os outros critérios');
+  expect(notaDaMeta(de(5))).toBeNull();
+  expect(notaDaMeta(de(100, 70))).toBeNull(); // fixada: a escolha não é do app
 });
 
 test('o quadro não atende se um circuito dele não atende, e soma as pendências deles', () => {

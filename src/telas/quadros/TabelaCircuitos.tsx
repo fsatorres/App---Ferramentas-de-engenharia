@@ -3,7 +3,7 @@
 import { memo, useCallback, useMemo, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto, ResultadoTrecho } from '../../modulos/quadros/calculo';
-import type { Circuito, Fase } from '../../modulos/quadros/projeto';
+import type { Circuito, Fase, Projeto } from '../../modulos/quadros/projeto';
 import { cargasPorTerminar, potenciaDoCircuito, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
 import { DICAS_DE_CARGA, type TipoCarga } from '../../modulos/quadros/tiposDeCarga';
 import { formatar, paraCampo } from '../../nucleo/numeros';
@@ -138,9 +138,9 @@ const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
 });
 
 // O que a linha mostra do resultado, já em texto: é o que decide se ela se redesenha.
-function textos(r: ResultadoTrecho) {
+function textos(p: Projeto, r: ResultadoTrecho) {
   const d = r.dimensionado;
-  const { classe, texto } = situacaoDoTrecho(r);
+  const { classe, texto } = situacaoDoTrecho(p, r);
   return {
     ib: d ? `${formatar(r.ib, 2)} A` : '–',
     secao: d?.secao, disjuntor: d?.in,
@@ -222,7 +222,7 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
           <tbody onKeyDown={teclar} onFocus={focar}>
             {circuitos.map((c, i) => (
               <LinhaDoCircuito key={c.id} circuito={c} doCircuito={rascunhos[c.id]} daCarga={rascunhos[c.cargas[0]?.id ?? '']}
-                semValor={semValor} secoes={secoes(c)} disjuntores={projeto.disjuntores} {...textos(resultado.circuitos[c.id])}
+                semValor={semValor} secoes={secoes(c)} disjuntores={projeto.disjuntores} {...textos(projeto, resultado.circuitos[c.id])}
                 primeiro={i === 0} ultimo={i === circuitos.length - 1} detalhado={detalhado === c.id}
                 editar={editar} aoDetalhar={aoDetalhar} aoExcluir={excluir} />
             ))}

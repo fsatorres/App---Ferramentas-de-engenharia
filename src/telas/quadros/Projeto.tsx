@@ -1,6 +1,7 @@
 // Um projeto de quadros na tela: cabeçalho, situação e as três partes.
 import { useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
+import { situacaoDoProjeto } from '../../modulos/quadros/resumo';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo } from '../Campo';
 import type { EstudoAberto, Meta } from '../useEstudoAberto';
@@ -32,7 +33,9 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
   // O escolhido pode ter sido excluído.
   const quadroId = projeto.quadros.some((q) => q.id === quadroEscolhido) ? quadroEscolhido : projeto.quadros[0].id;
   const pendencias = resultado.pendencias.length;
-  const situacao = resultado.atende ? { classe: 'atende', texto: 'ATENDE' }
+  const doProjeto = situacaoDoProjeto(projeto, resultado);
+  const situacao = doProjeto.naoAtendem.length ? { classe: 'nao-atende', texto: doProjeto.texto }
+    : resultado.atende ? { classe: 'atende', texto: 'ATENDE' }
     : pendencias ? { classe: 'pendente', texto: pendencias === 1 ? '1 pendência' : `${pendencias} pendências` }
       : { classe: 'sem', texto: 'Sem resultado' };
 

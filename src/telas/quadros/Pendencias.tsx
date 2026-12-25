@@ -1,11 +1,12 @@
 // Verificações: tudo o que está pendente ou pede atenção, e o que o app não confere.
 import type { Projeto } from '../../modulos/quadros/projeto';
-import { avisosDo, NAO_VERIFICA } from '../../modulos/quadros/resumo';
+import { avisosDo, NAO_VERIFICA, PREMISSAS_DO_CALCULO } from '../../modulos/quadros/resumo';
 import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import { AVISO_DIMENSIONAMENTO } from '../../modulos/quadros/dimensionamento';
 import { nomeDoAlvo } from './rotulos';
 
 const PREMISSAS = [
+  ...PREMISSAS_DO_CALCULO,
   'A queda no alimentador considera a demanda provável e cada circuito ligado sozinho. Não considera todos os circuitos '
     + 'de uma fase ligados enquanto os das outras estão desligados.',
   'As correntes supõem alimentação trifásica em estrela, com a tensão de linha igual a √3 vezes a de fase. Alimentação '

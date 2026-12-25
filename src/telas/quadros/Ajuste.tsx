@@ -9,7 +9,7 @@ import type { Editar } from './useProjeto';
 
 type Props = {
   alvo: AlvoDoAjuste; estudo: EstudoQuadros; editar: Editar;
-  daTabela: number | null; // o que a tabela dá agora; null: a demanda não está calculada
+  daTabela: number | null; // o que a tabela dá agora; null: não se sabe, há carga por terminar
   nome: string; // de que é o fator, para o leitor de tela
 };
 
@@ -41,7 +41,7 @@ export function CamposDoAjuste(props: Props) {
   return (
     <>
       <div className="grade">
-        <Campo rotulo="Fator de demanda do alimentador" numerico placeholder={`${formatar(props.daTabela!, 2)} (tabelas)`}
+        <Campo rotulo="Fator de demanda do alimentador" numerico placeholder={`${props.daTabela === null ? '–' : formatar(props.daTabela, 2)} (tabelas)`}
           {...a.fator} erro={a.erroDoFator} />
         <Campo rotulo="Motivo da alteração" valor={a.motivo} aoMudar={a.mudarMotivo} erro={a.erroDoMotivo} />
       </div>

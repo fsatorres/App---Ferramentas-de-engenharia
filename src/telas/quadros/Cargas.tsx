@@ -2,7 +2,7 @@
 import { memo, type ReactNode } from 'react';
 import { TABELA_12, TABELA_13 } from '../../modulos/quadros/ndu';
 import { TIPOS_DE_CARGA } from './rotulos';
-import { DICAS_DE_CARGA, type Carga, type TipoCarga } from '../../modulos/quadros/tiposDeCarga';
+import { DICAS_DE_CARGA, pedeRendimento, type Carga, type TipoCarga } from '../../modulos/quadros/tiposDeCarga';
 import { Campo, Selecao } from '../Campo';
 import { excluirCarga, escreverNaCarga, mudarCarga } from './edicao';
 import { CampoNumero, Marca } from './Entradas';
@@ -13,14 +13,18 @@ export const opcoesDeTipo = Object.entries(TIPOS_DE_CARGA) as [TipoCarga, string
 // '1/2', '1.1/2' → cv como se escreve em português.
 const cvEscrito = (cv: string) => cv.replace('.', ' ');
 
+const AJUDA_DO_RENDIMENTO = 'De 0 a 1, da placa do motor: a potência informada é a do eixo.';
+const erroDoRendimento = ({ rendimento, reserva }: Carga) => (reserva || (rendimento != null && rendimento > 0 && rendimento <= 1) ? undefined
+  : 'Informe o rendimento, ou 1 se a potência já for a elétrica absorvida.');
+
 export const CamposDaCarga = memo(function CamposDaCarga({ carga, rascunhos, rotulo, editar, children }: {
   carga: Carga; rascunhos: Record<string, string> | undefined; rotulo: string; editar: Editar; children?: ReactNode;
 }) {
   const { id } = carga;
   const tabela = tabelaDoMotor(carga.tipo);
   const daTabela = tabela !== null && carga.cv !== undefined;
-  const numero = (campo: 'quantidade' | 'potencia' | 'fp') => ({
-    valor: carga[campo], rascunho: rascunhos?.[campo], aoEscrever: (t: string) => editar(escreverNaCarga(id, campo, t)),
+  const numero = (campo: 'quantidade' | 'potencia' | 'fp' | 'rendimento') => ({
+    valor: carga[campo] ?? null, rascunho: rascunhos?.[campo], aoEscrever: (t: string) => editar(escreverNaCarga(id, campo, t)),
   });
   return (
     <fieldset className="carga">
@@ -44,6 +48,9 @@ export const CamposDaCarga = memo(function CamposDaCarga({ carga, rascunhos, rot
             <Selecao rotulo="Unidade" valor={carga.unidade} opcoes={[['W', 'W'], ['VA', 'VA']]}
               aoMudar={(unidade) => editar(mudarCarga(id, { unidade: unidade as Carga['unidade'] }))} />
             <CampoNumero rotulo="Fator de potência" {...numero('fp')} />
+            {pedeRendimento(carga) && (
+              <CampoNumero rotulo="Rendimento" ajuda={AJUDA_DO_RENDIMENTO} erro={erroDoRendimento(carga)} {...numero('rendimento')} />
+            )}
           </>
         )}
       </div>

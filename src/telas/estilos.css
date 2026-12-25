@@ -316,6 +316,7 @@ td.acoes button + button { margin-left: 6px; }
 .circuitos .fixa { position: sticky; z-index: 1; background: var(--cartao); }
 .circuitos thead .fixa { z-index: 3; }
 .circuitos .fim { position: sticky; right: 0; z-index: 1; min-width: 112px; background: var(--cartao); border-left: 1px solid var(--borda); }
+.circuitos .fim .situacao-trecho { max-width: 150px; white-space: normal; }
 .circuitos thead .fim { z-index: 3; }
 .circuitos .numero { left: 0; width: 60px; min-width: 60px; max-width: 60px; }
 .circuitos .nome { left: 60px; width: 160px; min-width: 160px; border-right: 1px solid var(--borda); }

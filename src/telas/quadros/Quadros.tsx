@@ -4,7 +4,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import { fatorDaTabela } from '../../modulos/quadros/calculo';
 import { ordemDosQuadros, type Projeto, type Quadro } from '../../modulos/quadros/projeto';
 import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
-import { situacaoDoQuadro, subarvore } from '../../modulos/quadros/resumo';
+import { notaADistribuir, situacaoDoQuadro, subarvore } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
@@ -25,25 +25,29 @@ export function ArvoreDeQuadros({ projeto, resultado, escolhido, aoEscolher }: {
   const niveis = new Map<string, number>();
   const ordem = ordemDosQuadros(projeto) ?? projeto.quadros;
   for (const q of ordem) niveis.set(q.id, q.paiId === null ? 0 : (niveis.get(q.paiId) ?? 0) + 1);
+  const nota = notaADistribuir(projeto);
   return (
-    <ul className="arvore" aria-label="Quadros">
-      {ordem.map((q) => {
-        const r = resultado.quadros[q.id];
-        const d = r.dimensionado;
-        const situacao = situacaoDoQuadro(projeto, resultado, q.id);
-        return (
-          <li key={q.id} style={{ paddingLeft: niveis.get(q.id)! * 18 }}>
-            <button type="button" aria-current={q.id === escolhido || undefined} onClick={() => aoEscolher(q.id)}>
-              <strong>{niveis.get(q.id) ? '└ ' : ''}{nomeDoQuadro(q)}</strong>{' '}
-              <span>{r.demanda ? `${formatar(r.demanda.demandaKva, 1)} kVA` : '– kVA'}</span>{' '}
-              <span>disjuntor {d ? `${paraCampo(d.in)} A` : '–'}</span>{' '}
-              <span>queda {d && r.quedaAcumuladaPct ? `${formatar(r.quedaAcumuladaPct, 2)}%` : '–'}</span>{' '}
-              <span className={`situacao-trecho ${situacao.classe}`}>{situacao.texto}</span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <ul className="arvore" aria-label="Quadros">
+        {ordem.map((q) => {
+          const r = resultado.quadros[q.id];
+          const d = r.dimensionado;
+          const situacao = situacaoDoQuadro(projeto, resultado, q.id);
+          return (
+            <li key={q.id} style={{ paddingLeft: niveis.get(q.id)! * 18 }}>
+              <button type="button" aria-current={q.id === escolhido || undefined} onClick={() => aoEscolher(q.id)}>
+                <strong>{niveis.get(q.id) ? '└ ' : ''}{nomeDoQuadro(q)}</strong>{' '}
+                <span>{r.demanda ? `${formatar(r.demanda.demandaKva, 1)} kVA` : '– kVA'}</span>{' '}
+                <span>disjuntor {d ? `${paraCampo(d.in)} A` : '–'}</span>{' '}
+                <span>queda {d && r.quedaAcumuladaPct ? `${formatar(r.quedaAcumuladaPct, 2)}%` : '–'}</span>{' '}
+                <span className={`situacao-trecho ${situacao.classe}`}>{situacao.texto}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {nota && <p className="aviso">{nota}</p>}
+    </>
   );
 }
 
@@ -79,7 +83,10 @@ function DadosDoQuadro({ quadro, estudo, resultado, editar, aoDetalhar, aoEscolh
   const [excluindo, definirExcluindo] = useState(false);
   const fora = subarvore(projeto, id);
   const abaixo = fora.quadros.length - 1;
-  const demanda = resultado.guardado.quadros[id].demanda;
+  const { demanda } = resultado.guardado.quadros[id];
+  // O fator das tabelas sai das cargas de baixo: com uma por terminar, o gravado não vale.
+  const porTerminar = projeto.circuitos.some((c) => fora.circuitos.includes(c.id)
+    && c.cargas.some((x) => !x.reserva && Object.keys(estudo.rascunhos[x.id] ?? {}).length > 0));
   const nome = nomeDoQuadro(quadro);
 
   return (
@@ -97,8 +104,9 @@ function DadosDoQuadro({ quadro, estudo, resultado, editar, aoDetalhar, aoEscolh
             ...p, quadros: p.quadros.map((q) => (q.id === id ? { ...q, reservaPct: v! } : q)),
           })))} />
       </div>
-      {demanda && (
-        <CamposDoAjuste key={id} alvo={{ quadroId: id }} estudo={estudo} editar={editar} daTabela={fatorDaTabela(demanda)} nome={nome} />
+      {(demanda || quadro.ajuste) && (
+        <CamposDoAjuste key={id} alvo={{ quadroId: id }} estudo={estudo} editar={editar}
+          daTabela={demanda && !porTerminar ? fatorDaTabela(demanda) : null} nome={nome} />
       )}
       <NumerosDoQuadro resultado={resultado} quadroId={id} />
       <Fases estudo={estudo} resultado={resultado} quadroId={id} editar={editar} />
@@ -143,7 +151,9 @@ export function Quadros({ estudo, resultado, catalogo, editar, quadroId, aoEscol
       <DadosDoQuadro key={quadroId} quadro={quadro} estudo={estudo} resultado={resultado} editar={editar}
         aoDetalhar={aoDetalhar} aoEscolher={aoEscolher} />
       <h3>Circuitos de {nomeDoQuadro(quadro)}</h3>
-      <p className="ajuda">Tab segue a linha; Enter vai ao mesmo campo do circuito de baixo.</p>
+      <p className="ajuda">
+        Tab segue a linha; Enter vai ao mesmo campo do circuito de baixo. O nome do eletroduto vale para o projeto inteiro.
+      </p>
       <TabelaCircuitos key={`tabela ${quadroId}`} estudo={estudo} resultado={resultado} quadroId={quadroId} editar={editar}
         detalhado={detalhado} aoDetalhar={aoDetalhar} />
       <Colar key={`colar ${quadroId}`} estudo={estudo} quadroId={quadroId} editar={editar} />

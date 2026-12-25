@@ -6,7 +6,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import type { Instalacao } from '../../modulos/ampacidade/calculo';
 import { carregadosDe, type ResultadoProjeto } from '../../modulos/quadros/calculo';
 import { cabosEmUso, chaveDeTexto, type Circuito, type Fase, type Trecho } from '../../modulos/quadros/projeto';
-import { passosDaMemoria, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
+import { notaADistribuir, notaDaMeta, passosDaMemoria, passosDosMotores, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
@@ -27,8 +27,8 @@ import { CampoNumero, Marca } from './Entradas';
 import { FASES_POSSIVEIS, nomeDoCircuito, nomeDoQuadro, textoDasFases } from './rotulos';
 import type { Editar } from './useProjeto';
 
-const EXPLICACAO_DO_ELETRODUTO = 'Circuitos com o mesmo nome estão no mesmo conduto: o app os conta juntos, e isso '
-  + 'exige o agrupamento em feixe. Sem nome, informe o número de circuitos agrupados.';
+const EXPLICACAO_DO_ELETRODUTO = 'O nome vale para o projeto inteiro: o mesmo nome em quadros diferentes é o mesmo conduto. '
+  + 'O app conta juntos os trechos com o mesmo nome, e isso exige o agrupamento em feixe. Sem nome, informe o número de circuitos agrupados.';
 const CONDICOES_DO_NEUTRO = [
   'Em serviço normal, a carga fica praticamente equilibrada entre as três fases.',
   'Os harmônicos de ordem três e múltiplos não passam de 15% da corrente das fases.',
@@ -199,8 +199,10 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
   const carregados = carregadosDe(fases, circuito?.comNeutro ?? true, trecho.neutroCarregado);
   const d = r.dimensionado;
   const sugestao = d?.sugestao;
-  const situacao = situacaoDoTrecho(r);
+  const situacao = situacaoDoTrecho(projeto, r);
   const reduzivel = fases === 3 && (trecho.neutroReduzido || (d !== null && d.secao > 25));
+  const nota = circuito ? null : notaADistribuir(projeto);
+  const daMeta = circuito || !d ? null : notaDaMeta(d);
   const nome = circuito ? nomeDoCircuito(circuito) : `Alimentador de ${nomeDoQuadro(quadro!)}`;
 
   return (
@@ -223,6 +225,7 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
           )}
         </div>
       )}
+      {nota && <p className="aviso">{nota}</p>}
       {r.avisos.map((m) => <p className="aviso" key={m}>{m}</p>)}
 
       {circuito && (
@@ -264,12 +267,12 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
             <div><dt>Disjuntor</dt><dd>{paraCampo(d.in)} A</dd></div>
             <div><dt>Neutro</dt><dd>{d.neutro === null ? '–' : `${paraCampo(d.neutro)} mm²`}</dd></div>
             <div><dt>Terra</dt><dd>{paraCampo(d.terra)} mm²</dd></div>
-            <div><dt>Queda do trecho</dt><dd>{formatar(r.quedaPct, 2)}%</dd></div>
+            <div><dt>Queda do trecho{d.calculo.faseNeutro && ' (fase-neutro)'}</dt><dd>{formatar(r.quedaPct, 2)}%</dd></div>
             <div><dt>Queda acumulada</dt><dd>{r.quedaAcumuladaPct ? `${formatar(r.quedaAcumuladaPct, 2)}%` : '–'}</dd></div>
           </dl>
-          <p className="ajuda">{CRITERIOS[d.criterio]}</p>
+          <p className="ajuda">{daMeta ? `${daMeta[0].toUpperCase()}${daMeta.slice(1)}.` : CRITERIOS[d.criterio]}</p>
           <h3>Memória de cálculo</h3>
-          <Memoria passos={passosDaMemoria(d, !circuito)} />
+          <Memoria passos={[...(circuito ? passosDosMotores(circuito) : []), ...passosDaMemoria(d, !circuito)]} />
         </>
       )}
     </section>

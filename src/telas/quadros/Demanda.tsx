@@ -4,7 +4,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import { QUEDA_TOTAL } from '../../modulos/quadros/calculo';
 import type { Projeto } from '../../modulos/quadros/projeto';
 import { DO_PROJETO, type ResultadoNaTela } from '../../modulos/quadros/rascunhos';
-import { cargasPorTerminar, estruturaDasParcelas, relacaoDeCarga } from '../../modulos/quadros/resumo';
+import { cargasPorTerminar, estruturaDasParcelas, relacaoDeCarga, textoDoRendimento } from '../../modulos/quadros/resumo';
 import type { Atividade } from '../../modulos/quadros/tiposDeCarga';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import { Selecao } from '../Campo';
@@ -92,8 +92,8 @@ function Instalacao({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar 
 const kw = (v: number) => (Number.isFinite(v) ? formatar(v, 2) : '–');
 
 export function RelacaoDeCarga({ estudo, resultado }: { estudo: EstudoQuadros; resultado: ResultadoNaTela }) {
-  const semQuantidade = new Set(Object.keys(estudo.rascunhos).filter((id) => estudo.rascunhos[id].quantidade !== undefined));
-  const linhas = relacaoDeCarga(estudo.projeto, cargasPorTerminar(estudo.rascunhos), semQuantidade);
+  const semCampo = (campo: string) => new Set(Object.keys(estudo.rascunhos).filter((id) => estudo.rascunhos[id][campo] !== undefined));
+  const linhas = relacaoDeCarga(estudo.projeto, cargasPorTerminar(estudo.rascunhos), semCampo('quantidade'), semCampo('rendimento'));
   if (!linhas.length) return <p className="ajuda">Nenhuma carga lançada: elas entram pelos circuitos, na aba Quadros.</p>;
   return (
     <div className="rolagem">
@@ -103,7 +103,7 @@ export function RelacaoDeCarga({ estudo, resultado }: { estudo: EstudoQuadros; r
           {linhas.map((l) => (
             <tr key={l.chave}>
               <th scope="row">
-                {[l.descricao || TIPOS_DE_CARGA[l.tipo], l.cv && `${l.cv} cv`, l.reserva && '(reserva)'].filter(Boolean).join(' ')}
+                {[l.descricao || TIPOS_DE_CARGA[l.tipo], l.cv && `${l.cv} cv`, textoDoRendimento(l), l.reserva && '(reserva)'].filter(Boolean).join(' ')}
               </th>
               <td>{TIPOS_DE_CARGA[l.tipo]}</td>
               <td>{Number.isFinite(l.quantidade) ? l.quantidade : '–'}</td>
@@ -233,7 +233,7 @@ export function Parcelas({ estudo, resultado, editar }: {
                   <td>{semFator.has(x.id) ? '–' : kw(x.fatorTabela)}</td>
                   {editar ? (
                     <CelulasDoAjuste alvo={{ parcela: x.id }} estudo={estudo} editar={editar}
-                      daTabela={gravada ? x.fatorTabela : ajusteDaParcela(x.id)?.daTabela ?? null}
+                      daTabela={gravada && !semFator.has(x.id) ? x.fatorTabela : null}
                       usado={usado(x)} nome={x.descricao || 'carga específica'} />
                   ) : (
                     <>

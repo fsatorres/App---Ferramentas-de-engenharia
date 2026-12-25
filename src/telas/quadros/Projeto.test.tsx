@@ -402,7 +402,7 @@ test('colar do Excel: prévia, só as boas entram, e Desfazer tira exatamente el
   expect(janela.getByText(/do circuito 2.*, o último do quadro/)).toBeInTheDocument();
   expect(janela.getByText(/Potência: “1\.250” é ambíguo/)).toBeInTheDocument();
   expect(janela.getByText(/Número repetido no quadro: 1\./)).toBeInTheDocument();
-  expect(janela.getByText(/escolha o cv depois/)).toBeInTheDocument();
+  expect(janela.getByText(/informe o cv ou o rendimento/)).toBeInTheDocument();
   await usuario.click(janela.getByRole('button', { name: 'Adicionar 2 circuitos' }));
   expect(screen.getAllByLabelText(/^Nome, circuito/).map((x) => (x as HTMLInputElement).value))
     .toEqual(['Um', 'Dois', 'Copa', 'Bomba']);
@@ -495,4 +495,108 @@ test('colar: a prévia confere o cabeçalho e explica o que vem do modelo', asyn
   await usuario.paste(`Número\tDescrição\tUso\tTipo\tQtd\tPotência (kW)\n${DUAS_BOAS[0].join('\t')}`);
   expect(janela.getByText(/veio “Potência \(kW\)”/)).toBeInTheDocument();
   expect(janela.getByRole('button', { name: 'Adicionar 0 circuitos' })).toBeDisabled();
+});
+
+test('motor colado em W: pendente até o rendimento, que se informa no detalhe', async () => {
+  const { usuario } = await abrir();
+  await aba(usuario, 'Quadros');
+  const janela = await colar(usuario, [['10', 'Bomba', 'F', 'Motor trifásico', '1', '7360', '0,9', 'ABC', '', '10']]);
+  expect(janela.getByText(/potência em W é a do eixo.*informe o cv ou o rendimento.*pendente/)).toBeInTheDocument();
+  await usuario.click(janela.getByRole('button', { name: 'Adicionar 1 circuito' }));
+  const botao = () => linha(10).getByRole('button', { name: /detalhar/ });
+  expect(botao()).not.toHaveTextContent('ATENDE');
+  await usuario.click(botao());
+  const detalhe = () => within(screen.getByRole('region', { name: /^Detalhe: Circuito 10/ }));
+  expect(detalhe().getAllByText(/informe o rendimento, ou 1 se a potência já for a elétrica absorvida/).length).toBeGreaterThan(0);
+  const rendimento = detalhe().getByLabelText('Rendimento');
+  await usuario.type(rendimento, '0,');
+  expect(botao()).not.toHaveTextContent(/^ATENDE$/);
+  await usuario.type(rendimento, '9');
+  expect(botao()).toHaveTextContent(/^ATENDE$/);
+  expect(detalhe().getByText('Potência elétrica: Bomba')).toBeInTheDocument();
+  await waitFor(async () => expect((await gravado()).projeto.circuitos.at(-1)!.cargas[0].rendimento).toBe(0.9));
+  // Com o motor da tabela, o campo sai.
+  await usuario.selectOptions(detalhe().getByLabelText('Potência do motor'), '10');
+  expect(detalhe().queryByLabelText('Rendimento')).not.toBeInTheDocument();
+  expect(botao()).toHaveTextContent(/^ATENDE$/);
+});
+
+test('no celular a relação de carga diz o rendimento', async () => {
+  simularCelular();
+  const e = pronto();
+  Object.assign(e.projeto.circuitos[0].cargas[0], { tipo: 'motor-mono', rendimento: 0.85 });
+  Object.assign(e.projeto.circuitos[1].cargas[0], { tipo: 'motor-mono' });
+  await abrir(e);
+  expect(tabela('Relação de carga')).toHaveTextContent('rendimento 0,85');
+  expect(tabela('Relação de carga')).toHaveTextContent('rendimento por informar');
+});
+
+test('com cargas a distribuir, a árvore e o detalhe do alimentador dizem que não as incluem', async () => {
+  const e = pronto();
+  const { usuario, unmount } = await abrir(e);
+  await aba(usuario, 'Quadros');
+  expect(screen.queryByText(/a distribuir; os alimentadores ainda/)).not.toBeInTheDocument();
+  unmount();
+  e.projeto.aDistribuir = [carga(), carga()];
+  const { usuario: outro } = await abrir(e);
+  await aba(outro, 'Quadros');
+  expect(screen.getAllByText(/há 2 cargas a distribuir; os alimentadores ainda não as incluem/)).toHaveLength(1);
+  await outro.click(screen.getByRole('button', { name: /^Alimentador/ }));
+  expect(screen.getAllByText(/há 2 cargas a distribuir; os alimentadores ainda não as incluem/)).toHaveLength(2);
+  await outro.click(linha(1).getByRole('button', { name: 'Detalhar circuito 1' }));
+  expect(screen.getAllByText(/há 2 cargas a distribuir; os alimentadores ainda não as incluem/)).toHaveLength(1);
+});
+
+test('queda acumulada acima do total: NÃO ATENDE na árvore, no detalhe e no cabeçalho', async () => {
+  const e = pronto();
+  e.projeto.quedaInicialPct = 6;
+  const { usuario } = await abrir(e);
+  await aba(usuario, 'Quadros');
+  expect(situacao()).toHaveTextContent('NÃO ATENDE');
+  expect(screen.getByRole('button', { name: /^QDG/ })).toHaveTextContent('NÃO ATENDE');
+  await usuario.click(screen.getByRole('button', { name: /^Alimentador/ }));
+  expect(within(screen.getByRole('region', { name: /^Detalhe/ })).getAllByText('NÃO ATENDE')).toHaveLength(1);
+});
+
+test('o detalhe do alimentador diz quando a meta de queda definiu a seção; o campo do eletroduto, que o nome vale no projeto todo', async () => {
+  const e = pronto();
+  e.projeto.quadros[0].alimentador.comprimento = 80;
+  e.projeto.circuitos.push(circuito('c4', 'QDG', 'ABC', [carga({ potencia: 45000 })], { numero: '4', nome: 'Forno' }));
+  const { usuario } = await abrir(e);
+  await aba(usuario, 'Quadros');
+  await usuario.click(screen.getByRole('button', { name: /^Alimentador/ }));
+  const detalhe = within(screen.getByRole('region', { name: /^Detalhe/ }));
+  expect(detalhe.getByText(/seção pela meta de queda; por capacidade seria [\d,]+ mm²/i)).toBeInTheDocument();
+  expect(detalhe.getByLabelText('Eletroduto')).toHaveAccessibleDescription(/projeto inteiro.*quadros diferentes/);
+});
+
+test('fator alterado com uma carga por terminar: não guarda o da tabela antigo', async () => {
+  const e = pronto({ rascunhos: { k1: { quantidade: '1,' } } });
+  e.projeto.circuitos[0].cargas[0].tipo = 'agua';
+  const { usuario } = await abrir(e);
+  await usuario.type(screen.getByLabelText('Alterar o fator, Aquecimento de água'), '0,5');
+  await usuario.type(screen.getByLabelText('Motivo, Aquecimento de água'), 'Medição');
+  await waitFor(async () => expect((await gravado()).projeto.ajustes.d2).toEqual({ fator: 0.5, motivo: 'Medição', daTabela: null }));
+});
+
+test('fator do alimentador com uma carga abaixo por terminar: sem o fator antigo das tabelas', async () => {
+  const { usuario } = await abrir(pronto({ rascunhos: { k3: { potencia: '1,' } } }));
+  await aba(usuario, 'Quadros');
+  const fator = () => screen.getByLabelText('Fator de demanda do alimentador');
+  expect(fator()).toHaveAttribute('placeholder', '– (tabelas)');
+  await usuario.type(fator(), '0,5');
+  await usuario.type(screen.getByLabelText('Motivo da alteração'), 'Medição');
+  await waitFor(async () => expect((await gravado()).projeto.quadros[0].ajuste).toEqual({ fator: 0.5, motivo: 'Medição', daTabela: null }));
+});
+
+test('duas fases com neutro: a tela diz que a queda é entre fase e neutro', async () => {
+  const e = pronto();
+  Object.assign(e.projeto.circuitos[0], { fases: ['A', 'B'], comNeutro: true });
+  const { usuario } = await abrir(e);
+  await aba(usuario, 'Quadros');
+  await usuario.click(linha(1).getByRole('button', { name: 'Detalhar circuito 1' }));
+  expect(screen.getByText('Queda do trecho (fase-neutro)')).toBeInTheDocument();
+  expect(screen.getByText('Queda de tensão (fase-neutro)')).toBeInTheDocument();
+  await aba(usuario, 'Verificações');
+  expect(screen.getByText(/carga equilibrada entre as três fases/)).toBeInTheDocument();
 });
