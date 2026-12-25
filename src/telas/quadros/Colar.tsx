@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import {
-  CABECALHO, COLUNAS, lerColagem, modeloDoQuadro, numerosRepetidos, type LinhaColada,
+  CABECALHO, COLUNAS, conferirCabecalho, lerColagem, modeloDoQuadro, numerosRepetidos, type LinhaColada,
 } from '../../modulos/quadros/colar';
 import { paraCampo } from '../../nucleo/numeros';
 import { Dialogo } from '../Dialogo';
@@ -58,6 +58,14 @@ function JanelaDeColagem({ estudo: { projeto }, quadroId, aoCancelar, aoAdiciona
   const [copiado, definirCopiado] = useState('');
   const { modelo, proprio } = modeloDoQuadro(projeto, quadroId);
   const linhas = lerColagem(texto, modelo);
+  const { temCabecalho, avisos } = conferirCabecalho(texto);
+  // Com o modelo num eletroduto com nome, ou sem número guardado, a linha sem eletroduto fica sem o número.
+  const nomeado = Boolean(modelo.trecho.eletroduto.trim());
+  const agrupados = nomeado ? null : modelo.trecho.circuitosInformados;
+  const semEletroduto = agrupados !== null ? `vale o número de circuitos agrupados do modelo (${agrupados})`
+    : `${!proprio ? 'como o quadro não tem circuitos' : nomeado ? 'como o modelo está num eletroduto com nome'
+      : 'como o modelo não tem o número'}: linha sem eletroduto entra sem o número de circuitos agrupados, `
+      + 'que precisa ser informado';
   const boas = linhas.flatMap((l) => (l.ok ? [l.circuito] : []));
   const repetidos = numerosRepetidos(projeto, quadroId, linhas);
   const recusadas = linhas.length - boas.length;
@@ -88,8 +96,9 @@ function JanelaDeColagem({ estudo: { projeto }, quadroId, aoCancelar, aoAdiciona
           Cabo, instalação, curva e tipo de disjuntor vêm {proprio
             ? `do ${nomeDoCircuito(modelo).replace('Circuito', 'circuito')}, o último do quadro`
             : 'do padrão de um circuito novo, porque o quadro não tem circuitos'}. Seção e disjuntor entram
-          automáticos, com um condutor por fase. Todos entram com neutro, inclusive os de duas e três fases. Com nome de
-          eletroduto, o agrupamento é em feixe; sem ele, vale o número de circuitos agrupados do modelo.
+          automáticos, com um condutor por fase. Todos entram com neutro, inclusive os de duas e três fases; a marca de
+          neutro carregado vem do modelo. Uso em branco vem do tipo de carga: Iluminação entra como I, os demais como F.
+          Com nome de eletroduto, o agrupamento é em feixe; sem ele, {semEletroduto}.
         </p>
         <label className="campo">
           Linhas coladas do Excel
@@ -101,6 +110,8 @@ function JanelaDeColagem({ estudo: { projeto }, quadroId, aoCancelar, aoAdiciona
               {boas.length === 1 ? '1 linha pronta' : `${boas.length} linhas prontas`}
               {recusadas > 0 && `, ${recusadas === 1 ? '1 recusada' : `${recusadas} recusadas`}`}.
             </p>
+            {!temCabecalho && <p className="aviso">Sem cabeçalho: a potência é lida em W e o comprimento em m.</p>}
+            {avisos.map((a) => <p key={a} className="aviso">{a}</p>)}
             {repetidos.length > 0 && (
               <p className="aviso">Número repetido no quadro: {repetidos.join(', ')}. Entra assim mesmo.</p>
             )}

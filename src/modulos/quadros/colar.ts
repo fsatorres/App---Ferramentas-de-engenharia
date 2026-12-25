@@ -35,15 +35,65 @@ export function separarColagem(texto: string): string[][] {
 
 const chave = (texto: string) => semCaixa(texto).trim();
 
-const DO_CABECALHO = new Set([
-  ...COLUNAS, 'Nº', 'N°', 'No', 'Nome', 'Uso', 'Tipo', 'Qtd', 'Potência', 'Fator de potência', 'Fase', 'Comprimento',
-  'Compr. (m)',
-].map(chave));
-// Três nomes de coluna não aparecem numa linha de dados; com dois, a linha inteira tem de ser de nomes.
+// Os nomes aceitos em cada posição, sem a unidade.
+const NOMES_DE_COLUNA = [
+  ['Número', 'Nº', 'N°', 'No'], ['Descrição', 'Nome'], ['Uso'], ['Tipo de carga', 'Tipo'], ['Quantidade', 'Qtd', 'Qtde'],
+  ['Potência', 'Pot'], ['FP', 'Fator de potência'], ['Fases', 'Fase'], ['Eletroduto'], ['Comprimento', 'Compr', 'Distância'],
+].map((nomes) => nomes.map(chave));
+const UNIDADE = /^(w|kw|mw|va|kva|cv|hp|m|cm|mm|km|metros?|watts?)$/;
+// As colunas com unidade: só estas servem, porque nada é convertido.
+const UNIDADES_ERRADAS: Record<number, RegExp> = { 5: /^(kw|mw|va|kva|cv|hp)$/, 9: /^(cm|mm|km)$/ };
+
+const palavras = (texto: string) => chave(texto).split(/[^a-z0-9°º]+/).filter(Boolean);
+// A posição da coluna que o texto nomeia, com ou sem unidade e observação entre parênteses; -1: nenhuma.
+function colunaDe(texto: string): number {
+  const nome = palavras(texto.replace(/\(.*?\)|\[.*?\]/g, ' ')).filter((p) => !UNIDADE.test(p) && p !== 'em').join(' ');
+  return NOMES_DE_COLUNA.findIndex((nomes) => nomes.includes(nome));
+}
+const unidadeErrada = (texto: string, coluna: number) => palavras(texto).some((p) => UNIDADES_ERRADAS[coluna]?.test(p));
+
+// Três nomes de coluna não aparecem numa linha de dados. Sem número nenhum (uma linha de dados tem a potência), bastam
+// dois, ou uma potência ou um comprimento noutra unidade.
 function ehCabecalho(celulas: string[]): boolean {
   const cheias = celulas.filter(Boolean);
-  const nomes = cheias.filter((c) => DO_CABECALHO.has(chave(c))).length;
-  return nomes >= 3 || (nomes === 2 && cheias.length === 2);
+  const nomes = cheias.filter((c) => colunaDe(c) >= 0).length;
+  return nomes >= 3 || (cheias.every((c) => lerNumero(c) === null)
+    && (nomes === 2 || cheias.some((c) => [5, 9].some((i) => colunaDe(c) === i && unidadeErrada(c, i)))));
+}
+
+const celulasDe = (texto: string) => separarColagem(texto).map((l) => l.map((c) => c.replace(/\s+/g, ' ').trim()));
+
+export type Conferencia = {
+  temCabecalho: boolean;
+  recusa: { linha: number; motivo: string } | null; // recusa a colagem inteira
+  avisos: string[];
+};
+
+// Cada nome do cabeçalho contra a coluna da posição dele. Nada é reordenado.
+export function conferirCabecalho(texto: string): Conferencia {
+  const saida: Conferencia = { temCabecalho: false, recusa: null, avisos: [] };
+  for (const [i, celulas] of celulasDe(texto).entries()) {
+    if (!ehCabecalho(celulas)) continue;
+    saida.temCabecalho = true;
+    const erradas: string[] = [];
+    celulas.slice(0, COLUNAS.length).forEach((nome, coluna) => {
+      if (!nome) return;
+      const nomeada = colunaDe(nome);
+      const onde = `coluna ${coluna + 1}`;
+      if (unidadeErrada(nome, coluna) || (nomeada >= 0 && nomeada !== coluna)) {
+        erradas.push(`${onde}: veio “${nome}”, esperado “${COLUNAS[coluna]}”`);
+      } else if (nomeada < 0) {
+        saida.avisos.push(`Cabeçalho, ${onde}: “${nome}” não é conhecido e foi lido como “${COLUNAS[coluna]}”. Confira.`);
+      }
+    });
+    if (erradas.length && !saida.recusa) {
+      saida.recusa = {
+        linha: i + 1,
+        motivo: `O cabeçalho não confere, e nada foi lido (${erradas.join('; ')}). Ajuste a planilha e cole de novo.`,
+      };
+    }
+  }
+  return saida;
 }
 
 const USOS: Record<string, Circuito['uso']> = { i: 'iluminacao', iluminacao: 'iluminacao', f: 'forca', forca: 'forca' };
@@ -115,8 +165,9 @@ function circuitoDaLinha(celulas: string[], modelo: Circuito): Dados {
 
 // `linha` é a do texto colado, contando cabeçalho e vazias. Célula com quebra de linha não abre outra linha.
 export function lerColagem(texto: string, modelo: Circuito): LinhaColada[] {
-  return separarColagem(texto).flatMap((brutas, i): LinhaColada[] => {
-    const celulas = brutas.map((c) => c.replace(/\s+/g, ' ').trim());
+  const { recusa } = conferirCabecalho(texto);
+  if (recusa) return [{ ...recusa, ok: false }];
+  return celulasDe(texto).flatMap((celulas, i): LinhaColada[] => {
     if (!celulas.some(Boolean) || ehCabecalho(celulas)) return [];
     try {
       return [{ linha: i + 1, ok: true, circuito: circuitoDaLinha(celulas, modelo) }];

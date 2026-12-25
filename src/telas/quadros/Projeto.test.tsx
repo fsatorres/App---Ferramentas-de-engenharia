@@ -476,3 +476,23 @@ test('no celular não há colar nem sugerir fases', async () => {
   expect(screen.queryByRole('button', { name: 'Colar do Excel' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Sugerir fases' })).not.toBeInTheDocument();
 });
+
+test('colar: a prévia confere o cabeçalho e explica o que vem do modelo', async () => {
+  const e = pronto();
+  e.projeto.circuitos[1].trecho.eletroduto = 'E9';
+  const { usuario } = await abrir(e);
+  await aba(usuario, 'Quadros');
+  const janela = await colar(usuario, [DUAS_BOAS[0]]);
+  expect(janela.getByText(/a potência é lida em W e o comprimento em m/)).toBeInTheDocument();
+  expect(janela.getByText(/Uso em branco vem do tipo/)).toHaveTextContent('neutro carregado');
+  expect(janela.getByText(/eletroduto com nome: linha sem eletroduto.*precisa ser informado/)).toBeInTheDocument();
+  const texto = janela.getByLabelText('Linhas coladas do Excel');
+  await usuario.clear(texto);
+  await usuario.paste(`Número\tAmbiente\tUso\n${DUAS_BOAS[0].join('\t')}`);
+  expect(janela.getByText(/“Ambiente” não é conhecido/)).toBeInTheDocument();
+  expect(janela.queryByText(/a potência é lida em W/)).not.toBeInTheDocument();
+  await usuario.clear(texto);
+  await usuario.paste(`Número\tDescrição\tUso\tTipo\tQtd\tPotência (kW)\n${DUAS_BOAS[0].join('\t')}`);
+  expect(janela.getByText(/veio “Potência \(kW\)”/)).toBeInTheDocument();
+  expect(janela.getByRole('button', { name: 'Adicionar 0 circuitos' })).toBeDisabled();
+});

@@ -1,5 +1,5 @@
 import { carga, circuito, projeto, trechoHepr } from '../../testes/quadros';
-import { CABECALHO, lerColagem, modeloDoQuadro, numerosRepetidos, separarColagem } from './colar';
+import { CABECALHO, conferirCabecalho, COLUNAS, lerColagem, modeloDoQuadro, numerosRepetidos, separarColagem } from './colar';
 import { novoCircuito } from './projeto';
 
 const p = projeto({ circuitos: [circuito('m', 'QDG', 'A', [carga()], {
@@ -111,4 +111,46 @@ test('o modelo é o último circuito do quadro ou, sem circuitos, um novo', () =
 test('números que já há no quadro ou se repetem na colagem', () => {
   const linhas = ler([com(0, '7'), com(0, '8'), com(0, '9'), com(0, '9')].join('\n'));
   expect(numerosRepetidos(p, 'QDG', linhas)).toEqual(['7', '9']);
+});
+
+const cabecalho = (coluna: number, nome: string) => linhaDe(...COLUNAS.with(coluna, nome));
+
+test.each([
+  [5, 'Potência (kW)'], [5, 'Potencia kW'], [5, 'Potência (VA)'], [5, 'Potência (kVA)'], [5, 'Potência em CV'], [5, 'Carga (HP)'],
+  [9, 'Comprimento (cm)'], [9, 'Distância km'],
+])('cabeçalho com outra unidade recusa a colagem inteira: coluna %i, “%s”', (coluna, nome) => {
+  const linhas = ler(`${cabecalho(coluna, nome)}\n${linhaDe(...BOA)}`);
+  expect(linhas).toMatchObject([{ linha: 1, ok: false }]);
+  expect(motivoDe(`${cabecalho(coluna, nome)}\n${linhaDe(...BOA)}`))
+    .toContain(`coluna ${coluna + 1}: veio “${nome}”, esperado “${COLUNAS[coluna]}”`);
+});
+
+test('colunas trocadas recusam a colagem, dizendo cada uma', () => {
+  const trocado = linhaDe(...COLUNAS.with(4, 'Potência (W)').with(5, 'Quantidade'));
+  const linhas = ler(`${trocado}\n${linhaDe(...BOA)}`);
+  expect(linhas).toMatchObject([{ linha: 1, ok: false }]);
+  const motivo = motivoDe(`${trocado}\n${linhaDe(...BOA)}`);
+  expect(motivo).toContain('coluna 5: veio “Potência (W)”, esperado “Quantidade”');
+  expect(motivo).toContain('coluna 6: veio “Quantidade”, esperado “Potência (W)”');
+});
+
+test('cabeçalho quase todo desconhecido, mas com kW, também recusa', () => {
+  const texto = `Item\tAmbiente\tI/F\tCarga\tQ\tPot. (kW)\n${linhaDe(...BOA)}`;
+  expect(ler(texto)).toMatchObject([{ linha: 1, ok: false }]);
+});
+
+test('sinônimos, acentos e caixa são aceitos sem aviso', () => {
+  const texto = ['Nº', 'NOME', 'uso', 'Tipo', 'Qtde', 'Pot. (W)', 'Fator de potência', 'Fase', 'ELETRODUTO', 'Compr. (metros)'];
+  expect(conferirCabecalho(linhaDe(...texto))).toEqual({ temCabecalho: true, recusa: null, avisos: [] });
+  expect(ler(`${linhaDe(...texto)}\n${linhaDe(...BOA)}`)).toMatchObject([{ linha: 2, ok: true }]);
+});
+
+test('palavra desconhecida numa posição avisa, sem recusar', () => {
+  const texto = `${cabecalho(1, 'Ambiente')}\n${linhaDe(...BOA)}`;
+  expect(conferirCabecalho(texto).avisos).toEqual(['Cabeçalho, coluna 2: “Ambiente” não é conhecido e foi lido como “Descrição”. Confira.']);
+  expect(ler(texto)).toMatchObject([{ linha: 2, ok: true }]);
+});
+
+test('sem cabeçalho, isso é dito', () => {
+  expect(conferirCabecalho(linhaDe(...BOA))).toEqual({ temCabecalho: false, recusa: null, avisos: [] });
 });
