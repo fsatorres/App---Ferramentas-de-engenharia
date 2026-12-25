@@ -1,4 +1,5 @@
 import { estudo } from '../testes/dados';
+import { estudoQuadros } from '../testes/quadros';
 import { anotarPendente, lerPendentes } from './pendentes';
 
 beforeEach(() => localStorage.clear());
@@ -12,4 +13,9 @@ test('se não couber a cópia nova, a antiga é apagada', () => {
   });
   expect(() => anotarPendente(estudo({ nome: 'Nova' }))).not.toThrow();
   expect(lerPendentes()).toEqual([]);
+});
+
+test('a edição pendente de um projeto de quadros volta inteira, com os textos por terminar', () => {
+  anotarPendente(estudoQuadros());
+  expect(lerPendentes().map((p) => p.estudo)).toEqual([estudoQuadros()]);
 });

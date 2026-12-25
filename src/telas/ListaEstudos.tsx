@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { listarEstudos } from '../estudos/estudos';
-import type { Estudo } from '../estudos/tipos';
+import { listarEstudos, nomeGravado } from '../estudos/estudos';
 import { semCaixa } from '../nucleo/nomes';
 import { mensagemDe } from './arquivos';
 import { Campo } from './Campo';
@@ -9,14 +8,22 @@ import { Importacao } from './Importacao';
 import { useConsulta } from './useConsulta';
 import type { EstudoAberto } from './useEstudoAberto';
 
+// Um registro ilegível também aparece, sem derrubar a lista.
+async function itens() {
+  return (await listarEstudos()).map((e) => ({
+    id: e.id, nome: nomeGravado(e), cliente: typeof e.cliente === 'string' ? e.cliente : '', alteradoEm: e.alteradoEm,
+  }));
+}
+type Item = Awaited<ReturnType<typeof itens>>[number];
+
 const dataCurta = (iso: string) => new Date(iso).toLocaleDateString('pt-BR');
 
 export function ListaEstudos({ aberto, aoAbrir, aoFazerBackup, aoImportar, aoFalhar }: {
   aberto: EstudoAberto; aoAbrir: () => void; aoFazerBackup: () => void;
   aoImportar: () => void; aoFalhar: (mensagem: string) => void;
 }) {
-  const { valor: estudos, erro } = useConsulta(listarEstudos);
-  const [excluindo, definirExcluindo] = useState<Estudo>();
+  const { valor: estudos, erro } = useConsulta(itens);
+  const [excluindo, definirExcluindo] = useState<Item>();
   const [busca, definirBusca] = useState('');
   const procurado = semCaixa(busca.trim());
   const visiveis = estudos?.filter((e) => [e.nome, e.cliente].some((t) => semCaixa(t).includes(procurado)));

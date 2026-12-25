@@ -1,5 +1,6 @@
 import type { Estudo } from '../estudos/tipos';
-import { data, estudo, objeto } from '../estudos/validacao';
+import { estudo } from '../estudos/modulos';
+import { data, objeto } from '../estudos/validacao';
 
 // Cópia síncrona do que ainda não está no banco. O navegador pode encerrar a página (recarregar,
 // fechar, falta de memória no celular) antes de o IndexedDB concluir a gravação.

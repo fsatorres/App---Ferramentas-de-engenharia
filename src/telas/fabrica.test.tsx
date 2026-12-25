@@ -1,9 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { carregarCabosDeFabrica, ORIGEM_PADRAO } from '../catalogo/fabrica';
-import { exportarBackup } from '../estudos/arquivo';
 import { banco } from '../estudos/banco';
-import { cabo, entrada, estudo } from '../testes/dados';
+import { cabo, comoQueda, entrada, estudo } from '../testes/dados';
 import { abrirApp, campo, escrever, limparBanco } from '../testes/tela';
+import { textoDoBackup } from '../testes/backup';
 
 const TRIFOLIO = '3 condutores em trifólio';
 const JUSTAPOSTOS = '2 condutores justapostos';
@@ -32,7 +32,7 @@ test('estudo novo: falta só a seção, a corrente, o comprimento e o limite', a
   await escrever(usuario, 'Comprimento', '30');
   await escrever(usuario, 'Limite de queda', '4');
   expect(within(screen.getByRole('region', { name: 'Resultado' })).getByText('ATENDE')).toBeInTheDocument();
-  await waitFor(async () => expect((await banco.estudos.toArray())[0].cenarios[0].entrada?.cabo).toMatchObject({
+  await waitFor(async () => expect(comoQueda((await banco.estudos.toArray())[0]).cenarios[0].entrada?.cabo).toMatchObject({
     origem: ORIGEM_PADRAO, arranjo: TRIFOLIO, secao: 25, tempRef: 70,
   }));
 });
@@ -167,7 +167,7 @@ describe('importar um backup com cabos', () => {
   // O backup é o do aparelho com os cabos de fábrica; `mudar` altera o aparelho depois dele.
   const backupDeFabrica = async () => {
     await carregarCabosDeFabrica();
-    return exportarBackup();
+    return textoDoBackup();
   };
   const alterar = async (quantos: number) => {
     const cabos = await banco.cabos.limit(quantos).toArray();

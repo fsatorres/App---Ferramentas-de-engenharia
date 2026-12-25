@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { curva, menorSecaoDaFamilia, secaoMinima, type Entrada, type Resultado } from '../modulos/queda-tensao/calculo';
-import type { Estudo } from '../estudos/tipos';
-import { detalharDivergencias, type Divergencia } from '../estudos/estudos';
+import type { EstudoQueda } from '../estudos/tipos';
+import { detalharDivergencias, type Divergencia } from '../estudos/emissao';
 import { normalizarRevisao } from '../nucleo/nomes';
 import { numeroDoPasso, paraCampo, sufixoDaUnidade } from '../nucleo/numeros';
 import * as formato from '../modulos/queda-tensao/formato';
@@ -106,7 +106,7 @@ function MenorSecao({ avaliacao, catalogo }: { avaliacao: Extract<Avaliacao, { e
 }
 
 type Props = {
-  estudo: Estudo; cenarioId: string; campos: Record<string, Campos>; catalogo: Cabo[];
+  estudo: EstudoQueda; cenarioId: string; campos: Record<string, Campos>; catalogo: Cabo[];
   comparar: boolean; // no celular, só o cenário aberto
   aoMudar: (mudanca: Campos) => void;
 };

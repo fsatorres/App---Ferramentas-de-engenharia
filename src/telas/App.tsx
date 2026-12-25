@@ -9,6 +9,7 @@ import { Catalogo } from './Catalogo';
 import { Cenarios, SeletorCenario } from './Cenarios';
 import { Configuracoes } from './Configuracoes';
 import { DescartarCabo } from './DescartarCabo';
+import { Dialogo } from './Dialogo';
 import { FormularioQueda } from './FormularioQueda';
 import { ListaEstudos } from './ListaEstudos';
 import { gravarPendencias, haRascunho } from './pendencias';
@@ -29,6 +30,9 @@ const TELAS: [Tela, string][] = [
 const ENVIO_BAIXADO = 'Arquivo baixado. Procure em Downloads e envie-o ao outro aparelho.';
 const BACKUP_BAIXADO = 'Backup baixado. Procure em Downloads e guarde-o fora deste aparelho.';
 
+// Um backup pronto, à espera de o usuário aceitar que alguns estudos ficaram de fora.
+type Copia = { quando: Date; texto: string; deFora: string[] };
+
 const semBackup = () => backupPendente(new Date());
 
 export function App() {
@@ -47,6 +51,7 @@ export function App() {
   const [erro, definirErro] = useState('');
   const [baixado, definirBaixado] = useState('');
   const [destino, definirDestino] = useState<Tela>();
+  const [incompleta, definirIncompleta] = useState<Copia>();
   // No notebook a lista de estudos fica sempre ao lado.
   const tela = largo && telaEscolhida === 'estudos' ? 'estudo' : telaEscolhida;
 
@@ -82,8 +87,18 @@ export function App() {
           + 'que ficariam de fora. Resolva o erro e tente de novo.');
         return;
       }
-      const quando = new Date();
-      const entrega = await entregarArquivo(nomeBackup(quando), await exportarBackup());
+      const copia = { quando: new Date(), ...await exportarBackup() };
+      if (copia.deFora.length > 0) definirIncompleta(copia);
+      else await entregarBackup(copia);
+    } catch (e) {
+      definirErro(mensagemDe(e));
+    }
+  }
+
+  async function entregarBackup({ quando, texto }: Copia) {
+    definirIncompleta(undefined);
+    try {
+      const entrega = await entregarArquivo(nomeBackup(quando), texto);
       if (entrega === 'cancelado') return;
       if (entrega === 'baixado') definirBaixado(BACKUP_BAIXADO);
       await registrarBackup(quando);
@@ -114,6 +129,17 @@ export function App() {
 
   function editor() {
     if (aberto.erroAbertura) return <p className="alerta" role="alert">{aberto.erroAbertura}</p>;
+    if (estudo?.modulo === 'quadros') {
+      return (
+        <section className="pagina estreita">
+          <h2>{estudo.nome}</h2>
+          <p className="ajuda">
+            Este estudo é um projeto de quadros. Esta versão do app ainda não tem a tela para editá-lo; ele continua
+            guardado neste aparelho e entra no backup.
+          </p>
+        </section>
+      );
+    }
     if (!estudo || !campos || !cenarioId || !catalogo) return <p>Carregando…</p>;
     const avaliacao = avaliar(campos[cenarioId], catalogo.length > 0);
     const destaque = (
@@ -187,6 +213,20 @@ export function App() {
               definirDestino(undefined);
               mudarDeTela(destino);
             }} />
+        )}
+        {incompleta && (
+          <Dialogo titulo="O backup não leva todos os estudos" aoCancelar={() => definirIncompleta(undefined)}
+            acoes={[{ texto: 'Fazer backup sem eles', aoEscolher: () => void entregarBackup(incompleta) }]}>
+            <p>
+              Esta versão do app não consegue ler por inteiro{' '}
+              {incompleta.deFora.length === 1 ? 'este estudo, que fica' : 'estes estudos, que ficam'} de fora do backup:
+            </p>
+            <ul>{incompleta.deFora.map((nome, i) => <li key={i}>{nome}</li>)}</ul>
+            <p>
+              Nada muda neles: continuam só neste aparelho. Podem ter sido gravados por uma versão mais nova do app ou
+              estar danificados. Feche todas as janelas do app, abra-o de novo para atualizar e refaça o backup.
+            </p>
+          </Dialogo>
         )}
         {salvamento.falhas.map((f) => (
           <div className="alerta" role="alert" key={f.id}>

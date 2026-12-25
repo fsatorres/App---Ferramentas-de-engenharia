@@ -1,4 +1,4 @@
-import type { Estudo } from '../estudos/tipos';
+import type { EstudoQueda } from '../estudos/tipos';
 import type { Entrada } from '../modulos/queda-tensao/calculo';
 import { cabo, entrada, estudo } from './dados';
 
@@ -26,7 +26,7 @@ const sistemas: Partial<Entrada>[] = [
 const nomeados = (nomes: string[]) => nomes.map((nome, i) => cenario(nome, sistemas[i], i));
 const semTextos = { textos: { objetivo: '', conclusao: '' }, emissoes: [], art: '' };
 
-export const ESTUDOS_ETAPA_0: Record<string, Estudo> = {
+export const ESTUDOS_ETAPA_0: Record<string, EstudoQueda> = {
   um: estudo({ ...semTextos, cenarios: [cenario('Alimentador')] }),
   quatro: estudo({ ...semTextos, cenarios: nomeados(['Bombas', 'Recalque <reserva>', '', 'Painel CC']) }),
   trocados: estudo({ ...semTextos, cenarios: nomeados(['Cenário 2', ' ', 'Bomba', 'bomba']) }),

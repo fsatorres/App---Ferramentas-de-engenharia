@@ -1,4 +1,4 @@
-import type { Cenario, DescricoesMetodos, Estudo } from '../../estudos/tipos';
+import type { Cenario, DescricoesMetodos, EstudoQueda } from '../../estudos/tipos';
 import { dado, formatar, paraCampo } from '../../nucleo/numeros';
 import { semIlegais } from '../../nucleo/nomes';
 import type { Cabo } from '../../nucleo/tipos';
@@ -30,7 +30,7 @@ const OBJETIVO_COM_AMPACIDADE =
 const OBJETIVO_MISTO = `${OBJETIVO_SUGERIDO.slice(0, -1)}; nos cenários com a instalação informada, verificar também a `
   + 'ampacidade, comparando a corrente de projeto com a capacidade de condução dos condutores.';
 
-export function objetivoSugerido(e: Estudo): string {
+export function objetivoSugerido(e: EstudoQueda): string {
   const com = e.cenarios.filter((c) => c.entrada?.instalacao).length;
   if (com === 0) return OBJETIVO_SUGERIDO;
   return com === e.cenarios.length ? OBJETIVO_COM_AMPACIDADE : OBJETIVO_MISTO;
@@ -47,7 +47,7 @@ const numerosTrocados = (calculos: Calculado[]) => calculos.some(({ nome, numero
   (formato.numeroNoRotulo(nome) ?? numero) !== numero);
 
 // Um cenário incompleto bloqueia a emissão, e a mensagem o nomeia.
-export function calcularCenarios(e: Estudo): Calculado[] {
+export function calcularCenarios(e: EstudoQueda): Calculado[] {
   const nomes = formato.nomesDosCenarios(e.cenarios);
   const confunde = formato.nomesConfundem(e.cenarios);
   return e.cenarios.map((cenario, i) => {
@@ -108,7 +108,7 @@ function frase({ nome, citado, confunde, entrada, resultado }: Calculado): strin
 }
 
 // Vazio enquanto houver cenário incompleto. `catalogo` só serve para a seção mínima.
-export function conclusaoSugerida(e: Estudo, catalogo: Cabo[] = []): string {
+export function conclusaoSugerida(e: EstudoQueda, catalogo: Cabo[] = []): string {
   try {
     return rascunho(calcularCenarios(e), catalogo);
   } catch {
@@ -117,7 +117,7 @@ export function conclusaoSugerida(e: Estudo, catalogo: Cabo[] = []): string {
 }
 
 // Para quem escreveu a conclusão antes de informar a instalação; vazio sem ampacidade ou com cenário incompleto.
-export function avisoDaAmpacidade(e: Estudo): string {
+export function avisoDaAmpacidade(e: EstudoQueda): string {
   try {
     const calculos = calcularCenarios(e);
     const citados = (teste: (c: Calculado) => boolean) => calculos.filter(teste).map((c) => formato.citarCenario(c.citado));
@@ -138,7 +138,7 @@ export function avisoDaAmpacidade(e: Estudo): string {
 }
 
 // O que um texto sobre o estudo pode citar: se mudar, o texto precisa ser conferido.
-export function resumoDosResultados(e: Estudo, catalogo: Cabo[] = []): string {
+export function resumoDosResultados(e: EstudoQueda, catalogo: Cabo[] = []): string {
   try {
     return JSON.stringify(calcularCenarios(e).map((c) => {
       const { nome, entrada, resultado: { passos: _, ...valores } } = c;
@@ -439,7 +439,7 @@ function anexo(calculo: Calculado, trocados: boolean): Tabela {
 
 // `catalogo` só serve para a menor seção; sem ele, ela sai como não avaliada. `descricoes` é o que o usuário importou.
 export function montarConteudo(
-  e: Estudo, graficos: ConteudoRelatorio['graficos'], catalogo: Cabo[] = [],
+  e: EstudoQueda, graficos: ConteudoRelatorio['graficos'], catalogo: Cabo[] = [],
   descricoes: DescricoesMetodos = {},
 ): ConteudoRelatorio {
   const calculos = calcularCenarios(e);

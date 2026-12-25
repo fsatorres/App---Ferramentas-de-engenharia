@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { banco } from '../estudos/banco';
 import { calcular } from '../modulos/queda-tensao/calculo';
-import type { Estudo } from '../estudos/tipos';
-import { cabo, entrada, estudo } from '../testes/dados';
+import type { EstudoQueda } from '../estudos/tipos';
+import { cabo, comoQueda, entrada, estudo } from '../testes/dados';
 import { abrirApp, campo, escrever, limparBanco, simularCelular } from '../testes/tela';
 
 beforeEach(async () => {
@@ -17,9 +17,9 @@ type Usuario = Awaited<ReturnType<typeof abrirApp>>['usuario'];
 
 const resultado = () => within(screen.getByRole('region', { name: 'Resultado' }));
 const gravados = () => banco.estudos.toArray();
-const um = async (): Promise<Estudo> => (await gravados())[0];
+const um = async (): Promise<EstudoQueda> => comoQueda((await gravados())[0]);
 
-const valido = (dados: Partial<Estudo> = {}) =>
+const valido = (dados: Partial<EstudoQueda> = {}) =>
   estudo({ cenarios: [{ id: 'c1', nome: 'Cenário 1', entrada: entrada(), rascunho: null }], emissoes: [], ...dados });
 
 async function preencher(usuario: Usuario) {
@@ -137,7 +137,7 @@ test('trocar de estudo grava a última alteração sem esperar', async () => {
   await escrever(usuario, 'Comprimento', '75');
   await usuario.click(await screen.findByRole('button', { name: /^Abrir Velho/ }));
   await waitFor(() => expect(campo('Comprimento').value).toBe('60'));
-  expect((await banco.estudos.get('atual'))!.cenarios[0].entrada!.comprimento).toBe(75);
+  expect(comoQueda(await banco.estudos.get('atual')).cenarios[0].entrada!.comprimento).toBe(75);
 });
 
 test('pagehide grava o que está pendente', async () => {
@@ -158,7 +158,7 @@ test('a edição que o navegador não chegou a gravar é recuperada na abertura'
   vi.restoreAllMocks();
   await abrirApp();
   expect(campo('Comprimento').value).toBe('72,5');
-  expect((await banco.estudos.get('estudo-1'))!.cenarios[0].entrada!.comprimento).toBe(72.5);
+  expect(comoQueda(await banco.estudos.get('estudo-1')).cenarios[0].entrada!.comprimento).toBe(72.5);
   expect(localStorage.length).toBe(0);
 });
 

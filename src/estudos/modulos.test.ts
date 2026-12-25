@@ -1,0 +1,197 @@
+import { novoCircuito, novoProjeto } from '../modulos/quadros/projeto';
+import { calcularProjeto } from '../modulos/quadros/calculo';
+import { corfio, estudoQuadros } from '../testes/quadros';
+import { estudo as estudoQueda } from '../testes/dados';
+import { lerArquivo } from './arquivo';
+import { banco } from './banco';
+import { abrirEstudo, EstudoMaisNovo, legivel, listarEstudos, novoEstudoQuadros, salvarEstudo } from './estudos';
+import { divergencias, versaoMinima } from './modulos';
+import type { EstudoQuadros } from './tipos';
+
+beforeEach(() => Promise.all(banco.tables.map((t) => t.clear())));
+
+const com = (mudar: (e: any) => void): EstudoQuadros => {
+  const e = estudoQuadros();
+  mudar(e);
+  return e;
+};
+const mensagem = (e: unknown) => {
+  const r = lerArquivo(JSON.stringify({ formato: 'ferramentas-eng', versao: 3, tipo: 'estudo', estudo: e }));
+  return r.ok ? 'aceito' : r.mensagem;
+};
+
+test('novoEstudoQuadros cria um estudo que se grava e reabre, com um quadro e a cópia dos cabos', async () => {
+  const e = novoEstudoQuadros(corfio);
+  expect(e).toMatchObject({ modulo: 'quadros', revisao: '00', rascunhos: {}, emissoes: [], projeto: { quadros: [{ nome: 'QDG' }] } });
+  expect(e.projeto.cabos.length).toBeGreaterThan(0);
+  const salvo = await salvarEstudo(e);
+  expect(await abrirEstudo(e.id)).toEqual(salvo);
+  expect((await listarEstudos()).map((x) => x.nome)).toEqual(['Novo projeto de quadros']);
+  expect(await abrirEstudo((await salvarEstudo(novoEstudoQuadros([]))).id)).toBeTruthy(); // catálogo vazio
+});
+
+test('grava, reabre e regrava sem perder nenhum campo', async () => {
+  const salvo = await salvarEstudo(estudoQuadros());
+  const { alteradoEm: _, versaoApp: __, ...resto } = (await abrirEstudo('quadros-1'))!;
+  expect(estudoQuadros()).toMatchObject(resto);
+  expect(resto).toMatchObject({ projeto: estudoQuadros().projeto, rascunhos: estudoQuadros().rascunhos });
+  await expect(salvarEstudo(salvo)).resolves.toBeTruthy();
+});
+
+describe('incompleto não é danificado: grava, reabre e passa por arquivo como está', () => {
+  test.each<[string, (e: any) => void]>([
+    ['projeto recém-criado com um circuito novo', (e) => {
+      e.projeto = novoProjeto(corfio);
+      e.projeto.circuitos = [novoCircuito(e.projeto, e.projeto.quadros[0].id)];
+    }],
+    ['comprimento por preencher', (e) => { e.projeto.circuitos[0].trecho.comprimento = null; }],
+    ['nomes vazios', (e) => { e.nome = ''; e.projeto.quadros[0].nome = ''; e.projeto.circuitos[0].nome = ''; e.projeto.circuitos[0].numero = ''; }],
+    ['sem cargas nem fases', (e) => { e.projeto.circuitos[0].cargas = []; e.projeto.circuitos[0].fases = []; }],
+    ['fases repetidas', (e) => { e.projeto.circuitos[0].fases = ['A', 'A']; }],
+    ['potência zero, negativa e fp fora da faixa', (e) => {
+      Object.assign(e.projeto.circuitos[0].cargas[0], { potencia: 0, quantidade: -1, fp: 7 });
+    }],
+    ['cv que não está na tabela', (e) => { e.projeto.circuitos[0].cargas[0].cv = '999'; }],
+    ['sem eletroduto, sem número de circuitos, sem cabo', (e) => {
+      Object.assign(e.projeto.circuitos[0].trecho, { eletroduto: '', circuitosInformados: null, origemCabo: '' });
+    }],
+    ['tensões que não combinam', (e) => { e.projeto.tensaoLinha = 0; e.projeto.tensaoFase = -127; }],
+    ['sem disjuntores nem cabos', (e) => { e.projeto.disjuntores = []; e.projeto.cabos = []; }],
+    ['fator sem motivo e fora da faixa', (e) => { e.projeto.ajustes.d1 = { fator: 3, motivo: '', daTabela: null }; }],
+    ['ajuste opcional presente e indefinido', (e) => { e.projeto.quadros[1].ajuste = undefined; }],
+    ['rascunho de alvo já excluído', (e) => { e.rascunhos.sumiu = { potencia: 'abc' }; }],
+  ])('%s', async (_, mudar) => {
+    const e = com(mudar);
+    await salvarEstudo(e);
+    const reaberto = (await abrirEstudo(e.id)) as EstudoQuadros;
+    expect(reaberto.projeto).toEqual(e.projeto);
+    expect(reaberto.rascunhos).toEqual(e.rascunhos);
+    expect(mensagem(e)).toBe('aceito');
+    expect(() => calcularProjeto(reaberto.projeto)).not.toThrow();
+  });
+});
+
+describe('forma errada é dano: o arquivo é recusado, não se grava e não se abre', () => {
+  const P = 'projeto';
+  const C = `${P}.circuitos[0]`;
+  const casos: [string, (e: any) => void][] = [
+    ['modulo', (e) => { e.modulo = 7; }],
+    ['nome', (e) => { e.nome = null; }],
+    [P, (e) => { e.projeto = []; }],
+    [`${P}.origem`, (e) => { e.projeto.origem = 'usina'; }],
+    [`${P}.atividade`, (e) => { e.projeto.atividade = 'toString'; }],
+    [`${P}.tensaoLinha`, (e) => { e.projeto.tensaoLinha = '220'; }],
+    [`${P}.quedaInicialPct`, (e) => { e.projeto.quedaInicialPct = null; }],
+    [`${P}.desprezarLeves`, (e) => { e.projeto.desprezarLeves = 1; }],
+    [`${P}.ajustes`, (e) => { e.projeto.ajustes = []; }],
+    [`${P}.ajustes.d1.fator`, (e) => { e.projeto.ajustes.d1.fator = '0,9'; }],
+    [`${P}.ajustes.d1.daTabela`, (e) => { delete e.projeto.ajustes.d1.daTabela; }],
+    ...['quadros', 'circuitos', 'aDistribuir', 'disjuntores', 'cabos'].map((lista): [string, (e: any) => void] =>
+      [`${P}.${lista}`, (e) => { e.projeto[lista] = {}; }]),
+    [`${P}.disjuntores[0]`, (e) => { e.projeto.disjuntores[0] = null; }],
+    [`${P}.cabos[0].material`, (e) => { e.projeto.cabos[0].material = 'ouro'; }],
+    [`${P}.quadros[0].id`, (e) => { e.projeto.quadros[0].id = ''; }],
+    [`${P}.quadros[0].local`, (e) => { delete e.projeto.quadros[0].local; }],
+    [`${P}.quadros[0].paiId`, (e) => { delete e.projeto.quadros[0].paiId; }],
+    [`${P}.quadros[0].reservaPct`, (e) => { e.projeto.quadros[0].reservaPct = null; }],
+    [`${P}.quadros[1].ajuste`, (e) => { e.projeto.quadros[1].ajuste = null; }],
+    [`${P}.quadros[0].alimentador`, (e) => { e.projeto.quadros[0].alimentador = null; }],
+    [`${C}.numero`, (e) => { e.projeto.circuitos[0].numero = 1; }],
+    [`${C}.uso`, (e) => { e.projeto.circuitos[0].uso = 'misto'; }],
+    [`${C}.fases[1]`, (e) => { e.projeto.circuitos[0].fases[1] = 'R'; }],
+    [`${C}.fases`, (e) => { e.projeto.circuitos[0].fases = 'ABC'; }],
+    [`${C}.comNeutro`, (e) => { e.projeto.circuitos[0].comNeutro = 'sim'; }],
+    [`${C}.cargas`, (e) => { e.projeto.circuitos[0].cargas = null; }],
+    [`${C}.cargas[0].tipo`, (e) => { e.projeto.circuitos[0].cargas[0].tipo = 'constructor'; }],
+    [`${C}.cargas[0].unidade`, (e) => { e.projeto.circuitos[0].cargas[0].unidade = 'kW'; }],
+    [`${C}.cargas[0].potencia`, (e) => { e.projeto.circuitos[0].cargas[0].potencia = true; }],
+    [`${C}.cargas[0].cv`, (e) => { e.projeto.circuitos[0].cargas[0].cv = 5; }],
+    [`${C}.cargas[0].reserva`, (e) => { delete e.projeto.circuitos[0].cargas[0].reserva; }],
+    [`${P}.aDistribuir[0].fp`, (e) => { e.projeto.aDistribuir[0].fp = null; }],
+    ...([
+      ['origemCabo', null], ['arranjo', 3], ['comprimento', '10'], ['condutoresPorFase', null], ['tempCondutor', '70'],
+      ['secao', 'automática'], ['disjuntor', false], ['curva', 'E'], ['tipoDisjuntor', 1], ['eletroduto', null],
+      ['circuitosInformados', '1'], ['paralelosConferidos', undefined], ['neutroCarregado', 0], ['neutroReduzido', null],
+    ] as const).map(([campo, valor]): [string, (e: any) => void] =>
+      [`${C}.trecho.${campo}`, (e) => { e.projeto.circuitos[0].trecho[campo] = valor; }]),
+    ...([
+      ['metodo', '999'], ['tipoCabo', 'bipolar'], ['classe', 75], ['agrupamento', 'x'], ['temperatura', null],
+      ['resistividadeSolo', 'x'], ['disposicao', 'x'], ['distancia', '2,0'],
+    ] as const).map(([campo, valor]): [string, (e: any) => void] =>
+      [`${C}.trecho.instalacao.${campo}`, (e) => { e.projeto.circuitos[0].trecho.instalacao[campo] = valor; }]),
+    ['rascunhos', (e) => { delete e.rascunhos; }],
+    ['rascunhos.c2', (e) => { e.rascunhos.c2 = 'x'; }],
+    ['rascunhos.c2.comprimento', (e) => { e.rascunhos.c2.comprimento = 12; }],
+    ['emissoes[0].atende', (e) => { delete e.emissoes[0].atende; }],
+    ['emissoes[0].demandaKva', (e) => { e.emissoes[0].demandaKva = null; }],
+    ['emissoes[0].resultados[0].iz', (e) => { e.emissoes[0].resultados[0].iz = '89'; }],
+  ];
+
+  test.each(casos)('%s', async (caminho, mudar) => {
+    const ruim = com(mudar);
+    expect(mensagem(ruim)).toBe(`O arquivo está danificado: valor inválido em "estudo.${caminho}".`);
+    await banco.estudos.put(ruim);
+    await expect(abrirEstudo('quadros-1')).rejects.toThrow(EstudoMaisNovo);
+    await expect(salvarEstudo(estudoQuadros())).rejects.toThrow(EstudoMaisNovo);
+    expect(await banco.estudos.toArray()).toEqual([ruim]);
+  });
+
+  const arvore: [string, string, string, (e: any) => void][] = [
+    ['nenhum quadro', 'nenhum quadro', 'quadros', (e) => { e.projeto.quadros = []; }],
+    ['quadro repetido', 'identificação repetida', 'quadros[1].id', (e) => { e.projeto.quadros[1].id = 'QDG'; }],
+    ['circuito com o id de um quadro', 'identificação repetida', 'circuitos[1].id', (e) => { e.projeto.circuitos[1].id = 'QD1'; }],
+    ['carga repetida em outro circuito', 'identificação repetida', 'circuitos[1].cargas[0].id', (e) => { e.projeto.circuitos[1].cargas[0].id = 'k1'; }],
+    ['carga a distribuir com o id de outra', 'identificação repetida', 'aDistribuir[0].id', (e) => { e.projeto.aDistribuir[0].id = 'k1'; }],
+    ['pai que não existe', 'ligação a um quadro que não existe', 'quadros[1].paiId', (e) => { e.projeto.quadros[1].paiId = 'x'; }],
+    ['pai que é um circuito', 'ligação a um quadro que não existe', 'quadros[1].paiId', (e) => { e.projeto.quadros[1].paiId = 'c1'; }],
+    ['circuito sem quadro', 'ligação a um quadro que não existe', 'circuitos[0].quadroId', (e) => { e.projeto.circuitos[0].quadroId = 'x'; }],
+    ['A → B → A', 'quadros ligados em círculo', 'quadros', (e) => { e.projeto.quadros[1].paiId = 'QD2'; }],
+    ['quadro ligado a si mesmo', 'quadros ligados em círculo', 'quadros', (e) => { e.projeto.quadros[0].paiId = 'QDG'; }],
+  ];
+  test.each(arvore)('%s', async (_, motivo, caminho, mudar) => {
+    const ruim = com(mudar);
+    expect(mensagem(ruim)).toBe(`O arquivo está danificado: ${motivo} em "estudo.projeto.${caminho}".`);
+    await expect(salvarEstudo(ruim)).rejects.toThrow(motivo);
+    expect(await banco.estudos.count()).toBe(0);
+  });
+
+  test.each([NaN, Infinity])('número %s não se grava, e a mensagem diz onde', async (valor) => {
+    await salvarEstudo(estudoQuadros());
+    const antes = await banco.estudos.toArray();
+    const ruim = com((e) => { e.projeto.circuitos[1].cargas[0].potencia = valor; });
+    await expect(salvarEstudo(ruim)).rejects.toThrow(new Error('Não foi possível salvar. O estudo "Galpão de exemplo" tem um problema '
+      + 'no circuito "c2", campo cargas[0].potencia: valor inválido.'));
+    expect(await banco.estudos.toArray()).toEqual(antes);
+  });
+});
+
+test.each<[string, (e: any) => void]>([
+  ['no trecho', (e) => { e.projeto.quadros[0].alimentador.curto = 5; }],
+  ['na carga', (e) => { e.projeto.circuitos[0].cargas[0].partida = 'direta'; }],
+  ['no projeto', (e) => { e.projeto.curtoCircuito = {}; }],
+])('campo de um app mais novo %s: não abre, não é regravado e não conta como legível', async (_, mudar) => {
+  const novo = com(mudar);
+  await banco.estudos.put(novo);
+  await expect(abrirEstudo('quadros-1')).rejects.toThrow(/versão mais nova do app e não pode/);
+  await expect(salvarEstudo(estudoQuadros())).rejects.toThrow(EstudoMaisNovo);
+  expect(await banco.estudos.toArray()).toEqual([novo]);
+  expect(legivel(novo)).toBe(false);
+});
+
+test('o registro responde pelos dois tipos', () => {
+  expect([versaoMinima(estudoQueda()), versaoMinima(estudoQuadros())]).toEqual([1, 3]);
+  expect(divergencias(estudoQuadros({ emissoes: [] }))).toEqual([]);
+  expect(divergencias(estudoQuadros())).toContain('c1'); // não estava na emissão
+});
+
+// Se fosse gravado assim, o próprio app o recusaria depois como de uma versão mais nova.
+test('campo a mais no estudo em edição não é gravado: o estudo continua abrindo e sendo regravado', async () => {
+  const e = com((x) => {
+    x.projeto.circuitos[0].trecho.instalacao.circuitos = 3;
+    x.projeto.cabos[0].campoDoCatalogo = 1;
+  });
+  const salvo = await salvarEstudo(e);
+  expect(salvo.projeto).toEqual(estudoQuadros().projeto);
+  expect(await abrirEstudo(e.id)).toEqual(salvo);
+  await expect(salvarEstudo(e)).resolves.toBeTruthy();
+});

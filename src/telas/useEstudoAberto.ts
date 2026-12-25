@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { comEmissao } from '../estudos/emissao';
 import { excluirEstudo, lerPerfil, listarEstudos, novoEstudo, salvarEstudo } from '../estudos/estudos';
-import type { Cenario, Emissao, Estudo } from '../estudos/tipos';
+import type { Cenario, Emissao, Estudo, EstudoQuadros, EstudoQueda } from '../estudos/tipos';
 import { mensagemDe } from './arquivos';
 import { camposDoCenario, cenarioComCampos, comMudanca, filtrosPadrao, PADROES, type Campos } from './campos';
 import { guardarLimite, lerUltimoLimite } from './preferencias';
@@ -9,14 +9,17 @@ import { useSalvamento } from './useSalvamento';
 
 export type Meta = Partial<Pick<Estudo, 'nome' | 'cliente' | 'local' | 'responsavel' | 'registro' | 'art' | 'revisao'>>;
 
-type Aberto = {
-  estudo: Estudo;
+type QuedaAberta = {
+  estudo: EstudoQueda;
   cenarioId: string;
   campos: Record<string, Campos>;
   intocado: boolean; // estudo novo em que o usuário ainda não mexeu
 };
+type QuadrosAbertos = { estudo: EstudoQuadros; cenarioId?: undefined; campos?: undefined; intocado: false };
+type Aberto = QuedaAberta | QuadrosAbertos;
 
 function montar(estudo: Estudo, intocado: boolean): Aberto {
+  if (estudo.modulo === 'quadros') return { estudo, intocado: false };
   return {
     estudo,
     intocado,
@@ -25,7 +28,7 @@ function montar(estudo: Estudo, intocado: boolean): Aberto {
   };
 }
 
-async function criar(): Promise<Estudo> {
+async function criar(): Promise<EstudoQueda> {
   const [perfil, limite] = await Promise.all([lerPerfil(), lerUltimoLimite()]);
   const estudo = novoEstudo();
   return {
@@ -81,8 +84,9 @@ export function useEstudoAberto() {
     });
   }, [carregar, maisRecente, recuperar]);
 
-  const alterar = useCallback((mudar: (a: Aberto) => Aberto) => {
-    if (!atual.current) return;
+  // Só na queda de tensão: o projeto de quadros ainda não se edita na tela.
+  const alterar = useCallback((mudar: (a: QuedaAberta) => QuedaAberta) => {
+    if (!atual.current?.campos) return;
     const novo = { ...mudar(atual.current), intocado: false };
     mostrar(novo);
     agendar(novo.estudo);
@@ -116,18 +120,18 @@ export function useEstudoAberto() {
     await descarregar();
     const naTela = () => (atual.current?.estudo.id === id ? atual.current : undefined);
     const estudo = naTela()?.estudo ?? (await ler(id));
-    if (!estudo) throw new Error('O estudo foi excluído durante a geração do relatório.');
+    if (estudo?.modulo !== 'queda-tensao') throw new Error('O estudo foi excluído durante a geração do relatório.');
     await salvarEstudo(comEmissao(estudo, emissao));
     // O que se editou durante a gravação é mantido, e a versão com a emissão é a última a ser gravada.
     const depois = naTela();
-    const novo = comEmissao(depois?.estudo ?? estudo, emissao);
-    if (depois) mostrar({ ...depois, intocado: false, estudo: novo });
+    const novo = comEmissao(depois?.campos ? depois.estudo : estudo, emissao);
+    if (depois?.campos) mostrar({ ...depois, intocado: false, estudo: novo });
     agendar(novo);
     await descarregar();
   }, [descarregar, ler, mostrar, agendar]);
 
   const escolherCenario = useCallback((cenarioId: string) => {
-    if (atual.current) mostrar({ ...atual.current, cenarioId });
+    if (atual.current?.campos) mostrar({ ...atual.current, cenarioId });
   }, [mostrar]);
 
   const renomearCenario = useCallback((nome: string) => {
@@ -208,7 +212,8 @@ export function useEstudoAberto() {
   }, [mostrar]);
 
   return {
-    ...aberto, erroAbertura, salvamento, mudarCampos, mudarMeta, mudarTextos, gravarEmissao, escolherCenario,
+    estudo: aberto?.estudo, cenarioId: aberto?.cenarioId, campos: aberto?.campos,
+    erroAbertura, salvamento, mudarCampos, mudarMeta, mudarTextos, gravarEmissao, escolherCenario,
     renomearCenario, conclusaoEscrita,
     adicionarCenario, excluirCenario, abrir, novo, excluir, recarregar, salvar, atualizarPerfil,
   };

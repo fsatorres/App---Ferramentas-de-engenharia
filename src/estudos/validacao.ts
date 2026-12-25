@@ -1,25 +1,32 @@
 import type { Instalacao } from '../modulos/ampacidade/calculo';
 import { METODOS, type TipoCabo } from '../modulos/ampacidade/metodos';
+import { QUEDA_TOTAL } from '../modulos/quadros/calculo';
+import { TABELA_5 } from '../modulos/quadros/ndu';
+import { ordemDosQuadros, type Circuito, type Fase, type Projeto, type Quadro, type Trecho } from '../modulos/quadros/projeto';
+import { TIPOS_DE_CARGA } from '../modulos/quadros/sanear';
+import type { Ajuste, Carga } from '../modulos/quadros/tiposDeCarga';
 import type { Entrada, Sistema } from '../modulos/queda-tensao/calculo';
 import type { Cabo } from '../nucleo/tipos';
-import type { Cenario, Emissao, Estudo, Perfil, UltimoLimite } from './tipos';
+import type { Cenario, Emissao, EmissaoQuadros, EstudoQuadros, EstudoQueda, Perfil, UltimoLimite } from './tipos';
 import { citarCenario, nomeDoCenario } from '../modulos/queda-tensao/formato';
 
 // Cada leitor confere um valor e devolve um novo, só com os campos conhecidos.
 // Vale para o que entra por arquivo e para o que é gravado no aparelho.
 
-type Leitor<T> = (valor: unknown, caminho: string) => T;
+export type Leitor<T> = (valor: unknown, caminho: string) => T;
 
 export class ValorInvalido extends Error {
   readonly caminho: string;
-  constructor(caminho: string) {
-    super(`valor inválido em "${caminho}"`);
+  readonly motivo: string;
+  constructor(caminho: string, motivo = 'valor inválido') {
+    super(`${motivo} em "${caminho}"`);
     this.caminho = caminho;
+    this.motivo = motivo;
   }
 }
 
-export function recusar(caminho: string): never {
-  throw new ValorInvalido(caminho);
+export function recusar(caminho: string, motivo?: string): never {
+  throw new ValorInvalido(caminho, motivo);
 }
 
 const texto: Leitor<string> = (v, c) => (typeof v === 'string' ? v : recusar(c));
@@ -36,12 +43,15 @@ export const data: Leitor<string> = (v, c) => {
 export const um = <T extends string | number>(...opcoes: T[]): Leitor<T> => (v, c) =>
   opcoes.includes(v as T) ? (v as T) : recusar(c);
 
+// Uma das chaves de um registro que já enumera as opções.
+export const chaveDe = <K extends string>(opcoes: Record<K, unknown>): Leitor<K> => um(...(Object.keys(opcoes) as K[]));
+
 const ouNulo = <T>(ler: Leitor<T>): Leitor<T | null> => (v, c) => (v === null ? null : ler(v, c));
 
 // Campo que arquivos e registros anteriores não têm: ausente, continua ausente.
 export const opcional = <T>(ler: Leitor<T>): Leitor<T | undefined> => (v, c) => (v === undefined ? undefined : ler(v, c));
 
-const registro: Leitor<Record<string, unknown>> = (v, c) =>
+export const registro: Leitor<Record<string, unknown>> = (v, c) =>
   typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : recusar(c);
 
 export const objeto = <T>(campos: { [K in keyof T]-?: Leitor<T[K]> }): Leitor<T> => (v, c) => {
@@ -66,8 +76,9 @@ export const comIdsUnicos = <T extends { id: string }>(ler: Leitor<T[]>): Leitor
   return itens;
 };
 
-export const textos: Leitor<Record<string, string>> = (v, c) =>
-  Object.fromEntries(Object.entries(registro(v, c)).map(([nome, valor]) => [nome, texto(valor, `${c}.${nome}`)]));
+const mapa = <T>(ler: Leitor<T>): Leitor<Record<string, T>> => (v, c) =>
+  Object.fromEntries(Object.entries(registro(v, c)).map(([nome, valor]) => [nome, ler(valor, `${c}.${nome}`)]));
+export const textos = mapa(texto);
 
 export const cabo = objeto<Cabo>({
   id, nome: texto, origem: texto, material: um('cobre', 'aluminio'), isolacao: texto, arranjo: texto,
@@ -82,7 +93,7 @@ const carga: Leitor<Entrada['carga']> = (v, c) =>
     })(v, c);
 
 // Só a forma e os valores admitidos: se a combinação vale, quem diz é o cálculo.
-const instalacao = objeto<Instalacao>({
+const daInstalacao: { [K in keyof Instalacao]-?: Leitor<Instalacao[K]> } = {
   metodo: um(...METODOS.map((m) => m.id)),
   tipoCabo: um<TipoCabo>('isolado', 'unipolar', 'multipolar'),
   classe: um<Instalacao['classe']>(70, 90),
@@ -97,7 +108,8 @@ const instalacao = objeto<Instalacao>({
   distancia: opcional(um<NonNullable<Instalacao['distancia']>>('nula', 'diametro', '0,125', '0,25', '0,5', '1,0')),
   temperatura: numero,
   resistividadeSolo: opcional(numero),
-});
+};
+const instalacao = objeto<Instalacao>(daInstalacao);
 
 const entrada = objeto<Entrada>({
   sistema: um<Sistema>('cc', 'mono', 'bi', 'tri'), tensao: numero, carga, fp: numero,
@@ -108,19 +120,89 @@ const entrada = objeto<Entrada>({
 
 const cenario = objeto<Cenario>({ id, nome: texto, entrada: ouNulo(entrada), rascunho: ouNulo(textos) });
 
+const daEmissao = { revisao: texto, data: texto, descricao: texto, versaoApp: texto };
 const emissao = objeto<Emissao>({
-  revisao: texto, data: texto, descricao: texto, versaoApp: texto,
+  ...daEmissao,
   resultados: lista(objeto<Emissao['resultados'][number]>({
     cenarioId: id, quedaPct: numero, limitePct: opcional(numero), atende: opcional(booleano), iz: opcional(numero),
   })),
 });
 
-export const estudo = objeto<Estudo>({
+const textosDoEstudo = objeto<EstudoQueda['textos']>({ objetivo: texto, conclusao: texto });
+
+export const estudoQueda = objeto<EstudoQueda>({
   id, modulo: um('queda-tensao'), nome: texto, cliente: texto, local: texto, responsavel: texto,
   registro: texto, art: texto, revisao: texto, criadoEm: data, alteradoEm: data, versaoApp: texto,
   cenarios: comIdsUnicos(lista(cenario, 1, 4)),
-  textos: objeto<Estudo['textos']>({ objetivo: texto, conclusao: texto }),
+  textos: textosDoEstudo,
   emissoes: lista(emissao),
+});
+
+// --- Projeto de quadros: só a forma. O que falta ou não serve ao cálculo vira pendência lá, e precisa ser guardado. ---
+
+const ajuste = objeto<Ajuste>({ fator: numero, motivo: texto, daTabela: ouNulo(numero) });
+
+const cargaDoCircuito = objeto<Carga>({
+  id, descricao: texto, tipo: chaveDe(TIPOS_DE_CARGA), quantidade: numero, potencia: numero, unidade: um('W', 'VA'),
+  fp: numero, cv: opcional(texto), reserva: booleano, ajuste: opcional(ajuste),
+});
+
+const { circuitos: _, condutoresCarregados: __, paralelosConferidos: ___, ...doTrecho } = daInstalacao;
+const trecho = objeto<Trecho>({
+  origemCabo: texto, arranjo: ouNulo(texto), comprimento: ouNulo(numero), condutoresPorFase: numero, tempCondutor: numero,
+  secao: ouNulo(numero), disjuntor: ouNulo(numero), curva: um('B', 'C', 'D'), tipoDisjuntor: texto,
+  instalacao: objeto<Trecho['instalacao']>(doTrecho), eletroduto: texto, circuitosInformados: ouNulo(numero),
+  paralelosConferidos: booleano, neutroCarregado: booleano, neutroReduzido: booleano,
+});
+
+const formaDoProjeto = objeto<Projeto>({
+  tensaoLinha: numero, tensaoFase: numero, origem: chaveDe(QUEDA_TOTAL), quedaInicialPct: numero,
+  atividade: chaveDe(TABELA_5), ajustes: mapa(ajuste), desprezarLeves: booleano,
+  quadros: lista(objeto<Quadro>({
+    id, nome: texto, local: texto, paiId: ouNulo(id), alimentador: trecho, reservaPct: numero, ajuste: opcional(ajuste),
+  })),
+  circuitos: lista(objeto<Circuito>({
+    id, quadroId: id, numero: texto, nome: texto, uso: um('iluminacao', 'forca'), fases: lista(um<Fase>('A', 'B', 'C')),
+    comNeutro: booleano, cargas: lista(cargaDoCircuito), trecho,
+  })),
+  aDistribuir: lista(cargaDoCircuito), disjuntores: lista(numero), cabos: lista(cabo),
+});
+
+// Além da forma, a árvore: sem ela o projeto não tem como ser mostrado nem corrigido na tela.
+const projeto: Leitor<Projeto> = (v, c) => {
+  const p = formaDoProjeto(v, c);
+  if (p.quadros.length === 0) recusar(`${c}.quadros`, 'nenhum quadro');
+  const vistos = new Set<string>();
+  const unicos = (itens: { id: string }[], onde: string) => itens.forEach((item, i) => {
+    if (vistos.has(item.id)) recusar(`${onde}[${i}].id`, 'identificação repetida');
+    vistos.add(item.id);
+  });
+  unicos(p.quadros, `${c}.quadros`);
+  const quadros = new Set(vistos);
+  unicos(p.circuitos, `${c}.circuitos`);
+  p.circuitos.forEach((x, i) => unicos(x.cargas, `${c}.circuitos[${i}].cargas`));
+  unicos(p.aDistribuir, `${c}.aDistribuir`);
+  p.quadros.forEach((q, i) => {
+    if (q.paiId !== null && !quadros.has(q.paiId)) recusar(`${c}.quadros[${i}].paiId`, 'ligação a um quadro que não existe');
+  });
+  p.circuitos.forEach((x, i) => {
+    if (!quadros.has(x.quadroId)) recusar(`${c}.circuitos[${i}].quadroId`, 'ligação a um quadro que não existe');
+  });
+  if (!ordemDosQuadros(p)) recusar(`${c}.quadros`, 'quadros ligados em círculo');
+  return p;
+};
+
+const emissaoQuadros = objeto<EmissaoQuadros>({
+  ...daEmissao, atende: booleano, demandaKva: numero,
+  resultados: lista(objeto<EmissaoQuadros['resultados'][number]>({
+    alvoId: id, nome: texto, secao: numero, in: numero, ib: numero, iz: numero, quedaAcumuladaPct: numero, atende: booleano,
+  })),
+});
+
+export const estudoQuadros = objeto<EstudoQuadros>({
+  id, modulo: um('quadros'), nome: texto, cliente: texto, local: texto, responsavel: texto,
+  registro: texto, art: texto, revisao: texto, criadoEm: data, alteradoEm: data, versaoApp: texto,
+  projeto, rascunhos: mapa(textos), textos: textosDoEstudo, emissoes: lista(emissaoQuadros),
 });
 
 export const ultimoLimite = objeto<UltimoLimite>({ limitePct: texto, limiteReferencia: texto });
@@ -133,10 +215,10 @@ export const perfil = objeto<Perfil>({ responsavel: texto, registro: texto, logo
 // --- Mensagens: dizem onde está o valor recusado, pelo nome do que o usuário vê. ---
 
 // O estudo pode ter justamente um nome que não é texto.
-const rotuloNaMensagem = (e: Estudo, indice: number) =>
+const rotuloNaMensagem = (e: EstudoQueda, indice: number) =>
   nomeDoCenario(e.cenarios.map((c) => ({ nome: typeof c?.nome === 'string' ? c.nome : '' })), indice);
 
-export function problemaNoEstudo(e: Estudo, caminho: string): string {
+export function problemaNaQueda(e: EstudoQueda, caminho: string): string {
   const estudoDito = `O estudo "${e.nome}"`;
   if (caminho === 'cenarios') return `${estudoDito} precisa ter no mínimo 1 e no máximo 4 cenários.`;
   const [, indice, campo] = /^cenarios\[(\d+)\]\.(.+)$/.exec(caminho) ?? [];
@@ -146,18 +228,26 @@ export function problemaNoEstudo(e: Estudo, caminho: string): string {
   return `${estudoDito} tem um valor inválido ${onde}.`;
 }
 
+export function problemaNosQuadros(e: EstudoQuadros, caminho: string, motivo: string): string {
+  const [, grupo, indice, campo] = /^projeto\.(quadros|circuitos)\[(\d+)\]\.(.+)$/.exec(caminho) ?? [];
+  const alvo = grupo && e.projeto[grupo as 'quadros' | 'circuitos'][Number(indice)];
+  const dito = grupo === 'quadros' ? 'quadro' : 'circuito';
+  const onde = alvo ? `no ${dito} "${alvo.nome || Number(indice) + 1}", campo ${campo}` : `no campo ${caminho}`;
+  return `O estudo "${e.nome}" tem um problema ${onde}: ${motivo}.`;
+}
+
 export function problemaNoPerfil(caminho: string): string {
   return caminho === 'logotipo'
     ? 'o logotipo precisa ser uma imagem PNG ou JPEG.'
     : `valor inválido no campo ${caminho}.`;
 }
 
-// Confere com os mesmos leitores da importação; o que passa aqui volta inteiro de um arquivo.
-export function conferir<T>(ler: Leitor<T>, valor: T, mensagem: (caminho: string) => string): void {
+// Confere com os mesmos leitores da importação e devolve o que se leu, que é o que volta de um arquivo.
+export function conferir<T>(ler: Leitor<T>, valor: T, mensagem: (caminho: string, motivo: string) => string): T {
   try {
-    ler(valor, '');
+    return ler(valor, '');
   } catch (erro) {
-    if (erro instanceof ValorInvalido) throw new Error(mensagem(erro.caminho));
+    if (erro instanceof ValorInvalido) throw new Error(mensagem(erro.caminho, erro.motivo));
     throw erro;
   }
 }

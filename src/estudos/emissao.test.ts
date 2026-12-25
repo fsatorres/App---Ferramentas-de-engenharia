@@ -2,7 +2,13 @@ import pacote from '../../package.json';
 import { cabo, comInstalacao, entrada, estudo } from '../testes/dados';
 import { calcular } from '../modulos/queda-tensao/calculo';
 import { nomeArquivo } from '../relatorio/modelo';
-import { comEmissao, emissaoDaRevisao, novaEmissao, normalizarRevisao, proximaRevisao } from './emissao';
+import { calcularProjeto } from '../modulos/quadros/calculo';
+import { carga, circuito, estudoQuadros, projeto, quadro } from '../testes/quadros';
+import {
+  comEmissao, detalharDivergenciasQuadros, emissaoDaRevisao, juntarEmissoes, novaEmissao, novaEmissaoQuadros, normalizarRevisao,
+  proximaRevisao,
+} from './emissao';
+import type { EstudoQuadros } from './tipos';
 
 test('a emissão guarda o resultado de cada cenário, a data local e a versão', () => {
   const e = estudo({ cenarios: [{ id: 'c1', nome: 'A', entrada: entrada({ cabo: cabo() }), rascunho: null }] });
@@ -54,4 +60,85 @@ test('com instalação, a emissão guarda Iz e a situação geral', () => {
 
 test('sem instalação, a emissão não ganha o campo iz', () => {
   expect(novaEmissao(estudo(), '', new Date(2026, 0, 5)).resultados[0]).not.toHaveProperty('iz');
+});
+
+describe('projeto de quadros', () => {
+  const base = () => estudoQuadros({
+    emissoes: [],
+    projeto: projeto({
+      quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG' })],
+      circuitos: [
+        circuito('c1', 'QD1', 'A', [carga({ id: 'k1' })]),
+        circuito('c2', 'QD1', 'B', [carga({ id: 'k2', potencia: 2000 })]),
+        circuito('r', 'QD1', 'C', [carga({ id: 'k3', reserva: true })]),
+      ],
+    }),
+  });
+  const emitir = (e: EstudoQuadros) => comEmissao(e, novaEmissaoQuadros(e, ' Inicial ', new Date(2026, 0, 5)));
+  const depois = (mudar: (e: EstudoQuadros) => void) => {
+    const e = structuredClone(emitir(base()));
+    mudar(e);
+    return detalharDivergenciasQuadros(e);
+  };
+
+  test('a emissão guarda o projeto, cada quadro e cada circuito', () => {
+    const e = base();
+    const r = calcularProjeto(e.projeto);
+    const emissao = novaEmissaoQuadros(e, ' Inicial ', new Date(2026, 0, 5));
+    expect(emissao).toMatchObject({
+      revisao: '00', data: '2026-01-05', descricao: 'Inicial', atende: r.atende, demandaKva: r.demanda!.demandaKva,
+    });
+    expect(emissao.resultados.map((x) => x.alvoId)).toEqual(['QDG', 'QD1', 'c1', 'c2', 'r']);
+    const { ib, quedaAcumuladaPct, dimensionado } = r.circuitos.c2;
+    expect(dimensionado!.secao).toBeGreaterThan(0);
+    expect(emissao.resultados[3]).toEqual({
+      alvoId: 'c2', nome: 'c2', secao: dimensionado!.secao, in: dimensionado!.in, ib, iz: dimensionado!.iz, quedaAcumuladaPct, atende: true,
+    });
+    // Só com reservas não há o que afirmar.
+    expect(emissao.resultados[4]).toMatchObject({ secao: 0, in: 0, iz: 0, atende: false });
+  });
+
+  test('sem emissão, ou sem mudança, nada diverge', () => {
+    expect(detalharDivergenciasQuadros(base())).toEqual([]);
+    expect(depois(() => {})).toEqual([]);
+    // Nome e descrição não são resultados.
+    expect(depois((e) => { e.nome = 'Outro'; e.projeto.circuitos[0].nome = 'Outro'; })).toEqual([]);
+  });
+
+  test('mudar uma carga aponta a demanda, o circuito e os quadros acima, e não os outros', () => {
+    const d = depois((e) => { e.projeto.circuitos[1].cargas[0].potencia = 2500; });
+    expect(d.map((x) => x.alvoId)).toEqual(expect.arrayContaining([null, 'QDG', 'QD1', 'c2']));
+    expect(d.find((x) => x.alvoId === null)).toEqual({ alvoId: null, nome: 'Galpão de exemplo', presenca: 'mantido', campos: ['demandaKva'], situacao: null });
+    expect(d.find((x) => x.alvoId === 'c2')!.campos).toContain('ib');
+    expect(d.find((x) => x.alvoId === 'r')).toBeUndefined();
+  });
+
+  test('fixar seção e disjuntor maiores aponta seção, In, Iz e queda só no circuito', () => {
+    const d = depois((e) => { Object.assign(e.projeto.circuitos[0].trecho, { secao: 10, disjuntor: 32 }); });
+    expect(d).toEqual([{ alvoId: 'c1', nome: 'c1', presenca: 'mantido', campos: ['secao', 'in', 'iz', 'quedaAcumuladaPct'], situacao: null }]);
+  });
+
+  test('o que deixou de ter como calcular diverge, com a situação', () => {
+    const d = depois((e) => { e.projeto.circuitos[0].trecho.comprimento = null; });
+    expect(d.find((x) => x.alvoId === 'c1')).toMatchObject({ campos: expect.arrayContaining(['secao', 'in', 'iz']), situacao: { emitida: true, atual: false } });
+    expect(d.find((x) => x.alvoId === null)).toMatchObject({ situacao: { emitida: true, atual: false } });
+  });
+
+  test('circuito novo e circuito excluído são ditos pelo nome', () => {
+    const d = depois((e) => {
+      e.projeto.circuitos[1] = { ...e.projeto.circuitos[1], id: 'c9', nome: '', numero: '7', cargas: [carga({ id: 'k9', potencia: 2000 })] };
+    });
+    expect(d).toEqual([
+      { alvoId: 'c9', nome: 'Circuito 7', presenca: 'novo', campos: [], situacao: null },
+      { alvoId: 'c2', nome: 'c2', presenca: 'excluido', campos: [], situacao: null },
+    ]);
+  });
+
+  test('uma emissão por revisão; a junção mantém a local', () => {
+    const e = emitir(emitir(base()));
+    expect(e.emissoes).toHaveLength(1);
+    expect(emissaoDaRevisao(e)).toBe(e.emissoes[0]);
+    const doArquivo = [{ ...e.emissoes[0], descricao: 'arquivo' }, { ...e.emissoes[0], revisao: '01' }];
+    expect(juntarEmissoes(doArquivo, e.emissoes)).toEqual([e.emissoes[0], doArquivo[1]]);
+  });
 });

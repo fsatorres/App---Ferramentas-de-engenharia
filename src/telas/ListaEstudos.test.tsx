@@ -1,9 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { exportarEstudo } from '../estudos/arquivo';
 import { banco } from '../estudos/banco';
-import type { Estudo } from '../estudos/tipos';
-import { entrada, estudo } from '../testes/dados';
+import type { EstudoQueda } from '../estudos/tipos';
+import { comoQueda, entrada, estudo } from '../testes/dados';
+import { estudoQuadros } from '../testes/quadros';
 import { abrirApp, campo, escrever, limparBanco } from '../testes/tela';
+import { App } from './App';
 
 let baixados: string[];
 beforeEach(async () => {
@@ -21,9 +23,9 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, 'canShare');
 });
 
-const valido = (dados: Partial<Estudo> = {}) =>
+const valido = (dados: Partial<EstudoQueda> = {}) =>
   estudo({ cenarios: [{ id: 'c1', nome: 'Cenário 1', entrada: entrada(), rascunho: null }], emissoes: [], ...dados });
-const arquivo = (e: Estudo) => new File([exportarEstudo(e)], 'x.fengs.json', { type: 'application/json' });
+const arquivo = (e: EstudoQueda) => new File([exportarEstudo(e)], 'x.fengs.json', { type: 'application/json' });
 const antigo = () => valido({ criadoEm: '2020-01-01T00:00:00.000Z' });
 const ultimoBackup = () => banco.config.get('ultimoBackup');
 
@@ -97,7 +99,7 @@ describe('conflito', () => {
     const { usuario, dialogo } = await importarSobreAberto();
     await usuario.click(within(dialogo).getByRole('button', { name: 'Manter ambos' }));
     await waitFor(async () => expect(await banco.estudos.count()).toBe(2));
-    expect((await banco.estudos.get('estudo-1'))!.cenarios[0].entrada!.comprimento).toBe(75);
+    expect(comoQueda(await banco.estudos.get('estudo-1')).cenarios[0].entrada!.comprimento).toBe(75);
   });
 
   test('Cancelar não grava', async () => {
@@ -202,7 +204,7 @@ describe('backup com algo por gravar', () => {
     await usuario.click(screen.getByRole('button', { name: 'Fazer backup' }));
     await waitFor(async () => expect(await ultimoBackup()).toBeDefined());
     expect(screen.queryByText(/O backup não foi feito/)).not.toBeInTheDocument();
-    expect((await banco.estudos.get('estudo-1'))!.cenarios[0].entrada!.comprimento).toBe(75);
+    expect(comoQueda(await banco.estudos.get('estudo-1')).cenarios[0].entrada!.comprimento).toBe(75);
   });
 
   test('perfil que não salva: também não faz o backup', async () => {
@@ -240,5 +242,69 @@ describe('quando o arquivo é baixado', () => {
     await usuario.click(screen.getByRole('button', { name: 'Enviar' }));
     await waitFor(() => expect(share).toHaveBeenCalled());
     expect(screen.queryByText(ENVIO)).not.toBeInTheDocument();
+  });
+});
+
+describe('backup com um estudo que este app não lê', () => {
+  const ilegivel = () => ({ ...valido({ id: 'novo', nome: 'Do app novo', alteradoEm: '2020-01-01T00:00:00.000Z' }), campoNovo: 1 });
+  let conteudos: string[];
+  beforeEach(() => { conteudos = []; });
+  async function pedir() {
+    await banco.estudos.bulkPut([valido({ nome: 'Bom' }), ilegivel()]);
+    const entregue = vi.fn(async ({ files }: { files: File[] }) => { conteudos.push(await files[0].text()); });
+    Object.assign(navigator, { share: entregue, canShare: () => true });
+    const { usuario } = await abrirApp();
+    await usuario.click(screen.getByRole('button', { name: 'Fazer backup' }));
+    const dialogo = await screen.findByRole('dialog', { name: 'O backup não leva todos os estudos' });
+    expect(within(dialogo).getAllByRole('listitem').map((x) => x.textContent)).toEqual(['Do app novo']);
+    expect(entregue).not.toHaveBeenCalled();
+    expect(await ultimoBackup()).toBeUndefined();
+    return { usuario, dialogo };
+  }
+
+  test('mostra a lista e só entrega depois de confirmado', async () => {
+    const { usuario, dialogo } = await pedir();
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Fazer backup sem eles' }));
+    await waitFor(async () => expect(await ultimoBackup()).toBeDefined());
+    expect(JSON.parse(conteudos[0]).estudos.map((e: EstudoQueda) => e.nome)).toEqual(['Bom']);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await banco.estudos.get('novo')).toEqual(ilegivel());
+  });
+
+  test('Cancelar não entrega nem registra', async () => {
+    const { usuario, dialogo } = await pedir();
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(conteudos).toEqual([]);
+    expect(await ultimoBackup()).toBeUndefined();
+  });
+});
+
+test('um registro com o nome danificado aparece na lista sem derrubar o app', async () => {
+  await banco.estudos.bulkPut([valido({ nome: 'Bom' }), { ...valido({ id: 'x' }), nome: 7, cliente: null, alteradoEm: '' } as never]);
+  const { usuario } = await abrirApp();
+  expect(await screen.findByRole('button', { name: 'Abrir Estudo sem nome legível' })).toBeInTheDocument();
+  await escrever(usuario, 'Filtrar por nome ou cliente', 'bom');
+  expect(screen.queryByRole('button', { name: 'Abrir Estudo sem nome legível' })).not.toBeInTheDocument();
+});
+
+describe('projeto de quadros, antes de ter a sua tela', () => {
+  test('aparece na lista; abrir mostra o aviso e não o altera; volta-se à queda de tensão', async () => {
+    await banco.estudos.bulkPut([valido({ nome: 'Queda' }), estudoQuadros({ alteradoEm: '2020-01-01T00:00:00.000Z' })]);
+    const antes = await banco.estudos.get('quadros-1');
+    const { usuario } = await abrirApp();
+    await usuario.click(await screen.findByRole('button', { name: /^Abrir Galpão de exemplo/ }));
+    expect(await screen.findByRole('heading', { name: 'Galpão de exemplo' })).toBeInTheDocument();
+    expect(screen.getByText(/Este estudo é um projeto de quadros/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Entradas' })).not.toBeInTheDocument();
+    await usuario.click(screen.getByRole('button', { name: /^Abrir Queda/ }));
+    await waitFor(() => expect(campo('Nome do estudo').value).toBe('Queda'));
+    expect(await banco.estudos.get('quadros-1')).toEqual(antes);
+  });
+
+  test('sendo o mais recente, o app abre nele', async () => {
+    await banco.estudos.put(estudoQuadros());
+    render(<App />);
+    expect(await screen.findByText(/Este estudo é um projeto de quadros/)).toBeInTheDocument();
   });
 });

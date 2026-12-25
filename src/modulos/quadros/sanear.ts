@@ -130,7 +130,7 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
   return { projeto, faltas };
 }
 
-const TIPOS: Record<TipoCarga, true> = {
+export const TIPOS_DE_CARGA: Record<TipoCarga, true> = {
   iluminacao: true, tug: true, agua: true, lavanderia: true, fogao: true, 'ar-unitario': true, 'ar-central': true,
   'motor-mono': true, 'motor-tri': true, 'solda-arco': true, 'solda-resistencia': true, 'raios-x': true, especifico: true,
 };
@@ -139,7 +139,7 @@ const TIPOS: Record<TipoCarga, true> = {
 export function faltasDaCarga(c: Carga): string[] {
   const nome = c.descricao || 'Carga';
   return [
-    ...(typeof c.tipo === 'string' && Object.hasOwn(TIPOS, c.tipo) ? [] : [`${nome}: escolha o tipo da carga.`]),
+    ...(typeof c.tipo === 'string' && Object.hasOwn(TIPOS_DE_CARGA, c.tipo) ? [] : [`${nome}: escolha o tipo da carga.`]),
     ...(c.unidade === 'W' || c.unidade === 'VA' ? [] : [`${nome}: escolha a unidade da potência, W ou VA.`]),
   ];
 }

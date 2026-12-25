@@ -1,6 +1,6 @@
 import { calcular, type Entrada } from '../modulos/queda-tensao/calculo';
 import type { Instalacao } from '../modulos/ampacidade/calculo';
-import type { Estudo } from '../estudos/tipos';
+import type { EstudoQueda } from '../estudos/tipos';
 import { cabo, comInstalacao, entrada, estudo, instalacao } from '../testes/dados';
 import {
   avaliar, camposDoCabo, camposDoCenario, cenarioComCampos, comMudanca, escolhaDoCabo, PADROES, trocaDeSistema, type Campos,
@@ -385,7 +385,7 @@ test('número ilegível na instalação tem a mesma mensagem dos outros campos',
 describe('versão do arquivo de um rascunho', () => {
   const versao = (rascunho: Campos) => JSON.parse(exportarEstudo(estudo({
     emissoes: [], cenarios: [{ id: 'c', nome: '', entrada: null, rascunho }],
-  } as Partial<Estudo>))).versao;
+  } as Partial<EstudoQueda>))).versao;
   test('só uma escolha de método eleva para a versão 2', () => {
     expect(versao(PADROES)).toBe(1);
     expect(versao({ ...PADROES, instMetodo: '7' })).toBe(2);

@@ -1,3 +1,4 @@
+import type { Projeto } from '../modulos/quadros/projeto';
 import type { Entrada } from '../modulos/queda-tensao/calculo';
 import type { Cabo } from '../nucleo/tipos';
 
@@ -23,12 +24,20 @@ export type Emissao = {
   resultados: { cenarioId: string; quedaPct: number; limitePct?: number; atende?: boolean; iz?: number }[];
 };
 
+export type EmissaoQuadros = Omit<Emissao, 'resultados'> & {
+  atende: boolean;
+  demandaKva: number; // 0 quando não calculada
+  // Um por quadro (o alimentador) e por circuito; seção 0 no que não foi dimensionado.
+  resultados: {
+    alvoId: string; nome: string; secao: number; in: number; ib: number; iz: number; quedaAcumuladaPct: number; atende: boolean;
+  }[];
+};
+
 // Texto dos campos, como o usuário escreveu.
 export type UltimoLimite = { limitePct: string; limiteReferencia: string };
 
-export type Estudo = {
+type EstudoBase = {
   id: string;
-  modulo: 'queda-tensao';
   nome: string;
   cliente: string;
   local: string;
@@ -39,16 +48,24 @@ export type Estudo = {
   criadoEm: string;
   alteradoEm: string;
   versaoApp: string;
-  cenarios: Cenario[];
   textos: { objetivo: string; conclusao: string };
-  emissoes: Emissao[];
 };
+export type EstudoQueda = EstudoBase & { modulo: 'queda-tensao'; cenarios: Cenario[]; emissoes: Emissao[] };
+export type EstudoQuadros = EstudoBase & {
+  modulo: 'quadros';
+  projeto: Projeto;
+  rascunhos: Record<string, Record<string, string>>; // alvoId → campo → texto que ainda não é um número válido
+  emissoes: EmissaoQuadros[];
+};
+export type Estudo = EstudoQueda | EstudoQuadros;
 
 // Número da Tabela 33 → descrição importada pelo usuário.
 export type DescricoesMetodos = Record<string, string>;
 
-// A versão 2 leva instalação ou descrições: um app que só lê a 1 pede atualização em vez de descartá-las.
-type Cabecalho = { formato: 'ferramentas-eng'; versao: 1 | 2 };
+// A versão 2 leva instalação ou descrições; a 3, projeto de quadros. Um app que só lê as anteriores pede atualização
+// em vez de descartá-los.
+export type Versao = 1 | 2 | 3;
+type Cabecalho = { formato: 'ferramentas-eng'; versao: Versao };
 export type ArquivoEstudo = Cabecalho & { tipo: 'estudo'; estudo: Estudo };
 export type ArquivoBackup = Cabecalho & {
   tipo: 'backup';

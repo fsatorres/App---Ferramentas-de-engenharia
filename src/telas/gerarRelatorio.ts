@@ -1,7 +1,7 @@
 import { listarCabos } from '../catalogo/catalogo';
 import { comEmissao, novaEmissao } from '../estudos/emissao';
 import { lerDescricoes, lerPerfil } from '../estudos/estudos';
-import type { Estudo } from '../estudos/tipos';
+import type { EstudoQueda } from '../estudos/tipos';
 import { curva } from '../modulos/queda-tensao/calculo';
 import { calcularCenarios, montarConteudo } from '../modulos/queda-tensao/relatorio';
 import { svgParaPng } from '../relatorio/grafico';
@@ -13,7 +13,7 @@ import { graficoSvg } from './graficoRelatorio';
 const LARGURA_PNG = 2000;
 
 // Gera o arquivo e o registro da emissão, sem gravar nada.
-export async function gerarRelatorio(estudo: Estudo, descricao: string) {
+export async function gerarRelatorio(estudo: EstudoQueda, descricao: string) {
   const [primeiro, ...outros] = calcularCenarios(estudo);
   const calculos = [primeiro, ...outros];
   const svg = graficoSvg({

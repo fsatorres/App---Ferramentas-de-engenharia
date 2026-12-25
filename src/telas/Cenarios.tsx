@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Estudo } from '../estudos/tipos';
+import type { EstudoQueda } from '../estudos/tipos';
 import * as formato from '../modulos/queda-tensao/formato';
 import { paraCampo } from '../nucleo/numeros';
 import { Campo, Selecao } from './Campo';
@@ -7,7 +7,7 @@ import { avaliar, type Campos } from './campos';
 import { Dialogo } from './Dialogo';
 
 type Props = {
-  estudo: Estudo;
+  estudo: EstudoQueda;
   cenarioId: string;
   campos: Record<string, Campos>;
   aoEscolher: (id: string) => void;

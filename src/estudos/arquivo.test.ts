@@ -4,7 +4,10 @@ import type { Cabo } from '../nucleo/tipos';
 import { exportarBackup, exportarEstudo, importar, lerArquivo } from './arquivo';
 import { banco } from './banco';
 import { lerPerfil, registrarBackup, salvarPerfil } from './estudos';
-import type { Conteudo, Estudo, Perfil } from './tipos';
+import type { Conteudo, Estudo, EstudoQueda, Perfil } from './tipos';
+import { textoDoBackup } from '../testes/backup';
+import { estudoQuadros } from '../testes/quadros';
+import { ESTUDOS_ETAPA_0 } from '../testes/etapa0';
 
 const limpar = () => Promise.all(banco.tables.map((t) => t.clear()));
 beforeEach(limpar);
@@ -51,7 +54,7 @@ test('o backup leva estudos, cabos e perfil, e volta idêntico', async () => {
   await registrarBackup(new Date('2026-01-01T00:00:00.000Z'));
   const antes = await retrato();
 
-  const texto = await exportarBackup();
+  const texto = await textoDoBackup();
   expect(await retrato()).toEqual(antes); // exportar não registra o backup
   expect(JSON.parse(texto)).toEqual({
     formato: 'ferramentas-eng', versao: 1, tipo: 'backup', criadoEm: expect.any(String),
@@ -245,7 +248,7 @@ describe('arquivos recusados', () => {
   });
 
   test('versão mais nova pede para atualizar o app', () => {
-    expect(mensagem(alterado((a) => { a.versao = 3; a.estudo = { formatoNovo: true }; })))
+    expect(mensagem(alterado((a) => { a.versao = 4; a.estudo = { formatoNovo: true }; })))
       .toContain('atualize o app');
   });
 
@@ -307,7 +310,7 @@ describe('arquivos recusados', () => {
   );
 
   test.each<[string, () => string]>([
-    ['versão 3', () => alterado((a) => { a.versao = 3; })],
+    ['versão 4', () => alterado((a) => { a.versao = 4; })],
     ['JSON truncado', () => texto().slice(0, -20)],
     ['tensão em texto', () => alterado((a) => { a.estudo.cenarios[0].entrada.tensao = '380'; })],
   ])('%s: recusado e o banco fica igual', async (_, arquivo) => {
@@ -348,19 +351,26 @@ describe('não gera arquivo que não possa ser lido de volta, e diz onde está o
     expect(() => exportarEstudo(ruim())).toThrow(doEstudo);
   });
 
-  test('backup: nomeia o estudo afetado', async () => {
-    await banco.estudos.bulkPut([estudo({ id: 'bom', nome: 'Bom' }), ruim()]);
-    await expect(exportarBackup()).rejects.toThrow(doEstudo);
+  test('backup: o estudo ilegível fica de fora, intacto no banco, e os outros saem', async () => {
+    const novo = { ...estudo({ id: 'novo', nome: 'De um app mais novo' }), campoNovo: 1 };
+    const semNome = { ...estudo({ id: 'sem-nome' }), nome: null } as unknown as EstudoQueda;
+    await banco.estudos.bulkPut([estudo({ id: 'bom', nome: 'Bom' }), ruim(), novo, semNome]);
+    const antes = await retrato();
+    const { texto, deFora } = await exportarBackup();
+    expect(deFora.sort()).toEqual(['Alimentador QGBT', 'De um app mais novo', 'Estudo sem nome legível']);
+    const lido = ler(texto);
+    expect(lido.tipo === 'backup' && lido.estudos).toEqual([estudo({ id: 'bom', nome: 'Bom' })]);
+    expect(await retrato()).toEqual(antes);
   });
 
   test('backup: nomeia o cabo afetado', async () => {
     await banco.cabos.put(cabo({ r: NaN }));
-    await expect(exportarBackup()).rejects.toThrow(erro('O cabo "Cabo A" tem um valor inválido no campo r.'));
+    await expect(textoDoBackup()).rejects.toThrow(erro('O cabo "Cabo A" tem um valor inválido no campo r.'));
   });
 
   test('backup: aponta o perfil', async () => {
     await banco.config.put({ chave: 'perfil', valor: { ...perfil, logotipo: 'x' } });
-    await expect(exportarBackup()).rejects.toThrow(erro('O perfil tem um valor inválido no campo logotipo.'));
+    await expect(textoDoBackup()).rejects.toThrow(erro('O perfil tem um valor inválido no campo logotipo.'));
   });
 });
 
@@ -375,11 +385,11 @@ describe('Substituir mantém as revisões emitidas neste aparelho', () => {
     revisao, data, descricao, versaoApp: '0.1.0', resultados: [{ cenarioId: 'c1', quedaPct: 1 }],
   });
   const local = () => estudo({ emissoes: [emissao('R00', '2026-01-10', 'local 00'), emissao('01', '2026-01-12', 'local 01')] });
-  const doArquivo = (emissoes: Estudo['emissoes']) => estudo({ nome: 'Do arquivo', emissoes });
+  const doArquivo = (emissoes: EstudoQueda['emissoes']) => estudo({ nome: 'Do arquivo', emissoes });
   const descricoes = async () => (await banco.estudos.get('estudo-1'))!.emissoes.map((e) => e.descricao);
   const fontes = [
-    ['estudo', (e: Estudo) => ler(exportarEstudo(e))],
-    ['backup', (e: Estudo) => ler(backup({ estudos: [e] }))],
+    ['estudo', (e: EstudoQueda) => ler(exportarEstudo(e))],
+    ['backup', (e: EstudoQueda) => ler(backup({ estudos: [e] }))],
   ] as const;
 
   test.each(fontes)('%s sem emissões: as locais ficam, e o resto é o do arquivo', async (_, como) => {
@@ -417,7 +427,7 @@ describe('Manter ambos não duplica o que é idêntico', () => {
   });
 
   test('a ordem das chaves gravadas não faz diferença', async () => {
-    const invertido = Object.fromEntries(Object.entries(estudo()).reverse()) as Estudo;
+    const invertido = Object.fromEntries(Object.entries(estudo()).reverse()) as EstudoQueda;
     await banco.estudos.put(invertido);
     expect(await importar(ler(exportarEstudo(estudo())), 'manter-ambos')).toEqual({ ignorados: 1 });
     expect(await banco.estudos.count()).toBe(1);
@@ -432,11 +442,11 @@ describe('o backup leva o último limite e a referência', () => {
 
   test('vai no backup exportado', async () => {
     await banco.config.put({ chave: 'ultimoLimite', valor: limite });
-    expect(JSON.parse(await exportarBackup()).ultimoLimite).toEqual(limite);
+    expect(JSON.parse(await textoDoBackup()).ultimoLimite).toEqual(limite);
   });
 
   test('sem limite gravado, o campo não vai', async () => {
-    expect(JSON.parse(await exportarBackup())).not.toHaveProperty('ultimoLimite');
+    expect(JSON.parse(await textoDoBackup())).not.toHaveProperty('ultimoLimite');
   });
 
   test.each(['substituir', 'manter-ambos'] as const)('%s: aparelho sem limite recebe o do arquivo', async (conflito) => {
@@ -508,7 +518,7 @@ describe('manter ambos: cabo com o mesmo id e outra chave', () => {
   const chaves = async () => (await banco.cabos.toArray()).map(chaveCabo);
   async function backupCom(c: Cabo) {
     await banco.cabos.put(c);
-    const texto = await exportarBackup();
+    const texto = await textoDoBackup();
     await limpar();
     return texto;
   }
@@ -560,12 +570,12 @@ describe('versão 2: instalação e descrições dos métodos', () => {
 
   test('backup com um estudo com instalação é versão 2', async () => {
     await banco.estudos.bulkPut([estudo({ id: 'antigo' }), comAmpacidade()]);
-    expect(JSON.parse(await exportarBackup()).versao).toBe(2);
+    expect(JSON.parse(await textoDoBackup()).versao).toBe(2);
   });
 
   test('o backup leva as descrições dos métodos, é versão 2 e as devolve', async () => {
     await banco.config.put({ chave: 'descricoesMetodos', valor: descricoesMetodos });
-    const texto = await exportarBackup();
+    const texto = await textoDoBackup();
     expect(JSON.parse(texto)).toMatchObject({ versao: 2, descricoesMetodos });
     await limpar();
     await importar(ler(texto), 'manter-ambos');
@@ -578,7 +588,7 @@ describe('versão 2: instalação e descrições dos métodos', () => {
     ['manter-ambos', { '1': 'Local' }],
   ] as const)('%s: as descrições seguem a regra do último limite', async (conflito, esperado) => {
     await banco.config.put({ chave: 'descricoesMetodos', valor: descricoesMetodos });
-    const texto = await exportarBackup();
+    const texto = await textoDoBackup();
     await banco.config.put({ chave: 'descricoesMetodos', valor: { '1': 'Local' } });
     await importar(ler(texto), conflito);
     expect(await guardadas()).toEqual(esperado);
@@ -586,7 +596,7 @@ describe('versão 2: instalação e descrições dos métodos', () => {
 
   test('sem descrições no arquivo, ou com a lista vazia, as locais ficam', async () => {
     await banco.config.put({ chave: 'descricoesMetodos', valor: {} });
-    const texto = await exportarBackup();
+    const texto = await textoDoBackup();
     expect(JSON.parse(texto)).not.toHaveProperty('descricoesMetodos');
     expect(JSON.parse(texto).versao).toBe(1);
     await banco.config.put({ chave: 'descricoesMetodos', valor: descricoesMetodos });
@@ -599,7 +609,7 @@ describe('versão 2: instalação e descrições dos métodos', () => {
       .toBe(JSON.stringify({ formato: 'ferramentas-eng', versao: 1, tipo: 'estudo', estudo: estudo() }));
     await banco.estudos.put(estudo());
     await banco.cabos.put(cabo());
-    const texto = await exportarBackup();
+    const texto = await textoDoBackup();
     expect(texto).toBe(JSON.stringify({
       formato: 'ferramentas-eng', versao: 1, tipo: 'backup', criadoEm: JSON.parse(texto).criadoEm,
       estudos: [estudo()], cabos: [cabo()], perfil: { responsavel: '', registro: '', logotipo: null },
@@ -622,7 +632,7 @@ describe('versão 2: instalação e descrições dos métodos', () => {
   test('instalação retirada depois de emitida: o Iz do histórico mantém a versão 2', async () => {
     expect(JSON.parse(exportarEstudo(semInstalacaoComIz())).versao).toBe(2);
     await banco.estudos.put(semInstalacaoComIz());
-    expect(JSON.parse(await exportarBackup()).versao).toBe(2);
+    expect(JSON.parse(await textoDoBackup()).versao).toBe(2);
   });
 
   test('substituir com um arquivo versão 1 guarda o Iz emitido aqui, e o estudo passa a sair na versão 2', async () => {
@@ -640,5 +650,90 @@ describe('versão 2: instalação e descrições dos métodos', () => {
     a.versao = 2;
     a.descricoesMetodos = { '7': 1 };
     expect(mensagem(JSON.stringify(a))).toContain('"descricoesMetodos.7"');
+  });
+});
+
+describe('versão 3: projeto de quadros', () => {
+  test('ida e volta idêntica do estudo', async () => {
+    const texto = exportarEstudo(estudoQuadros());
+    expect(texto).toBe(JSON.stringify({ formato: 'ferramentas-eng', versao: 3, tipo: 'estudo', estudo: estudoQuadros() }));
+    await importar(ler(texto), 'substituir');
+    expect(await banco.estudos.toArray()).toEqual([estudoQuadros()]);
+    expect(exportarEstudo((await banco.estudos.toArray())[0])).toHaveLength(texto.length);
+  });
+
+  test('ida e volta idêntica do backup, com os dois tipos', async () => {
+    await banco.estudos.bulkPut([estudo(), estudoQuadros()]);
+    const antes = await banco.estudos.toArray();
+    const texto = await textoDoBackup();
+    expect(JSON.parse(texto).versao).toBe(3);
+    await limpar();
+    await importar(ler(texto), 'manter-ambos');
+    expect(await banco.estudos.toArray()).toEqual(antes);
+  });
+
+  test('sem projeto de quadros no arquivo, a versão é a de antes', async () => {
+    await banco.estudos.bulkPut([estudo(), estudoQuadros()]);
+    expect(JSON.parse(exportarEstudo(estudo())).versao).toBe(1);
+    await banco.estudos.delete('quadros-1');
+    expect(JSON.parse(await textoDoBackup()).versao).toBe(1);
+  });
+
+  // Os estudos cujo relatório está em src/testes/etapa0.json.
+  test.each(Object.entries(ESTUDOS_ETAPA_0))('estudo da etapa 0 %s: ida e volta idêntica, ainda na versão 1', async (_, e) => {
+    const texto = exportarEstudo(e);
+    expect(texto).toBe(JSON.stringify({ formato: 'ferramentas-eng', versao: 1, tipo: 'estudo', estudo: e }));
+    await importar(ler(texto), 'substituir');
+    expect(await banco.estudos.get(e.id)).toEqual(e);
+  });
+
+  test('projeto danificado num backup: nada é importado', () => {
+    const b = JSON.parse(backup({ estudos: [estudo(), estudoQuadros()] }));
+    b.estudos[1].projeto.quadros[1].paiId = 'QD2';
+    expect(mensagem(JSON.stringify(b)))
+      .toBe('O arquivo está danificado: quadros ligados em círculo em "estudos[1].projeto.quadros".');
+  });
+});
+
+describe('Substituir não passa por cima do que este app não lê', () => {
+  const maisNovo = () => ({ ...estudo({ id: 'b', nome: 'Feito no app novo' }), campoNovo: [1] });
+
+  test.each<[string, () => string]>([
+    ['estudo', () => exportarEstudo(estudo({ id: 'b' }))],
+    ['backup', () => backup({ estudos: [estudo({ nome: 'Do arquivo' }), estudo({ id: 'b' }), estudo({ id: 'c' })] })],
+  ])('%s: recusa tudo, dizendo qual', async (_, arquivo) => {
+    await banco.estudos.bulkPut([estudo(), maisNovo()]);
+    await banco.cabos.put(cabo({ r: 5 }));
+    const antes = await retrato();
+    await expect(importar(ler(arquivo()), 'substituir')).rejects.toThrow('O estudo “Feito no app novo” foi gravado por uma versão mais nova');
+    expect(await retrato()).toEqual(antes);
+  });
+
+  test('o danificado também, com o motivo', async () => {
+    const ruim = { ...estudoQuadros(), rascunhos: null } as unknown as Estudo;
+    await banco.estudos.put(ruim);
+    await expect(importar(ler(exportarEstudo(estudoQuadros())), 'substituir'))
+      .rejects.toThrow('ou está danificado (valor inválido em "rascunhos")');
+    expect(await banco.estudos.toArray()).toEqual([ruim]);
+  });
+
+  test('Manter ambos importa ao lado, sem tocar nele', async () => {
+    await banco.estudos.put(maisNovo());
+    await importar(ler(exportarEstudo(estudo({ id: 'b' }))), 'manter-ambos');
+    expect(await banco.estudos.get('b')).toEqual(maisNovo());
+    expect(await banco.estudos.count()).toBe(2);
+  });
+
+  test('um tipo de estudo não substitui outro', async () => {
+    await banco.estudos.put(estudo());
+    await expect(importar(ler(exportarEstudo(estudoQuadros({ id: 'estudo-1' }))), 'substituir')).rejects.toThrow('é de outro tipo');
+    expect(await banco.estudos.toArray()).toEqual([estudo()]);
+  });
+
+  test('projeto de quadros: substitui e mantém as revisões emitidas aqui', async () => {
+    const local = estudoQuadros();
+    await banco.estudos.put(local);
+    await importar(ler(exportarEstudo(estudoQuadros({ nome: 'Do arquivo', emissoes: [] }))), 'substituir');
+    expect(await banco.estudos.toArray()).toEqual([estudoQuadros({ nome: 'Do arquivo', emissoes: local.emissoes })]);
   });
 });

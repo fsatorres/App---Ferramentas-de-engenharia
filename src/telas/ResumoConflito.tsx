@@ -12,6 +12,13 @@ const PREENCHIVEIS: [string, (e: Estudo) => string][] = [
   ['objetivo', (e) => e.textos.objetivo], ['conclusão', (e) => e.textos.conclusao],
 ];
 
+// O que mais se perde ao trocar por um arquivo com menos.
+function contar(e: Estudo): { quantos: number; texto: string } {
+  const [quantos, um, varios] = e.modulo === 'quadros'
+    ? [e.projeto.circuitos.length, 'circuito', 'circuitos'] as const : [e.cenarios.length, 'cenário', 'cenários'] as const;
+  return { quantos, texto: `${quantos} ${quantos === 1 ? um : varios}` };
+}
+
 export function ResumoDoEstudo({ local, doArquivo }: Par) {
   const diferenca = idade({ local, doArquivo });
   const revisoes = local.emissoes.map((x) => x.revisao);
@@ -19,7 +26,7 @@ export function ResumoDoEstudo({ local, doArquivo }: Par) {
   const trocados = PREENCHIVEIS
     .filter(([, ler]) => ler(local).trim() && ler(local) !== ler(doArquivo))
     .map(([nome]) => nome);
-  const [aqui, la] = [local.cenarios.length, doArquivo.cenarios.length];
+  const [aqui, la] = [contar(local), contar(doArquivo)];
   return (
     <>
       <p>Estudo do arquivo: “{doArquivo.nome}”.</p>
@@ -36,9 +43,9 @@ export function ResumoDoEstudo({ local, doArquivo }: Par) {
           {uma ? 'dela' : 'delas'} é mantido, também ao substituir.
         </p>
       )}
-      {aqui > la && (
+      {local.modulo === doArquivo.modulo && aqui.quantos > la.quantos && (
         <p className="aviso">
-          O deste aparelho tem {aqui} cenários, e o do arquivo, {la}: ao substituir, ficam os do arquivo.
+          O deste aparelho tem {aqui.texto}, e o do arquivo, {la.quantos}: ao substituir, ficam os do arquivo.
         </p>
       )}
       {trocados.length > 0 && (

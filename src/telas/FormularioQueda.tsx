@@ -5,10 +5,10 @@ import { avaliar, PADROES, trocaDeSistema, type Campos } from './campos';
 import { FormularioInstalacao } from './FormularioInstalacao';
 import { SeletorCabo } from './SeletorCabo';
 import type { Meta } from './useEstudoAberto';
-import type { Estudo } from '../estudos/tipos';
+import type { EstudoQueda } from '../estudos/tipos';
 
 type Props = {
-  estudo: Estudo;
+  estudo: EstudoQueda;
   campos: Campos;
   catalogo: Cabo[];
   largo: boolean;

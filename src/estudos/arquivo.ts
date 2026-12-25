@@ -2,29 +2,24 @@ import { chaveCabo } from '../catalogo/csv';
 import type { Cabo } from '../nucleo/tipos';
 import { banco } from './banco';
 import { juntarEmissoes } from './emissao';
-import { canonico, lerDescricoes, lerPerfil } from './estudos';
-import type { ArquivoBackup, Conteudo, DescricoesMetodos, Estudo, Perfil, UltimoLimite } from './tipos';
+import { canonico, legivel, lerDescricoes, lerPerfil, nomeGravado, recusarMaisNovo } from './estudos';
+import { conhecido, estudo, problemaNoEstudo, versaoMinima } from './modulos';
+import type { ArquivoBackup, Conteudo, DescricoesMetodos, Estudo, Perfil, UltimoLimite, Versao } from './tipos';
 import {
-  cabo, comIdsUnicos, data, estudo, lista, objeto, opcional, perfil, problemaNoEstudo, ultimoLimite, um,
-  textos, ValorInvalido,
+  cabo, comIdsUnicos, data, lista, objeto, opcional, perfil, ultimoLimite, um, textos, ValorInvalido,
 } from './validacao';
 
 const FORMATO = 'ferramentas-eng';
-const VERSOES: Conteudo['versao'][] = [1, 2]; // as que este app lê
+const VERSOES: Versao[] = [1, 2, 3]; // as que este app lê
 const versaoAceita = um(...VERSOES);
-const MODULO: Estudo['modulo'] = 'queda-tensao';
 const VERSAO_NOVA = 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.';
 
-// O que um app que só lê a versão 1 descartaria: a instalação, mesmo num cenário incompleto, e o Iz já emitido.
-const temAmpacidade = (e: Estudo) => e.cenarios.some((c) => c.entrada?.instalacao || c.rascunho?.instMetodo)
-  || e.emissoes.some((x) => x.resultados.some((r) => r.iz !== undefined));
-
-// A menor versão que leva tudo: sem ampacidade nem descrições, o arquivo serve também a um app antigo.
-const versaoDe = (estudos: Estudo[], descricoes?: DescricoesMetodos): Conteudo['versao'] =>
-  (descricoes || estudos.some(temAmpacidade) ? 2 : 1);
+// A menor versão que leva tudo: sem nada de novo, o arquivo serve também a um app antigo.
+const versaoDe = (estudos: Estudo[], descricoes?: DescricoesMetodos): Versao =>
+  Math.max(descricoes ? 2 : 1, ...estudos.map(versaoMinima)) as Versao;
 
 // A versão chega já conferida.
-function lerConteudo(bruto: Record<string, unknown>, versao: Conteudo['versao']): Conteudo {
+function lerConteudo(bruto: Record<string, unknown>, versao: Versao): Conteudo {
   const cabecalho = { formato: FORMATO, versao } as const;
   if (um('estudo', 'backup')(bruto.tipo, 'tipo') === 'estudo') {
     return { ...cabecalho, tipo: 'estudo', ...objeto<{ estudo: Estudo }>({ estudo })(bruto, '') };
@@ -44,7 +39,7 @@ function temModuloDesconhecido(arquivo: Record<string, unknown>): boolean {
   const estudos: unknown[] = Array.isArray(arquivo.estudos) ? arquivo.estudos : [arquivo.estudo];
   return estudos.some((e) => {
     const modulo = (e as { modulo?: unknown } | null | undefined)?.modulo;
-    return typeof modulo === 'string' && modulo !== '' && modulo !== MODULO;
+    return typeof modulo === 'string' && modulo !== '' && !conhecido(modulo);
   });
 }
 
@@ -79,12 +74,11 @@ export function lerArquivo(conteudo: string): { ok: true; conteudo: Conteudo } |
 
 // --- Escrita ---
 
-// Traduz o caminho recusado ("estudos[2].cenarios[0]...") para o nome do estudo, do cabo ou o perfil.
-function problema(c: Conteudo, caminho: string): string {
-  const [, grupo, indice, resto] = /^(estudos?|cabos|perfil)(?:\[(\d+)\])?\.(.+)$/.exec(caminho) ?? [];
-  if (c.tipo === 'estudo' && grupo === 'estudo') return problemaNoEstudo(c.estudo, resto);
+// Traduz o caminho recusado ("estudo.cenarios[0]...") para o nome do estudo, do cabo ou o perfil.
+function problema(c: Conteudo, { caminho, motivo }: ValorInvalido): string {
+  const [, grupo, indice, resto] = /^(estudo|cabos|perfil)(?:\[(\d+)\])?\.(.+)$/.exec(caminho) ?? [];
+  if (c.tipo === 'estudo' && grupo === 'estudo') return problemaNoEstudo(c.estudo, resto, motivo);
   if (c.tipo === 'backup') {
-    if (grupo === 'estudos') return problemaNoEstudo(c.estudos[Number(indice)], resto);
     if (grupo === 'cabos') return `O cabo "${c.cabos[Number(indice)].nome}" tem um valor inválido no campo ${resto}.`;
     if (grupo === 'perfil') return `O perfil tem um valor inválido no campo ${resto}.`;
   }
@@ -98,7 +92,7 @@ function gerar(conteudo: Conteudo): string {
     lerConteudo(JSON.parse(json), conteudo.versao);
   } catch (erro) {
     if (erro instanceof ValorInvalido) {
-      throw new Error(`O arquivo não foi gerado. ${problema(conteudo, erro.caminho)}`);
+      throw new Error(`O arquivo não foi gerado. ${problema(conteudo, erro)}`);
     }
     throw erro;
   }
@@ -109,7 +103,9 @@ export function exportarEstudo(e: Estudo): string {
   return gerar({ formato: FORMATO, versao: versaoDe([e]), tipo: 'estudo', estudo: e });
 }
 
-export async function exportarBackup(): Promise<string> {
+// Um estudo que este app não lê inteiro fica de fora, intacto no banco, e não impede a cópia dos outros: quem chama
+// precisa mostrar `deFora` antes de entregar o arquivo.
+export async function exportarBackup(): Promise<{ texto: string; deFora: string[] }> {
   // Uma só transação: o backup é um retrato de um único momento.
   const dados = await banco.transaction('r', banco.estudos, banco.cabos, banco.config, async () => ({
     estudos: await banco.estudos.toArray(),
@@ -118,8 +114,12 @@ export async function exportarBackup(): Promise<string> {
     ultimoLimite: await lerLimiteGravado(),
     descricoesMetodos: await lerDescricoes(),
   }));
-  const versao = versaoDe(dados.estudos, dados.descricoesMetodos);
-  return gerar({ formato: FORMATO, versao, tipo: 'backup', criadoEm: new Date().toISOString(), ...dados });
+  const estudos = dados.estudos.filter(legivel);
+  const versao = versaoDe(estudos, dados.descricoesMetodos);
+  return {
+    texto: gerar({ formato: FORMATO, versao, tipo: 'backup', criadoEm: new Date().toISOString(), ...dados, estudos }),
+    deFora: dados.estudos.filter((e) => !estudos.includes(e)).map(nomeGravado),
+  };
 }
 
 async function lerLimiteGravado(): Promise<UltimoLimite | undefined> {
@@ -131,13 +131,28 @@ async function lerLimiteGravado(): Promise<UltimoLimite | undefined> {
 
 export type Conflito = 'substituir' | 'manter-ambos';
 
+// Falha, dizendo qual, se trocar o estudo local perderia algo: o que um app mais novo gravou, ou as emissões de outro tipo.
+export function conferirSubstituicao(local: Estudo, doArquivo: Estudo): void {
+  recusarMaisNovo(local);
+  if (local.modulo !== doArquivo.modulo) {
+    throw new Error(`O estudo “${local.nome}” deste aparelho é de outro tipo e não pode ser substituído pelo do arquivo.`);
+  }
+}
+
+// A conferência acima garante que as duas listas são do mesmo tipo.
+const comEmissoesLocais = <E extends Estudo>(e: E, local: Estudo): E =>
+  ({ ...e, emissoes: juntarEmissoes<E['emissoes'][number]>(e.emissoes, local.emissoes) });
+
 // Devolve quantos não entraram por já estarem no aparelho, idênticos.
 async function gravarEstudos(estudos: Estudo[], conflito: Conflito): Promise<number> {
   const locais = await banco.estudos.bulkGet(estudos.map((e) => e.id));
   const gravar = estudos.flatMap((e, i) => {
     const local = locais[i];
     if (!local) return [e];
-    if (conflito === 'substituir') return [{ ...e, emissoes: juntarEmissoes(e.emissoes, local.emissoes) }];
+    if (conflito === 'substituir') {
+      conferirSubstituicao(local, e);
+      return [comEmissoesLocais(e, local)];
+    }
     if (canonico(local) === canonico(e)) return [];
     return [{ ...e, id: crypto.randomUUID(), nome: `${e.nome} (cópia)` }];
   });

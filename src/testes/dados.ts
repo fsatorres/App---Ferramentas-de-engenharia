@@ -1,5 +1,5 @@
 import type { Instalacao } from '../modulos/ampacidade/calculo';
-import type { Estudo } from '../estudos/tipos';
+import type { Estudo, EstudoQueda } from '../estudos/tipos';
 import type { Entrada } from '../modulos/queda-tensao/calculo';
 import type { Cabo } from '../nucleo/tipos';
 
@@ -15,7 +15,7 @@ export const entrada = (dados: Partial<Entrada> = {}): Entrada => ({
 });
 
 // Estudo com todos os campos preenchidos, para as idas e voltas.
-export const estudo = (dados: Partial<Estudo> = {}): Estudo => ({
+export const estudo = (dados: Partial<EstudoQueda> = {}): EstudoQueda => ({
   id: 'estudo-1', modulo: 'queda-tensao', nome: 'Alimentador QGBT', cliente: 'Cliente & Cia <SA>',
   local: 'São Paulo', responsavel: 'Responsável', registro: 'CREA 0', art: '123', revisao: '01',
   criadoEm: '2026-01-10T12:00:00.000Z', alteradoEm: '2026-01-11T12:00:00.000Z', versaoApp: '0.0.9',
@@ -51,3 +51,9 @@ export const comInstalacao = (dados: Partial<Entrada> = {}): Entrada => entrada(
   sistema: 'bi', tensao: 220, carga: { tipo: 'potencia', w: 4000, rendimento: 1 }, fp: 0.92, comprimento: 10,
   cabo: familia[1], instalacao: instalacao(), ...dados,
 });
+
+// O estudo lido do banco, que nestes testes é sempre de queda de tensão.
+export function comoQueda(e: Estudo | undefined): EstudoQueda {
+  if (e?.modulo !== 'queda-tensao') throw new Error('esperava um estudo de queda de tensão');
+  return e;
+}

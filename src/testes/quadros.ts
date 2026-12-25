@@ -1,6 +1,7 @@
 // Projetos de quadros para os testes, sobre os cabos de fábrica.
 import corfioCsv from '../catalogo/dados/cabos-corfio-bt.csv?raw';
 import { lerCsv } from '../catalogo/csv';
+import type { EstudoQuadros } from '../estudos/tipos';
 import {
   novoCircuito, novoProjeto, type Circuito, type Fase, type Projeto, type Quadro, type Trecho,
 } from '../modulos/quadros/projeto';
@@ -41,3 +42,35 @@ export const circuito = (
 });
 
 export const projeto = (dados: Partial<Projeto> = {}): Projeto => ({ ...base, quadros: [quadro('QDG')], ...dados });
+
+// Estudo com todos os campos preenchidos, inclusive os opcionais, para as idas e voltas. Nomes fictícios.
+// Uma cópia a cada chamada: os testes alteram o que recebem.
+export const estudoQuadros = (dados: Partial<EstudoQuadros> = {}): EstudoQuadros => structuredClone({
+  id: 'quadros-1', modulo: 'quadros', nome: 'Galpão de exemplo', cliente: 'Cliente fictício', local: 'Local',
+  responsavel: 'Responsável', registro: 'CREA 0', art: '1', revisao: '00',
+  criadoEm: '2026-01-10T12:00:00.000Z', alteradoEm: '2026-01-11T12:00:00.000Z', versaoApp: '0.2.0',
+  projeto: projeto({
+    ajustes: { d1: { fator: 0.9, motivo: 'Medição', daTabela: 0.86 } },
+    quadros: [
+      quadro('QDG', { alimentador: { comprimento: 12.5, secao: 25, disjuntor: 63 } }),
+      quadro('QD1', { paiId: 'QDG', local: 'Sala', reservaPct: 20, ajuste: { fator: 1, motivo: 'Uso contínuo', daTabela: null } }),
+      quadro('QD2', { paiId: 'QD1' }),
+    ],
+    circuitos: [
+      circuito('c1', 'QDG', 'ABC', [
+        carga({ id: 'k1', tipo: 'motor-tri', cv: '7.1/2' }),
+        carga({ id: 'k2', reserva: true, ajuste: { fator: 0.5, motivo: 'Simultaneidade', daTabela: null } }),
+      ], { trecho: { eletroduto: 'E1', circuitosInformados: null, arranjo: '3 condutores em trifólio' } }),
+      circuito('c2', 'QD2', 'A', [carga({ id: 'k3', tipo: 'iluminacao', unidade: 'VA', fp: 0.92 })], { uso: 'iluminacao' }),
+    ],
+    aDistribuir: [carga({ id: 'k4' })],
+    cabos: corfio.slice(0, 3),
+  }),
+  rascunhos: { c2: { comprimento: '12,' }, k3: { potencia: '1.250' } },
+  textos: { objetivo: 'Objetivo', conclusao: 'Conclusão' },
+  emissoes: [{
+    revisao: '00', data: '2026-01-10', descricao: 'Emissão inicial', versaoApp: '0.2.0', atende: false, demandaKva: 12.5,
+    resultados: [{ alvoId: 'QDG', nome: 'QDG', secao: 25, in: 63, ib: 40.5, iz: 89, quedaAcumuladaPct: 0.7, atende: true }],
+  }],
+  ...dados,
+});

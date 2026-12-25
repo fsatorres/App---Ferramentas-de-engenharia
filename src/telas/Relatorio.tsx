@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { emissaoDaRevisao, normalizarRevisao, proximaRevisao } from '../estudos/emissao';
-import type { Estudo } from '../estudos/tipos';
+import type { EstudoQueda } from '../estudos/tipos';
 import {
   avisoDaAmpacidade, calcularCenarios, conclusaoSugerida, objetivoSugerido, resumoDosResultados,
 } from '../modulos/queda-tensao/relatorio';
@@ -36,7 +36,7 @@ function Texto({ rotulo, valor, aoMudar }: { rotulo: string; valor: string; aoMu
 
 // Só em quem pode gerar o Word (usePodeGerarWord): textos do relatório, revisão e o botão do Word.
 export function Relatorio({ aberto, estudo, catalogo, aoFalhar }: {
-  aberto: EstudoAberto; estudo: Estudo; catalogo: Cabo[]; aoFalhar: (mensagem: string) => void;
+  aberto: EstudoAberto; estudo: EstudoQueda; catalogo: Cabo[]; aoFalhar: (mensagem: string) => void;
 }) {
   const [passo, definirPasso] = useState<Passo>({ tipo: 'fechado' });
   // O rascunho aberto para edição continua sendo rascunho até ser alterado.

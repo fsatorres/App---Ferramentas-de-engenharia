@@ -3,8 +3,8 @@ import { banco } from '../estudos/banco';
 import { salvarDescricoes } from '../estudos/estudos';
 import * as calculo from '../modulos/queda-tensao/calculo';
 import type { Entrada } from '../modulos/queda-tensao/calculo';
-import type { Estudo } from '../estudos/tipos';
-import { cabo, comInstalacao, entrada, estudo, familia, instalacao } from '../testes/dados';
+import type { EstudoQueda } from '../estudos/tipos';
+import { cabo, comInstalacao, comoQueda, entrada, estudo, familia, instalacao } from '../testes/dados';
 import { abrirApp, campo, escrever, limparBanco, simularTela } from '../testes/tela';
 
 beforeEach(async () => { await limparBanco(); });
@@ -12,14 +12,14 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const BWF = 'Corfio BWF Flexível 750 V';
 const cabos = familia.map((c) => ({ ...c, origem: BWF }));
-const guardar = async (dados: Partial<Entrada> = {}, resto: Partial<Estudo> = {}) => {
+const guardar = async (dados: Partial<Entrada> = {}, resto: Partial<EstudoQueda> = {}) => {
   await banco.cabos.bulkPut(cabos);
   await banco.estudos.put(estudo({
     emissoes: [], ...resto,
     cenarios: [{ id: 'c1', nome: 'Cenário 1', entrada: comInstalacao({ cabo: cabos[1], ...dados }), rascunho: null }],
   }));
 };
-const gravada = async () => (await banco.estudos.toArray())[0].cenarios[0];
+const gravada = async () => comoQueda((await banco.estudos.toArray())[0]).cenarios[0];
 const resultado = () => screen.getByRole('region', { name: 'Resultado' });
 const linha = (rotulo: string) => within(resultado()).getByText(rotulo).parentElement!;
 const opcoes = (rotulo: string) => within(campo(rotulo)).getAllByRole('option').map((o) => o.textContent);

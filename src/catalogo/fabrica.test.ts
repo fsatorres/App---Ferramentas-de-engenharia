@@ -1,4 +1,4 @@
-import { exportarBackup, importar, lerArquivo } from '../estudos/arquivo';
+import { importar, lerArquivo } from '../estudos/arquivo';
 import { banco } from '../estudos/banco';
 import { classeDaIsolacao, sugerirTipo } from '../modulos/ampacidade/calculo';
 import type { Cabo } from '../nucleo/tipos';
@@ -7,6 +7,7 @@ import { chaveCabo, lerCsv } from './csv';
 import corfio from './dados/cabos-corfio-bt.csv?raw';
 import prysmian from './dados/cabos-prysmian-bt.csv?raw';
 import { cabosDeFabricaAssentados, carregarCabosDeFabrica, ORIGEM_PADRAO, restaurarCabosDeFabrica } from './fabrica';
+import { textoDoBackup } from '../testes/backup';
 
 const lidos = (texto: string): Cabo[] => {
   const saida = lerCsv(texto);
@@ -124,7 +125,7 @@ test('catálogo já importado das mesmas planilhas não duplica nem muda', async
 
 test.each(['manter-ambos', 'substituir'] as const)('importar um backup da etapa 0 não duplica (%s)', async (modo) => {
   await importarCabos(dosCsv());
-  const antigo = await exportarBackup();
+  const antigo = await textoDoBackup();
   await Promise.all(banco.tables.map((t) => t.clear()));
   await carregarCabosDeFabrica();
   const arquivo = lerArquivo(antigo);
@@ -135,7 +136,7 @@ test.each(['manter-ambos', 'substituir'] as const)('importar um backup da etapa 
 
 test('o backup com os cabos de fábrica é gerado e relido', async () => {
   await carregarCabosDeFabrica();
-  expect(lerArquivo(await exportarBackup()).ok).toBe(true);
+  expect(lerArquivo(await textoDoBackup()).ok).toBe(true);
 });
 
 test('o tipo e a classe sugeridos para a ampacidade valem para cada cabo de fábrica', () => {

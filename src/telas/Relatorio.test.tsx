@@ -1,11 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import * as catalogo from '../catalogo/catalogo';
 import { banco } from '../estudos/banco';
-import type { Estudo } from '../estudos/tipos';
+import type { EstudoQueda } from '../estudos/tipos';
 import * as estudos from '../estudos/estudos';
 import * as grafico from '../relatorio/grafico';
 import * as modelo from '../relatorio/modelo';
-import { cabo, comInstalacao, entrada, estudo, familia } from '../testes/dados';
+import { cabo, comInstalacao, comoQueda, entrada, estudo, familia } from '../testes/dados';
 import { abrirApp, campo, limparBanco, simularCelular } from '../testes/tela';
 import * as arquivos from './arquivos';
 
@@ -22,11 +22,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const guardar = (dados: Partial<Estudo> = {}) => banco.estudos.put(estudo({
+const guardar = (dados: Partial<EstudoQueda> = {}) => banco.estudos.put(estudo({
   cenarios: [{ id: 'c1', nome: 'Alimentador', entrada: entrada(), rascunho: null }],
   textos: { objetivo: '', conclusao: '' }, revisao: '00', emissoes: [], ...dados,
 }));
-const um = async () => (await banco.estudos.toArray())[0];
+const um = async () => comoQueda((await banco.estudos.toArray())[0]);
 const gerarWord = () => screen.getByRole('button', { name: 'Gerar Word' });
 const dialogo = () => screen.getByRole('dialog');
 

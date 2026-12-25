@@ -1,12 +1,14 @@
 import pacote from '../../package.json';
 import { calcular, type Entrada } from '../modulos/queda-tensao/calculo';
 import { salvarCabo } from '../catalogo/catalogo';
-import { cabo, comInstalacao, entrada, estudo, familia, instalacao } from '../testes/dados';
+import { cabo, comInstalacao, comoQueda, entrada, estudo, familia, instalacao } from '../testes/dados';
 import { banco } from './banco';
 import {
-  abrirEstudo, backupPendente, detalharDivergencias, divergencias, EstudoMaisNovo, excluirEstudo, lerPerfil, listarEstudos, novoEstudo,
+  abrirEstudo, backupPendente, EstudoMaisNovo, excluirEstudo, lerPerfil, listarEstudos, novoEstudo,
   registrarBackup, salvarEstudo, salvarPerfil,
 } from './estudos';
+import { detalharDivergencias } from './emissao';
+import { divergencias } from './modulos';
 import type { Cenario, Emissao } from './tipos';
 
 beforeEach(() => Promise.all(banco.tables.map((t) => t.clear())));
@@ -42,7 +44,7 @@ test('salvar atualiza a data e a versão e guarda uma cópia', async () => {
 test('cenário com rascunho incompleto é salvo e reaberto sem perda', async () => {
   const cenario: Cenario = { id: 'c', nome: 'Incompleto', entrada: null, rascunho: { tensao: '2,', fp: '' } };
   await salvarEstudo(estudo({ cenarios: [cenario] }));
-  expect((await abrirEstudo('estudo-1'))!.cenarios).toEqual([cenario]);
+  expect(comoQueda(await abrirEstudo('estudo-1')).cenarios).toEqual([cenario]);
 });
 
 test('o quinto cenário é recusado e o estudo gravado não muda', async () => {
@@ -71,7 +73,7 @@ test('editar um cabo do catálogo não muda o estudo', async () => {
   await salvarCabo(c);
   await salvarEstudo(estudo({ cenarios: [{ id: 'c1', nome: 'C', entrada: entrada({ cabo: c }), rascunho: null }] }));
   await salvarCabo({ ...c, r: 5 });
-  expect((await abrirEstudo('estudo-1'))!.cenarios[0].entrada!.cabo).toEqual(cabo());
+  expect(comoQueda(await abrirEstudo('estudo-1')).cenarios[0].entrada!.cabo).toEqual(cabo());
 });
 
 describe('salvar recusa o que não poderia voltar de um arquivo, sem gravar nada', () => {
@@ -270,13 +272,13 @@ test('um estudo com instalação que o cálculo recusa é gravado e reaberto com
   const e = estudo({ cenarios: [{ id: 'c1', nome: 'A', rascunho: null,
     entrada: comInstalacao({ instalacao: instalacao({ circuitos: 0 }) }) }] });
   await salvarEstudo(e);
-  expect((await abrirEstudo(e.id))!.cenarios).toEqual(e.cenarios);
+  expect(comoQueda(await abrirEstudo(e.id)).cenarios).toEqual(e.cenarios);
 });
 
 test('abrir e listar um estudo antigo não o regrava', async () => {
   await banco.estudos.put(estudo());
   await abrirEstudo('estudo-1');
-  detalharDivergencias((await listarEstudos())[0]);
+  divergencias((await listarEstudos())[0]);
   expect(await banco.estudos.toArray()).toEqual([estudo()]);
 });
 
@@ -303,4 +305,11 @@ describe('estudo gravado por uma versão mais nova', () => {
       await expect(salvarEstudo((await abrirEstudo(e.id))!)).resolves.toBeTruthy();
     }
   });
+});
+
+test('um registro com as datas danificadas não cala o lembrete nem fica à frente dos bons', async () => {
+  const ruim = { ...estudo({ id: 'ruim' }), criadoEm: 'x', alteradoEm: 'x' };
+  await banco.estudos.bulkPut([ruim, estudo({ id: 'bom', criadoEm: '2020-01-01T00:00:00.000Z' })]);
+  expect(await backupPendente(new Date('2026-01-01T00:00:00.000Z'))).toBe(true);
+  expect((await listarEstudos()).map((e) => e.id)).toEqual(['bom', 'ruim']);
 });

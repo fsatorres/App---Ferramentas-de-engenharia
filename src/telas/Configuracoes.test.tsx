@@ -1,8 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { exportarBackup } from '../estudos/arquivo';
 import { banco } from '../estudos/banco';
 import { lerPerfil, salvarPerfil } from '../estudos/estudos';
 import { abrirApp, campo, escrever, limparBanco } from '../testes/tela';
+import { textoDoBackup } from '../testes/backup';
 
 beforeEach(async () => {
   await limparBanco();
@@ -52,7 +52,7 @@ test.each([
 
 test('importar backup com Substituir atualiza a tela, e a digitação não devolve o perfil antigo', async () => {
   await salvarPerfil({ responsavel: 'Do arquivo', registro: 'CREA 9', logotipo: null });
-  const backup = new File([await exportarBackup()], 'b.fengs.json');
+  const backup = new File([await textoDoBackup()], 'b.fengs.json');
   await salvarPerfil({ responsavel: 'Antigo', registro: 'CREA 1', logotipo: null });
   const { usuario } = await abrirConfig();
   await usuario.upload(campo('Importar arquivo'), backup);

@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { chaveCabo } from '../catalogo/csv';
 import { cabosDeFabricaAssentados } from '../catalogo/fabrica';
-import { importar, lerArquivo, type Conflito } from '../estudos/arquivo';
+import { conferirSubstituicao, importar, lerArquivo, type Conflito } from '../estudos/arquivo';
 import { banco } from '../estudos/banco';
-import { lerPerfil } from '../estudos/estudos';
+import { legivel, lerPerfil } from '../estudos/estudos';
 import type { Conteudo } from '../estudos/tipos';
 import { cabosDiferem } from '../nucleo/cabos';
 import type { Cabo } from '../nucleo/tipos';
@@ -15,7 +15,17 @@ import { esquecerPerfilPendente } from './perfilPendente';
 import { ResumoDoBackup, ResumoDoEstudo, type CabosEmConflito, type Par } from './ResumoConflito';
 import type { EstudoAberto } from './useEstudoAberto';
 
-type Pendencia = { conteudo: Conteudo; pares: Par[] } & CabosEmConflito;
+// `pares`: só os que se conseguem ler. `impedimentos`: por que não se pode substituir, um por estudo local que a troca estragaria.
+type Pendencia = { conteudo: Conteudo; pares: Par[]; impedimentos: string[] } & CabosEmConflito;
+
+function impedimentoDe({ local, doArquivo }: Par): string[] {
+  try {
+    conferirSubstituicao(local, doArquivo);
+    return [];
+  } catch (e) {
+    return [mensagemDe(e)];
+  }
+}
 
 // Os cabos do arquivo que pedem decisão. Os de fábrica estão em todo aparelho: idênticos não contam, e o que
 // só seria acrescentado também não.
@@ -39,14 +49,18 @@ async function cabosEmConflito(doArquivo: Cabo[]): Promise<CabosEmConflito> {
 async function conflitoCom(conteudo: Conteudo): Promise<Pendencia | null> {
   const doArquivo = conteudo.tipo === 'estudo' ? [conteudo.estudo] : conteudo.estudos;
   const locais = await banco.estudos.bulkGet(doArquivo.map((e) => e.id));
-  const pares = doArquivo.flatMap((e, i) => {
+  const coincidentes = doArquivo.flatMap((e, i) => {
     const local = locais[i];
     return local ? [{ local, doArquivo: e }] : [];
   });
-  if (conteudo.tipo === 'estudo') return pares.length ? { conteudo, pares, diferentes: [], alterados: 0 } : null;
+  const impedimentos = coincidentes.flatMap(impedimentoDe);
+  const pares = coincidentes.filter((p) => legivel(p.local));
+  if (conteudo.tipo === 'estudo') {
+    return coincidentes.length ? { conteudo, pares, impedimentos, diferentes: [], alterados: 0 } : null;
+  }
 
-  const pendencia = { conteudo, pares, ...await cabosEmConflito(conteudo.cabos) };
-  if (pares.length || pendencia.diferentes.length || pendencia.alterados) return pendencia;
+  const pendencia = { conteudo, pares, impedimentos, ...await cabosEmConflito(conteudo.cabos) };
+  if (coincidentes.length || pendencia.diferentes.length || pendencia.alterados) return pendencia;
 
   const local = await lerPerfil();
   const preenchido = (p: typeof local) => Boolean(p.responsavel || p.registro || p.logotipo);
@@ -146,10 +160,14 @@ export function Importacao({ aberto, aoImportar, aoGravar }: Props) {
           aoCancelar={() => definirPendente(undefined)}
           acoes={[
             { texto: 'Manter ambos', aoEscolher: () => void gravar(pendente.conteudo, 'manter-ambos') },
-            { texto: 'Substituir', perigo: true, aoEscolher: () => void gravar(pendente.conteudo, 'substituir') },
+            {
+              texto: 'Substituir', perigo: true, desativada: pendente.impedimentos.length > 0,
+              aoEscolher: () => void gravar(pendente.conteudo, 'substituir'),
+            },
           ]}
         >
-          {backup ? <ResumoDoBackup {...pendente} /> : <ResumoDoEstudo {...pendente.pares[0]} />}
+          {backup ? <ResumoDoBackup {...pendente} /> : pendente.pares[0] && <ResumoDoEstudo {...pendente.pares[0]} />}
+          {pendente.impedimentos.map((motivo, i) => <p className="aviso" key={i}>Não dá para substituir. {motivo}</p>)}
           <p>
             <strong>Substituir:</strong> o que está neste aparelho é trocado pelo que está no arquivo, mesmo que o
             daqui seja mais recente. As revisões já emitidas aqui continuam registradas.

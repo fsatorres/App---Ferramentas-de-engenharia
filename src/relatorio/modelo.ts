@@ -3,7 +3,7 @@ import {
   PageNumber, Paragraph, ShadingType, Table, TableCell, TableLayoutType, TableOfContents, TableRow, TextRun, WidthType,
   type FileChild, type MathComponent,
 } from 'docx';
-import type { Emissao, Estudo, Perfil } from '../estudos/tipos';
+import type { Emissao, EstudoQueda, Perfil } from '../estudos/tipos';
 import { nomeSeguro, normalizarRevisao, semIlegais } from '../nucleo/nomes';
 import { numeroDoPasso, sufixoDaUnidade } from '../nucleo/numeros';
 import type { Passo } from '../nucleo/tipos';
@@ -30,7 +30,7 @@ const LARGURA = PAGINA.width - 2 * MARGEM;
 // A mesma largura útil em pixels de 96 ppp, para as imagens.
 const LARGURA_PX = Math.floor(LARGURA / 15);
 
-export function nomeArquivo(e: Estudo): string {
+export function nomeArquivo(e: EstudoQueda): string {
   const revisao = nomeSeguro(normalizarRevisao(e.revisao), 20);
   return `${nomeSeguro(e.nome) || 'estudo'}_R${revisao}.docx`;
 }
@@ -165,7 +165,7 @@ function tabela(t: Tabela, numero: number): FileChild[] {
 
 // --- Partes ---
 
-function capa(c: ConteudoRelatorio, e: Estudo, perfil: Perfil, emissao: Emissao | undefined): FileChild[] {
+function capa(c: ConteudoRelatorio, e: EstudoQueda, perfil: Perfil, emissao: Emissao | undefined): FileChild[] {
   const centro = { alignment: AlignmentType.CENTER };
   const logotipo = perfil.logotipo
     ? [new Paragraph({ ...centro, children: [imagem(deDataUrl(perfil.logotipo), 260, 120, 'Logotipo')] })]
@@ -185,7 +185,7 @@ function capa(c: ConteudoRelatorio, e: Estudo, perfil: Perfil, emissao: Emissao 
   ];
 }
 
-function revisoes(e: Estudo): FileChild[] {
+function revisoes(e: EstudoQueda): FileChild[] {
   const ordem = new Intl.Collator('pt-BR', { numeric: true });
   const linhas = [...e.emissoes]
     .sort((a, b) => ordem.compare(a.revisao, b.revisao))
@@ -227,7 +227,7 @@ function passo(p: Passo, ultimo: boolean): Paragraph[] {
   ];
 }
 
-function responsavel(e: Estudo, perfil: Perfil): FileChild[] {
+function responsavel(e: EstudoQueda, perfil: Perfil): FileChild[] {
   const campo = (rotulo: string, valor: string) => paragrafo(`${rotulo}: ${ou(valor)}`, { keepNext: true });
   return [
     titulo('Responsável técnico'),
@@ -268,7 +268,7 @@ const ESTILOS = (() => {
   };
 })();
 
-export async function gerarWord(conteudo: ConteudoRelatorio, estudo: Estudo, dono: Perfil): Promise<Blob> {
+export async function gerarWord(conteudo: ConteudoRelatorio, estudo: EstudoQueda, dono: Perfil): Promise<Blob> {
   const c = limpar(conteudo);
   const limpo = limpar(estudo);
   // A revisão aparece numa grafia só, inclusive nos registros antigos.
