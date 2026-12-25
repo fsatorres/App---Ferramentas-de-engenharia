@@ -31,6 +31,7 @@ function sortearProjeto(semente: number): Projeto {
   const quadros = Array.from({ length: 1 + Math.floor(r() * 4) }, (_, i) => quadro(`Q${i}`, {
     paiId: i && r() < 0.7 ? `Q${Math.floor(r() * i)}` : null, reservaPct: um([0, 0, 20]), alimentador: trecho(),
     ...(r() < 0.15 && { ajuste: { fator: 0.7, motivo: 'm', daTabela: null } }),
+    ...(r() < 0.3 && { ajustes: { d2: { fator: 0.4, motivo: 'm', daTabela: null } } }),
   }));
   const circuitos = Array.from({ length: 2 + Math.floor(r() * 4) }, (_, i) => circuito(`c${i}`, um(quadros).id, um(['A', 'B', 'AB', 'ABC']), [
     carga({
@@ -58,12 +59,16 @@ function camposDe(p: Projeto): Campo[] {
     ] as const).map(([campo, valores]) => ({ alvo, campo, fins: valores.map((v) => (x: Projeto) => void (trechoDe(x)[campo] = v)) })),
     { alvo, campo: 'temperatura', fins: [25, 40, 50].map((v) => (x) => void (trechoDe(x).instalacao.temperatura = v)) },
   ];
-  const parcelas = calcularProjeto(p).demanda!.parcelas.map((x) => x.id);
+  const calculado = calcularProjeto(p);
+  const parcelas = calculado.demanda!.parcelas.map((x) => x.id);
   return [
     ...p.quadros.flatMap(({ id }, i): Campo[] => [
       ...doTrecho(id, (x) => x.quadros[i].alimentador),
       { alvo: id, campo: 'reservaPct', fins: [0, 30, 150].map((v) => (x) => void (x.quadros[i].reservaPct = v)) },
       { alvo: id, campo: 'fator', fins: fatores((x, a) => { x.quadros[i].ajuste = a; }) },
+      ...(p.quadros[i].ajuste ? [] : calculado.quadros[id].demanda!.parcelas.filter((x) => !x.id.startsWith(ESPECIFICO)).map((x): Campo => ({
+        alvo: id, campo: `fator:${x.id}`, fins: fatores((fim, a) => { fim.quadros[i].ajustes = { ...fim.quadros[i].ajustes, [x.id]: a }; }),
+      }))),
     ]),
     ...p.circuitos.flatMap(({ id, cargas: [x] }, i): Campo[] => [
       ...doTrecho(id, (x) => x.circuitos[i].trecho),

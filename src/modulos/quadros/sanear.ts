@@ -43,6 +43,10 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
       daTabela: numeroSeHouver(o.daTabela, alvoId, 'Fator da tabela guardado com o alterado'),
     };
   };
+  const ajustes = (v: Projeto['ajustes'], alvoId: string | null): Projeto['ajustes'] => {
+    exigir(ehObjeto(v), alvoId, 'Os fatores de demanda alterados não puderam ser lidos: confira-os.');
+    return Object.fromEntries(Object.entries(objeto(v)).map(([id, a]) => [id, ajuste(a, alvoId)]));
+  };
   const lista = <T,>(v: T[], nome: string): T[] => (exigir(Array.isArray(v), null, `A lista de ${nome} não pôde ser lida.`) ? v : []);
 
   const carga = (c: Carga, alvoId: string | null): Carga => {
@@ -94,6 +98,7 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
     const id = texto(o.id);
     return {
       ...o, id, nome: texto(o.nome), alimentador: trecho(o.alimentador!, id), ajuste: ajuste(o.ajuste, id),
+      ...(o.ajustes !== undefined && { ajustes: ajustes(o.ajustes, id) }),
       reservaPct: numero(o.reservaPct, id, 'Reserva para crescimento'),
     } as Quadro;
   };
@@ -115,7 +120,6 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
   exigir(validos.length === cabos.length, null, 'Há cabo do projeto com dado ausente ou inválido: escolha-o de novo no catálogo.');
   const disjuntores = lista(p.disjuntores, 'disjuntores');
   exigir(disjuntores.every(ehNumero), null, 'Há disjuntor sem corrente na lista de disjuntores: corrija a lista.');
-  exigir(ehObjeto(p.ajustes), null, 'Os fatores de demanda alterados não puderam ser lidos: confira-os.');
 
   const projeto: Projeto = {
     ...p,
@@ -124,7 +128,7 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
     quadros: lista(p.quadros, 'quadros').map(quadro), circuitos: lista(p.circuitos, 'circuitos').map(circuito),
     aDistribuir: lista(p.aDistribuir, 'cargas a distribuir').map((c) => carga(c, null)),
     disjuntores, cabos: validos,
-    ajustes: Object.fromEntries(Object.entries(objeto(p.ajustes)).map(([id, a]) => [id, ajuste(a, null)])),
+    ajustes: ajustes(p.ajustes, null),
     desprezarLeves: simOuNao(p.desprezarLeves, false, null,
       'Diga se os circuitos pouco carregados são desprezados na contagem. Até lá, todos contam.'),
   };

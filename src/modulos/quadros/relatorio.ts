@@ -8,7 +8,7 @@ import { carregadosDe, fatorDaTabela, QUEDA_TERMINAL, QUEDA_TOTAL, type Resultad
 import { AVISO_DIMENSIONAMENTO, type Criterio } from './dimensionamento';
 import { ARRANJO_AUTOMATICO, chaveDeTexto, ordemDosQuadros, type Circuito, type Projeto, type Quadro, type Trecho } from './projeto';
 import type { ParcelaDemanda } from './demanda';
-import { calcularComRascunhos, DO_PROJETO, type ResultadoNaTela } from './rascunhos';
+import { calcularComRascunhos, DO_PROJETO, ESPECIFICO, type ResultadoNaTela } from './rascunhos';
 import {
   ATIVIDADES, avisosDo, cargasPorTerminar, nomeDoAlvo, nomeDoQuadro, notaADistribuir, ORIGENS, passosDaMemoria,
   passosDosMotores, potenciaDoCircuito, PREMISSAS_DO_CALCULO, relacaoDeCarga, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTrecho,
@@ -273,7 +273,7 @@ function cargas(c: Contexto): Bloco[] {
   ];
 }
 
-// O fator alterado vale em todo alimentador: cada um mostra o da própria tabela ao lado do usado.
+// Os fatores alterados de cada quadro, e os das cargas específicas abaixo dele, ao lado do que a tabela dá para ele.
 function fatoresPorAlimentador(c: Contexto): Bloco[] {
   const daTabela = ({ fator, fatorTabela, faixaTabela }: ParcelaDemanda) => {
     const media = parComparado(fator, fatorTabela, 1e-9).b;
@@ -314,6 +314,9 @@ function demandas(c: Contexto): Bloco[] {
           x.motivo === undefined ? formatar(x.fator, 2) : paraCampo(x.fator), formatar(x.demandaKw, 2), x.motivo ?? '–', x.fonte,
         ]),
       } },
+      ...(d.parcelas.some((x) => x.motivo !== undefined && !x.id.startsWith(ESPECIFICO)) ? [{ texto: 'Os fatores alterados '
+        + 'desta tabela valem só para a demanda total da instalação. Cada alimentador usa os da tabela para as cargas abaixo '
+        + 'dele, ou os alterados no próprio quadro.' }] : []),
       { texto: `Demanda total: ${formatar(d.demandaKw, 2)} kW / 0,92 = ${formatar(d.demandaKva, 2)} kVA.` },
     ];
   return [

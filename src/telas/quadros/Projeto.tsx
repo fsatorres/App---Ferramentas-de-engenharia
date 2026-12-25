@@ -1,13 +1,14 @@
 // Um projeto de quadros na tela: cabeçalho, situação e as três partes.
 import { useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { situacaoDoProjeto } from '../../modulos/quadros/resumo';
+import { fatoresSairamDosQuadros, situacaoDoProjeto } from '../../modulos/quadros/resumo';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo } from '../Campo';
 import type { EstudoAberto, Meta } from '../useEstudoAberto';
 import { AbaRelatorio } from './AbaRelatorio';
 import { ConsultaDaDemanda, ConsultaDosQuadros } from './Consulta';
 import { Demanda } from './Demanda';
+import { noProjeto } from './edicao';
 import { Verificacoes } from './Pendencias';
 import { Quadros } from './Quadros';
 import { useProjeto } from './useProjeto';
@@ -85,6 +86,15 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
         <button type="button" onClick={aoEnviar}>Enviar</button>
         <span className="situacao" aria-live="polite">{aberto.salvamento.situacao}</span>
       </div>
+      {fatoresSairamDosQuadros(projeto) && (
+        <p className="aviso">
+          Mudou na versão 0.3.1: os fatores de demanda alterados na instalação valem só para a demanda total, e os alimentadores
+          voltaram aos fatores da tabela. Confira os quadros. Para alterar o fator de um deles, use a aba Quadros.
+          {edita && (
+            <button type="button" onClick={() => editar(noProjeto((p) => ({ ...p, fatoresSoNoTotal: true })))}>Entendi</button>
+          )}
+        </p>
+      )}
       <div className="abas" role="group" aria-label="Partes do projeto">
         {abas.map((a) => (
           <button key={a} type="button" aria-pressed={a === aba} onClick={() => ver(a)}>{ABAS[a]}</button>

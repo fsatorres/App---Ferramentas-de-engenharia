@@ -4,7 +4,7 @@ import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import { cargasPorTerminar, potenciaDoCircuito, situacaoDoTrecho } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import { Parcelas, RelacaoDeCarga, ResumoDaDemanda } from './Demanda';
-import { ArvoreDeQuadros, NumerosDoQuadro } from './Quadros';
+import { ArvoreDeQuadros, FatoresDoQuadro, NumerosDoQuadro } from './Quadros';
 import { nomeDoCircuito, nomeDoQuadro, textoDasFases } from './rotulos';
 
 export function ConsultaDaDemanda({ estudo, resultado }: { estudo: EstudoQuadros; resultado: ResultadoNaTela }) {
@@ -30,6 +30,7 @@ export function ConsultaDosQuadros({ estudo, resultado, quadroId, aoEscolher }: 
       <ArvoreDeQuadros projeto={projeto} resultado={resultado} escolhido={quadroId} aoEscolher={aoEscolher} />
       <h3>Quadro {nomeDoQuadro(quadro)}</h3>
       <NumerosDoQuadro resultado={resultado} quadroId={quadroId} />
+      <FatoresDoQuadro key={quadroId} quadro={quadro} estudo={estudo} resultado={resultado} />
       <h3>Circuitos</h3>
       {circuitos.length === 0 && <p className="ajuda">Nenhum circuito neste quadro.</p>}
       <ul className="consulta">

@@ -602,3 +602,94 @@ test('duas fases com neutro: a tela diz que a queda é entre fase e neutro', asy
   await aba(usuario, 'Verificações');
   expect(screen.getByText(/carga equilibrada entre as três fases/)).toBeInTheDocument();
 });
+
+// ---- Fatores de cada quadro ----
+
+const comChuveiro = () => {
+  const e = pronto();
+  Object.assign(e.projeto.circuitos[2].cargas[0], { tipo: 'agua', potencia: 3000 });
+  return e;
+};
+
+test('fator de uma parcela do quadro: tabela, motivo e volta ao da tabela; a instalação não muda', async () => {
+  const { usuario } = await abrir(comChuveiro());
+  expect(screen.getByText(/valem só para a demanda total da instalação; cada quadro tem os seus, na aba Quadros/)).toBeInTheDocument();
+  await aba(usuario, 'Quadros');
+  await usuario.click(screen.getByRole('button', { name: /^└ QD1/ }));
+  const fator = () => screen.getByLabelText('Alterar o fator, Aquecimento de água');
+  await usuario.type(fator(), '0,5');
+  expect(screen.getByText('Informe o motivo.')).toBeInTheDocument();
+  expect(situacao()).toHaveTextContent(/pendência/);
+  await usuario.type(screen.getByLabelText('Motivo, Aquecimento de água'), 'Medição');
+  expect(situacao()).toHaveTextContent('ATENDE');
+  const doQuadro = () => tabela('Parcelas da demanda do quadro QD1');
+  expect([celulas(doQuadro(), 'Fator da tabela'), celulas(doQuadro(), 'Fator usado')]).toEqual([['1,00'], ['0,50']]);
+  await waitFor(async () => expect((await gravado()).projeto.quadros[1].ajustes).toEqual({ d2: { fator: 0.5, motivo: 'Medição', daTabela: 1 } }));
+  await usuario.click(screen.getByRole('button', { name: /^QDG/ }));
+  expect(fator()).toHaveValue('');
+  await aba(usuario, 'Cargas e demanda');
+  expect(fator()).toHaveValue('');
+  await aba(usuario, 'Quadros');
+  await usuario.click(screen.getByRole('button', { name: /^└ QD1/ }));
+  await usuario.click(screen.getByRole('button', { name: 'Voltar ao da tabela' }));
+  await waitFor(async () => expect((await gravado()).projeto.quadros[1]).not.toHaveProperty('ajustes'));
+});
+
+test('com o fator único do quadro, os das parcelas não se editam, e a tela diz por quê', async () => {
+  const e = comChuveiro();
+  e.projeto.quadros[0].ajuste = { fator: 0.9, motivo: 'Medição', daTabela: null };
+  const { usuario } = await abrir(e);
+  await aba(usuario, 'Quadros');
+  expect(screen.queryByLabelText('Alterar o fator, Aquecimento de água')).not.toBeInTheDocument();
+  expect(screen.getByText(/substitui os das parcelas/)).toBeInTheDocument();
+});
+
+test('fator gravado inválido num quadro: a tabela dele continua à vista para corrigir', async () => {
+  const e = comChuveiro();
+  e.projeto.quadros[1].ajustes = { d2: { fator: 3, motivo: 'x', daTabela: null } };
+  const { usuario } = await abrir(e);
+  await aba(usuario, 'Quadros');
+  await usuario.click(screen.getByRole('button', { name: /^└ QD1/ }));
+  await usuario.click(screen.getByRole('button', { name: 'Voltar ao da tabela' }));
+  expect(situacao()).toHaveTextContent('ATENDE');
+});
+
+test('a carga específica aparece na tabela do quadro, mas o fator dela não se altera ali', async () => {
+  const { usuario } = await abrir();
+  await aba(usuario, 'Quadros');
+  expect(celulas(tabela('Parcelas da demanda do quadro QDG'), 'Fator usado')).toEqual(['1,00', '1,00', '1,00']);
+  expect(screen.queryByLabelText(/^Alterar o fator, /)).not.toBeInTheDocument();
+});
+
+const MUDOU = /os alimentadores voltaram aos fatores da tabela/i;
+test('estudo da 0.3.0 com fator da instalação: avisa uma vez, sem mudar os dados, até ser dispensado', async () => {
+  const e = comChuveiro();
+  e.projeto.ajustes = { d2: { fator: 0.5, motivo: 'Medição', daTabela: null } };
+  const { usuario, unmount } = await abrir(e);
+  expect(screen.getByText(MUDOU)).toBeInTheDocument();
+  expect(await gravado()).toEqual(e);
+  await usuario.click(screen.getByRole('button', { name: 'Entendi' }));
+  expect(screen.queryByText(MUDOU)).not.toBeInTheDocument();
+  await waitFor(async () => expect((await gravado()).projeto).toEqual({ ...e.projeto, fatoresSoNoTotal: true, cabos: expect.any(Array) }));
+  unmount();
+  render(<App />);
+  await screen.findByRole('group', { name: 'Partes do projeto' });
+  expect(screen.queryByText(MUDOU)).not.toBeInTheDocument();
+});
+
+test('fator da instalação escrito já nesta versão: sem o aviso da mudança', async () => {
+  const { usuario } = await abrir(comChuveiro());
+  await usuario.type(screen.getByLabelText('Alterar o fator, Aquecimento de água'), '0,5');
+  await usuario.type(screen.getByLabelText('Motivo, Aquecimento de água'), 'Medição');
+  expect(screen.queryByText(MUDOU)).not.toBeInTheDocument();
+});
+
+test('no celular, a tabela do quadro só se consulta', async () => {
+  simularCelular();
+  const e = comChuveiro();
+  e.projeto.quadros[0].ajustes = { d2: { fator: 0.5, motivo: 'Medição', daTabela: 1 } };
+  const { usuario } = await abrir(e);
+  await aba(usuario, 'Quadros');
+  expect(celulas(tabela('Parcelas da demanda do quadro QDG'), 'Motivo')).toContain('Medição');
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+});

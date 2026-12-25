@@ -163,9 +163,10 @@ const trecho = objeto<Trecho>({
 
 const formaDoProjeto = objeto<Projeto>({
   tensaoLinha: numero, tensaoFase: numero, origem: chaveDe(QUEDA_TOTAL), quedaInicialPct: numero,
-  atividade: chaveDe(TABELA_5), ajustes, desprezarLeves: booleano,
+  atividade: chaveDe(TABELA_5), ajustes, fatoresSoNoTotal: opcional(booleano), desprezarLeves: booleano,
   quadros: lista(objeto<Quadro>({
     id, nome: texto, local: texto, paiId: ouNulo(id), alimentador: trecho, reservaPct: numero, ajuste: opcional(ajuste),
+    ajustes: opcional(ajustes),
   })),
   circuitos: lista(objeto<Circuito>({
     id, quadroId: id, numero: texto, nome: texto, uso: um('iluminacao', 'forca'), fases: lista(um<Fase>('A', 'B', 'C')),

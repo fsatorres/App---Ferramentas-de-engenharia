@@ -1,5 +1,5 @@
 import { detalharDivergencias, detalharDivergenciasQuadros } from './emissao';
-import type { Estudo, EstudoQueda, Versao } from './tipos';
+import type { Estudo, EstudoQuadros, EstudoQueda, Versao } from './tipos';
 import {
   chaveDe, estudoQuadros, estudoQueda, lugarNaQueda, lugarNosQuadros, problemaNaQueda, problemaNosQuadros, registro, type Leitor,
   type ValorInvalido,
@@ -20,6 +20,10 @@ type Modulo<E extends Estudo> = {
 const temAmpacidade = (e: EstudoQueda) => e.cenarios.some((c) => c.entrada?.instalacao || c.rascunho?.instMetodo)
   || e.emissoes.some((x) => x.resultados.some((r) => r.iz !== undefined));
 
+// O que a 0.3.0 descartaria, ou calcularia de outro modo: os fatores por parcela de cada quadro, e os da instalação já
+// só no total.
+const temFatoresPorQuadro = ({ projeto: p }: EstudoQuadros) => p.fatoresSoNoTotal !== undefined || p.quadros.some((q) => q.ajustes);
+
 export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo: M }>> } = {
   'queda-tensao': {
     ler: estudoQueda,
@@ -33,7 +37,7 @@ export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo
     problema: problemaNosQuadros,
     lugar: lugarNosQuadros,
     lugarNaEdicao: lugarNosQuadros,
-    versaoMinima: () => 3,
+    versaoMinima: (e) => (temFatoresPorQuadro(e) ? 4 : 3),
     divergencias: (e) => detalharDivergenciasQuadros(e).map((d) => d.alvoId),
   },
 };

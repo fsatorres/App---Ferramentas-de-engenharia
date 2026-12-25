@@ -58,7 +58,7 @@ test('gera o Word, grava a revisão e a lista; o que muda depois é apontado', a
   await emitir(usuario, 'Emissão inicial');
   await waitFor(() => expect(arquivos.baixar).toHaveBeenCalledOnce());
   expect(vi.mocked(arquivos.baixar).mock.calls[0][0].name).toBe('Edificação de exemplo_R00.docx');
-  expect((await gravado()).emissoes).toMatchObject([{ revisao: '00', descricao: 'Emissão inicial', atende: true, versaoApp: '0.3.0' }]);
+  expect((await gravado()).emissoes).toMatchObject([{ revisao: '00', descricao: 'Emissão inicial', atende: true, versaoApp: '0.3.1' }]);
   const lista = screen.getByRole('table', { name: 'Revisões emitidas' });
   expect(within(lista).getByRole('cell', { name: 'Emissão inicial' })).toBeInTheDocument();
   expect(screen.queryByRole('list', { name: 'Mudou desde a última emissão' })).not.toBeInTheDocument();

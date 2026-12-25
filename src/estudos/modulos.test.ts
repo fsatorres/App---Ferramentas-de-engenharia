@@ -70,6 +70,10 @@ describe('incompleto não é danificado: grava, reabre e passa por arquivo como 
     ['sem disjuntores nem cabos', (e) => { e.projeto.disjuntores = []; e.projeto.cabos = []; }],
     ['fator sem motivo e fora da faixa', (e) => { e.projeto.ajustes.d1 = { fator: 3, motivo: '', daTabela: null }; }],
     ['ajuste opcional presente e indefinido', (e) => { e.projeto.quadros[1].ajuste = undefined; }],
+    ['fator de quadro sem motivo, e o campo indefinido', (e) => {
+      e.projeto.quadros[1].ajustes = { d1: { fator: 3, motivo: '', daTabela: null } };
+      e.projeto.quadros[2].ajustes = undefined;
+    }],
     ['fator alterado que voltou ao da tabela, com a chave ainda lá', (e) => { e.projeto.ajustes.d2 = undefined; }],
     ['método de instalação por escolher', (e) => {
       e.projeto.circuitos[0].trecho.instalacao.metodo = '';
@@ -111,6 +115,9 @@ describe('forma errada é dano: o arquivo é recusado, não se grava e não se a
     [`${P}.quadros[0].paiId`, (e) => { delete e.projeto.quadros[0].paiId; }],
     [`${P}.quadros[0].reservaPct`, (e) => { e.projeto.quadros[0].reservaPct = null; }],
     [`${P}.quadros[1].ajuste`, (e) => { e.projeto.quadros[1].ajuste = null; }],
+    [`${P}.quadros[1].ajustes`, (e) => { e.projeto.quadros[1].ajustes = null; }],
+    [`${P}.quadros[1].ajustes.d1.motivo`, (e) => { delete e.projeto.quadros[1].ajustes.d1.motivo; }],
+    [`${P}.fatoresSoNoTotal`, (e) => { e.projeto.fatoresSoNoTotal = 'sim'; }],
     [`${P}.quadros[0].alimentador`, (e) => { e.projeto.quadros[0].alimentador = null; }],
     [`${C}.numero`, (e) => { e.projeto.circuitos[0].numero = 1; }],
     [`${C}.uso`, (e) => { e.projeto.circuitos[0].uso = 'misto'; }],
@@ -201,7 +208,7 @@ test.each<[string, (e: any) => void]>([
 });
 
 test('o registro responde pelos dois tipos', () => {
-  expect([versaoMinima(estudoQueda()), versaoMinima(estudoQuadros())]).toEqual([1, 3]);
+  expect([versaoMinima(estudoQueda()), versaoMinima(estudoQuadros())]).toEqual([1, 4]);
   expect(divergencias(estudoQuadros({ emissoes: [] }))).toEqual([]);
   expect(divergencias(estudoQuadros())).toContain('c1'); // não estava na emissão
 });

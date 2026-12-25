@@ -11,6 +11,7 @@ import { Campo, Selecao } from '../Campo';
 import { Dialogo } from '../Dialogo';
 import { CamposDoAjuste } from './Ajuste';
 import { Colar } from './Colar';
+import { Parcelas } from './Demanda';
 import { DetalheTrecho } from './DetalheTrecho';
 import { adicionarQuadro, escreverNumero, excluirQuadro, mudarQuadro } from './edicao';
 import { CampoNumero } from './Entradas';
@@ -74,6 +75,25 @@ function vaoJunto(circuitos: number, quadros: number): string {
   return partes.length ? `${circuitos + quadros === 1 ? 'Vai' : 'Vão'} junto ${partes.join(' e ')}. ` : '';
 }
 
+// Os fatores por parcela, só do alimentador deste quadro. Abertos quando há algum alterado.
+export function FatoresDoQuadro({ quadro, estudo, resultado, editar }: {
+  quadro: Quadro; estudo: EstudoQuadros; resultado: ResultadoNaTela; editar?: Editar;
+}) {
+  const [aberto, abrir] = useState(Boolean(quadro.ajustes) && !quadro.ajuste);
+  return (
+    <details open={aberto} onToggle={(e) => abrir(e.currentTarget.open)}>
+      <summary>Fatores de demanda por parcela</summary>
+      {quadro.ajuste && (
+        <p className="ajuda">
+          O fator do alimentador, {paraCampo(quadro.ajuste.fator)}, substitui os das parcelas.
+          {Object.values(quadro.ajustes ?? {}).some(Boolean) && ' Os alterados aqui ficam guardados e voltam a valer sem ele.'}
+        </p>
+      )}
+      <Parcelas estudo={estudo} resultado={resultado} quadro={quadro} editar={quadro.ajuste ? undefined : editar} />
+    </details>
+  );
+}
+
 function DadosDoQuadro({ quadro, estudo, resultado, editar, aoDetalhar, aoEscolher }: {
   quadro: Quadro; estudo: EstudoQuadros; resultado: ResultadoNaTela; editar: Editar;
   aoDetalhar: (id: string) => void; aoEscolher: (id: string) => void;
@@ -108,6 +128,7 @@ function DadosDoQuadro({ quadro, estudo, resultado, editar, aoDetalhar, aoEscolh
         <CamposDoAjuste key={id} alvo={{ quadroId: id }} estudo={estudo} editar={editar}
           daTabela={demanda && !porTerminar ? fatorDaTabela(demanda) : null} nome={nome} />
       )}
+      <FatoresDoQuadro quadro={quadro} estudo={estudo} resultado={resultado} editar={editar} />
       <NumerosDoQuadro resultado={resultado} quadroId={id} />
       <Fases estudo={estudo} resultado={resultado} quadroId={id} editar={editar} />
       <div className="botoes">

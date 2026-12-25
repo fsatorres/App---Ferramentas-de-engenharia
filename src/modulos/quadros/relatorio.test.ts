@@ -204,14 +204,14 @@ test('nas normas, cada tabela usada aparece sem repetir o nome da norma', () => 
 
 const comChuveirosA = (fator: number) => {
   const e = estudoDeExemplo();
-  e.projeto.ajustes = { d2: { fator, motivo: 'Medição no local', daTabela: null } };
+  for (const q of e.projeto.quadros) q.ajustes = { d2: { fator, motivo: 'Medição no local', daTabela: null } };
   return e;
 };
 const abaixoDaTabela = (e: EstudoQuadros, id: string) =>
   calculo(e).quadros[id].avisos.filter((a) => a.includes('abaixo do da tabela'));
 
-test('o fator da instalação abaixo do da tabela de um quadro avisa no alimentador dele', () => {
-  const e = comChuveirosA(0.55); // na instalação (8 aparelhos) a tabela dá 0,53; no QD1 (5), 0,62; no QD2 (2), 0,75
+test('o fator de um quadro abaixo do da tabela avisa no alimentador dele', () => {
+  const e = comChuveirosA(0.55); // no QDG (8 aparelhos) a tabela dá 0,53; no QD1 (5), 0,62; no QD2 (2), 0,75
   // A frase do fator leva junto as duas correntes.
   const dito = (tabela: string) => [expect.stringMatching(new RegExp(
     `^Aquecimento de água: fator 0,55 abaixo do da tabela para este quadro, ${tabela}\\. Motivo: Medição no local\\. `
@@ -250,8 +250,21 @@ test('o relatório mostra, por alimentador, o fator da tabela do quadro, o usado
     ['QD1', 'Aquecimento de água', '0,62', '0,55', 'Medição no local'],
     ['QD2', 'Aquecimento de água', '0,75', '0,55', 'Medição no local'],
   ]);
+  expect(doc.corrido).not.toContain('valem só para a demanda total');
   const avisos = doc.tabelas.find((t) => t[0].join() === 'Onde,Aviso')!;
   expect(avisos.filter((l) => l[1].includes('abaixo do da tabela')).map((l) => l[0])).toEqual(['Quadro QD1', 'Quadro QD2']);
+});
+
+test('o fator da instalação sai só na tabela dela, com a nota; cada quadro, com o seu e o próprio motivo', async () => {
+  const e = estudoDeExemplo();
+  e.projeto.ajustes = { d2: { fator: 0.4, motivo: 'Medição na entrada', daTabela: null } };
+  e.projeto.quadros[1].ajustes = { d2: { fator: 0.7, motivo: 'Uso simultâneo', daTabela: null } };
+  const doc = await gerar(e);
+  const instalacao = doc.tabelas.find((t) => t[0].includes('Fonte') && t[0].includes('Fator usado'))!;
+  expect(instalacao.find((l) => l[0] === 'Aquecimento de água')!.slice(3, 7)).toEqual(['0,53', '0,4', expect.any(String), 'Medição na entrada']);
+  expect(doc.tabelas.find((t) => t[0].includes('Fator da tabela do quadro'))!.slice(1))
+    .toEqual([['QD1', 'Aquecimento de água', '0,62', '0,7', 'Uso simultâneo']]);
+  expect(doc.corrido).toContain('valem só para a demanda total da instalação');
 });
 
 // ---- Situação, cargas a distribuir e memória do alimentador ----
@@ -314,7 +327,7 @@ test('onde o fator da tabela varia por carga sai a faixa, e a corrente de cada a
     { ...e.projeto.circuitos[0], id: 'b', fases: ['B'], cargas: [solda(10000, 's2')] },
     { ...e.projeto.circuitos[0], id: 'c', fases: ['A'], cargas: [carga({ id: 'x', potencia: 8000 })] },
   ];
-  e.projeto.ajustes = { 'd7-arco': { fator: 0.86, motivo: 'Medição no local', daTabela: null } };
+  e.projeto.quadros[0].ajustes = { 'd7-arco': { fator: 0.86, motivo: 'Medição no local', daTabela: null } };
   const doc = await gerar(e);
   const fatores = doc.tabelas.find((t) => t[0].includes('Fator da tabela do quadro'))!;
   expect(fatores[1][2]).toBe('0,70 a 1,00 (média 0,85)');

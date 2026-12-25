@@ -29,9 +29,9 @@ Plano: [plano-etapa-1b.md](plano-etapa-1b.md). Projeto: [projeto-etapa-1b.md](pr
 
 Construída e aprovada na revisão final (4a47f67, versão 0.3.0), com 1.509 testes e 34 no Chrome. **Falta o teste do usuário.** Compilada em `app-nova-versao`, ao lado do repositório. Para instalar: com as janelas do app fechadas, guardar `app-em-teste` como versão anterior, copiar a nova para o lugar dela e abrir http://localhost:4173.
 
-### Perguntas ao usuário
-1. A meta de queda do alimentador deve definir a seção, como hoje, ou só avisar? No exemplo da revisão, 134 A saiu com 240 mm², e 95 mm² também atenderia ao limite total.
-2. Fator de demanda alterado na instalação vale em todos os quadros, com aviso quando reduz a corrente. Confirma?
+### Respostas do usuário, na versão 0.3.1
+1. A meta de queda do alimentador só avisa. No exemplo da revisão, 134 A saía com 240 mm² e agora sai pela capacidade, com 70 mm².
+2. Fator de demanda alterado é individual: o da instalação vale só para o total, e cada quadro tem os seus. Dados e arquivos com isso (versão 4) não abrem na 0.3.0.
 
 ### Decisões tomadas na construção
 Demanda:

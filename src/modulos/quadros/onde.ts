@@ -6,6 +6,7 @@ export const CAMPOS: Record<string, string> = {
   textos: 'textos do relatório', objetivo: 'objetivo', conclusao: 'conclusão', rascunhos: 'textos por terminar',
   projeto: 'projeto', tensaoLinha: 'tensão de linha', tensaoFase: 'tensão de fase', origem: 'origem',
   quedaInicialPct: 'queda inicial', atividade: 'atividade', ajustes: 'fatores de demanda alterados',
+  fatoresSoNoTotal: 'aviso sobre os fatores da instalação',
   desprezarLeves: 'desprezar os circuitos pouco carregados', quadros: 'quadros', circuitos: 'circuitos',
   aDistribuir: 'cargas a distribuir', disjuntores: 'disjuntores', cabos: 'cabos',
   paiId: 'quadro de origem', alimentador: 'alimentador', reservaPct: 'reserva para crescimento',

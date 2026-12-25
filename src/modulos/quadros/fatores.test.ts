@@ -15,7 +15,7 @@ const cadaUma = (fases: string, cargas: Carga[], quadroId = 'QDG') =>
   cargas.map((c) => circuito(`${quadroId}-${c.id}`, quadroId, fases, [c]));
 
 const semAjustes = (p: Projeto): Projeto => ({
-  ...p, ajustes: {}, quadros: p.quadros.map((q) => ({ ...q, ajuste: undefined })),
+  ...p, ajustes: {}, quadros: p.quadros.map((q) => ({ ...q, ajuste: undefined, ajustes: undefined })),
   circuitos: p.circuitos.map((c) => ({ ...c, cargas: c.cargas.map((x) => ({ ...x, ajuste: undefined })) })),
 });
 
@@ -40,7 +40,7 @@ test('a) fator do quadro acima da média das tabelas, mas que reduz a fase mais 
 
 test('b) fator por parcela acima da média, com o fator da tabela variando por carga', () => {
   const p = projeto({
-    ajustes: { 'd7-arco': ajuste(0.86) },
+    quadros: [quadro('QDG', { ajustes: { 'd7-arco': ajuste(0.86) } })],
     circuitos: [...cadaUma('A', [solda(10000), especifica(8000)]), ...cadaUma('B', [solda(10000)])],
   });
   const { ib, tabela, avisos, r } = comparar(p);
@@ -55,13 +55,13 @@ test('motores: o mesmo, pelas Tabelas 12 e 13', () => {
   const base = projeto({ circuitos: [...cadaUma('A', [motor('1/3'), motor('1/3'), motor('1/3')]), ...cadaUma('B', [motor('10'), motor('10')])] });
   const parcela = calcularProjeto(base).quadros.QDG.demanda!.parcelas.find((x) => x.id === 'd6-mono')!;
   expect(parcela.fatorTabela).toBeLessThan(0.6999);
-  const { ib, tabela, avisos } = comparar({ ...base, ajustes: { 'd6-mono': ajuste(0.6999) } });
+  const { ib, tabela, avisos } = comparar({ ...base, quadros: [quadro('QDG', { ajustes: { 'd6-mono': ajuste(0.6999) } })] });
   expect(ib).toBeLessThan(tabela);
   expect(avisos).toEqual([esperado(ib, tabela)]);
 });
 
 test('quando há um só aviso de parcela, ele leva as correntes, sem segunda frase', () => {
-  const p = projeto({ ajustes: { d2: ajuste(0.3) }, circuitos: cadaUma('A', [carga({ tipo: 'agua', potencia: 5000 }), especifica(1000)]) });
+  const p = projeto({ quadros: [quadro('QDG', { ajustes: { d2: ajuste(0.3) } })], circuitos: cadaUma('A', [carga({ tipo: 'agua', potencia: 5000 }), especifica(1000)]) });
   const { r, avisos } = comparar(p);
   expect(avisos).toHaveLength(1);
   expect(r.avisos.filter((a) => a.includes('abaixo do da tabela'))).toEqual(avisos);
@@ -92,10 +92,11 @@ test('propriedade: há o aviso se, e só se, a corrente fica menor que só com a
   for (let caso = 0; caso < 120; caso++) {
     const circuitos = ['QDG', 'QD1'].flatMap((id) => Array.from({ length: um([1, 2, 4, 6]) },
       () => sortearCarga()).flatMap((c) => cadaUma(um(['A', 'B', 'C']), [c], id)));
-    const ids = ['d2', 'd6-mono', 'd7-arco'].filter(() => sorte() < 0.4);
+    const ajustes = () => Object.fromEntries(['d2', 'd6-mono', 'd7-arco'].filter(() => sorte() < 0.4).map((id) => [id, fator()]));
     const p = projeto({
-      ajustes: Object.fromEntries(ids.map((id) => [id, fator()])),
-      quadros: [quadro('QDG', sorte() < 0.3 ? { ajuste: fator() } : {}), quadro('QD1', { paiId: 'QDG', reservaPct: um([0, 50]) })],
+      ajustes: ajustes(), // só no total: não mudam alimentador nenhum
+      quadros: [quadro('QDG', { ajustes: ajustes(), ...(sorte() < 0.3 && { ajuste: fator() }) }),
+        quadro('QD1', { paiId: 'QDG', ajustes: ajustes(), reservaPct: um([0, 50]) })],
       circuitos,
     });
     for (const id of ['QDG', 'QD1']) {
@@ -117,7 +118,7 @@ test('sem fator alterado não há aviso nem corrente à parte', () => {
 });
 
 test('com um dado por terminar não se avisa a partir do que falta', () => {
-  const p = projeto({ ajustes: { 'd7-arco': ajuste(0.5) }, circuitos: cadaUma('A', [solda(10000), especifica(8000)]) });
+  const p = projeto({ quadros: [quadro('QDG', { ajustes: { 'd7-arco': ajuste(0.5) } })], circuitos: cadaUma('A', [solda(10000), especifica(8000)]) });
   const [c] = p.circuitos;
   const r = calcularComRascunhos(p, { [c.cargas[0].id]: { potencia: '' } }).quadros.QDG;
   expect(r.avisos.join()).not.toContain(MARCA);

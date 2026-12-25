@@ -3,6 +3,7 @@ import { CABECALHO, lerColagem } from '../../modulos/quadros/colar';
 import { calcularProjeto } from '../../modulos/quadros/calculo';
 import { calcularComRascunhos } from '../../modulos/quadros/rascunhos';
 import { salvarEstudo } from '../../estudos/estudos';
+import { versaoMinima } from '../../estudos/modulos';
 import { estudoQuadros } from '../../testes/quadros';
 import { carga, circuito, corfio, HEPR, projeto, quadro } from '../../testes/quadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
@@ -168,6 +169,37 @@ test('disjuntores: ponto e vírgula, espaço ou linha separam; vírgula é ambí
     expect(e.projeto.disjuntores).toEqual(inicial().projeto.disjuntores);
     expect(e.rascunhos.projeto.disjuntores).toBe(texto);
   }
+});
+
+test('fator de uma parcela do quadro: rascunho até ter o motivo, sem tocar nos outros quadros nem na instalação', async () => {
+  const alvo = { quadroId: 'QD1', parcela: 'd2' };
+  const antes = inicial();
+  let e = escreverAjuste(alvo, { fator: '0,5' }, 0.75)(antes);
+  expect(e.rascunhos).toEqual({ QD1: { 'fator:d2': '0,5', 'motivo:d2': '' } });
+  expect(versaoMinima(e)).toBe(4); // já no rascunho: a 0.3.0 não teria onde o terminar
+  await gravavel(e);
+  e = escreverAjuste(alvo, { motivo: 'Medição' }, 0.75)(e);
+  expect(e.rascunhos).toEqual({});
+  expect(e.projeto.quadros[1].ajustes).toEqual({ d2: { fator: 0.5, motivo: 'Medição', daTabela: 0.75 } });
+  expect([e.projeto.quadros[0], e.projeto.ajustes, e.projeto.quadros[1].ajuste]).toEqual([antes.projeto.quadros[0], {}, undefined]);
+  await gravavel(e);
+  expect(voltarTodosOsFatores(e).projeto.quadros).toEqual(e.projeto.quadros);
+  expect(escreverAjuste(alvo, { fator: '', motivo: '' }, 0.75)(e)).toEqual(antes);
+});
+
+test('excluir o quadro leva os fatores por terminar dele', () => {
+  const e = escreverAjuste({ quadroId: 'QD1', parcela: 'd2' }, { fator: '0,' }, null)(inicial());
+  expect(excluirQuadro('QD1')(e).rascunhos).toEqual({});
+});
+
+test('primeiro fator da instalação já nasce só no total; o que vem da 0.3.0 continua por avisar', () => {
+  const escrever = escreverAjuste({ parcela: 'd2' }, { fator: '0,5', motivo: 'm' }, null);
+  const novo = escrever(inicial());
+  expect(novo.projeto.fatoresSoNoTotal).toBe(true);
+  expect(escreverAjuste({ parcela: 'd2' }, { fator: '', motivo: '' }, null)(novo)).toEqual(inicial());
+  const antigo = inicial();
+  antigo.projeto.ajustes = { d1: { fator: 0.5, motivo: 'x', daTabela: null } };
+  expect(escrever(antigo).projeto.fatoresSoNoTotal).toBeUndefined();
 });
 
 test('voltar todos os fatores: os das parcelas e os das cargas específicas, com o que estiver por terminar', () => {

@@ -150,6 +150,9 @@ export function avisosDo(p: Projeto, r: ResultadoProjeto): { alvoId: string | nu
   ];
 }
 
+// Estudo da 0.3.0 com fator alterado na instalação: ali ele também valia nos alimentadores, e o usuário ainda não foi avisado.
+export const fatoresSairamDosQuadros = (p: Projeto) => !p.fatoresSoNoTotal && Object.values(p.ajustes).some(Boolean);
+
 // Vai junto de toda situação de alimentador que a tela e o relatório mostram.
 export function notaADistribuir(p: Projeto): string | null {
   const n = p.aDistribuir.length;

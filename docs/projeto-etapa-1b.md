@@ -52,6 +52,7 @@ Cada circuito tem uma ou mais cargas: descrição, quantidade, potência, FP e t
 | Equipamento específico e outros | 100%, porque a NDU não traz fator (P) |
 
 - **Todo fator é editável.** O app guarda o valor da tabela, o seu e o motivo, e o relatório mostra os três. "Voltar ao da tabela" desfaz.
+- O fator alterado em Cargas e demanda vale só para a demanda total da instalação. Cada quadro tem os seus, por parcela, na aba Quadros. O de uma carga específica é dela e vale onde ela é contada.
 - Se a quantidade mudar depois, o seu fator permanece e o app avisa que o da tabela mudou.
 - Demanda total: D (kVA) = soma das demandas (kW) / 0,92.
 - **Aparelho reserva** é marcado e não entra na demanda (nota VI).
@@ -59,7 +60,7 @@ Cada circuito tem uma ou mais cargas: descrição, quantidade, potência, FP e t
 
 ## Corrente de projeto
 - **Circuito terminal:** potência cheia, sem fator de demanda. A planilha aplica 0,82 também aqui; o app não.
-- **Alimentador de quadro:** as mesmas regras de demanda, aplicadas às cargas ligadas abaixo dele (P). O fator do alimentador também pode ser alterado, com motivo.
+- **Alimentador de quadro:** as mesmas regras de demanda, aplicadas às cargas ligadas abaixo dele (P). Os fatores partem da tabela para as cargas daquele quadro. Podem ser alterados por parcela, ou por um fator único que substitui todos, sempre com motivo; não passam para os quadros acima nem abaixo. O alimentador de cima continua nunca menor que o de baixo.
 - **Fases desiguais:** o alimentador usa a fase mais carregada, e não a média (P).
 - O alimentador nunca fica abaixo da corrente do maior circuito que ele alimenta.
 - **Reserva para crescimento:** percentual opcional por quadro, inicialmente 0%.
@@ -122,6 +123,8 @@ Avisado na tela e no relatório: curto-circuito, capacidade de interrupção, se
   - A queda só aumenta o alimentador quando, sem isso, a acumulada chegaria ao total de 5% ou 7%.
   - O circuito terminal continua com 4%, ou com o que sobrar do total. Se ele crescer ou deixar de atender por causa dos alimentadores, o aviso diz qual aumentar.
   - Falta o comprimento de um alimentador: os de cima não esperam por ele; só a comparação com a meta fica para depois.
+- **Fatores alterados são individuais** (sua escolha, 0.3.1): os da instalação valem só para o total; cada quadro tem os seus, com motivo. Reduzindo a corrente do alimentador, o aviso traz a corrente com e sem eles.
+  - Estudo da 0.3.0 com fator alterado na instalação: os alimentadores voltam aos fatores da tabela, e o app avisa até você dispensar. As revisões emitidas não mudam.
 - **Duas fases com neutro:** a queda é verificada também entre fase e neutro, com metade da carga em cada fase; a corrente é a da carga entre fases. Nos trifásicos, a carga é suposta equilibrada.
 - **Situação:** uma só regra na tela e no relatório. Queda acumulada acima do total é NÃO ATENDE.
 - **Duas janelas no mesmo estudo:** a segunda gravação não apaga a primeira; o app pergunta qual versão fica, ou guarda uma cópia.

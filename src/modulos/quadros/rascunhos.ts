@@ -17,8 +17,11 @@ const NOMES: Record<string, string> = {
   rendimento: 'Rendimento',
 };
 
-// Um fator alterado usa dois campos, `fator` e `motivo`; o da parcela leva o id dela depois de dois-pontos.
+// Um fator alterado usa dois campos, `fator` e `motivo`; o de uma parcela, da instalação ou de um quadro, leva o id dela
+// depois de dois-pontos.
 const doAjuste = (campo: string) => /^(?:fator|motivo)(?::(.+))?$/.exec(campo);
+const parcelasDe = (campos: string[]) => campos.flatMap((campo) => doAjuste(campo)?.[1] ?? []);
+const invalidas = (parcelas: string[]) => Object.fromEntries(parcelas.map((id) => [id, AJUSTE_INVALIDO]));
 const AJUSTE_INVALIDO: Ajuste = { fator: NaN, motivo: 'por terminar', daTabela: null };
 
 const trecho = (t: Trecho, campos: string[]): Trecho => campos.reduce<Trecho>((novo, campo) => {
@@ -32,7 +35,7 @@ const trecho = (t: Trecho, campos: string[]): Trecho => campos.reduce<Trecho>((n
 function substituir(p: Projeto, r: Rascunhos): Projeto {
   const campos = (id: string) => (Object.hasOwn(r, id) ? Object.keys(r[id]) : []);
   const doProjeto = campos(DO_PROJETO);
-  const parcelas = doProjeto.flatMap((campo) => doAjuste(campo)?.[1] ?? []);
+  const parcelas = parcelasDe(doProjeto);
   const carga = (c: Carga): Carga => {
     const novo = campos(c.id).reduce((x, campo) => ({ ...x, [campo]: NaN }), c);
     return parcelas.includes(ESPECIFICO + c.id) ? { ...novo, ajuste: AJUSTE_INVALIDO } : novo;
@@ -41,11 +44,12 @@ function substituir(p: Projeto, r: Rascunhos): Projeto {
     ...p,
     ...Object.fromEntries(doProjeto.filter((c) => ['tensaoLinha', 'tensaoFase', 'quedaInicialPct'].includes(c)).map((c) => [c, NaN])),
     ...(doProjeto.includes('disjuntores') && { disjuntores: [] }),
-    ajustes: { ...p.ajustes, ...Object.fromEntries(parcelas.filter((id) => !id.startsWith(ESPECIFICO)).map((id) => [id, AJUSTE_INVALIDO])) },
+    ajustes: { ...p.ajustes, ...invalidas(parcelas.filter((id) => !id.startsWith(ESPECIFICO))) },
     quadros: p.quadros.map((q) => ({
       ...q, alimentador: trecho(q.alimentador, campos(q.id)),
       ...(campos(q.id).includes('reservaPct') && { reservaPct: NaN }),
-      ...(campos(q.id).some(doAjuste) && { ajuste: AJUSTE_INVALIDO }),
+      ...(['fator', 'motivo'].some((campo) => campos(q.id).includes(campo)) && { ajuste: AJUSTE_INVALIDO }),
+      ...(parcelasDe(campos(q.id)).length && { ajustes: { ...q.ajustes, ...invalidas(parcelasDe(campos(q.id))) } }),
     })),
     circuitos: p.circuitos.map((c) => ({ ...c, trecho: trecho(c.trecho, campos(c.id)), cargas: c.cargas.map(carga) })),
     aDistribuir: p.aDistribuir.map(carga),
@@ -63,18 +67,16 @@ export type ResultadoNaTela = ResultadoProjeto & { guardado: ResultadoProjeto };
 
 export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): ResultadoNaTela {
   const guardado = calcularProjeto(p);
-  let r = rascunhos;
-  // O fator por terminar de uma parcela que deixou de existir não prende o projeto.
-  if (Object.keys(r[DO_PROJETO] ?? {}).some(doAjuste)) {
-    const { demanda } = guardado;
-    if (demanda) {
-      const existe = (campo: string) => {
-        const id = doAjuste(campo)?.[1];
-        return !id || demanda.parcelas.some((x) => x.id === id);
-      };
-      r = { ...r, [DO_PROJETO]: Object.fromEntries(Object.entries(r[DO_PROJETO]).filter(([campo]) => existe(campo))) };
-    }
-  }
+  // O fator por terminar de uma parcela que deixou de existir, ou que o fator único do quadro substitui, não prende nada.
+  const vale = (alvo: string, campo: string) => {
+    const parcela = doAjuste(campo)?.[1];
+    if (!parcela) return true;
+    if (p.quadros.some((q) => q.id === alvo && q.ajuste)) return false;
+    const demanda = alvo === DO_PROJETO ? guardado.demanda : guardado.quadros[alvo]?.demanda;
+    return !demanda || demanda.parcelas.some((x) => x.id === parcela);
+  };
+  const r: Rascunhos = Object.fromEntries(Object.entries(rascunhos).map(([alvo, campos]) =>
+    [alvo, Object.fromEntries(Object.entries(campos).filter(([campo]) => vale(alvo, campo)))]));
   if (!Object.values(r).some((campos) => Object.keys(campos).length)) return { ...guardado, guardado };
 
   const origens = origensDe(p, r, guardado);
@@ -121,8 +123,9 @@ const GERAIS: Record<string, string> = { tensaoFase: 'tensaoLinha' }; // o cálc
 
 // O que depende de quê. Um campo por terminar muda primeiro:
 // - do projeto (tensões, queda inicial, disjuntores): tudo, e o próprio cálculo para; ninguém precisa esperar;
-// - da carga (quantidade, potência, FP, rendimento), a reserva e o fator de um quadro, o fator de uma parcela: a corrente do
-//   circuito ou do quadro e a de todos os alimentadores acima dele, até a origem;
+// - da carga (quantidade, potência, FP, rendimento, fator da específica), a reserva e os fatores de um quadro: a corrente
+//   do circuito ou do quadro e a de todos os alimentadores acima dele, até a origem;
+// - o fator de uma parcela da instalação: só a demanda total. Nenhum trecho espera;
 // - os campos de um trecho, inclusive o comprimento: só ele. A meta de queda dos alimentadores de cima muda com o
 //   comprimento de um de baixo, mas só avisa: enquanto falta, eles saem sem a comparação.
 // Cargas de reserva e cargas a distribuir não entram em trecho nenhum.
@@ -146,13 +149,13 @@ function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem
       if (!parcela) {
         return { chave: `projeto.${GERAIS[campo] ?? campo}`, alvoId: null, origem: 'Cargas e demanda', mensagem, esperam: [] };
       }
+      if (!parcela.startsWith(ESPECIFICO)) return { chave: `${parcela}.ajuste`, alvoId: null, origem: 'Cargas e demanda', mensagem, esperam: [] };
       const usam = p.quadros.filter((q) => {
         const { demanda } = guardado.quadros[q.id];
         return !q.ajuste && (!demanda || demanda.parcelas.some((x) => x.id === parcela));
       });
-      const id = parcela.startsWith(ESPECIFICO) ? parcela.slice(ESPECIFICO.length) : parcela;
       return {
-        chave: `${id}.ajuste`, alvoId: null, origem: 'Cargas e demanda', mensagem,
+        chave: `${parcela.slice(ESPECIFICO.length)}.ajuste`, alvoId: null, origem: 'Cargas e demanda', mensagem,
         esperam: espalhar(usam.map((q) => topo(q.id))),
       };
     }
@@ -168,7 +171,7 @@ function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem
     } else primeiros = [alvo];
     if (campo === 'condutoresPorFase') primeiros.push(...vizinhos(alvo));
     return {
-      chave: `${alvo}.${doAjuste(campo) ? 'ajuste' : campo}`, alvoId, origem: nomeDoAlvo(p, alvoId), mensagem,
+      chave: `${alvo}.${doAjuste(campo) ? `ajuste${parcela ? `:${parcela}` : ''}` : campo}`, alvoId, origem: nomeDoAlvo(p, alvoId), mensagem,
       esperam: espalhar(primeiros).filter((id) => id !== alvoId),
     };
   }));

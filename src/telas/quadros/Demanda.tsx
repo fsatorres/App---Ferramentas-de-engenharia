@@ -2,18 +2,20 @@
 import { useId, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { QUEDA_TOTAL } from '../../modulos/quadros/calculo';
-import type { Projeto } from '../../modulos/quadros/projeto';
-import { DO_PROJETO, type ResultadoNaTela } from '../../modulos/quadros/rascunhos';
-import { cargasPorTerminar, estruturaDasParcelas, relacaoDeCarga, textoDoRendimento } from '../../modulos/quadros/resumo';
-import type { Atividade } from '../../modulos/quadros/tiposDeCarga';
+import type { Projeto, Quadro } from '../../modulos/quadros/projeto';
+import { DO_PROJETO, ESPECIFICO, type ResultadoNaTela } from '../../modulos/quadros/rascunhos';
+import { cargasPorTerminar, estruturaDasParcelas, relacaoDeCarga, subarvore, textoDoRendimento } from '../../modulos/quadros/resumo';
+import type { Atividade, Carga } from '../../modulos/quadros/tiposDeCarga';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import { Selecao } from '../Campo';
 import { Dialogo } from '../Dialogo';
 import { CelulasDoAjuste } from './Ajuste';
 import { CamposDaCarga } from './Cargas';
-import { adicionarCarga, distribuirCarga, escreverDisjuntores, escreverNumero, noProjeto, voltarTodosOsFatores, ajusteDe } from './edicao';
+import {
+  adicionarCarga, ajusteDe, chaveDoRascunho, distribuirCarga, escreverDisjuntores, escreverNumero, noProjeto, voltarTodosOsFatores,
+} from './edicao';
 import { CampoNumero, Marca } from './Entradas';
-import { ATIVIDADES, nomeDoAlvo, ORIGENS, TIPOS_DE_CARGA } from './rotulos';
+import { ATIVIDADES, nomeDoAlvo, nomeDoQuadro, ORIGENS, TIPOS_DE_CARGA } from './rotulos';
 import type { Editar } from './useProjeto';
 
 const PRONTAS = ['220/127', '380/220'];
@@ -174,20 +176,28 @@ function VoltarTodos({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar
   );
 }
 
-// Sem `editar`, é a consulta do celular.
-export function Parcelas({ estudo, resultado, editar }: {
-  estudo: EstudoQuadros; resultado: ResultadoNaTela; editar?: Editar;
+// Da instalação ou de um quadro. Sem `editar`, só se consulta: no celular e com o fator único do quadro.
+export function Parcelas({ estudo, resultado, editar, quadro }: {
+  estudo: EstudoQuadros; resultado: ResultadoNaTela; editar?: Editar; quadro?: Quadro;
 }) {
   const { projeto } = estudo;
-  const { demanda } = resultado; // null: nenhum kW daqui vale
-  const { demanda: gravada, erros } = resultado.guardado;
-  const ajusteDaParcela = (id: string) => ajusteDe(projeto, { parcela: id });
+  const { demanda } = quadro ? resultado.quadros[quadro.id] : resultado; // null: nenhum kW daqui vale
+  const { demanda: gravada } = quadro ? resultado.guardado.quadros[quadro.id] : resultado.guardado;
+  const erros = quadro ? [] : resultado.guardado.erros;
+  // O da carga específica é dela, e vale onde ela é contada.
+  const daCarga = (parcela: string) => parcela.startsWith(ESPECIFICO);
+  const alvoDe = (parcela: string) => (quadro && !daCarga(parcela) ? { quadroId: quadro.id, parcela } : { parcela });
+  const ajusteDaParcela = (id: string) => ajusteDe(projeto, alvoDe(id));
+  const abaixo = quadro && new Set(subarvore(projeto, quadro.id).circuitos);
+  const cargasDaqui = abaixo && new Set(projeto.circuitos.filter((c) => abaixo.has(c.id)).flatMap((c) => c.cargas.map((x) => x.id)));
+  const daqui = (c: Carga) => !cargasDaqui || cargasDaqui.has(c.id);
   // As parcelas do projeto gravado, para o fator por terminar. Sem elas, ficam à vista as que as cargas formam,
   // se houver fator alterado a mostrar.
-  const estrutura = gravada ? [] : estruturaDasParcelas(projeto);
-  const porTerminar = estudo.rascunhos[DO_PROJETO] ?? {};
-  const temFator = (id: string) => Boolean(ajusteDaParcela(id))
-    || porTerminar[`fator:${id}`] !== undefined || porTerminar[`motivo:${id}`] !== undefined;
+  const estrutura = gravada ? [] : estruturaDasParcelas(projeto, daqui);
+  const temFator = (id: string) => Boolean(ajusteDaParcela(id)) || (['fator', 'motivo'] as const).some((campo) => {
+    const [alvo, chave] = chaveDoRascunho(alvoDe(id), campo);
+    return estudo.rascunhos[alvo]?.[chave] !== undefined;
+  });
   const linhas = gravada?.parcelas ?? (estrutura.some((x) => temFator(x.id)) ? estrutura.map((x) => ({
     ...x, quantidade: NaN, instaladaKw: NaN, demandaKw: NaN, fatorTabela: NaN, fator: ajusteDaParcela(x.id)?.fator ?? NaN,
     motivo: ajusteDaParcela(x.id)?.motivo, tabelaMudou: false,
@@ -195,14 +205,14 @@ export function Parcelas({ estudo, resultado, editar }: {
   const valor = (v: number) => (demanda ? kw(v) : '–');
   // O fator da tabela depende das cargas da parcela: com uma delas por terminar, o gravado não vale.
   const semValor = cargasPorTerminar(estudo.rascunhos);
-  const semFator = new Set(estruturaDasParcelas(projeto, (c) => semValor.has(c.id)).map((x) => x.id));
+  const semFator = new Set(estruturaDasParcelas(projeto, (c) => daqui(c) && semValor.has(c.id)).map((x) => x.id));
   const usado = (x: { id: string; fator: number }) => (semFator.has(x.id) && !ajusteDaParcela(x.id) ? NaN : x.fator);
 
   return (
     <>
       {!demanda && (
         <>
-          <p className="ajuda">Demanda não calculada. {erros.length ? 'Corrija:' : 'Há campos por terminar.'}</p>
+          <p className="ajuda">Demanda não calculada. {quadro ? 'Veja as pendências do quadro.' : erros.length ? 'Corrija:' : 'Há campos por terminar.'}</p>
           {erros.length > 0 && <ul className="pendencias">{erros.map((e) => <li key={e.campo}>{e.mensagem}</li>)}</ul>}
           {editar && erros.some((e) => e.campo.endsWith('.ajuste')) && <VoltarTodos estudo={estudo} editar={editar} />}
         </>
@@ -210,7 +220,7 @@ export function Parcelas({ estudo, resultado, editar }: {
       {demanda && !linhas.length && <p className="ajuda">Sem cargas, não há parcelas.</p>}
       {linhas.length > 0 && (
         <div className="rolagem">
-          <table className="parcelas" aria-label="Parcelas da demanda">
+          <table className="parcelas" aria-label={`Parcelas da demanda${quadro ? ` do quadro ${nomeDoQuadro(quadro)}` : ''}`}>
             <thead>
               <tr>
                 <th scope="col">Parcela</th><th scope="col">Qtd</th><th scope="col">Instalada (kW)</th>
@@ -231,12 +241,13 @@ export function Parcelas({ estudo, resultado, editar }: {
                   <td>{demanda ? x.quantidade : '–'}</td>
                   <td>{valor(x.instaladaKw)}</td>
                   <td>{semFator.has(x.id) ? '–' : kw(x.fatorTabela)}</td>
-                  {editar ? (
-                    <CelulasDoAjuste alvo={{ parcela: x.id }} estudo={estudo} editar={editar}
+                  {editar && !(quadro && daCarga(x.id)) ? (
+                    <CelulasDoAjuste alvo={alvoDe(x.id)} estudo={estudo} editar={editar}
                       daTabela={gravada && !semFator.has(x.id) ? x.fatorTabela : null}
                       usado={usado(x)} nome={x.descricao || 'carga específica'} />
                   ) : (
                     <>
+                      {editar && <td>–</td>}
                       <td>{kw(usado(x))}</td>
                       <td>{x.motivo ?? '–'}</td>
                     </>
@@ -249,7 +260,10 @@ export function Parcelas({ estudo, resultado, editar }: {
           </table>
         </div>
       )}
-      {demanda?.avisos.map((a) => <p className="aviso" key={a}>{a}</p>)}
+      {editar && quadro && linhas.some((x) => daCarga(x.id)) && (
+        <p className="ajuda">O fator de uma carga específica se altera em Cargas e demanda e vale onde ela é contada.</p>
+      )}
+      {!quadro && demanda?.avisos.map((a) => <p className="aviso" key={a}>{a}</p>)}
     </>
   );
 }
@@ -280,6 +294,10 @@ export function Demanda({ estudo, resultado, editar }: { estudo: EstudoQuadros; 
       <Instalacao estudo={estudo} editar={editar} />
       <h3>Demanda</h3>
       <ResumoDaDemanda resultado={resultado} />
+      <p className="ajuda">
+        Os fatores alterados aqui valem só para a demanda total da instalação; cada quadro tem os seus, na aba Quadros. O de uma carga
+        específica vale onde ela é contada.
+      </p>
       <Parcelas estudo={estudo} resultado={resultado} editar={editar} />
       <h3>Relação de carga</h3>
       <RelacaoDeCarga estudo={estudo} resultado={resultado} />

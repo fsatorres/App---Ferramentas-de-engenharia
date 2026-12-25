@@ -41,7 +41,7 @@ export type ResultadoProjeto = {
 
 // O que a tela ainda está digitando. O cálculo não dá pendência pelo valor que falta: quem chama a dá.
 export type PorTerminar = {
-  campos: ReadonlySet<string>; // `<id do alvo>.<campo>`; do projeto, `projeto.<campo>`; fator alterado, `<id>.ajuste`
+  campos: ReadonlySet<string>; // `<id do alvo>.<campo>`; do projeto, `projeto.<campo>`; fator alterado, `<id>.ajuste`; o de parcela de um quadro, `<id>.ajuste:<parcela>`
   esperam: ReadonlySet<string>; // trechos cujo resultado depende de um desses campos: não são dimensionados
 };
 const NADA_POR_TERMINAR: PorTerminar = { campos: new Set(), esperam: new Set() };
@@ -105,11 +105,20 @@ export function fatorDaTabela({ parcelas, instaladaKw }: Demanda): number {
   return instaladaKw > 0 ? soma(parcelas.map((x) => x.instaladaKw * x.fatorTabela)) / instaladaKw : 0;
 }
 
-// Com o fator do quadro, cada parcela e cada carga específica o recebem no lugar do seu.
+// Os fatores alterados da instalação não chegam aqui: cada quadro tem os seus, por parcela, e a carga específica, o dela.
+// Com o fator único do quadro, cada parcela e cada carga específica o recebem no lugar do seu.
 export function demandaDoQuadro(p: Projeto, quadro: Quadro, circuitos: Circuito[]): ReturnType<typeof calcularDemanda> {
   const cargas = circuitos.flatMap((c) => c.cargas);
-  const { ajuste } = quadro;
-  if (!ajuste) return calcularDemanda(cargas, p.atividade, p.ajustes);
+  const { ajuste, ajustes = {} } = quadro;
+  if (!ajuste) {
+    const saida = calcularDemanda(cargas, p.atividade, ajustes);
+    if (saida.ok) return saida;
+    const doQuadro = ({ campo }: Erro) => Object.keys(ajustes).find((parcela) => campo === `${parcela}.ajuste`);
+    return { ok: false, erros: saida.erros.map((e) => {
+      const parcela = doQuadro(e);
+      return parcela ? { ...e, campo: `${quadro.id}.ajuste:${parcela}` } : e;
+    }) };
+  }
   if (!(ajuste.fator >= 0 && ajuste.fator <= 1) || !ajuste.motivo.trim()) {
     return { ok: false, erros: [{ campo: `${quadro.id}.ajuste`, mensagem: 'O fator do alimentador deve ficar entre 0 e 1 e ter o motivo.' }] };
   }
@@ -307,10 +316,10 @@ type DoQuadro = Pick<ResultadoQuadro, 'demanda' | 'correntePorFase' | 'desequili
 const correntesDoQuadro = (p: Projeto, q: Quadro, circuitos: Circuito[], fatorPorCarga: Record<string, number>) =>
   somarPorFase(circuitos.map((c) => ({ fases: c.fases, corrente: correnteDoCircuito(p, c, fatorPorCarga) * (1 + q.reservaPct / 100) })));
 
-// As mesmas correntes sem nenhum fator alterado, do projeto, do quadro ou de carga.
+// As mesmas correntes sem nenhum fator alterado, do quadro ou de carga.
 function correntesDaTabela(p: Projeto, q: Quadro, circuitos: Circuito[]): Record<Fase, number> | null {
   const semAjuste = circuitos.map((c) => ({ ...c, cargas: c.cargas.map((x) => ({ ...x, ajuste: undefined })) }));
-  const saida = demandaDoQuadro({ ...p, ajustes: {} }, { ...q, ajuste: undefined }, semAjuste);
+  const saida = demandaDoQuadro(p, { ...q, ajuste: undefined, ajustes: undefined }, semAjuste);
   return saida.ok ? correntesDoQuadro(p, q, semAjuste, saida.fatorPorCarga) : null;
 }
 
@@ -344,7 +353,7 @@ const circuitoSozinho = (c: Circuito, { ib, fp }: Caso): CasoDeCarga[] => (ib > 
   correntes: somarPorFase([{ fases: c.fases, corrente: ib }]), fp,
 }] : []);
 
-// Fator alterado que baixa o do quadro: o mesmo fator vale em todo alimentador, mas o da tabela muda com o que há abaixo.
+// Fator alterado, do quadro ou de carga específica, abaixo do que a tabela dá para as cargas deste quadro.
 function fatoresAbaixoDaTabela({ ajuste }: Quadro, demanda: Demanda): string[] {
   const aviso = (quem: string, fator: number, daTabela: number, nota: string, motivo: string) => {
     if (!(fator < daTabela - TOLERANCIA)) return [];
@@ -371,7 +380,8 @@ function casoDoQuadro(
   const doFator = saida.ok ? fatoresAbaixoDaTabela(q, saida.demanda) : [];
   if (saida.ok) {
     doQuadro.demanda = saida.demanda;
-    avisos.push(...doFator);
+    avisos.push(...doFator, ...saida.demanda.parcelas.filter((x) => x.tabelaMudou)
+      .map((x) => `${x.descricao}: o fator da tabela deste quadro mudou desde a alteração. Confira o fator usado.`));
   }
 
   if (circuitos.some((c) => c.cargas.length) && !cargas.length) {

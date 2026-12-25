@@ -341,26 +341,47 @@ export const excluirQuadro = (id: string): Mudanca => (e) => {
 
 // ---- Fatores de demanda ----
 
-export type AlvoDoAjuste = { parcela: string } | { quadroId: string };
+// O de uma parcela da instalação ou de um quadro, ou, sem a parcela, o fator único do quadro.
+export type AlvoDoAjuste = { parcela: string } | { quadroId: string; parcela?: string };
 
 export const chaveDoRascunho = (alvo: AlvoDoAjuste, campo: 'fator' | 'motivo'): [string, string] =>
-  ('quadroId' in alvo ? [alvo.quadroId, campo] : [DO_PROJETO, `${campo}:${alvo.parcela}`]);
+  ['quadroId' in alvo ? alvo.quadroId : DO_PROJETO, alvo.parcela === undefined ? campo : `${campo}:${alvo.parcela}`];
 
 export function ajusteDe(p: Projeto, alvo: AlvoDoAjuste): Ajuste | undefined {
-  if ('quadroId' in alvo) return p.quadros.find((q) => q.id === alvo.quadroId)?.ajuste;
+  if ('quadroId' in alvo) {
+    const quadro = p.quadros.find((q) => q.id === alvo.quadroId);
+    return alvo.parcela === undefined ? quadro?.ajuste : quadro?.ajustes?.[alvo.parcela];
+  }
   if (!alvo.parcela.startsWith(ESPECIFICO)) return p.ajustes[alvo.parcela];
   const id = alvo.parcela.slice(ESPECIFICO.length);
   return [...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir].find((c) => c.id === id)?.ajuste;
 }
 
+const trocar = (ajustes: Projeto['ajustes'], parcela: string, ajuste: Ajuste | undefined): Projeto['ajustes'] => {
+  const { [parcela]: _, ...outros } = ajustes;
+  return ajuste ? { ...outros, [parcela]: ajuste } : outros;
+};
+
+// Os da instalação. Quem altera o primeiro já nesta versão não precisa do aviso de que eles deixaram os alimentadores.
+function comAjustes({ fatoresSoNoTotal, ...p }: Projeto, ajustes: Projeto['ajustes']): Projeto {
+  const tem = (x: Projeto['ajustes']) => Object.values(x).some(Boolean);
+  return { ...p, ajustes, ...(tem(ajustes) && (fatoresSoNoTotal || !tem(p.ajustes)) && { fatoresSoNoTotal: true }) };
+}
+
+// O campo do quadro existe enquanto há fator de parcela, gravado ou por terminar.
+const comFatoresDoQuadro = (id: string): Mudanca => (e) => noProjeto((p) => ({ ...p, quadros: naLista(p.quadros, id, ({ ajustes = {}, ...q }) => {
+  const existe = Object.keys(ajustes).length > 0 || Object.keys(e.rascunhos[id] ?? {}).some((campo) => /^(fator|motivo):/.test(campo));
+  return existe ? { ...q, ajustes } : q;
+}) }))(e);
+
 function comAjuste(alvo: AlvoDoAjuste, ajuste: Ajuste | undefined): Mudanca {
-  if ('quadroId' in alvo) return mudarQuadro(alvo.quadroId, { ajuste });
+  if ('quadroId' in alvo) {
+    const { quadroId, parcela } = alvo;
+    if (parcela === undefined) return mudarQuadro(quadroId, { ajuste });
+    return noProjeto((p) => ({ ...p, quadros: naLista(p.quadros, quadroId, (q) => ({ ...q, ajustes: trocar(q.ajustes ?? {}, parcela, ajuste) })) }));
+  }
   if (alvo.parcela.startsWith(ESPECIFICO)) return mudarCarga(alvo.parcela.slice(ESPECIFICO.length), { ajuste });
-  return noProjeto((p) => {
-    const ajustes = { ...p.ajustes, [alvo.parcela]: ajuste };
-    if (!ajuste) delete ajustes[alvo.parcela];
-    return { ...p, ajustes };
-  });
+  return noProjeto((p) => comAjustes(p, trocar(p.ajustes, alvo.parcela, ajuste)));
 }
 
 // O fator alterado só entra no projeto com o motivo e entre 0 e 1; até lá, é texto por terminar.
@@ -373,9 +394,12 @@ export const escreverAjuste = (alvo: AlvoDoAjuste, parte: { fator?: string; moti
       ?? (campo === 'motivo' ? antes?.motivo ?? '' : antes ? paraCampo(antes.fator) : '');
   };
   const [fator, motivo] = [texto('fator'), texto('motivo')];
-  const rascunhos = (novo: EstudoQuadros, guardar: boolean) => (['fator', 'motivo'] as const).reduce(
-    (x, campo) => comRascunho(x, ...chaveDoRascunho(alvo, campo), guardar ? (campo === 'fator' ? fator : motivo) : null), novo,
-  );
+  const rascunhos = (antesDeles: EstudoQuadros, guardar: boolean) => {
+    const novo = (['fator', 'motivo'] as const).reduce(
+      (x, campo) => comRascunho(x, ...chaveDoRascunho(alvo, campo), guardar ? (campo === 'fator' ? fator : motivo) : null), antesDeles,
+    );
+    return 'quadroId' in alvo && alvo.parcela !== undefined ? comFatoresDoQuadro(alvo.quadroId)(novo) : novo;
+  };
   if (!fator.trim() && !motivo.trim()) return rascunhos(comAjuste(alvo, undefined)(e), false);
   const valor = lerNumero(fator);
   if (valor === null || valor < 0 || valor > 1 || !motivo.trim()) return rascunhos(e, true);
@@ -387,7 +411,7 @@ export const escreverAjuste = (alvo: AlvoDoAjuste, parte: { fator?: string; moti
 export const voltarTodosOsFatores: Mudanca = (e) => {
   const semAjuste = (c: Carga) => (c.ajuste ? { ...c, ajuste: undefined } : c);
   const novo = noProjeto((p) => ({
-    ...p, ajustes: {},
+    ...comAjustes(p, {}),
     circuitos: p.circuitos.map((c) => ({ ...c, cargas: c.cargas.map(semAjuste) })),
     aDistribuir: p.aDistribuir.map(semAjuste),
   }))(e);

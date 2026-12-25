@@ -62,9 +62,9 @@ export type Estudo = EstudoQueda | EstudoQuadros;
 // Número da Tabela 33 → descrição importada pelo usuário.
 export type DescricoesMetodos = Record<string, string>;
 
-// A versão 2 leva instalação ou descrições; a 3, projeto de quadros. Um app que só lê as anteriores pede atualização
-// em vez de descartá-los.
-export type Versao = 1 | 2 | 3;
+// A versão 2 leva instalação ou descrições; a 3, projeto de quadros; a 4, fatores de demanda de cada
+// quadro. Um app que só lê as anteriores pede atualização em vez de descartá-los.
+export type Versao = 1 | 2 | 3 | 4;
 type Cabecalho = { formato: 'ferramentas-eng'; versao: Versao };
 export type ArquivoEstudo = Cabecalho & { tipo: 'estudo'; estudo: Estudo };
 export type ArquivoBackup = Cabecalho & {

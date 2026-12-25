@@ -113,17 +113,20 @@ function umFatorSo(r: ReturnType<typeof calcularComRascunhos>, alvoId: string | 
   expect(r.atende).toBe(false);
 }
 
-test.each([
-  ['de carga específica', 'especifico', { projeto: { 'fator:especifico-k1': '0,5', 'motivo:especifico-k1': '' } }],
-  ['de parcela', 'iluminacao', { projeto: { 'fator:d1': '0,5', 'motivo:d1': '' } }],
-] as const)('fator %s por terminar: uma linha do fator e uma do que espera', (_, tipo, rascunhos) => {
-  const p = base();
-  p.circuitos[0].cargas[0].tipo = tipo;
-  const r = calcularComRascunhos(p, rascunhos);
+test('fator de carga específica por terminar: uma linha do fator e uma do que espera', () => {
+  const r = calcularComRascunhos(base(), { projeto: { 'fator:especifico-k1': '0,5', 'motivo:especifico-k1': '' } });
   umFatorSo(r, null);
   expect(r.quadros.QDG.pendencias).toEqual([expect.stringMatching(/^Espera o campo por terminar em /)]);
   expect(r.quadros.QD1.pendencias).toEqual(r.quadros.QDG.pendencias);
   expect(r.circuitos.c1.pendencias).toEqual(r.quadros.QDG.pendencias); // sem o alimentador, falta a queda acumulada
+});
+
+test('fator de parcela da instalação por terminar: só a linha do fator, porque nada espera por ele', () => {
+  const p = base();
+  p.circuitos[0].cargas[0].tipo = 'iluminacao';
+  const r = calcularComRascunhos(p, { projeto: { 'fator:d1': '0,5', 'motivo:d1': '' } });
+  expect(r.pendencias).toEqual([{ alvoId: null, mensagem: DO_FATOR }]);
+  expect(r.atende).toBe(false);
 });
 
 test('fator do quadro por terminar', () => {

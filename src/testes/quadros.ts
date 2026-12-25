@@ -51,9 +51,11 @@ export const estudoQuadros = (dados: Partial<EstudoQuadros> = {}): EstudoQuadros
   criadoEm: '2026-01-10T12:00:00.000Z', alteradoEm: '2026-01-11T12:00:00.000Z', versaoApp: '0.2.0',
   projeto: projeto({
     ajustes: { d1: { fator: 0.9, motivo: 'Medição', daTabela: 0.86 } },
+    fatoresSoNoTotal: true,
     quadros: [
       quadro('QDG', { alimentador: { comprimento: 12.5, secao: 25, disjuntor: 63 } }),
-      quadro('QD1', { paiId: 'QDG', local: 'Sala', reservaPct: 20, ajuste: { fator: 1, motivo: 'Uso contínuo', daTabela: null } }),
+      quadro('QD1', { paiId: 'QDG', local: 'Sala', reservaPct: 20, ajuste: { fator: 1, motivo: 'Uso contínuo', daTabela: null },
+        ajustes: { d1: { fator: 0.8, motivo: 'Medição', daTabela: 0.86 } } }),
       quadro('QD2', { paiId: 'QD1' }),
     ],
     circuitos: [

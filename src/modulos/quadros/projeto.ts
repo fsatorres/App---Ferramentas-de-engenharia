@@ -33,6 +33,7 @@ export type Quadro = {
   alimentador: Trecho;
   reservaPct: number;
   ajuste?: Ajuste; // substitui todos os fatores de demanda do alimentador
+  ajustes?: Partial<Record<string, Ajuste>>; // só do alimentador dele, pelo id da parcela da demanda
 };
 
 export type Circuito = {
@@ -53,7 +54,9 @@ export type Projeto = {
   origem: 'entrega-bt' | 'trafo-ou-gerador';
   quedaInicialPct: number; // já acumulada na origem
   atividade: Atividade;
-  ajustes: Partial<Record<string, Ajuste>>; // pelo id da parcela da demanda
+  ajustes: Partial<Record<string, Ajuste>>; // pelo id da parcela da demanda; só na demanda total da instalação
+  // O usuário já sabe disso: até a 0.3.0, os fatores acima também valiam nos alimentadores.
+  fatoresSoNoTotal?: boolean;
   desprezarLeves: boolean;
   quadros: Quadro[];
   circuitos: Circuito[];

@@ -333,7 +333,7 @@ describe('circuito', () => {
     expect(daLista.quadros.QDG.pendencias).toEqual([]);
     const doFator = um('A', [luz(1000)], {}, { ajustes: { d1: { fator: 2, motivo: 'x', daTabela: null } } }).projeto;
     expect(mensagens(doFator, null).join()).toMatch(/Iluminação e tomadas/);
-    expect(mensagens(doFator, 'QDG').join()).toMatch(/Iluminação e tomadas/);
+    expect(mensagens(doFator, 'QDG')).toEqual([]); // o da instalação não chega ao alimentador
     expect(doFator.circuitos.c.dimensionado).not.toBeNull();
   });
 
@@ -757,6 +757,7 @@ test('campo ausente, null ou de outro tipo: pendência legível, sem exceção',
   }
   Object.assign(original.circuitos.at(-1)!.trecho.instalacao, { metodo: '61A', temperatura: 20, resistividadeSolo: 2.5 });
   original.quadros[0].ajuste = ajuste(0.5);
+  original.quadros[1].ajustes = { d1: ajuste(0.9) };
   original.circuitos[0].cargas[0].ajuste = ajuste(0.5);
   original.circuitos[0].cargas.push(luz(100), w(100, { reserva: true }), carga({ tipo: 'motor-mono', cv: '1/3' }));
   original.circuitos[0].trecho.eletroduto = 'E1';
@@ -772,7 +773,7 @@ test('campo ausente, null ou de outro tipo: pendência legível, sem exceção',
     if (campo === 'ajustes' && typeof valor === 'object') return valor !== null;
     if (valor === 7) return campo === 'disjuntor' || (typeof antes === 'number' && campo !== 'classe');
     if (valor === null) return ['paiId', 'secao', 'disjuntor', 'arranjo'].includes(campo) && caminho[0] !== 'cabos';
-    if (valor === undefined) return ['ajuste', 'd1', 'cv'].includes(campo);
+    if (valor === undefined) return ['ajuste', 'd1', 'cv'].includes(campo) || (campo === 'ajustes' && caminho[0] === 'quadros');
     return valor === 'x' && (campo === 'eletroduto' || (caminho[0] === 'cabos' && typeof antes === 'string' && campo !== 'material'));
   };
   const todos = caminhos(original);
