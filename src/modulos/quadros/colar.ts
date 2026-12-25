@@ -77,16 +77,19 @@ export type Conferencia = {
   avisos: string[];
 };
 
-const naColuna = (posicao: number, veio: string, coluna = posicao) =>
-  `coluna ${posicao + 1}: veio “${veio}”, esperado “${COLUNAS[coluna]}”`;
+const naColuna = (posicao: number, veio: string, coluna = posicao) => `coluna ${posicao + 1}: veio “${veio}”, `
+  + (coluna === posicao ? `esperado “${COLUNAS[coluna]}”` : `mas “${COLUNAS[coluna]}” é a coluna ${coluna + 1}`);
+
+// “30 kVA” ou “5 cv” num título ou numa descrição é uma quantidade: não diz a unidade das colunas.
+const semQuantidades = (texto: string) => texto.replace(/\d[\d.,/]*\s*\p{L}+/gu, ' ');
 
 // Antes da primeira linha aceita, um cabeçalho não reconhecido ou uma linha de unidades: outra unidade na posição da
-// potência ou do comprimento e, na linha sem número nenhum, em qualquer célula.
+// potência ou do comprimento e, na linha sem número nenhum, em qualquer célula que não traga só uma quantidade.
 function unidadesForaDoCabecalho(celulas: string[]): string[] {
   const semNumero = celulas.every((c) => lerNumero(c) === null && !numeroAmbiguo(c));
   return celulas.flatMap((c, posicao) => COM_UNIDADE.filter((coluna) => (posicao === coluna
     ? unidadeErrada(c, coluna) || (semNumero && parentesesErrados(c, coluna))
-    : semNumero && unidadeErrada(c, coluna))).map((coluna) => naColuna(posicao, c, coluna)));
+    : semNumero && unidadeErrada(semQuantidades(c), coluna))).map((coluna) => naColuna(posicao, c, coluna)));
 }
 
 function aceita(celulas: string[]): boolean {

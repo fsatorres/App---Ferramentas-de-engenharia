@@ -199,3 +199,25 @@ test('linha de unidades em W e m só é recusada ela mesma; depois da primeira a
   expect(ler(`${unidades}\n${linhaDe(...BOA)}`)).toMatchObject([{ ok: false }, { ok: true }]);
   expect(ler(`${linhaDe(...BOA)}\n${com(5, '5 cv')}`)).toMatchObject([{ ok: true }, { ok: false }]);
 });
+
+test.each([
+  ['título', 'Quadro geral - demanda 30 kVA'], ['título em duas células', linhaDe('Demanda', '30,5 kVA (28 kW)')],
+  ['reserva', linhaDe('C1', 'Reserva (bomba 5 cv)')], ['reserva com fração', linhaDe('C1', 'Reserva: motor de 1.1/2 cv')],
+])('%s antes dos dados: só a linha é recusada', (_, antes) => {
+  for (const texto of [`${antes}\n${linhaDe(...BOA)}`, `${antes}\n${CABECALHO}\n${linhaDe(...BOA)}`]) {
+    expect(conferirCabecalho(texto).recusa).toBeNull();
+    const linhas = ler(texto);
+    expect(linhas).toHaveLength(2);
+    expect(linhas).toMatchObject([{ linha: 1, ok: false }, { ok: true }]);
+  }
+});
+
+test('título que diz a unidade das colunas, sem número, ainda recusa: os valores não estariam em W', () => {
+  expect(ler(`Quadro de cargas (kW)\n${linhaDe(...BOA)}`)).toMatchObject([{ linha: 1, ok: false }]);
+});
+
+test('unidade fora da posição: a mensagem diz a coluna em que veio e a que devia ser', () => {
+  const motivo = motivoDe(`${linhaDe('Item', 'P (kW)', 'Local')}\n${linhaDe(...BOA)}`);
+  expect(motivo).toContain('coluna 2: veio “P (kW)”, mas “Potência (W)” é a coluna 6');
+  expect(motivo).not.toContain('esperado');
+});
