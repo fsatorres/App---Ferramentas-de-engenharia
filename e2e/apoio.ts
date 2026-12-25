@@ -35,9 +35,9 @@ export async function conferirValores(page: Page) {
 export const semRolagemHorizontal = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
-// O caso do projeto: 4.000 W, FP 0,92, 220 V, BWF 2,5 mm² em eletroduto na alvenaria com 15 circuitos.
+// O caso do projeto: 4.000 W, FP 0,92, 220 V, Corfitox 2,5 mm² em eletroduto na alvenaria com 15 circuitos.
 export async function preencherQuinzeCircuitos(page: Page) {
-  await expect(campo(page, 'Origem')).toHaveValue('Corfio BWF Flexível 750 V');
+  await expect(campo(page, 'Origem')).toHaveValue('Corfio Corfitox Flexível 750 V');
   await campo(page, 'Nome do estudo').fill('Alimentador de teste');
   await campo(page, 'Sistema').selectOption('bi');
   await campo(page, 'Tensão').fill('220');

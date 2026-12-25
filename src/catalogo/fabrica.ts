@@ -6,7 +6,7 @@ import { chaveCabo, lerCsv } from './csv';
 // A versão seguinte só pode oferecer as chaves que não estavam na anterior, para que os cabos excluídos não
 // voltem: hoje grava-se tudo o que falta.
 export const VERSAO_DADOS = 1;
-export const ORIGEM_PADRAO = 'Corfio BWF Flexível 750 V';
+export const ORIGEM_PADRAO = 'Corfio Corfitox Flexível 750 V';
 const MARCA = 'cabosDeFabrica';
 
 const versaoGravada = async () => Number((await banco.config.get(MARCA))?.valor ?? 0);

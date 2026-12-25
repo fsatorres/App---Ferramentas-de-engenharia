@@ -95,9 +95,15 @@ export const cabosEmUso = (trechos: Trecho[], catalogo: Cabo[]): Cabo[] =>
   catalogo.filter((c) => trechos.some(({ origemCabo, arranjo }) => mesmo(c.origem, origemCabo)
     && (arranjo === null ? AUTOMATICOS : [arranjo]).some((a) => mesmo(a, c.arranjo))));
 
-// O cabo padrão ou, sem ele, a primeira família que houver.
-function novoTrecho(cabos: Cabo[]): Trecho {
-  const cabo = cabos.find((c) => c.origem === ORIGEM_PADRAO) ?? cabos.at(0);
+// O padrão até a 0.4.1: os projetos feitos com ele continuam com ele.
+const PADRAO_ANTERIOR = 'Corfio BWF Flexível 750 V';
+
+// Num projeto, as famílias ficam na ordem em que entraram. Se a primeira não é o padrão de hoje e há o anterior, o
+// projeto é de antes; sem nenhum dos dois casos, vale a primeira que houver.
+const caboDoProjeto = (cabos: Cabo[]) => (cabos.at(0)?.origem === ORIGEM_PADRAO ? cabos[0]
+  : cabos.find((c) => c.origem === PADRAO_ANTERIOR) ?? cabos.at(0));
+
+function novoTrecho(cabos: Cabo[], cabo: Cabo | undefined): Trecho {
   const temAutomaticos = !cabo || AUTOMATICOS.every((a) => cabos.some((c) => mesmo(c.origem, cabo.origem) && mesmo(c.arranjo, a)));
   const classe = classeDaIsolacao(cabo?.isolacao ?? '') ?? 70;
   const tipoCabo = (cabo && sugerirTipo(temAutomaticos ? { ...cabo, arranjo: '' } : cabo)) ?? 'isolado';
@@ -111,7 +117,7 @@ function novoTrecho(cabos: Cabo[]): Trecho {
 }
 
 export function novoProjeto(cabos: Cabo[]): Projeto {
-  const alimentador = novoTrecho(cabos);
+  const alimentador = novoTrecho(cabos, cabos.find((c) => c.origem === ORIGEM_PADRAO) ?? cabos.at(0));
   return {
     tensaoLinha: 220, tensaoFase: 127, origem: 'entrega-bt', quedaInicialPct: 0, atividade: 'escritorio', ajustes: {},
     desprezarLeves: false,
@@ -128,7 +134,7 @@ export function novoCircuito(p: Projeto, quadroId: string): Circuito {
   while (numeros.has(String(numero))) numero++;
   return {
     id: crypto.randomUUID(), quadroId, numero: String(numero), nome: '', uso: 'forca', fases: ['A'], comNeutro: true,
-    cargas: [], trecho: novoTrecho(p.cabos),
+    cargas: [], trecho: novoTrecho(p.cabos, caboDoProjeto(p.cabos)),
   };
 }
 

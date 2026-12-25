@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { campo, NOTEBOOK } from './apoio';
 
-const ORIGEM = 'Corfio BWF Flexível 750 V';
+const ORIGEM = 'Corfio Corfitox Flexível 750 V';
 
 // Estudo novo: escolhida a seção, faltam só a corrente, o comprimento e o limite.
 async function calcular(page: Page) {

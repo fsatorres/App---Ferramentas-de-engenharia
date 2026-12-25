@@ -12,7 +12,8 @@ if (!lido.ok) throw new Error('planilha de cabos');
 export const corfio = lido.cabos;
 export const HEPR = 'Corfio HEPR Flexível 0,6/1 kV unipolar';
 
-const vazio = novoProjeto(corfio);
+// Os casos de cálculo foram medidos com o BWF (PVC): ficam nele de propósito, qualquer que seja o padrão do app.
+const vazio = novoProjeto(corfio.filter((c) => c.origem === 'Corfio BWF Flexível 750 V'));
 const base: Projeto = { ...vazio, cabos: corfio };
 
 let contador = 0;

@@ -37,7 +37,7 @@ describe('projeto novo', () => {
     expect(new Set(p.cabos.map((c) => `${c.origem}|${c.arranjo}`))).toEqual(new Set([
       `${ORIGEM_PADRAO}|2 condutores justapostos`, `${ORIGEM_PADRAO}|3 condutores em trifólio`,
     ]));
-    expect(p.cabos).toHaveLength(38);
+    expect(p.cabos).toHaveLength(32);
     expect(corfio).not.toContain(p.cabos[0]);
   });
 
@@ -79,7 +79,7 @@ test('cabosEmUso segue o arranjo escolhido', () => {
   const { alimentador } = novoProjeto(corfio).quadros[0];
   const plano = '3 condutores em plano, justapostos';
   const usados = cabosEmUso([{ ...alimentador, arranjo: plano }], corfio);
-  expect(usados).toHaveLength(19);
+  expect(usados).toHaveLength(16);
   expect(usados.every((c) => c.arranjo === plano)).toBe(true);
 });
 
@@ -102,4 +102,20 @@ describe('ordem dos quadros', () => {
     expect(ordem(com(['a', null], ['b', 'x']))).toBeNull();
     expect(ordem(com(['a', null], ['a', null]))).toBeNull();
   });
+});
+
+test('o padrão novo é o Corfitox; projeto que já usava o BWF segue com ele nos circuitos novos', () => {
+  const BWF = 'Corfio BWF Flexível 750 V';
+  expect(ORIGEM_PADRAO).toBe('Corfio Corfitox Flexível 750 V');
+  const doBwf = novoProjeto(corfio.filter((c) => c.origem === BWF));
+  const origemDoNovo = (cabos: typeof corfio) => novoCircuito({ ...doBwf, cabos }, doBwf.quadros[0].id).trecho.origemCabo;
+  const [bwf, corfitox] = [BWF, ORIGEM_PADRAO].map((o) => corfio.filter((c) => c.origem === o));
+  const hepr = corfio.filter((c) => c.isolacao === 'HEPR');
+  expect(origemDoNovo(bwf)).toBe(BWF);
+  // Escolhidos depois num circuito: o padrão do projeto não muda.
+  expect(origemDoNovo([...bwf, ...corfitox])).toBe(BWF);
+  expect(origemDoNovo([...hepr, ...bwf])).toBe(BWF);
+  expect(origemDoNovo([...corfitox, ...bwf])).toBe(ORIGEM_PADRAO);
+  // Sem BWF nem padrão no começo, vale a primeira família, como antes.
+  expect(origemDoNovo([...hepr, ...corfitox])).toBe(hepr[0].origem);
 });

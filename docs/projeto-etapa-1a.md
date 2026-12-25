@@ -72,7 +72,7 @@ Limites desta entrega, avisados na tela e no relatório: não verifica proteçã
 ## Cabos já carregados
 - R, X e temperatura de referência vêm do cabo escolhido, sem digitação. Informar à mão continua possível, só para cabos fora do catálogo.
 - Vale em qualquer navegador, porque os cabos vêm com o app.
-- O app abre com os cabos da Corfio e da Prysmian (P). **Um estudo novo começa com Corfio BWF Flexível 750 V.**
+- O app abre com os cabos da Corfio e da Prysmian (P). **Um estudo novo começa com Corfio Corfitox Flexível 750 V** (até a 0.4.1, com o BWF Flexível 750 V).
 - Entram uma única vez, também em quem já usa o app. Não alteram nem duplicam cabos que você importou ou editou.
 - Se você excluir um cabo, ele não volta sozinho. Em "Cabos" haverá "Restaurar cabos de fábrica".
 
