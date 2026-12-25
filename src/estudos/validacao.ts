@@ -167,6 +167,7 @@ const trecho = objeto<Trecho>({
 
 const dps = ouNulo(objeto<Dps>({ quantidade: ouNulo(numero), tensao: ouNulo(numero), classe: um(...CLASSES_DE_DPS), corrente: ouNulo(numero) }));
 const unifilar = objeto<DadosDoUnifilar>({ barramento: ouNulo(numero), reservas: ouNulo(numero), entrada: texto, dps });
+const geral = ouNulo(objeto<NonNullable<Quadro['geral']>>({ corrente: ouNulo(numero) }));
 const marcado: Leitor<true> = (v, c) => (v === true ? v : recusar(c));
 
 const formaDoProjeto = objeto<Projeto>({
@@ -174,7 +175,7 @@ const formaDoProjeto = objeto<Projeto>({
   atividade: chaveDe(TABELA_5), ajustes, fatoresSoNoTotal: opcional(booleano), desprezarLeves: booleano,
   quadros: lista(objeto<Quadro>({
     id, nome: texto, local: texto, paiId: ouNulo(id), alimentador: trecho, reservaPct: numero, ajuste: opcional(ajuste),
-    ajustes: opcional(ajustes), unifilar: opcional(unifilar),
+    ajustes: opcional(ajustes), unifilar: opcional(unifilar), geral: opcional(geral),
   })),
   circuitos: lista(objeto<Circuito>({
     id, quadroId: id, numero: texto, nome: texto, uso: um('iluminacao', 'forca'), fases: lista(um<Fase>('A', 'B', 'C')),
@@ -221,7 +222,7 @@ const unifilarEmitido = comOutrasPartes(objeto<UnifilarEmitido>({
   raizes: ids,
   quadros: opcional(comIdsUnicos(lista(comOutrasPartes(objeto<QuadroEmitido>({
     id, nome: opcional(texto), local: opcional(texto), paiId: opcional(ouNulo(id)), saidas: ids, ...trechoEmitido,
-    barramento: opcional(ouPorTerminar(ouNulo(numero))), reservas: opcional(ouPorTerminar(numero)), dps: opcional(dps), entrada: opcional(texto),
+    geral: opcional(ouNulo(numero)), barramento: opcional(ouPorTerminar(ouNulo(numero))), reservas: opcional(ouPorTerminar(numero)), dps: opcional(dps), entrada: opcional(texto),
     comprimento: opcional(ouNulo(numero)), isolacao: opcional(texto), reservaPct: opcional(numero), instalada: potencia, demanda: potencia,
   }))))),
   circuitos: opcional(comIdsUnicos(lista(comOutrasPartes(objeto<CircuitoEmitido>({

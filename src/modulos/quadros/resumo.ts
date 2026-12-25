@@ -2,6 +2,7 @@
 import { computado, formatar, formatarContraLimite, paraCampo } from '../../nucleo/numeros';
 import { distinguir } from '../../nucleo/nomes';
 import type { Cabo, Passo } from '../../nucleo/tipos';
+import { TOLERANCIA } from '../queda-tensao/calculo';
 import { circuitosAbaixo, QUEDA_TOTAL, type ResultadoProjeto, type ResultadoTrecho } from './calculo';
 import { calcularDemanda, potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
@@ -227,14 +228,33 @@ export function situacaoDoProjeto(p: Projeto, r: ResultadoProjeto): SituacaoDoPr
   return { texto, naoAtendem };
 }
 
+// O disjuntor geral na entrada do quadro. null: não há (retirado, ou o quadro é o primeiro); corrente null: automático,
+// com o alimentador ainda sem disjuntor. Não entra em conta nenhuma.
+export function geralDoQuadro({ paiId, geral, alimentador }: Quadro, r: ResultadoTrecho): { corrente: number | null } | null {
+  if (paiId === null || geral === null) return null;
+  const fixado = typeof geral?.corrente === 'number' ? geral.corrente : null;
+  return { corrente: fixado ?? alimentador.disjuntor ?? r.dimensionado?.in ?? null };
+}
+
+export function avisoDoGeral(q: Quadro, r: ResultadoProjeto): string | null {
+  const t = r.quadros[q.id];
+  const corrente = t && geralDoQuadro(q, t)?.corrente;
+  if (corrente == null || !(t.ib > corrente * (1 + TOLERANCIA))) return null;
+  return `Disjuntor geral de ${paraCampo(corrente)} A menor que a corrente do quadro, de ${formatarContraLimite(t.ib, corrente)} A.`;
+}
+
 // Do desenho, e não do cálculo: não é pendência nem muda a situação. O valor antigo de um campo por terminar não avisa.
-export function avisoDoBarramento({ id, paiId, unifilar }: Quadro, r: ResultadoProjeto, rascunhos: Rascunhos = {}): string | null {
+export function avisoDoBarramento(q: Quadro, r: ResultadoProjeto, rascunhos: Rascunhos = {}): string | null {
+  const { id, paiId, unifilar } = q;
   const barramento = unifilar?.barramento ?? null;
-  const geral = r.quadros[id]?.dimensionado?.in;
-  if (barramento === null || geral === undefined || barramento >= geral) return null;
+  const t = r.quadros[id];
+  // Com o geral na entrada, é ele que protege o barramento; sem ele, o do alimentador.
+  const geral = t && geralDoQuadro(q, t);
+  const disjuntor = geral ? geral.corrente : t?.dimensionado?.in;
+  if (barramento === null || disjuntor == null || barramento >= disjuntor) return null;
   if (rascunhos[id]?.[`${DO_UNIFILAR}barramento`] !== undefined) return null;
-  // Um quadro ligado a outro não tem disjuntor geral: o do alimentador fica no de cima.
-  return `Barramento de ${paraCampo(barramento)} A menor que o disjuntor ${paiId === null ? 'geral' : 'do alimentador,'} de ${paraCampo(geral)} A.`;
+  const qual = paiId === null || geral ? 'geral' : 'do alimentador,';
+  return `Barramento de ${paraCampo(barramento)} A menor que o disjuntor ${qual} de ${paraCampo(disjuntor)} A.`;
 }
 
 // Os espaços de reserva do desenho: os informados ou, em branco, o mínimo.
@@ -292,7 +312,7 @@ export function avisosDo(p: Projeto, r: ResultadoProjeto, rascunhos: Rascunhos =
     ...doProjeto.map((mensagem) => ({ alvoId: null, mensagem })),
     ...[...p.quadros, ...p.circuitos].flatMap(({ id }) => ((r.quadros[id] ?? r.circuitos[id])?.avisos ?? [])
       .map((mensagem) => ({ alvoId: id, mensagem }))),
-    ...p.quadros.flatMap((q) => [avisoDoBarramento(q, r, rascunhos), avisoDasReservas(p, q, rascunhos)]
+    ...p.quadros.flatMap((q) => [avisoDoGeral(q, r), avisoDoBarramento(q, r, rascunhos), avisoDasReservas(p, q, rascunhos)]
       .flatMap((mensagem) => (mensagem ? [{ alvoId: q.id, mensagem }] : []))),
   ];
 }

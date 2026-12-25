@@ -45,7 +45,8 @@ function desenharEntrada(f: Folha, e: Entrada, x: Leiaute): string {
     texto(ESQUERDA, y - 14, caber(e.origem, x.quadro - ESQUERDA - 2, 3, true), { tamanho: 3, negrito: true }),
     texto(ESQUERDA, y - 10, e.tensoes),
     ...(fora ? [
-      linha(ESQUERDA, y, doDisjuntor, y), linha(depois, y, x.barra, y),
+      linha(ESQUERDA, y, doDisjuntor, y),
+      e.geral === null ? linha(depois, y, x.barra, y) : linha(depois, y, x.geral, y) + comGeral(e.geral, y, x),
       texto(ESQUERDA, y - 3.4, e.disjuntor), texto(ESQUERDA, y + 3.6, caber(e.disjuntorEm!, x.cabo - ESQUERDA - 1)),
     ] : [
       linha(ESQUERDA, y, doMedidor, y), setaADireita(doMedidor, y), e.medidor ? medidor(doMedidor, y) : '',
@@ -64,6 +65,12 @@ function desenharEntrada(f: Folha, e: Entrada, x: Leiaute): string {
       + linhas(x.derivacao + 4, y + 9, f.dps.map((t) => caber(t, x.barra - x.derivacao - 5)), 3.6) : '',
     barraDeTerra(x.derivacao - 9, y + 19), texto(x.derivacao + 11, y + 20.8, 'Barra de terra'),
   ].join('');
+}
+// O disjuntor geral, dentro do tracejado, entre a entrada e o barramento.
+function comGeral(dele: string, y: number, x: Leiaute): string {
+  const fim = x.geral + LARGURA_DO_DISJUNTOR;
+  return disjuntor(x.geral, y) + linha(fim, y, x.barra, y) + texto(fim + 1, y - 1.1, caber(dele, x.derivacao - fim - 2))
+    + texto(x.geral, y + 3.6, 'Geral');
 }
 // Não vai para a tabela: sai inteira aqui, com até 20 linhas.
 const observacaoDa = (e: Entrada, x: Leiaute) => quebrar(e.observacao, x.quadro - x.cabo - 2, 20);

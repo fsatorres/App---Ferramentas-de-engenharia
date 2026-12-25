@@ -5,8 +5,8 @@ import { lerDescricoes } from '../../estudos/estudos';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { Instalacao } from '../../modulos/ampacidade/calculo';
 import { carregadosDe, type ResultadoProjeto } from '../../modulos/quadros/calculo';
-import { cabosEmUso, chaveDeTexto, type Circuito, type Fase, type Trecho } from '../../modulos/quadros/projeto';
-import { notaADistribuir, passosDaMemoria, passosDosMotores, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
+import { cabosEmUso, chaveDeTexto, type Circuito, type Fase, type Projeto, type Quadro, type Trecho } from '../../modulos/quadros/projeto';
+import { avisoDoGeral, geralDoQuadro, notaADistribuir, passosDaMemoria, passosDosMotores, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
@@ -20,7 +20,7 @@ import { SeletorFamilia } from '../SeletorCabo';
 import { useConsulta } from '../useConsulta';
 import { CamposDaCarga } from './Cargas';
 import {
-  adicionarCarga, atualizarFamilia, caboDesatualizado, escolherFamilia, escreverNoTrecho, escreverObservacao, mudarCircuito,
+  adicionarCarga, atualizarFamilia, caboDesatualizado, escolherFamilia, escolherGeral, escreverNoTrecho, escreverObservacao, mudarCircuito,
   mudarInstalacao, mudarTrecho, novaCarga, temAutomatico,
 } from './edicao';
 import { CampoNumero, Marca } from './Entradas';
@@ -160,6 +160,35 @@ function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar
   );
 }
 
+// O disjuntor na entrada do quadro, além do que protege o alimentador no quadro de cima. Não muda o dimensionamento.
+function DisjuntorGeral({ quadro, resultado, projeto, editar }: {
+  quadro: Quadro; resultado: ResultadoProjeto; projeto: Projeto; editar: Editar;
+}) {
+  const { id, alimentador } = quadro;
+  const tem = quadro.geral !== null;
+  const fixado = quadro.geral?.corrente ?? null;
+  const automatico = geralDoQuadro({ ...quadro, geral: undefined }, resultado.quadros[id])?.corrente;
+  const correntes = [...new Set([...projeto.disjuntores, ...(fixado === null ? [] : [fixado])])].sort((a, b) => a - b);
+  const aviso = avisoDoGeral(quadro, resultado);
+  return (
+    <fieldset>
+      <legend>Entrada do quadro</legend>
+      <Marca rotulo="Disjuntor geral na entrada do quadro" marcada={tem}
+        aoMudar={(marcado) => editar(escolherGeral(id, marcado ? undefined : null))} />
+      {tem && (
+        <div className="grade larga">
+          <Selecao rotulo="Corrente do disjuntor geral" valor={fixado === null ? '' : String(fixado)}
+            ajuda={`3 polos. Automático: a corrente do disjuntor do alimentador${alimentador.disjuntor === null ? '' : ', que está fixado'}.`}
+            aoMudar={(v) => editar(escolherGeral(id, v ? { corrente: Number(v) } : undefined))}
+            opcoes={[['', automatico == null ? 'Automático' : `Automático (${paraCampo(automatico)} A)`],
+              ...correntes.map((d): [string, string] => [String(d), `${paraCampo(d)} A`])]} />
+        </div>
+      )}
+      {aviso && <p className="aviso" role="status">{aviso}</p>}
+    </fieldset>
+  );
+}
+
 // A redução do neutro só vale com as três condições; o projeto guarda apenas o conjunto.
 function NeutroReduzido({ marcado, aoMudar }: { marcado: boolean; aoMudar: (reduzir: boolean) => void }) {
   const [marcadas, definir] = useState(() => CONDICOES_DO_NEUTRO.map(() => marcado));
@@ -253,6 +282,7 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
 
       <CabosEInstalacao key={alvoId} alvoId={alvoId} trecho={trecho} carregados={carregados} estudo={estudo} catalogo={catalogo}
         editar={editar} secoes={secoesDoTrecho(trecho, projeto.cabos)} secao={d?.secao} disjuntor={d?.in} />
+      {quadro && quadro.paiId !== null && <DisjuntorGeral quadro={quadro} resultado={resultado} projeto={projeto} editar={editar} />}
       {reduzivel && (
         <NeutroReduzido key={`neutro ${alvoId}`} marcado={trecho.neutroReduzido}
           aoMudar={(neutroReduzido) => editar(mudarTrecho(alvoId, (t) => ({ ...t, neutroReduzido })))} />

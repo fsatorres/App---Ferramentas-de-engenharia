@@ -23,7 +23,7 @@ export const CAMPOS: Record<string, string> = {
   disposicao: 'disposição', distancia: 'distância entre cabos',
   material: 'material', isolacao: 'isolação', r: 'resistência', x: 'reatância', tempRef: 'temperatura de referência', fonte: 'fonte',
   emissoes: 'revisões emitidas', data: 'data', resultados: 'resultados', atende: 'situação', demandaKva: 'demanda',
-  unifilar: 'dados do unifilar', barramento: 'corrente do barramento', dps: 'DPS', reservas: 'espaços de reserva',
+  geral: 'disjuntor geral na entrada', unifilar: 'dados do unifilar', barramento: 'corrente do barramento', dps: 'DPS', reservas: 'espaços de reserva',
   entrada: 'observação na entrada', observacao: 'observação no unifilar', semMedidor: 'medidor no unifilar',
   alvoId: 'identificação', in: 'corrente do disjuntor', ib: 'corrente de projeto', iz: 'capacidade do cabo',
   quedaAcumuladaPct: 'queda acumulada',

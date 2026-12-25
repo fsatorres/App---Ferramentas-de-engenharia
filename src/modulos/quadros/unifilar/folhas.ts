@@ -10,7 +10,7 @@ import {
 } from '../projeto';
 import { DO_PROJETO, DO_UNIFILAR } from '../rascunhos';
 import {
-  acumulada, avisoDasReservas, avisoDoBarramento, cargasPorTerminar, casas, correnteDe, espacosDeReserva, isolacaoDoCabo, notaADistribuir,
+  acumulada, avisoDasReservas, avisoDoBarramento, avisoDoGeral, geralDoQuadro, cargasPorTerminar, casas, correnteDe, espacosDeReserva, isolacaoDoCabo, notaADistribuir,
   motivoForaDaDemanda, nadaASomar, porFase, potenciaDoCircuito, potenciaDoQuadro, quedaDoTrecho, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTrecho,
   subarvore, type Situacao,
 } from '../resumo';
@@ -37,6 +37,7 @@ export type Saida = {
 export type Entrada = {
   origem: string; tensoes: string; medidor: boolean; cabo: string; detalhes: string[]; observacao: string; disjuntor: string;
   disjuntorEm: string | null; // onde fica, se não for neste quadro
+  geral: string | null; // o disjuntor geral na entrada de um quadro ligado a outro
   condutores: Condutores; marca: string | null;
 };
 // `extra`: a observação e o eletroduto que não cabem no desenho.
@@ -135,6 +136,7 @@ function entradaDo(c: Contexto, q: Quadro): Entrada {
   const classe = classeDaIsolacao(isolacao);
   const comprimento = comprimentoDo(c, q.id, x.t);
   const queda = quedaDoTrecho(x.r);
+  const geral = geralDoQuadro(q, x.r);
   const tensao = (campo: 'tensaoLinha' | 'tensaoFase') => (porTerminar(DO_PROJETO, campo) ? NADA : numero(p[campo]));
   return {
     origem: q.paiId === null ? 'Rede' : `Vem de ${pai ? nomeDoQuadro(pai) : NADA}`,
@@ -147,6 +149,7 @@ function entradaDo(c: Contexto, q: Quadro): Entrada {
     ],
     observacao: q.unifilar?.entrada.trim() ?? '', disjuntor: textoDoDisjuntor(x),
     disjuntorEm: q.paiId === null ? null : `no ${pai?.nome.trim() || 'quadro de cima'}`, condutores: { fases: 3, neutro: true }, marca: x.marca,
+    geral: geral && `3P ${geral.corrente === null ? NADA : `${paraCampo(geral.corrente)} A`}`,
   };
 }
 
@@ -192,6 +195,7 @@ function notasDo(c: Contexto, q: Quadro): Destaque[] {
   });
   const alertas = [
     acima.length ? `Alimentador acima deste quadro com problema: ${acima.join(', ')}.` : null,
+    avisoDoGeral(q, r),
     avisoDoBarramento(q, r, e.rascunhos),
     avisoDasReservas(p, q, e.rascunhos),
     abaixo.length ? `Quadros abaixo deste que não atendem, têm pendência ou não foram dimensionados: ${quais}.` : null,

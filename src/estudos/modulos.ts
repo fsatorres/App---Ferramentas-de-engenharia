@@ -30,6 +30,9 @@ const temUnifilar = ({ projeto: p, rascunhos, emissoes }: EstudoQuadros) => p.se
   || emissoes.some((x) => x.unifilar !== undefined)
   || p.circuitos.some((c) => c.observacao !== undefined) || Object.values(rascunhos).some((campos) => Object.keys(campos).some(doUnifilar));
 
+// O que a 0.4.1 descartaria: o disjuntor geral na entrada dos quadros, mesmo retirado.
+const temGeral = ({ projeto: p }: EstudoQuadros) => p.quadros.some((q) => q.geral !== undefined);
+
 export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo: M }>> } = {
   'queda-tensao': {
     ler: estudoQueda,
@@ -43,7 +46,7 @@ export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo
     problema: problemaNosQuadros,
     lugar: lugarNosQuadros,
     lugarNaEdicao: lugarNosQuadros,
-    versaoMinima: (e) => (temUnifilar(e) ? 5 : temFatoresPorQuadro(e) ? 4 : 3),
+    versaoMinima: (e) => (temGeral(e) ? 6 : temUnifilar(e) ? 5 : temFatoresPorQuadro(e) ? 4 : 3),
     divergencias: (e) => detalharDivergenciasQuadros(e).map((d) => d.alvoId),
   },
 };

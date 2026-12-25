@@ -11,7 +11,7 @@ import type { ParcelaDemanda } from './demanda';
 import { calcularComRascunhos, DO_PROJETO, doUnifilar, ESPECIFICO, unifilarPorTerminar, type ResultadoNaTela } from './rascunhos';
 import {
   acumulada, ATIVIDADES, avisosDo, cargasPorTerminar, casas, correnteDe, limiteDoTrecho, nomeDoAlvo, nomeDoQuadro, notaADistribuir,
-  ORIGENS, passosDaMemoria, passosDosMotores, porFase, potenciaDoCircuito, motivoForaDaDemanda, potenciaDoQuadro, PREMISSAS_DO_CALCULO, quedaDoTrecho, relacaoDeCarga,
+  geralDoQuadro, ORIGENS, passosDaMemoria, passosDosMotores, porFase, potenciaDoCircuito, motivoForaDaDemanda, potenciaDoQuadro, PREMISSAS_DO_CALCULO, quedaDoTrecho, relacaoDeCarga,
   situacaoDoProjeto, situacaoDoQuadro, situacaoDoTrecho, textoDoRendimento,
 } from './resumo';
 import { ROTULOS_DE_CARGA } from './tiposDeCarga';
@@ -155,6 +155,14 @@ function aDistribuir({ p }: Contexto): Bloco[] {
   return nota ? [{ texto: nota }] : [];
 }
 
+// O disjuntor geral dos quadros ligados a outro.
+function entradaDoQuadro({ r }: Contexto, q: Quadro): Bloco[] {
+  if (q.paiId === null) return [];
+  const geral = geralDoQuadro(q, r.quadros[q.id]);
+  const dele = geral && (geral.corrente === null ? '–' : `${paraCampo(geral.corrente)} A`);
+  return [{ texto: `${nomeDoQuadro(q)}: ${geral ? `disjuntor geral na entrada de ${dele}, 3 polos` : 'sem disjuntor geral na entrada'}.` }];
+}
+
 // Cada quadro em duas tabelas, as duas com o nº e o nome.
 function quadrosECircuitos(c: Contexto): Bloco[] {
   const { p, r } = c;
@@ -177,13 +185,15 @@ function quadrosECircuitos(c: Contexto): Bloco[] {
       [16, 16, 8, 16, 9, 10, 13]),
     ...aDistribuir(c),
     ...c.quadros.flatMap((q): Bloco[] => {
+      const entrada = entradaDoQuadro(c, q);
       const circuitos = c.circuitos.filter((x) => x.quadroId === q.id);
       // Os quadros ligados direto neste são saídas dele: entram depois dos circuitos, com os números do alimentador.
       const abaixo = p.quadros.filter((x) => x.paiId === q.id);
-      if (!circuitos.length && !abaixo.length) return [{ texto: `${nomeDoQuadro(q)}: sem circuitos.` }];
+      if (!circuitos.length && !abaixo.length) return [...entrada, { texto: `${nomeDoQuadro(q)}: sem circuitos.` }];
       const semValor = cargasPorTerminar(c.e.rascunhos);
       const nome = (x: Circuito) => [x.numero.trim() || '–', x.nome.trim() || '–'];
       return [
+        ...entrada,
         tabela(`${nomeDoQuadro(q)}: cargas e cabos`,
           ['Nº', 'Circuito', 'Carga (W)', 'FP', 'Fases', 'Ib (A)', ...DE_CABO],
           [...circuitos.map((x) => {

@@ -340,6 +340,14 @@ export const excluirQuadro = (id: string): Mudanca => (e) => {
   return semRascunhosDe(novo, fora.quadros);
 };
 
+// ---- Disjuntor geral na entrada ----
+
+// Sem o campo, há o geral e ele é automático: o projeto só guarda o que difere disso.
+export const escolherGeral = (quadroId: string, geral: Quadro['geral']): Mudanca => noProjeto((p) => ({
+  ...p,
+  quadros: naLista(p.quadros, quadroId, ({ geral: _, ...q }) => (geral === undefined ? q : { ...q, geral })),
+}));
+
 // ---- Dados do unifilar ----
 
 const SEM_DADOS: DadosDoUnifilar = { barramento: null, dps: null, reservas: null, entrada: '' };

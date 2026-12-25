@@ -47,6 +47,9 @@ export type Quadro = {
   ajuste?: Ajuste; // substitui todos os fatores de demanda do alimentador
   ajustes?: Partial<Record<string, Ajuste>>; // só do alimentador dele, pelo id da parcela da demanda
   unifilar?: DadosDoUnifilar;
+  // O disjuntor geral na entrada de um quadro ligado a outro: ausente, há e é automático; corrente null, automático;
+  // null, retirado. No primeiro quadro, o do alimentador já é o geral.
+  geral?: { corrente: number | null } | null;
 };
 
 export type Circuito = {

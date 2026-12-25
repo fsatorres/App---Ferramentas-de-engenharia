@@ -2,7 +2,7 @@
 import type { ResultadoProjeto, ResultadoTrecho } from '../modulos/quadros/calculo';
 import { ordemDosQuadros, type Dps, type Fase, type Quadro, type Trecho } from '../modulos/quadros/projeto';
 import { DO_PROJETO, DO_UNIFILAR } from '../modulos/quadros/rascunhos';
-import { cargasPorTerminar, espacosDeReserva, isolacaoDoCabo, potenciaDoQuadro } from '../modulos/quadros/resumo';
+import { cargasPorTerminar, espacosDeReserva, geralDoQuadro, isolacaoDoCabo, potenciaDoQuadro } from '../modulos/quadros/resumo';
 import type { EstudoQuadros } from './tipos';
 
 export const POR_TERMINAR = 'por terminar'; // o campo do desenho cujo texto ainda não era um número
@@ -21,6 +21,7 @@ type PartesDoQuadro = DoTrecho & {
   barramento: number | null | typeof POR_TERMINAR;
   reservas: number | typeof POR_TERMINAR; // com o campo em branco, o mínimo que o desenho usa
   dps: Dps | null;
+  geral: number | null; // o disjuntor geral na entrada, 0 sem a corrente; null: não há
   entrada: string; comprimento: number | null; isolacao: string; reservaPct: number;
   instalada: Potencia | null; demanda: Potencia | null;
 };
@@ -62,6 +63,7 @@ export function unifilarDe({ projeto: p, rascunhos }: Pick<EstudoQuadros, 'proje
     const noDps = (campo: 'quantidade' | 'tensao' | 'corrente') => (doDesenho(campo) ? null : dps![campo]);
     const instalada = potenciaDoQuadro(p, q.id, semValor);
     const { demanda } = r.quadros[q.id];
+    const geral = geralDoQuadro(q, r.quadros[q.id]);
     return {
       id: q.id, nome: q.nome.trim(), local: escrito(q.local, '–'), paiId: q.paiId,
       saidas: [...p.circuitos.filter((c) => c.quadroId === q.id).map((c) => c.id), ...ligados(q.id)],
@@ -69,6 +71,7 @@ export function unifilarDe({ projeto: p, rascunhos }: Pick<EstudoQuadros, 'proje
       barramento: doDesenho('barramento') ? POR_TERMINAR : barramento,
       reservas: doDesenho('reservas') ? POR_TERMINAR : espacosDeReserva(p, q),
       dps: dps && { quantidade: noDps('quantidade'), tensao: noDps('tensao'), classe: dps.classe, corrente: noDps('corrente') },
+      geral: geral && (geral.corrente ?? 0),
       entrada: entrada.trim(), comprimento: porTerminar(q.id, 'comprimento') ? null : q.alimentador.comprimento,
       isolacao: isolacaoDoCabo(p, q.alimentador), reservaPct: q.reservaPct,
       instalada: instalada && potencia(instalada.kw, instalada.kva),

@@ -195,8 +195,8 @@ describe('projeto com tudo: cada texto da folha sai no desenho', () => {
         f.barramento, ...(f.dps ?? []), 'Barra de terra', f.quadro,
       ]));
       for (const t of [...f.resumo, ...f.notas.map((x) => x.texto), `Situação do quadro: ${f.situacao.texto}`]) expect(juntos).toContain(t);
-      // Um disjuntor por saída e o da entrada; os traços da entrada fora das saídas.
-      expect(raiz.querySelectorAll('[data-simbolo="disjuntor"]')).toHaveLength(f.saidas.filter((s) => s.tipo !== 'reserva').length + 1);
+      // Um disjuntor por saída, o da entrada e, num quadro ligado a outro, o geral; os traços da entrada fora das saídas.
+      expect(raiz.querySelectorAll('[data-simbolo="disjuntor"]')).toHaveLength(f.saidas.filter((s) => s.tipo !== 'reserva').length + (e.geral ? 2 : 1));
       const daEntrada = [...raiz.querySelectorAll('[data-traco]')].filter((t) => !t.closest('[data-alvo]')).map((t) => t.getAttribute('data-traco'));
       expect(daEntrada).toEqual(['fase', 'fase', 'fase', 'neutro', 'terra']);
       for (const s of f.saidas) {
@@ -246,7 +246,9 @@ describe('projeto com tudo: cada texto da folha sai no desenho', () => {
 });
 
 test('disjuntor do alimentador: dentro do tracejado no primeiro quadro, fora dele nos demais', () => {
-  const folhas = folhasDe(carregado(1, ''));
+  const e = carregado(1, '');
+  for (const q of e.projeto.quadros) q.geral = null; // sem o geral, a entrada tem um disjuntor só
+  const folhas = folhasDe(e);
   for (const desenhar of [desenharFolha, desenharDiagrama]) {
     const dentro = folhas.map((f) => {
       const raiz = ler(desenhar(f));

@@ -215,9 +215,9 @@ describe('o que não está bom não parece bom', () => {
     expect(pendente[1].notas[0].texto).toBe('Alimentador acima deste quadro com problema: QDG (PENDENTE).');
   });
 
-  test('barramento de um quadro ligado a outro: compara com o disjuntor do alimentador', () => {
+  test('barramento de um quadro ligado a outro, sem o geral: compara com o disjuntor do alimentador', () => {
     const folhas = folhasDe(estudoCom({
-      quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG', unifilar: { ...DADOS, barramento: 5 } })], circuitos: [circuito('c', 'QD1', 'A', [carga()])],
+      quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG', geral: null, unifilar: { ...DADOS, barramento: 5 } })], circuitos: [circuito('c', 'QD1', 'A', [carga()])],
     }));
     expect(folhas[1].notas[0].texto).toBe('Barramento de 5 A menor que o disjuntor do alimentador, de 10 A.');
   });

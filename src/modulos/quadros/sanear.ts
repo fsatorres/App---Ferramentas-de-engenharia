@@ -93,12 +93,21 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
     } as Trecho;
   };
 
+  // Não entra no cálculo: ilegível, vale o automático.
+  const geral = (g: Quadro['geral'], alvoId: string): Quadro['geral'] => {
+    if (g === null) return null;
+    const { corrente } = objeto(g!);
+    exigir(ehObjeto(g) && numeroOuNulo(corrente), alvoId, 'Confira o disjuntor geral na entrada do quadro. Até lá, vale o automático.');
+    return { corrente: ehNumero(corrente) ? corrente : null };
+  };
+
   const quadro = (q: Quadro): Quadro => {
     const o = objeto(q);
     const id = texto(o.id);
     return {
       ...o, id, nome: texto(o.nome), alimentador: trecho(o.alimentador!, id), ajuste: ajuste(o.ajuste, id),
       ...(o.ajustes !== undefined && { ajustes: ajustes(o.ajustes, id) }),
+      ...(o.geral !== undefined && { geral: geral(o.geral, id) }),
       reservaPct: numero(o.reservaPct, id, 'Reserva para crescimento'),
     } as Quadro;
   };
