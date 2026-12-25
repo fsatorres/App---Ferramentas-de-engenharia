@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { build, createServer } from 'vite';
-import { baixarWord, campo, CELULAR, conferirValores, NOTEBOOK, preencher } from './apoio';
+import { baixarWord, campo, CELULAR, conferirValores, NOTEBOOK, preencher, preencherQuinzeCircuitos } from './apoio';
 import { hospedar } from './servidor';
 
 // Num computador com o antivírus Kaspersky, que enxerta um script dele nas páginas abertas, rodar com
@@ -121,6 +121,42 @@ test('numa subpasta funciona igual, com o servidor desligado', async ({ page, co
     await conferirValores(page);
     await baixarWord(page);
     conferirPedidos(new URL(sitio.url).origin);
+  } finally {
+    await sitio.fechar();
+  }
+});
+
+// O endereço do GitHub Pages: o nome do repositório vira a subpasta.
+test('na subpasta do GitHub Pages: cabos, sem internet e Word, sem pedido fora dela nem 404', async ({ page, context }) => {
+  const prefixo = '/App---Ferramentas-de-engenharia/';
+  const sitio = await hospedar(versaoA, prefixo);
+  const origem = new URL(sitio.url).origin;
+  const conferirPedidos = vigiar(context);
+  const publicados = arquivosDe(versaoA);
+  const errados: string[] = [];
+  context.on('request', (p) => {
+    const { protocol, origin, pathname } = new URL(p.url());
+    if (!protocol.startsWith('http') || origin !== origem) return; // os de outra origem, conferirPedidos vê
+    const arquivo = decodeURIComponent(pathname.slice(prefixo.length)) || 'index.html';
+    // A comparação é exata: no Pages, maiúscula trocada dá 404, e no Windows não.
+    if (!pathname.startsWith(prefixo) || !publicados.includes(arquivo)) errados.push(p.url());
+  });
+  context.on('response', (r) => { if (r.status() >= 400) errados.push(`${r.status()} ${r.url()}`); });
+  try {
+    await page.setViewportSize(NOTEBOOK);
+    await page.goto(sitio.url);
+    await expect(aviso(page, PRONTO)).toBeVisible();
+    await instalado(page);
+    expect(await page.evaluate(async () => (await navigator.serviceWorker.ready).scope)).toBe(sitio.url);
+
+    await sitio.fechar();
+    await context.setOffline(true);
+    await page.reload();
+    await preencherQuinzeCircuitos(page); // confere o cabo padrão, vindo do catálogo guardado
+    await expect(page.getByRole('region', { name: 'Resultado' }).getByText('ATENDE', { exact: true })).toBeVisible();
+    await baixarWord(page);
+    expect(errados).toEqual([]);
+    conferirPedidos(origem);
   } finally {
     await sitio.fechar();
   }
