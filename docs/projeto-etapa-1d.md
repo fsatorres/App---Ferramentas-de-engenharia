@@ -1,6 +1,6 @@
 # Projeto da etapa 1, entrega 4: transformador entre quadros
 
-Situação: **aguardando aprovação** (25/12/2026). Itens com (P) são propostas minhas. Nada foi construído.
+Situação: **aprovado em 25/12/2026**. Itens com (P) eram propostas e foram aprovados com o projeto.
 
 ## Objetivo
 Ter tensões diferentes no mesmo projeto. Exemplo: um QDG em 380/220 V que alimenta, por um transformador, um quadro em 220/127 V. Tudo o que fica abaixo do transformador passa a ser calculado na tensão nova.
@@ -20,7 +20,7 @@ No quadro a jusante, em "Alimentador", uma opção: **"Transformador antes deste
 ```
 QDG 380/220 V                                              QD2 220/127 V
   |                                                          |
-  +--[disj. 80 A]---- trecho 1 ----( TR1 )---- trecho 2 ----[geral 150 A]--
+  +--[disj. 80 A]---- trecho 1 ----( TR1 )---- trecho 2 ----[geral 160 A]--
                       3x25 mm²    75 kVA       3x70 mm²
                       30 m        380/220 V    5 m
 ```
@@ -64,7 +64,9 @@ Queda interna = carregamento × (R% × cos φ + X% × sen φ), com R% tirado das
 
 **O que a NBR 5410 diz.** O item 6.2.7.1 conta os 7% a partir do transformador de média para baixa tensão ou do gerador, e os 5% a partir do ponto de entrega. Ele não trata de transformador de baixa para baixa tensão no meio da instalação.
 
-Minha proposta (P), a mais segura: o transformador **não reinicia a contagem nem aumenta o limite**, seja isolador ou autotransformador. Isso amplia o que você já aprovou para o autotransformador. A alternativa seria recomeçar do zero no secundário, supondo que o tap compense a queda até ali. **É a decisão que mais muda os resultados, e é sua.**
+**Decisão do usuário (25/12/2026): escolher por projeto.**
+- **Padrão, somar tudo:** o transformador não reinicia a contagem nem aumenta o limite, seja isolador ou autotransformador.
+- **Opção, recomeçar no secundário:** a contagem volta a zero na saída de cada transformador, supondo que o tap compense a queda até ali, inclusive a interna. O app pede o motivo, que sai no relatório. A queda até o primário continua sujeita ao limite total, e o limite não aumenta.
 
 Na parte B, o limite de 4% do circuito terminal inclui os dois trechos e a queda interna (P).
 
@@ -75,7 +77,7 @@ QDG em 380/220 V. QD2 em 220/127 V com demanda equilibrada de 50 kVA e FP 0,92. 
 |---|---|---|---|
 | Potência | 51,41 kVA | 67% de carga | 50 kVA |
 | Corrente | 78,11 A | – | 131,22 A |
-| Disjuntor | 80 A | – | 150 A |
+| Disjuntor | 80 A | – | 160 A |
 | Cabo | 25 mm² (89 A) | – | 70 mm² (171 A) |
 | Comprimento | 30 m | – | 5 m |
 | Queda | 0,95% | 2,07% | 0,17% |
