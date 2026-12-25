@@ -1,0 +1,126 @@
+// O projeto de quadros: tipos, criação e a árvore.
+import { ORIGEM_PADRAO } from '../../catalogo/fabrica';
+import type { Cabo } from '../../nucleo/tipos';
+import { classeDaIsolacao, sugerirTipo, type Instalacao } from '../ampacidade/calculo';
+import { DISJUNTORES } from './dimensionamento';
+import type { Ajuste, Atividade, Carga } from './tiposDeCarga';
+
+export type Fase = 'A' | 'B' | 'C';
+
+export type Trecho = {
+  origemCabo: string;
+  arranjo: string | null; // null: justapostos com 2 carregados, trifólio com 3
+  comprimento: number | null;
+  condutoresPorFase: number;
+  tempCondutor: number;
+  secao: number | null; // null = automática
+  disjuntor: number | null; // null = automático
+  curva: 'B' | 'C' | 'D';
+  tipoDisjuntor: string;
+  instalacao: Omit<Instalacao, 'circuitos' | 'condutoresCarregados' | 'paralelosConferidos'>;
+  eletroduto: string; // '' = usa circuitosInformados
+  circuitosInformados: number | null;
+  neutroCarregado: boolean;
+  neutroReduzido: boolean;
+};
+
+export type Quadro = {
+  id: string;
+  nome: string;
+  local: string;
+  paiId: string | null; // null = ligado à origem
+  alimentador: Trecho;
+  reservaPct: number;
+  ajuste?: Ajuste; // substitui todos os fatores de demanda do alimentador
+};
+
+export type Circuito = {
+  id: string;
+  quadroId: string;
+  numero: string;
+  nome: string;
+  uso: 'iluminacao' | 'forca';
+  fases: Fase[];
+  comNeutro: boolean;
+  cargas: Carga[];
+  trecho: Trecho;
+};
+
+export type Projeto = {
+  tensaoLinha: number;
+  tensaoFase: number;
+  origem: 'entrega-bt' | 'trafo-ou-gerador';
+  quedaInicialPct: number; // já acumulada na origem
+  atividade: Atividade;
+  ajustes: Partial<Record<string, Ajuste>>; // pelo id da parcela da demanda
+  desprezarLeves: boolean;
+  quadros: Quadro[];
+  circuitos: Circuito[];
+  aDistribuir: Carga[];
+  disjuntores: number[];
+  cabos: Cabo[]; // cópia das famílias usadas
+};
+
+export const ARRANJO_AUTOMATICO = { dois: '2 condutores justapostos', tres: '3 condutores em trifólio' } as const;
+const AUTOMATICOS: string[] = Object.values(ARRANJO_AUTOMATICO);
+
+// Origem e arranjo se comparam como em `familiaDoCabo`.
+export const chaveDeTexto = (texto: string) => texto.trim().toLowerCase();
+const mesmo = (a: string, b: string) => chaveDeTexto(a) === chaveDeTexto(b);
+
+// Os cabos que os trechos usam; com o arranjo automático, os dois possíveis.
+export const cabosEmUso = (trechos: Trecho[], catalogo: Cabo[]): Cabo[] =>
+  catalogo.filter((c) => trechos.some(({ origemCabo, arranjo }) => mesmo(c.origem, origemCabo)
+    && (arranjo === null ? AUTOMATICOS : [arranjo]).some((a) => mesmo(a, c.arranjo))));
+
+// O cabo padrão ou, sem ele, a primeira família que houver.
+function novoTrecho(cabos: Cabo[]): Trecho {
+  const cabo = cabos.find((c) => c.origem === ORIGEM_PADRAO) ?? cabos.at(0);
+  const temAutomaticos = !cabo || AUTOMATICOS.every((a) => cabos.some((c) => mesmo(c.origem, cabo.origem) && mesmo(c.arranjo, a)));
+  const classe = classeDaIsolacao(cabo?.isolacao ?? '') ?? 70;
+  const tipoCabo = (cabo && sugerirTipo(temAutomaticos ? { ...cabo, arranjo: '' } : cabo)) ?? 'isolado';
+  return {
+    origemCabo: cabo?.origem ?? '', arranjo: temAutomaticos ? null : cabo.arranjo, comprimento: null, condutoresPorFase: 1,
+    tempCondutor: classe, secao: null, disjuntor: null, curva: 'C', tipoDisjuntor: 'Termomagnético',
+    // Eletroduto embutido em alvenaria.
+    instalacao: { metodo: tipoCabo === 'multipolar' ? '8' : '7', tipoCabo, classe, agrupamento: 'feixe', temperatura: 30 },
+    eletroduto: '', circuitosInformados: null, neutroCarregado: false, neutroReduzido: false,
+  };
+}
+
+export function novoProjeto(cabos: Cabo[]): Projeto {
+  const alimentador = novoTrecho(cabos);
+  return {
+    tensaoLinha: 220, tensaoFase: 127, origem: 'entrega-bt', quedaInicialPct: 0, atividade: 'escritorio', ajustes: {},
+    desprezarLeves: false,
+    quadros: [{ id: crypto.randomUUID(), nome: 'QDG', local: '', paiId: null, alimentador, reservaPct: 0 }],
+    circuitos: [], aDistribuir: [], disjuntores: [...DISJUNTORES],
+    cabos: cabosEmUso([alimentador], cabos).map((c) => ({ ...c })),
+  };
+}
+
+export function novoCircuito(p: Projeto, quadroId: string): Circuito {
+  const doQuadro = p.circuitos.filter((c) => c.quadroId === quadroId);
+  const numeros = new Set(doQuadro.map((c) => c.numero.trim()));
+  let numero = doQuadro.length + 1;
+  while (numeros.has(String(numero))) numero++;
+  return {
+    id: crypto.randomUUID(), quadroId, numero: String(numero), nome: '', uso: 'forca', fases: ['A'], comNeutro: true,
+    cargas: [], trecho: novoTrecho(p.cabos),
+  };
+}
+
+// Cada quadro depois do pai, com os de baixo logo a seguir; null quando há ciclo, pai inexistente ou id repetido.
+export function ordemDosQuadros(p: Projeto): Quadro[] | null {
+  if (new Set(p.quadros.map((q) => q.id)).size < p.quadros.length) return null;
+  const filhos = new Map<string | null, Quadro[]>();
+  for (const q of p.quadros) filhos.set(q.paiId, [...(filhos.get(q.paiId) ?? []), q]);
+  const ordem: Quadro[] = [];
+  const pilha = [...(filhos.get(null) ?? [])].reverse();
+  for (let q = pilha.pop(); q; q = pilha.pop()) {
+    ordem.push(q);
+    pilha.push(...[...(filhos.get(q.id) ?? [])].reverse());
+  }
+  // Quem está num ciclo, ou abaixo de um pai que não existe, não é alcançado a partir da origem.
+  return ordem.length === p.quadros.length ? ordem : null;
+}
