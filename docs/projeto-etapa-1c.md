@@ -70,7 +70,7 @@ Apagar um bloco de quadro ou carga pede confirmação e diz o que sai junto.
 |---|---|
 | Fonte | Concessionária, tensão, ligação, frequência; potência de curto opcional, guardada para o módulo de curto-circuito |
 | Medidor | Número, tipo de medição, disjuntor geral |
-| Transformador | Potência, tensões, ligação, impedância, rendimento |
+| Transformador | Tipo (isolador ou autotransformador), potência, tensões, ligação, impedância, rendimento |
 | Quadro | Os da aba Quadros |
 | Carga | Tipo (resistiva, indutiva ou capacitiva), tensão, ligação, potência, FP, rendimento |
 | Painel solar | Potência e quantidade de módulos, tensão e corrente do arranjo |
@@ -97,6 +97,13 @@ A conferência avisa; não impede de desenhar.
 **Para a geração solar (parte 2).** O mesmo, no outro sentido: do inversor ao transformador na tensão do inversor, e do transformador ao quadro na tensão da rede. Os dois trechos usam a corrente nominal do inversor.
 
 **Entre quadros (parte 3).** Os quadros abaixo passam a usar a tensão do secundário na corrente, no disjuntor e na queda. Até essa parte ficar pronta, um quadro com tensão diferente da do quadro que o alimenta fica **pendente**, nunca "ATENDE".
+
+**Isolador ou autotransformador** (pedido de 25/12/2026). Você escolhe o tipo em cada transformador:
+- Nos dois tipos, a corrente de cada lado sai da potência e da tensão daquele lado. Cabos e disjuntores usam essa corrente.
+- A potência pedida é a que passa pelo equipamento, a da placa. O app não usa a potência própria do autotransformador, que é menor, para não confundir as duas.
+- O autotransformador não isola os dois lados: o neutro é comum. O app mostra isso no bloco e no relatório, e não trata a saída dele como uma instalação com transformador próprio ao verificar o limite de queda (P).
+- Cada tipo tem o seu símbolo da IEC 60617 no diagrama e no unifilar.
+- Ao inserir um transformador na geração solar, o app sugere o autotransformador, e você pode trocar (P). Se o inversor aceita essa ligação, quem confirma é o manual dele; o app lembra disso.
 
 Para os três casos:
 - A queda interna do transformador é mostrada à parte. Como contar a queda antes e depois dele será conferido na sua cópia da NBR 5410 antes de construir a parte 2.
