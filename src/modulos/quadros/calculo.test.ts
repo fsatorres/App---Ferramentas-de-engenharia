@@ -1036,7 +1036,7 @@ test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', 
   expect(espalhados).toBeGreaterThan(10);
   expect(conferidos).toBeGreaterThan(500);
   expect(bifasicos).toBeGreaterThan(100);
-});
+}, 30_000); // 600 projetos: com a suíte toda em paralelo, passa dos 5 s
 
 test('80 circuitos: rápido o bastante para calcular a cada tecla', () => {
   const p = projeto({
