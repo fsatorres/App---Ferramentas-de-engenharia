@@ -44,7 +44,11 @@ export function correnteNominal(potencia: number, t: Tensoes): number; // kVA*10
 export function resistenciaEReatancia(placa: Placa): { r: number; x: number }; // %
 // `corrente`: a da fase mais carregada do secundário, em A.
 export function perdas(placa: Placa, corrente: number, secundario: Tensoes): { kw: number; kvar: number; carregamento: number };
-export function quedaInterna(placa: Placa, corrente: number, fp: number, secundario: Tensoes): number; // %
+// Uma carga vista por um trecho ou transformador: a corrente de linha, em A, as fases dela e o FP (indutivo).
+export type Elemento = { corrente: number; fases: Fase[]; fp: number };
+export function quedaInterna(placa: Placa, elementos: Elemento[], secundario: Tensoes): number; // %
+// O mesmo elemento visto do primário, para transformadores em série e para os alimentadores acima.
+export function elementosNoPrimario(e: Elemento, ligacao: Ligacao, primario: Tensoes, secundario: Tensoes): Elemento[];
 // O fator pelo qual as correntes do primário aumentam por causa das perdas, e o FP resultante.
 export function comPerdas(kva: number, fp: number, p: { kw: number; kvar: number }): { fator: number; fp: number };
 export function errosDaPlaca(x: { potencia: number | null; impedancia: number | null; perdasVazio: number | null; perdasTotais: number | null }): { campo: string; mensagem: string }[];
@@ -53,13 +57,15 @@ export function errosDaPlaca(x: { potencia: number | null; impedancia: number | 
 **Contas:** a = linha do primário ÷ linha do secundário.
 - Triângulo-estrela: trifásico, I ÷ a nas três; fase e neutro, I ÷ (√3·a) em duas linhas; fase e fase, 2·I ÷ (√3·a) em uma e a metade nas outras duas. Convenção fixa: carga na fase A do secundário → linhas A e B; B → B e C; C → C e A. Fase e fase: AB → B com a dupla; BC → C; CA → A. O sentido real depende do grupo da ligação; documentar em um comentário.
 - Estrela-estrela (e autotransformador): fase a fase, I ÷ a.
-- r% = (perdas totais − perdas em vazio) em kW ÷ kVA × 100; x% = √(Z² − r²). k = corrente ÷ corrente nominal do secundário. Perdas: kW = vazio + carga·k²; kvar = x%/100·kVA·k². Queda interna = k·(r·cos φ + x·sen φ), indutivo.
+- r% = (perdas totais − perdas em vazio) em kW ÷ kVA × 100; x% = √(Z² − r²). k = corrente ÷ corrente nominal do secundário. Perdas: kW = vazio + carga·k²; kvar = x%/100·kVA·k². Queda interna: para cada uma das seis tensões do secundário (três de fase e três de linha), somar as parcelas **positivas** de cada elemento, com fasores (Re(I·z·conj(u)), u unitário da tensão, em % dela); a queda é a maior das seis. Equilibrada, dá k·(r·cos φ + x·sen φ). Só com positivas, cobre também parte das cargas desligada.
+- `elementosNoPrimario`: trifásico → um trifásico de I ÷ a. Triângulo-estrela: fase e neutro → um elemento entre as duas linhas, I ÷ (√3·a); fase e fase → dois, um por enrolamento, cada um de I ÷ (√3·a). Estrela-estrela: o mesmo elemento, I ÷ a. O FP de cada elemento entre linhas pode sair deslocado pela ligação; usar no primário o FP que dá a maior queda possível só se o do secundário não for seguro, e provar com fasores.
 - `comPerdas`: P e Q somados como vetores; fator = S1 ÷ S; kva 0 → fator 1.
 
-**Erros da placa:** potência > 0; impedância ≥ 0 e < 100; perdas em vazio ≥ 0; totais ≥ em vazio; r% ≤ Z%. Cada campo vazio com mensagem própria, sem mensagem dupla.
+**Erros da placa:** potência > 0; impedância ≥ 0 e < 100; perdas em vazio ≥ 0; totais ≥ em vazio; r% ≤ Z%. A potência mínima é 0,1 kVA. Cada campo vazio com mensagem própria, sem mensagem dupla.
 
 - [ ] **Teste (valores do exemplo do projeto):** placa 75 kVA, 4%, 400 W, 1.800 W; 50 kVA, FP 0,92, 380/220 V: r 1,8667%; x 3,5377%; k 0,66667; queda interna 2,0692%; S1 51,4072 kVA; FP1 0,91470; corrente do primário 78,105 A; do secundário 131,216 A.
 - [ ] **Teste da passagem pelo triângulo:** 10 A em fase e neutro a 127 V → 3,3426 A em duas linhas; 10 A em fase e fase a 220 V → 6,6851 A em uma e 3,3426 A em duas. Com sorteio de semente fixa (ao menos 5.000 combinações de 1 a 6 circuitos, FP de 0,6 a 1), a soma por linha nunca fica abaixo do valor calculado com fasores no próprio teste.
+- [ ] **Teste da queda interna:** a placa do exemplo com um só circuito entre A e B na corrente nominal dá 3,36% (FP 1), 3,95% (0,92), 4,16% (0,80) e 4,56% (0,60); três circuitos iguais, um por fase, dão o mesmo que um trifásico; com sorteio de semente fixa, e com parte das cargas desligada, nunca abaixo de fasores calculados no próprio teste.
 - [ ] **Teste neutro:** mesma tensão, Z = 0, perdas 0, estrela-estrela → correntes iguais, queda 0, fator 1.
 - [ ] **Teste dos erros da placa**, um por regra, e placa sem carga (corrente 0) sem `NaN`.
 - [ ] Implementar, rodar tudo e gravar: `Contas do transformador entre quadros`.
@@ -99,13 +105,13 @@ O alvo do transformador e o do secundário entram na verificação de identifica
 **Regras do cálculo:**
 1. Todo uso de `p.tensaoLinha`/`p.tensaoFase` no cálculo passa a ser a tensão do quadro do circuito ou do alimentador, inclusive a regra que depende de a tensão de fase passar de 200 V. A tensão do secundário segue a mesma verificação de √3 (1%) e o máximo de 1000 V.
 2. `correntePorFase`, `ib` e desequilíbrio do quadro com transformador são os do **secundário**. O trecho 2 usa esses valores, com neutro. O trecho 1 usa a passagem para o primário, circuito a circuito, com as perdas (`comPerdas`), na tensão da entrada. O piso (maior circuito ou quadro abaixo) também passa pelo transformador.
-3. Trecho 1: sem neutro em triângulo-estrela; com neutro em estrela-estrela e no autotransformador. Sem neutro, a queda cobre todos os casos de carga, cada um com a linha mais carregada.
+3. Trecho 1: sem neutro em triângulo-estrela; com neutro em estrela-estrela e no autotransformador. Sem neutro, a queda do trecho é a maior entre as três tensões de linha, pela mesma regra dos elementos: equilibrada, dá o valor de hoje; com carga entre duas linhas, até 2/√3 vezes mais.
 4. Quadros acima: as correntes de cada circuito que fica abaixo de um transformador entram já passadas para o lado de cima, com os fatores de demanda do quadro que está sendo calculado; os casos de carga também. As perdas dos transformadores abaixo somam-se em cada fase como carga trifásica equilibrada, sem fator de demanda nem reserva. A demanda da NDU não muda; as perdas ficam em `perdasAbaixo` e `perdas`.
-5. Transformador: carregamento e queda interna pela fase mais carregada do secundário, com a reserva para crescimento e o piso; a queda interna é a maior entre os casos de carga. Demanda em kVA acima da placa, ou fase acima da corrente nominal do secundário: **pendência**. Disjuntor do trecho 2 maior que a corrente nominal do secundário: aviso de que ele não protege o transformador contra sobrecarga.
+5. Transformador: carregamento e queda interna pela fase mais carregada do secundário, com a reserva para crescimento e o piso; a queda interna usa os elementos (circuitos) abaixo com os fatores de demanda e a reserva, e é comparada com a de cada circuito sozinho, sem fator; vale a maior. Demanda em kVA acima da placa, ou fase acima da corrente nominal do secundário: **pendência**. Disjuntor do trecho 2 maior que a corrente nominal do secundário: aviso de que ele não protege o transformador contra sobrecarga.
 6. Queda acumulada: inicial + trechos acima + trecho 1 + interna + trecho 2 + circuito, cada um em % da sua tensão. `quedaAcumuladaPct` do trecho 1 é a do primário; a do transformador e a do trecho 2 incluem o que vem antes. Com `recomecarNoTrafo`, zera na saída do transformador, inclusive a interna e a inicial; o primário continua sujeito ao total, e o limite não aumenta. Sem motivo escrito: pendência do projeto.
 7. Meta do alimentador: o caminho inclui os dois trechos; o que há a repartir desconta a maior soma de quedas internas do caminho; com recomeço, a repartição é separada antes e depois do transformador.
 8. O trecho 2 entra nos eletrodutos, nas esperas e nos rascunhos como qualquer trecho. `geral` não vale no quadro com transformador: `geralDoQuadro` devolve null, e a proteção é o disjuntor do trecho 2.
-9. Avisos fixos do transformador: energização (disjuntor do primário não verificado); isolador, aterramento do neutro do secundário; autotransformador, sem isolação e com neutro comum. Sem impedância ou perdas: pendência.
+9. Avisos fixos do transformador: energização (disjuntor do primário não verificado); isolador, aterramento do neutro do secundário; autotransformador, sem isolação e com neutro comum; a corrente de magnetização não entra na conta, porque não está entre os dados da placa pedidos. Sem impedância ou perdas: pendência.
 
 - [ ] **Teste de não regressão:** gerar, com o código de fae2fec, os resultados de 300 projetos sorteados sem transformador (semente fixa) e comparar com os novos, idênticos. A comparação roda fora do repositório; no repositório ficam os testes atuais, sem alteração de valores esperados.
 - [ ] **Teste do exemplo do projeto:** 380/220 V; QD2 em 220/127 V com 50 kVA equilibrados, FP 0,92, sem reserva; Corfitox em trifólio, B1, 30 °C, 1 circuito; trechos de 30 m e 5 m; série padrão de disjuntores. Trecho 1: 78,11 A, 80 A, 25 mm², 0,95%. Interna 2,07%. Trecho 2: 131,22 A, 160 A, 70 mm², 0,17%. Acumulada 3,20%. Com recomeço: 0,17%.

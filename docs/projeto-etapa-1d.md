@@ -60,7 +60,7 @@ A queda é somada em %, cada trecho sobre a sua tensão nominal:
 
 inicial + alimentadores acima + trecho 1 + **queda interna do transformador** + trecho 2 + circuitos
 
-Queda interna = carregamento × (R% × cos φ + X% × sen φ), com R% tirado das perdas e X% da impedância.
+Queda interna = carregamento × (R% × cos φ + X% × sen φ), com R% tirado das perdas e X% da impedância. Essa conta vale para carga equilibrada. Com cargas entre fase e neutro ou entre duas fases, o app soma o efeito de cada circuito, com os ângulos, e usa a tensão mais prejudicada. Um circuito único entre duas fases pode dar até cerca de 1,5 ponto a mais que a conta equilibrada.
 
 **O que a NBR 5410 diz.** O item 6.2.7.1 conta os 7% a partir do transformador de média para baixa tensão ou do gerador, e os 5% a partir do ponto de entrega. Ele não trata de transformador de baixa para baixa tensão no meio da instalação.
 
