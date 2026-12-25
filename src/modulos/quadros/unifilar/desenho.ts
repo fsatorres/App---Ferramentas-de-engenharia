@@ -21,7 +21,7 @@ type Leiaute = {
   entrada: number; // altura da linha de entrada, com espaço para o resumo em cima
   passo: number; // entre saídas
   linhasDoResumo: number; // por item
-  compacto: boolean; // observação e marca embaixo da linha da saída, e a situação do projeto, que no Word não tem carimbo
+  compacto: boolean; // observação embaixo da linha da saída, e a situação do projeto, que no Word não tem carimbo
 };
 const NA_FOLHA: Leiaute = {
   medidor: 20, cabo: 35, quadro: 94, geral: 101, derivacao: 126, barra: 184, numero: 234, observacao: 304, borda: 340, direita: DIREITA,
@@ -75,7 +75,7 @@ function desenharSaida(s: Saida, y: number, x: Leiaute, doNumero: number): strin
   if (s.tipo === 'reserva') return linha(x.barra, y, x.barra + 32, y) + texto(fases, y0, s.destino);
   const doDisjuntor = x.barra + 12;
   const fim = doDisjuntor + LARGURA_DO_DISJUNTOR;
-  const daMarca = s.marca && !x.compacto ? larguraDoTexto(s.marca, LETRA, true) + 2 : 0;
+  const daMarca = s.marca ? larguraDoTexto(s.marca, LETRA, true) + 2 : 0;
   const destino = x.borda + 2;
   const cabo = x.numero + doNumero;
   return `<g data-alvo="${escapar(s.alvoId ?? '')}">${[
@@ -84,11 +84,14 @@ function desenharSaida(s: Saida, y: number, x: Leiaute, doNumero: number): strin
     s.condutores ? condutores(x.numero - 11, y, s.condutores) : '',
     texto(x.numero, y0, numeroCurto(s.numero), { negrito: true }),
     texto(cabo, y0, caber([s.cabo, s.eletroduto].filter(Boolean).join(' · '), x.numero + 11 + DO_CABO - cabo)),
-    x.compacto ? linha(fim, y, x.direita, y) + texto(x.observacao, y + 2.9, caber(s.observacao, x.borda - x.observacao - 2)) : comObservacao(s, y, fim, x),
-    s.marca ? texto(x.direita, x.compacto ? y + 2.9 : y0, s.marca, { ...alerta, ancora: 'end' }) : '',
+    x.compacto ? linha(fim, y, x.direita, y) + texto(x.observacao, y + 2.9, caber(comDono(s), x.borda - x.observacao - 2)) : comObservacao(s, y, fim, x),
+    s.marca ? texto(x.direita, y0, s.marca, { ...alerta, ancora: 'end' }) : '',
     texto(destino, y0, caber(s.destino, x.direita - destino - daMarca)),
   ].join('')}</g>`;
 }
+
+// Embaixo da linha, perto da saída seguinte, a observação diz de quem é: o número ou, sem ele, o destino.
+const comDono = (s: Saida) => (s.observacao ? `${caber(s.numero || s.destino, 30)}: ${s.observacao}` : '');
 
 // A observação num retângulo sobre a linha, que para e continua nele.
 function comObservacao(s: Saida, y: number, fim: number, x: Leiaute): string {

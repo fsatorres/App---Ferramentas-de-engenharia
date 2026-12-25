@@ -203,7 +203,9 @@ describe('projeto com tudo: cada texto da folha sai no desenho', () => {
         if (s.tipo === 'reserva') { expect(ditos.filter((t) => t === s.destino)).toHaveLength(f.saidas.filter((x) => x.destino === s.destino).length); continue; }
         const g = daSaida(raiz, s.alvoId!);
         expect(textos(g)).toEqual(expect.arrayContaining([
-          s.fases, s.disjuntor, s.destino, ...[s.numero, s.observacao, s.marca ?? ''].filter(Boolean), [s.cabo, s.eletroduto].filter(Boolean).join(' · '),
+          s.fases, s.disjuntor, s.destino,
+          // No Word, a observação sai embaixo da linha e diz de quem é.
+          ...[s.numero, s.observacao && desenhar === desenharDiagrama ? `${s.numero || s.destino}: ${s.observacao}` : s.observacao, s.marca ?? ''].filter(Boolean), [s.cabo, s.eletroduto].filter(Boolean).join(' · '),
         ]));
         expect(g.querySelectorAll('[data-simbolo="disjuntor"]')).toHaveLength(1);
       }
@@ -287,6 +289,40 @@ test('os rótulos mais longos do resumo e dos totais saem inteiros', () => {
   expect(f.resumo.at(-1)).toContain('maior trecho');
   const ditos = textos(ler(desenharFolha(f)));
   for (const t of [...f.resumo, ...f.totais.map((x) => x.rotulo)]) expect(ditos).toContain(t);
+});
+
+test.each([['curtos', ''], ['longos', LONGO]])('no Word, marca em cima da própria linha e observação com o dono: nomes %s', (_, nome) => {
+  // 18 saídas mais a linha das reservas; todas com marca e observação, inclusive o quadro, que não tem número.
+  const e = estudoCom({
+    quadros: [quadro('QDG', { unifilar: CHEIO }), quadro('QD1', { nome: nome || 'QD1', paiId: 'QDG', alimentador: { comprimento: null }, unifilar: { ...CHEIO, entrada: 'Leito' } })],
+    circuitos: Array.from({ length: 17 }, (_, i) => circuito(`c${i}`, 'QDG', ['A', 'AB', 'ABC'][i % 3], i === 4 ? [] : [carga()], {
+      numero: i === 5 ? '' : String(i + 1), nome: nome || `Tomadas ${i}`, observacao: 'Comando', trecho: i % 2 ? { comprimento: null } : { secao: 2.5, comprimento: 900 },
+    })),
+  });
+  const [f] = folhasDe(e);
+  expect(f.saidas.map((s) => s.tipo)).toEqual([...Array<string>(17).fill('circuito'), 'quadro', 'reserva']);
+  const svg = desenharDiagrama(f);
+  expect(sobreposicoes(svg)).toEqual([]);
+  const raiz = ler(svg);
+  const [, , l, a] = raiz.getAttribute('viewBox')!.split(' ').map(Number);
+  expect(1.8258 * Math.min(257 / l, 160 / a)).toBeGreaterThanOrEqual(1.5);
+  let anterior = -Infinity;
+  for (const s of f.saidas.slice(0, 18)) {
+    const g = daSaida(raiz, s.alvoId!);
+    const daLinha = n(g.querySelector('line')!, 'y1');
+    const marca = [...g.querySelectorAll('text')].find((t) => t.textContent === s.marca)!;
+    expect(s.marca).toBeTruthy();
+    expect(n(marca, 'y')).toBeLessThan(daLinha);
+    expect(n(marca, 'y') - 0.9 * n(marca, 'font-size')).toBeGreaterThan(anterior);
+    expect(marca.getAttribute('text-anchor')).toBe('end');
+    // Só a observação fica embaixo da linha.
+    const embaixo = [...g.querySelectorAll('text')].filter((t) => n(t, 'y') > daLinha).map((t) => t.textContent!);
+    expect(embaixo).toHaveLength(1);
+    const dono = embaixo[0].split(': ')[0];
+    if (s.numero) expect(dono).toBe(s.numero);
+    else expect(s.destino.startsWith(dono.replace('…', '')) && dono.length > 2).toBe(true);
+    anterior = daLinha;
+  }
 });
 
 test('só o diagrama: sem tabela nem carimbo, com a situação e os alertas', () => {
