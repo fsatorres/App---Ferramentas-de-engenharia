@@ -1,6 +1,12 @@
 # Ponto de retomada
 
-Atualizado em 25/12/2026. Ramo atual: `etapa-1c`, que contém a `etapa-1b`, a `etapa-1a` e a `etapa-0`. Nada foi juntado ao `main` nem publicado.
+Atualizado em 25/12/2026. Ramo atual: `etapa-1c`, que contém a `etapa-1b`, a `etapa-1a` e a `etapa-0`. O `main` vai até a 0.4.1 (junção autorizada em 25/12/2026).
+
+**Site publicado (autorizado em 25/12/2026):** https://fsatorres.github.io/App---Ferramentas-de-engenharia/, versão 0.4.2, ramo `gh-pages` (só o `dist` e `.nojekyll`). O repositório é público: conferir o conteúdo antes de cada envio. No computador, a 0.4.2 está em `app-nova-versao`, esperando o usuário fechar as janelas.
+
+**Versão 0.4.2 (fae2fec), revisada:** disjuntor geral nos quadros a jusante, cargas em tabela, dica de ampacidade, Corfitox como cabo padrão, ajustes para iPhone. 1.845 testes e 41 no Chrome. Não testada em iPhone real nem no Word.
+
+**Próximo:** projeto do transformador entre quadros; depois curto-circuito básico, queda em média tensão e, por último, o diagrama de blocos.
 
 ## Etapa 1, entrega 1: ampacidade, cabos carregados e botão do Word
 Plano: [plano-etapa-1a.md](plano-etapa-1a.md). Projeto: [projeto-etapa-1a.md](projeto-etapa-1a.md).
