@@ -4,19 +4,17 @@ import type { Cabo } from '../../nucleo/tipos';
 import type { Circuito, Fase, Projeto, Quadro, Trecho } from './projeto';
 import type { Ajuste, Carga, TipoCarga } from './tiposDeCarga';
 
+// A mesma mensagem de `calcularAmpacidade`, para sair uma vez só.
+const SEM_CLASSE = 'Escolha a classe da isolação: 70 °C ou 90 °C.';
+
 export type Falta = { alvoId: string | null; mensagem: string };
 
 const texto = (v: unknown) => (typeof v === 'string' ? v : '');
+const ehObjeto = (v: unknown): v is object => typeof v === 'object' && v !== null && !Array.isArray(v);
 // Tudo opcional: o que falta aparece como undefined.
-const objeto = <T extends object>(v: T): Partial<T> => (v && typeof v === 'object' ? v : {});
-const numeroOuNulo = (v: unknown) => v === null || typeof v === 'number';
-
-// Só a ausência quer dizer que não há fator próprio. Um fator null passaria por zero.
-const ajuste = (a: Ajuste | undefined): Ajuste | undefined => {
-  if (a === undefined) return undefined;
-  const o = objeto(a);
-  return { fator: typeof o.fator === 'number' ? o.fator : NaN, motivo: texto(o.motivo), daTabela: typeof o.daTabela === 'number' ? o.daTabela : null };
-};
+const objeto = <T extends object>(v: T): Partial<T> => (ehObjeto(v) ? v : {});
+const ehNumero = (v: unknown): v is number => typeof v === 'number';
+const numeroOuNulo = (v: unknown) => v === null || ehNumero(v);
 
 const caboValido = (c: Cabo) => Boolean(c) && [c.origem, c.isolacao, c.arranjo].every((t) => typeof t === 'string')
   && (c.material === 'cobre' || c.material === 'aluminio')
@@ -31,6 +29,20 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
   };
   const simOuNao = (v: unknown, seguro: boolean, alvoId: string | null, mensagem: string): boolean =>
     (exigir(typeof v === 'boolean', alvoId, mensagem) ? v as boolean : seguro);
+  // Só o tipo: true e [1] passariam por 1 nas comparações. O valor é conferido por quem calcula, que recusa NaN.
+  const numero = (v: unknown, alvoId: string | null, nome: string): number =>
+    (exigir(ehNumero(v), alvoId, `${nome}: informe um número.`) ? v as number : NaN);
+  const numeroSeHouver = (v: unknown, alvoId: string | null, nome: string): number | null => (v === null ? null : numero(v, alvoId, nome));
+
+  // Só a ausência quer dizer que não há fator próprio.
+  const ajuste = (a: Ajuste | undefined, alvoId: string | null): Ajuste | undefined => {
+    if (a === undefined) return undefined;
+    const o = objeto(a);
+    return {
+      fator: numero(o.fator, alvoId, 'Fator de demanda alterado'), motivo: texto(o.motivo),
+      daTabela: numeroSeHouver(o.daTabela, alvoId, 'Fator da tabela guardado com o alterado'),
+    };
+  };
   const lista = <T,>(v: T[], nome: string): T[] => (exigir(Array.isArray(v), null, `A lista de ${nome} não pôde ser lida.`) ? v : []);
 
   const carga = (c: Carga, alvoId: string | null): Carga => {
@@ -38,10 +50,21 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
     const nome = texto(o.descricao) || 'Carga';
     exigir(o.cv === undefined || typeof o.cv === 'string', alvoId, `${nome}: escolha de novo a potência do motor, em cv.`);
     return {
-      ...o, id: texto(o.id), descricao: texto(o.descricao), ajuste: ajuste(o.ajuste),
+      ...o, id: texto(o.id), descricao: texto(o.descricao), ajuste: ajuste(o.ajuste, alvoId),
+      quantidade: numero(o.quantidade, alvoId, `${nome}, quantidade`), potencia: numero(o.potencia, alvoId, `${nome}, potência`),
+      fp: numero(o.fp, alvoId, `${nome}, fator de potência`),
       cv: typeof o.cv === 'string' ? o.cv : undefined,
       reserva: simOuNao(o.reserva, false, alvoId, `${nome}: diga se é aparelho de reserva. Até lá, conta na demanda.`),
     } as Carga;
+  };
+
+  const instalacao = (i: Trecho['instalacao'], alvoId: string): Trecho['instalacao'] | undefined => {
+    if (!ehObjeto(i)) return undefined;
+    exigir(i.classe === 70 || i.classe === 90, alvoId, SEM_CLASSE);
+    return {
+      ...i, temperatura: numero(i.temperatura, alvoId, 'Temperatura da instalação'),
+      ...(i.resistividadeSolo !== undefined && { resistividadeSolo: numero(i.resistividadeSolo, alvoId, 'Resistividade térmica do solo') }),
+    };
   };
 
   const trecho = (t: Trecho, alvoId: string): Trecho => {
@@ -53,7 +76,11 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
     return {
       ...o, origemCabo: texto(o.origemCabo), eletroduto: texto(o.eletroduto),
       secao: secaoValida ? o.secao : null, disjuntor: disjuntorValido ? o.disjuntor : null, arranjo: arranjoValido ? o.arranjo : null,
-      instalacao: o.instalacao && typeof o.instalacao === 'object' ? o.instalacao : undefined,
+      comprimento: numeroSeHouver(o.comprimento, alvoId, 'Comprimento'),
+      condutoresPorFase: numero(o.condutoresPorFase, alvoId, 'Condutores por fase'),
+      tempCondutor: numero(o.tempCondutor, alvoId, 'Temperatura do condutor'),
+      circuitosInformados: numeroSeHouver(o.circuitosInformados, alvoId, 'Número de circuitos agrupados'),
+      instalacao: instalacao(o.instalacao!, alvoId),
       neutroCarregado: simOuNao(o.neutroCarregado, true, alvoId,
         'Diga se o neutro é carregado por harmônicas. Até lá, vale como carregado.'),
       neutroReduzido: simOuNao(o.neutroReduzido, false, alvoId, 'Confira a redução do neutro. Até lá, ele fica igual à fase.'),
@@ -64,7 +91,10 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
   const quadro = (q: Quadro): Quadro => {
     const o = objeto(q);
     const id = texto(o.id);
-    return { ...o, id, nome: texto(o.nome), alimentador: trecho(o.alimentador!, id), ajuste: ajuste(o.ajuste) } as Quadro;
+    return {
+      ...o, id, nome: texto(o.nome), alimentador: trecho(o.alimentador!, id), ajuste: ajuste(o.ajuste, id),
+      reservaPct: numero(o.reservaPct, id, 'Reserva para crescimento'),
+    } as Quadro;
   };
 
   const circuito = (c: Circuito): Circuito => {
@@ -83,15 +113,17 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
   const validos = cabos.filter(caboValido);
   exigir(validos.length === cabos.length, null, 'Há cabo do projeto com dado ausente ou inválido: escolha-o de novo no catálogo.');
   const disjuntores = lista(p.disjuntores, 'disjuntores');
-  exigir(disjuntores.every((d) => typeof d === 'number'), null, 'Há disjuntor sem corrente na lista de disjuntores: corrija a lista.');
-  exigir(Boolean(p.ajustes) && typeof p.ajustes === 'object', null, 'Os fatores de demanda alterados não puderam ser lidos: confira-os.');
+  exigir(disjuntores.every(ehNumero), null, 'Há disjuntor sem corrente na lista de disjuntores: corrija a lista.');
+  exigir(ehObjeto(p.ajustes), null, 'Os fatores de demanda alterados não puderam ser lidos: confira-os.');
 
   const projeto: Projeto = {
     ...p,
+    tensaoLinha: numero(p.tensaoLinha, null, 'Tensão de linha'), tensaoFase: numero(p.tensaoFase, null, 'Tensão de fase'),
+    quedaInicialPct: numero(p.quedaInicialPct, null, 'Queda inicial'),
     quadros: lista(p.quadros, 'quadros').map(quadro), circuitos: lista(p.circuitos, 'circuitos').map(circuito),
     aDistribuir: lista(p.aDistribuir, 'cargas a distribuir').map((c) => carga(c, null)),
     disjuntores, cabos: validos,
-    ajustes: Object.fromEntries(Object.entries(objeto(p.ajustes)).map(([id, a]) => [id, ajuste(a)])),
+    ajustes: Object.fromEntries(Object.entries(objeto(p.ajustes)).map(([id, a]) => [id, ajuste(a, null)])),
     desprezarLeves: simOuNao(p.desprezarLeves, false, null,
       'Diga se os circuitos pouco carregados são desprezados na contagem. Até lá, todos contam.'),
   };
@@ -107,7 +139,7 @@ const TIPOS: Record<TipoCarga, true> = {
 export function faltasDaCarga(c: Carga): string[] {
   const nome = c.descricao || 'Carga';
   return [
-    ...(Object.hasOwn(TIPOS, c.tipo) ? [] : [`${nome}: escolha o tipo da carga.`]),
+    ...(typeof c.tipo === 'string' && Object.hasOwn(TIPOS, c.tipo) ? [] : [`${nome}: escolha o tipo da carga.`]),
     ...(c.unidade === 'W' || c.unidade === 'VA' ? [] : [`${nome}: escolha a unidade da potência, W ou VA.`]),
   ];
 }

@@ -22,7 +22,7 @@ export type Entrada = {
   instalacao?: Instalacao; // sem ela, só se verifica a queda
 };
 
-// Correntes que podem ocorrer juntas nas três fases, com o mesmo FP; `nome` completa "com …".
+// Correntes que podem ocorrer juntas nas três fases, com o mesmo FP; `nome` diz qual: "com a demanda".
 export type CasoDeCarga = { nome: string; correntes: Record<'A' | 'B' | 'C', number>; fp: number };
 // O que só o projeto de quadros informa; não faz parte da entrada gravada.
 export type Complemento = {
@@ -208,7 +208,7 @@ function quedaNaFase(e: Entrada, r: number, { nome, correntes, fp: cos }: CasoDe
         [`${calculado(r, 4)}${divisor}`, `${dado(e.cabo.x, 4)}${divisor}`, calculado(cos, 3), calculado(sen, 4)],
         [ia, ib, ic].map((i) => calculado(i, 2)), calculado(k, 2),
       )}`,
-      referencia: `Fase ${fase}, a mais desfavorável, com ${nome}; retorno pelo neutro e o mesmo fator de potência nas fases`,
+      referencia: `Fase ${fase}, a mais desfavorável, ${nome}; retorno pelo neutro e o mesmo fator de potência nas fases`,
     };
   };
   return { quedaV, textos };

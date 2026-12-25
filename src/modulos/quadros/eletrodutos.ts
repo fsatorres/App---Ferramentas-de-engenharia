@@ -26,7 +26,8 @@ export function pendenciaDoNome({ eletroduto, instalacao }: Trecho): string | nu
 const enterradoEmFeixe = ({ instalacao }: Trecho) => instalacao?.agrupamento === 'feixe'
   && METODOS.find((m) => m.id === instalacao.metodo)?.referencia[instalacao.tipoCabo] === 'D';
 
-export type Membro = { trecho: Trecho; grupo: string; classe: 70 | 90 }; // grupo '' = sem eletroduto com nome
+export type Membro = { trecho: Trecho; grupo: string; classe: 70 | 90 | null };
+// grupo '' = sem eletroduto com nome; classe null = por escolher, com pendência no próprio trecho
 
 // Todo trecho com o nome conta, mesmo pendente ou só com reservas.
 export function agruparEletrodutos<M extends Membro>(membros: Iterable<M>) {
@@ -38,7 +39,7 @@ export function agruparEletrodutos<M extends Membro>(membros: Iterable<M>) {
     [grupo, doGrupo.reduce((total, m) => total + (leves.has(m) ? 0 : conjuntosDe(m.trecho)), 0)]));
 
   const cheia = contar(new Set());
-  const mistos = quais((doGrupo) => new Set(doGrupo.map((m) => m.classe)).size > 1); // com isolações de 70 e de 90 °C
+  const mistos = quais((doGrupo) => new Set(doGrupo.flatMap((m) => m.classe ?? [])).size > 1); // com isolações de 70 e de 90 °C
 
   // Quantos circuitos cada trecho vê: os pouco carregados veem todos; os demais não os contam.
   function contagem(leves: Set<M>): (m: M) => number {

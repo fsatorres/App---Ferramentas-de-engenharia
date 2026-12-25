@@ -148,6 +148,7 @@ describe('dois quadros', () => {
     expect(QDS.desequilibrioPct).toBeCloseTo(60, 9);
     expect(QDG.desequilibrioPct).toBeCloseTo(21.4286, 4);
     expect(QDG.quedaPct).toBeCloseTo(0.99637, 5);
+    expect(referenciaDaQueda(r, 'QDG')).toBe('Fase B, a mais desfavorável, com a demanda; retorno pelo neutro e o mesmo fator de potência nas fases');
     expect(QDG.quedaAcumuladaPct).toBeCloseTo(0.99637, 5);
     expect(QDS.quedaPct).toBeCloseTo(1.41381, 5);
     expect(QDS.quedaAcumuladaPct).toBeCloseTo(2.41018, 5);
@@ -607,7 +608,7 @@ describe('cada circuito sozinho na queda do alimentador', () => {
     const so = calcularProjeto(doisDe3500(['c0'], r));
     expect(so.atende).toBe(true);
     expect(so.circuitos.c0.quedaAcumuladaPct).toBeLessThanOrEqual(r.circuitos.c0.quedaAcumuladaPct * (1 + 1e-9));
-    expect(referenciaDaQueda(r, 'QDG')).toMatch(/só com o circuito 1 “Tomadas 0”/);
+    expect(referenciaDaQueda(r, 'QDG')).toBe('Fase A, a mais desfavorável, só com o circuito 1 “Tomadas 0” ligado; retorno pelo neutro e o mesmo fator de potência nas fases');
   });
 
   test('três níveis: um circuito de dois quadros abaixo define a queda do primeiro', () => {
@@ -629,7 +630,7 @@ describe('cada circuito sozinho na queda do alimentador', () => {
         quadro('Q2', { paiId: 'Q1', reservaPct: 50, alimentador: { secao: 25 } })],
       circuitos: [circuito('a', 'Q2', 'A', [w(2540, { fp: 0.8 })]), circuito('b', 'Q1', 'B', [w(1270)])],
     }));
-    expect(referenciaDaQueda(r, 'Q1')).toMatch(/demanda do quadro Q2/);
+    expect(referenciaDaQueda(r, 'Q1')).toBe('Fase A, a mais desfavorável, com a demanda do quadro Q2; retorno pelo neutro e o mesmo fator de potência nas fases');
     const x = corfio.find((c) => c.arranjo.includes('trifólio') && c.secao === 25)!.x;
     expect(r.quadros.Q1.quedaPct).toBeCloseTo(quedaPorFasores([2540 / 0.8 / 127 * 1.5, 0, 0], 0.8, r.quadros.Q1.dimensionado!.calculo.rCorrigido, x, 10, 1), 9);
   });
@@ -743,9 +744,18 @@ test('motor trifásico fora das três fases e monofásico em trifásico: pendên
 test('campo ausente, null ou de outro tipo: pendência legível, sem exceção', () => {
   const caminhos = (valor: unknown, caminho: string[] = []): string[][] =>
     (valor && typeof valor === 'object' ? Object.entries(valor).flatMap(([k, v]) =>
-      (caminho[0] === 'cabos' && caminho.length === 1 && Number(k) > 0 ? [] : [[...caminho, k], ...caminhos(v, [...caminho, k])])) : []);
+      (caminho[0] === 'cabos' && caminho.length === 1 && Number(k) > 1 ? [] : [[...caminho, k], ...caminhos(v, [...caminho, k])])) : []);
   const usado = corfio.findIndex((c) => c.secao === 2.5 && c.arranjo === '2 condutores justapostos');
-  const original = doisQuadros({ ajustes: { d1: ajuste(0.5) }, cabos: [corfio[usado], ...corfio.filter((_, i) => i !== usado)] });
+  const usado90 = corfio.findIndex((c) => c.origem === HEPR && c.secao === 2.5 && c.arranjo === '2 condutores justapostos');
+  const original = doisQuadros({
+    ajustes: { d1: ajuste(0.5) },
+    cabos: [corfio[usado], corfio[usado90], ...corfio.filter((c, i) => i !== usado && i !== usado90 && [2.5, 4, 6, 10].includes(c.secao))],
+  });
+  // Dois cabos de 90 °C no mesmo eletroduto e um enterrado.
+  for (const [id, eletroduto] of [['H1', 'E9'], ['H2', 'E9'], ['H3', '']]) {
+    original.circuitos.push({ ...circuito(id, 'QDG', 'A', [w(100, { fp: 0.8 })]), trecho: trechoHepr({ eletroduto, circuitosInformados: 1 }) });
+  }
+  Object.assign(original.circuitos.at(-1)!.trecho.instalacao, { metodo: '61A', temperatura: 20, resistividadeSolo: 2.5 });
   original.quadros[0].ajuste = ajuste(0.5);
   original.circuitos[0].cargas[0].ajuste = ajuste(0.5);
   original.circuitos[0].cargas.push(luz(100), w(100, { reserva: true }), carga({ tipo: 'motor-mono', cv: '1/3' }));
@@ -757,8 +767,10 @@ test('campo ausente, null ou de outro tipo: pendência legível, sem exceção',
   const valida = (caminho: string[], antes: unknown, valor: unknown) => {
     const campo = caminho.at(-1)!;
     if (LIVRES.includes(campo)) return true;
+    if (typeof valor === 'boolean') return typeof antes === 'boolean';
+    if (Array.isArray(valor)) return false;
     if (campo === 'ajustes' && typeof valor === 'object') return valor !== null;
-    if (valor === 7) return typeof antes === 'number';
+    if (valor === 7) return campo === 'disjuntor' || (typeof antes === 'number' && campo !== 'classe');
     if (valor === null) return ['paiId', 'secao', 'disjuntor', 'arranjo'].includes(campo) && caminho[0] !== 'cabos';
     if (valor === undefined) return ['ajuste', 'd1', 'cv'].includes(campo);
     return valor === 'x' && (campo === 'eletroduto' || (caminho[0] === 'cabos' && typeof antes === 'string' && campo !== 'material'));
@@ -766,16 +778,17 @@ test('campo ausente, null ou de outro tipo: pendência legível, sem exceção',
   const todos = caminhos(original);
   expect(todos.length).toBeGreaterThan(150);
   for (const caminho of todos) {
-    for (const valor of [undefined, null, 7, 'x', 'false', {}]) {
+    for (const troca of [undefined, null, true, false, 7, 'x', [], [1], {}, 'o próprio valor numa lista']) {
       const p = structuredClone(original);
       const dono = caminho.slice(0, -1).reduce<Record<string, unknown>>((o, k) => o[k] as Record<string, unknown>, p);
       const antes = dono[caminho.at(-1)!];
+      const valor = typeof troca === 'string' && troca !== 'x' ? [antes] : troca;
       dono[caminho.at(-1)!] = valor;
       const onde = `${caminho.join('.')} = ${JSON.stringify(valor)}`;
       const r = calcularProjeto(p);
       expect(naoFinitos(r), onde).toEqual([]);
       expect(r.pendencias.every((x) => x.mensagem && !/undefined|null|\[object/.test(x.mensagem)), onde).toBe(true);
-      if (!valida(caminho, antes, valor === 'false' ? 'x' : valor) && !r.pendencias.length) expect(r, onde).toEqual(semTroca);
+      if (!valida(caminho, antes, valor) && !r.pendencias.length) expect(r, onde).toEqual(semTroca);
     }
   }
   const sem = (mudar: (p: Projeto) => void) => {
@@ -811,10 +824,25 @@ test('campo ausente, null ou de outro tipo: pendência legível, sem exceção',
     expect(mensagens(leves, null).join()).toMatch(/pouco carregados/);
     expect(leves.circuitos).toEqual(sem(() => {}).circuitos);
   }
+  // Números por coerção: true e [1] passariam por 1.
+  for (const estranho of [true, [1]] as never[]) {
+    expect(sem((p) => { p.circuitos[0].cargas[0].fp = estranho; }).circuitos.C1.pendencias.join()).toMatch(/fator de potência/);
+    expect(sem((p) => { p.circuitos[0].trecho.instalacao.resistividadeSolo = estranho; }).circuitos.C1.pendencias.join()).toMatch(/resistividade/i);
+  }
+  expect(mensagens(sem((p) => { p.ajustes = [] as never; }), null).join()).toMatch(/fatores de demanda/);
+  // Classe por escolher com cabo de 90 °C: é o que falta, e não uma mistura de isolações.
+  for (const mudar of [(t: Trecho) => { t.instalacao.classe = nada; }, (t: Trecho) => { t.instalacao = nada; }]) {
+    const p = structuredClone(original);
+    mudar(p.circuitos.find((c) => c.id === 'H1')!.trecho);
+    const { H1, H2 } = calcularProjeto(p).circuitos;
+    expect(H1.pendencias.join()).toMatch(/classe da isolação|instalação/);
+    expect(new Set(H1.pendencias).size).toBe(H1.pendencias.length);
+    for (const c of [H1, H2]) expect(c.avisos.join()).not.toMatch(/70 °C e de 90 °C/);
+  }
   // Sem o tipo, a carga ficaria fora da demanda; sem a unidade, W valeria como VA.
   expect(sem((p) => { p.circuitos[0].cargas[0].tipo = nada; }).circuitos.C1.pendencias.join()).toMatch(/tipo da carga/);
   expect(sem((p) => { p.circuitos[0].cargas[0].unidade = nada; }).circuitos.C1.pendencias.join()).toMatch(/unidade/);
-});
+}, 30000);
 
 // Sorteio com semente fixa (mulberry32).
 function sorteio(semente: number) {

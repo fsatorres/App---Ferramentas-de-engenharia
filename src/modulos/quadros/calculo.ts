@@ -147,10 +147,11 @@ function familiaDoTrecho({ origemCabo, arranjo }: Trecho, carregados: number, in
   return familia;
 }
 
-// 70 ou 90 °C: vale a menor entre a do cabo e a escolhida.
-function classeDoTrecho({ origemCabo, instalacao }: Trecho, indice: Indice): 70 | 90 {
+// 70 ou 90 °C: vale a menor entre a do cabo e a escolhida. null: falta escolher, e o cabo não obriga a 70 °C.
+function classeDoTrecho({ origemCabo, instalacao }: Trecho, indice: Indice): 70 | 90 | null {
   const cabo = indice.get(chaveDeTexto(origemCabo))?.values().next().value?.[0];
-  return instalacao?.classe === 90 && classeDaIsolacao(cabo?.isolacao ?? '') !== 70 ? 90 : 70;
+  if (classeDaIsolacao(cabo?.isolacao ?? '') === 70) return 70;
+  return instalacao?.classe === 70 || instalacao?.classe === 90 ? instalacao.classe : null;
 }
 
 // Tudo o que falta sai de uma vez. `eletrico` null: a corrente não é conhecida, e o motivo já está em `pendencias`.
@@ -251,7 +252,7 @@ function maioresCasos(casos: CasoDeCarga[]): CasoDeCarga[] {
 type Abaixo = { sozinhos: CasoDeCarga[]; demandas: CasoDeCarga[] };
 
 const circuitoSozinho = (c: Circuito, { ib, fp }: Caso): CasoDeCarga[] => (ib > 0 ? [{
-  nome: `só com o circuito ${[c.numero.trim(), c.nome.trim() && `“${c.nome.trim()}”`].filter(Boolean).join(' ') || 'sem nome'}`,
+  nome: `só com o circuito ${[c.numero.trim(), c.nome.trim() && `“${c.nome.trim()}”`].filter(Boolean).join(' ') || 'sem nome'} ligado`,
   correntes: somarPorFase([{ fases: c.fases, corrente: ib }]), fp,
 }] : []);
 
@@ -309,7 +310,7 @@ function casoDoQuadro(
       eletrico = {
         uso: 'forca', sistema: 'tri', tensao: p.tensaoLinha, ib, fp: usado, comNeutro: true, limiteRigido: false,
         // A demanda supõe cargas desligadas; um circuito que fique ligado sozinho pode desequilibrar mais.
-        casosDeCarga: [{ nome: 'a demanda', correntes: porFase, fp: usado }, ...abaixo.sozinhos, ...abaixo.demandas],
+        casosDeCarga: [{ nome: 'com a demanda', correntes: porFase, fp: usado }, ...abaixo.sozinhos, ...abaixo.demandas],
       };
     } else pendencias.push('A corrente do alimentador está fora do que dá para calcular: confira as cargas e a reserva.');
 
@@ -357,8 +358,8 @@ function errosDoProjeto(p: Projeto): Erro[] {
   if (!(Number.isFinite(p.quedaInicialPct) && p.quedaInicialPct >= 0)) {
     erros.push({ campo: 'quedaInicialPct', mensagem: 'Informe a queda inicial, em %, zero ou maior.' });
   }
-  if (!Object.hasOwn(TABELA_5, p.atividade)) erros.push({ campo: 'atividade', mensagem: 'Escolha a atividade da instalação.' });
-  if (!Object.hasOwn(QUEDA_TOTAL, p.origem)) erros.push({ campo: 'origem', mensagem: 'Escolha a origem da instalação.' });
+  if (typeof p.atividade !== 'string' || !Object.hasOwn(TABELA_5, p.atividade)) erros.push({ campo: 'atividade', mensagem: 'Escolha a atividade da instalação.' });
+  if (typeof p.origem !== 'string' || !Object.hasOwn(QUEDA_TOTAL, p.origem)) erros.push({ campo: 'origem', mensagem: 'Escolha a origem da instalação.' });
   return erros;
 }
 
@@ -394,7 +395,7 @@ export function calcularProjeto(recebido: Projeto): ResultadoProjeto {
   for (const r of [quadros, circuitos]) {
     for (const [id, trecho] of Object.entries(r)) {
       const deste = faltas.filter((f) => f.alvoId === id).map((f) => f.mensagem);
-      if (deste.length) trecho.pendencias = [...deste, ...trecho.pendencias];
+      if (deste.length) trecho.pendencias = [...new Set([...deste, ...trecho.pendencias])];
     }
   }
   const pendencias: ResultadoProjeto['pendencias'] = [
@@ -448,7 +449,7 @@ function calcularTrechos(p: Projeto, ordem: Quadro[], errosPorCircuito: Map<stri
       const doPai = abaixo.get(q.paiId)!;
       doPai.sozinhos.push(...deste.sozinhos);
       const { nome, id } = q;
-      const demanda = r.caso.ib > 0 ? [{ nome: `a demanda do quadro ${nome.trim() || id}`, correntes: r.doQuadro.correntePorFase, fp: r.caso.fp }] : [];
+      const demanda = r.caso.ib > 0 ? [{ nome: `com a demanda do quadro ${nome.trim() || id}`, correntes: r.doQuadro.correntePorFase, fp: r.caso.fp }] : [];
       doPai.demandas.push(...demanda, ...demandas);
     }
   }
