@@ -363,7 +363,7 @@ html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
 .circuitos td.potencia input { width: 80px; }
 .circuitos td.tipo select { width: 150px; }
 .circuitos td.fases select { width: 76px; }
-.circuitos td.secao select { width: 158px; }
+.circuitos td.secao select { width: 184px; }
 .circuitos td.disjuntor select { width: 150px; }
 .circuitos td button { padding: 4px 8px; }
 /* Nome de quadro e de eletroduto compridos não alargam a coluna: saem cortados, inteiros na dica. */
