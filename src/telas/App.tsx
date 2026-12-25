@@ -19,6 +19,7 @@ import { useCabosDeFabrica } from './useCabosDeFabrica';
 import { useConsulta } from './useConsulta';
 import { useEstudoAberto } from './useEstudoAberto';
 import { useLargo, usePodeGerarWord } from './useLargo';
+import type { Falha } from './useSalvamento';
 import './estilos.css';
 
 type Tela = 'estudo' | 'estudos' | 'catalogo' | 'config';
@@ -52,6 +53,7 @@ export function App() {
   const [baixado, definirBaixado] = useState('');
   const [destino, definirDestino] = useState<Tela>();
   const [incompleta, definirIncompleta] = useState<Copia>();
+  const [descartando, definirDescartando] = useState<Falha>();
   // No notebook a lista de estudos fica sempre ao lado.
   const tela = largo && telaEscolhida === 'estudos' ? 'estudo' : telaEscolhida;
 
@@ -95,13 +97,14 @@ export function App() {
     }
   }
 
-  async function entregarBackup({ quando, texto }: Copia) {
+  async function entregarBackup({ quando, texto, deFora }: Copia) {
     definirIncompleta(undefined);
     try {
       const entrega = await entregarArquivo(nomeBackup(quando), texto);
       if (entrega === 'cancelado') return;
       if (entrega === 'baixado') definirBaixado(BACKUP_BAIXADO);
-      await registrarBackup(quando);
+      // Só o backup completo cala o lembrete.
+      if (deFora.length === 0) await registrarBackup(quando);
     } catch (e) {
       definirErro(mensagemDe(e));
     }
@@ -228,10 +231,24 @@ export function App() {
             </p>
           </Dialogo>
         )}
+        {descartando && (
+          <Dialogo titulo="Descartar a edição não gravada" aoCancelar={() => definirDescartando(undefined)}
+            acoes={[{
+              texto: 'Descartar', perigo: true,
+              aoEscolher: () => {
+                salvamento.dispensar(descartando.id);
+                definirDescartando(undefined);
+              },
+            }]}>
+            <p>Descartar a edição de “{descartando.nome}” que não chegou a ser gravada? Não há como desfazer.</p>
+          </Dialogo>
+        )}
         {salvamento.falhas.map((f) => (
           <div className="alerta" role="alert" key={f.id}>
             Não salvo: “{f.nome}”. {f.mensagem}
-            <button type="button" onClick={salvamento.tentarDeNovo}>Tentar novamente</button>
+            {f.acao === 'descartar' && <button type="button" onClick={() => definirDescartando(f)}>Descartar a edição</button>}
+            {f.acao === 'fechar' && <button type="button" onClick={() => salvamento.dispensar(f.id)}>Fechar</button>}
+            {!f.acao && <button type="button" onClick={salvamento.tentarDeNovo}>Tentar novamente</button>}
           </div>
         ))}
         {/* Sobre a página: quem tocou num botão lá embaixo também vê. */}

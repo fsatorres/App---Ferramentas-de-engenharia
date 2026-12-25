@@ -3,7 +3,7 @@ import type { Cabo } from '../nucleo/tipos';
 import { banco } from './banco';
 import { juntarEmissoes } from './emissao';
 import { canonico, legivel, lerDescricoes, lerPerfil, nomeGravado, recusarMaisNovo } from './estudos';
-import { conhecido, estudo, problemaNoEstudo, versaoMinima } from './modulos';
+import { conhecido, estudo, explicar, problemaNoEstudo, versaoMinima } from './modulos';
 import type { ArquivoBackup, Conteudo, DescricoesMetodos, Estudo, Perfil, UltimoLimite, Versao } from './tipos';
 import {
   cabo, comIdsUnicos, data, lista, objeto, opcional, perfil, ultimoLimite, um, textos, ValorInvalido,
@@ -43,6 +43,15 @@ function temModuloDesconhecido(arquivo: Record<string, unknown>): boolean {
   });
 }
 
+// Quando o valor recusado está num estudo, diz em qual.
+function explicarNoArquivo(arquivo: Record<string, unknown>, erro: ValorInvalido): string {
+  const [inicio, indice] = /^(?:estudo|estudos\[(\d+)\])\./.exec(erro.caminho) ?? [];
+  if (inicio === undefined) return erro.message;
+  const bruto = (indice === undefined ? arquivo.estudo : (arquivo.estudos as unknown[])[Number(indice)]) as { nome: unknown };
+  const lugar = explicar(bruto, erro, inicio);
+  return lugar === erro.message ? lugar : `estudo “${nomeGravado(bruto)}”, ${lugar}`;
+}
+
 export function lerArquivo(conteudo: string): { ok: true; conteudo: Conteudo } | { ok: false; mensagem: string } {
   const falha = (mensagem: string) => ({ ok: false as const, mensagem });
   const alheio = 'Este não é um arquivo deste app.';
@@ -67,7 +76,7 @@ export function lerArquivo(conteudo: string): { ok: true; conteudo: Conteudo } |
     if (temModuloDesconhecido(arquivo)) return falha(VERSAO_NOVA);
     return { ok: true, conteudo: lerConteudo(arquivo, versao) };
   } catch (erro) {
-    if (erro instanceof ValorInvalido) return falha(`O arquivo está danificado: ${erro.message}.`);
+    if (erro instanceof ValorInvalido) return falha(`O arquivo está danificado: ${explicarNoArquivo(arquivo, erro)}.`);
     throw erro;
   }
 }
@@ -196,7 +205,9 @@ async function gravarCabos(doArquivo: Cabo[], conflito: Conflito): Promise<void>
 }
 
 // Um backup guardado em arquivo conta como último backup, se for mais novo que o registrado e não for do futuro.
+// Com um estudo ilegível no aparelho, o arquivo não o tem: o lembrete continua valendo.
 async function registrarBackupImportado(criadoEm: string): Promise<void> {
+  if (!(await banco.estudos.toArray()).every(legivel)) return;
   const agora = Date.now();
   const criado = Date.parse(criadoEm);
   const anterior = Date.parse(((await banco.config.get('ultimoBackup'))?.valor as string | undefined) ?? '');

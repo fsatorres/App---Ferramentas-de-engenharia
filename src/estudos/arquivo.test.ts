@@ -91,6 +91,14 @@ test('um último backup no futuro (relógio errado) cede ao do arquivo', async (
   expect(await ultimoBackup()).toBe('2026-02-01T00:00:00.000Z');
 });
 
+test.each(['substituir', 'manter-ambos'] as const)('%s: com um estudo ilegível no aparelho, o backup importado não vale como último',
+  async (conflito) => {
+    await banco.estudos.put({ ...estudo({ id: 'ilegivel' }), campoNovo: 1 } as EstudoQueda);
+    await importar(backupDe('2026-02-01T00:00:00.000Z'), conflito);
+    expect(await ultimoBackup()).toBeUndefined();
+    expect(await banco.estudos.count()).toBe(2);
+  });
+
 test('importar um arquivo de estudo não mexe na data do último backup', async () => {
   await importar(ler(exportarEstudo(estudo())), 'substituir');
   expect(await ultimoBackup()).toBeUndefined();
@@ -691,7 +699,7 @@ describe('versão 3: projeto de quadros', () => {
     const b = JSON.parse(backup({ estudos: [estudo(), estudoQuadros()] }));
     b.estudos[1].projeto.quadros[1].paiId = 'QD2';
     expect(mensagem(JSON.stringify(b)))
-      .toBe('O arquivo está danificado: quadros ligados em círculo em "estudos[1].projeto.quadros".');
+      .toBe('O arquivo está danificado: estudo “Galpão de exemplo”, quadros (ligados em círculo).');
   });
 });
 
@@ -713,7 +721,7 @@ describe('Substituir não passa por cima do que este app não lê', () => {
     const ruim = { ...estudoQuadros(), rascunhos: null } as unknown as Estudo;
     await banco.estudos.put(ruim);
     await expect(importar(ler(exportarEstudo(estudoQuadros())), 'substituir'))
-      .rejects.toThrow('ou está danificado (valor inválido em "rascunhos")');
+      .rejects.toThrow('ou está danificado: textos por terminar (valor inválido).');
     expect(await banco.estudos.toArray()).toEqual([ruim]);
   });
 

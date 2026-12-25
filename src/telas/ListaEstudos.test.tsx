@@ -265,10 +265,13 @@ describe('backup com um estudo que este app não lê', () => {
   test('mostra a lista e só entrega depois de confirmado', async () => {
     const { usuario, dialogo } = await pedir();
     await usuario.click(within(dialogo).getByRole('button', { name: 'Fazer backup sem eles' }));
-    await waitFor(async () => expect(await ultimoBackup()).toBeDefined());
+    await waitFor(() => expect(conteudos).toHaveLength(1));
     expect(JSON.parse(conteudos[0]).estudos.map((e: EstudoQueda) => e.nome)).toEqual(['Bom']);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(await banco.estudos.get('novo')).toEqual(ilegivel());
+    // Só o backup completo cala o lembrete.
+    await new Promise((fim) => setTimeout(fim, 100));
+    expect(await ultimoBackup()).toBeUndefined();
   });
 
   test('Cancelar não entrega nem registra', async () => {

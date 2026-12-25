@@ -2,6 +2,7 @@ import type { Instalacao } from '../modulos/ampacidade/calculo';
 import { METODOS, type TipoCabo } from '../modulos/ampacidade/metodos';
 import { QUEDA_TOTAL } from '../modulos/quadros/calculo';
 import { TABELA_5 } from '../modulos/quadros/ndu';
+import { ondeNoEstudo } from '../modulos/quadros/onde';
 import { ordemDosQuadros, type Circuito, type Fase, type Projeto, type Quadro, type Trecho } from '../modulos/quadros/projeto';
 import { TIPOS_DE_CARGA } from '../modulos/quadros/sanear';
 import type { Ajuste, Carga } from '../modulos/quadros/tiposDeCarga';
@@ -142,6 +143,10 @@ export const estudoQueda = objeto<EstudoQueda>({
 
 const ajuste = objeto<Ajuste>({ fator: numero, motivo: texto, daTabela: ouNulo(numero) });
 
+// Um fator que voltou ao da tabela pode deixar a chave, sem valor: vale como ausente.
+const ajustes: Leitor<Projeto['ajustes']> = (v, c) =>
+  mapa(ajuste)(Object.fromEntries(Object.entries(registro(v, c)).filter(([, valor]) => valor !== undefined)), c);
+
 const cargaDoCircuito = objeto<Carga>({
   id, descricao: texto, tipo: chaveDe(TIPOS_DE_CARGA), quantidade: numero, potencia: numero, unidade: um('W', 'VA'),
   fp: numero, cv: opcional(texto), reserva: booleano, ajuste: opcional(ajuste),
@@ -151,13 +156,14 @@ const { circuitos: _, condutoresCarregados: __, paralelosConferidos: ___, ...doT
 const trecho = objeto<Trecho>({
   origemCabo: texto, arranjo: ouNulo(texto), comprimento: ouNulo(numero), condutoresPorFase: numero, tempCondutor: numero,
   secao: ouNulo(numero), disjuntor: ouNulo(numero), curva: um('B', 'C', 'D'), tipoDisjuntor: texto,
-  instalacao: objeto<Trecho['instalacao']>(doTrecho), eletroduto: texto, circuitosInformados: ouNulo(numero),
+  // Método '': ainda por escolher.
+  instalacao: objeto<Trecho['instalacao']>({ ...doTrecho, metodo: um('', ...METODOS.map((m) => m.id)) }), eletroduto: texto, circuitosInformados: ouNulo(numero),
   paralelosConferidos: booleano, neutroCarregado: booleano, neutroReduzido: booleano,
 });
 
 const formaDoProjeto = objeto<Projeto>({
   tensaoLinha: numero, tensaoFase: numero, origem: chaveDe(QUEDA_TOTAL), quedaInicialPct: numero,
-  atividade: chaveDe(TABELA_5), ajustes: mapa(ajuste), desprezarLeves: booleano,
+  atividade: chaveDe(TABELA_5), ajustes, desprezarLeves: booleano,
   quadros: lista(objeto<Quadro>({
     id, nome: texto, local: texto, paiId: ouNulo(id), alimentador: trecho, reservaPct: numero, ajuste: opcional(ajuste),
   })),
@@ -188,7 +194,7 @@ const projeto: Leitor<Projeto> = (v, c) => {
   p.circuitos.forEach((x, i) => {
     if (!quadros.has(x.quadroId)) recusar(`${c}.circuitos[${i}].quadroId`, 'ligação a um quadro que não existe');
   });
-  if (!ordemDosQuadros(p)) recusar(`${c}.quadros`, 'quadros ligados em círculo');
+  if (!ordemDosQuadros(p)) recusar(`${c}.quadros`, 'ligados em círculo');
   return p;
 };
 
@@ -228,13 +234,9 @@ export function problemaNaQueda(e: EstudoQueda, caminho: string): string {
   return `${estudoDito} tem um valor inválido ${onde}.`;
 }
 
-export function problemaNosQuadros(e: EstudoQuadros, caminho: string, motivo: string): string {
-  const [, grupo, indice, campo] = /^projeto\.(quadros|circuitos)\[(\d+)\]\.(.+)$/.exec(caminho) ?? [];
-  const alvo = grupo && e.projeto[grupo as 'quadros' | 'circuitos'][Number(indice)];
-  const dito = grupo === 'quadros' ? 'quadro' : 'circuito';
-  const onde = alvo ? `no ${dito} "${alvo.nome || Number(indice) + 1}", campo ${campo}` : `no campo ${caminho}`;
-  return `O estudo "${e.nome}" tem um problema ${onde}: ${motivo}.`;
-}
+export const lugarNosQuadros = (e: unknown, caminho: string, motivo: string) => `${ondeNoEstudo(e, caminho)} (${motivo})`;
+export const problemaNosQuadros = (e: EstudoQuadros, caminho: string, motivo: string) =>
+  `Confira o estudo “${e.nome}”, ${lugarNosQuadros(e, caminho, motivo)}.`;
 
 export function problemaNoPerfil(caminho: string): string {
   return caminho === 'logotipo'

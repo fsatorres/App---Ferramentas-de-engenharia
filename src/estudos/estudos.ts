@@ -2,7 +2,7 @@ import { novoProjeto } from '../modulos/quadros/projeto';
 import type { Cabo } from '../nucleo/tipos';
 import { versaoApp } from '../nucleo/versao';
 import { banco } from './banco';
-import { estudo, problemaNoEstudo } from './modulos';
+import { estudo, explicar, problemaNoEstudo } from './modulos';
 import type { DescricoesMetodos, Estudo, EstudoQuadros, EstudoQueda, Perfil } from './tipos';
 import { conferir, perfil, problemaNoPerfil, ValorInvalido } from './validacao';
 
@@ -27,11 +27,12 @@ export const novoEstudoQuadros = (cabos: Cabo[]): EstudoQuadros => ({
 });
 
 export class EstudoMaisNovo extends Error {
-  // `problema`: o valor que este app não aceita, se não é só um campo a mais. Pode ser de um app mais novo ou um dano.
+  readonly problema?: string; // o valor que este app não aceita, se não é só um campo a mais: de um app mais novo, ou um dano
   constructor(nome: string, problema?: string) {
-    super(`O estudo “${nome}” foi gravado por uma versão mais nova do app${problema ? ` ou está danificado (${problema})` : ''} `
-      + 'e não pode ser aberto nem alterado nesta. '
+    super(`O estudo “${nome}” foi gravado por uma versão mais nova do app${problema ? ` ou está danificado: ${problema}. Ele` : ' e'} `
+      + 'não pode ser aberto nem alterado nesta. '
       + 'Nada foi gravado: feche todas as janelas do app e abra-o de novo para atualizar.');
+    this.problema = problema;
   }
 }
 
@@ -47,7 +48,7 @@ export function recusarMaisNovo(guardado: Estudo | undefined): void {
     if (canonico(estudo(guardado, '')) === canonico(guardado)) return;
   } catch (erro) {
     if (!(erro instanceof ValorInvalido)) throw erro;
-    problema = erro.message;
+    problema = explicar(guardado, erro);
   }
   throw new EstudoMaisNovo(nomeGravado(guardado), problema);
 }
@@ -65,13 +66,15 @@ export function legivel(guardado: Estudo): boolean {
 // O registro ilegível pode ter justamente o nome danificado.
 export const nomeGravado = ({ nome }: { nome: unknown }) => (typeof nome === 'string' ? nome : 'Estudo sem nome legível');
 
+// Um campo a mais faria este mesmo app recusar o estudo depois, como de uma versão mais nova: não é gravado.
+export const semSobras = <E extends Estudo>(e: E, lido = estudo(e, '')): E => (canonico(lido) === canonico(e) ? e : lido as E);
+
 // Só grava o que poderia voltar de um arquivo: um registro ruim impediria o backup de todos.
 // Nenhuma edição se perde: número por terminar fica em `rascunho`, com `entrada` null.
 export async function salvarEstudo<E extends Estudo>(e: E): Promise<E> {
   const copia = { ...structuredClone(e), alteradoEm: new Date().toISOString(), versaoApp };
   const lido = conferir<Estudo>(estudo, copia, (caminho, motivo) => `Não foi possível salvar. ${problemaNoEstudo(copia, caminho, motivo)}`);
-  // Um campo a mais faria este mesmo app recusar o estudo depois, como de uma versão mais nova: não é gravado.
-  const salvo = canonico(lido) === canonico(copia) ? copia : lido as E;
+  const salvo = semSobras(copia, lido);
   await banco.transaction('rw', banco.estudos, async () => {
     // A gravação é pedida já, porque a página pode estar fechando; um erro aqui desfaz a transação.
     const [guardado] = await Promise.all([banco.estudos.get(salvo.id), banco.estudos.put(salvo)]);
@@ -91,6 +94,11 @@ export async function abrirEstudo(id: string): Promise<Estudo | undefined> {
   const guardado = await banco.estudos.get(id);
   recusarMaisNovo(guardado);
   return guardado;
+}
+
+// O registro pode ser ilegível: só a data interessa.
+export async function gravadoDepoisDe(id: string, quando: string): Promise<boolean> {
+  return Date.parse((await banco.estudos.get(id))?.alteradoEm ?? '') > Date.parse(quando);
 }
 
 export async function excluirEstudo(id: string): Promise<void> {

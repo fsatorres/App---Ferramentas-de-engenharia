@@ -7,7 +7,7 @@ afterEach(() => vi.restoreAllMocks());
 
 test('se não couber a cópia nova, a antiga é apagada', () => {
   anotarPendente(estudo({ nome: 'Antiga' }));
-  expect(lerPendentes().map((p) => p.estudo.nome)).toEqual(['Antiga']);
+  expect(lerPendentes().map((p) => p.estudo?.nome)).toEqual(['Antiga']);
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw new DOMException('cheio', 'QuotaExceededError');
   });
@@ -17,5 +17,22 @@ test('se não couber a cópia nova, a antiga é apagada', () => {
 
 test('a edição pendente de um projeto de quadros volta inteira, com os textos por terminar', () => {
   anotarPendente(estudoQuadros());
+  expect(lerPendentes().map((p) => p.estudo)).toEqual([estudoQuadros()]);
+});
+
+test('um número que não é finito nunca vira null: a edição volta como ilegível, dizendo onde', () => {
+  const e = estudoQuadros();
+  e.projeto.circuitos[0].trecho.comprimento = NaN;
+  anotarPendente(e);
+  const [p] = lerPendentes();
+  expect(p.estudo).toBeNull();
+  expect(p.problema).toBe('circuito 1 “c1”: comprimento (valor inválido)');
+  expect(localStorage.length).toBe(1);
+});
+
+test('o campo a mais que este app não gravaria também não vai para a cópia', () => {
+  const e = estudoQuadros();
+  Object.assign(e.projeto.circuitos[0].trecho.instalacao, { circuitos: 3 });
+  anotarPendente(e);
   expect(lerPendentes().map((p) => p.estudo)).toEqual([estudoQuadros()]);
 });

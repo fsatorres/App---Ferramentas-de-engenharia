@@ -1,11 +1,12 @@
 import { novoCircuito, novoProjeto } from '../modulos/quadros/projeto';
 import { calcularProjeto } from '../modulos/quadros/calculo';
-import { corfio, estudoQuadros } from '../testes/quadros';
+import { carga, circuito, corfio, estudoQuadros, projeto, quadro } from '../testes/quadros';
 import { estudo as estudoQueda } from '../testes/dados';
 import { lerArquivo } from './arquivo';
 import { banco } from './banco';
 import { abrirEstudo, EstudoMaisNovo, legivel, listarEstudos, novoEstudoQuadros, salvarEstudo } from './estudos';
-import { divergencias, versaoMinima } from './modulos';
+import { divergencias, estudo, versaoMinima } from './modulos';
+import { ValorInvalido } from './validacao';
 import type { EstudoQuadros } from './tipos';
 
 beforeEach(() => Promise.all(banco.tables.map((t) => t.clear())));
@@ -18,6 +19,16 @@ const com = (mudar: (e: any) => void): EstudoQuadros => {
 const mensagem = (e: unknown) => {
   const r = lerArquivo(JSON.stringify({ formato: 'ferramentas-eng', versao: 3, tipo: 'estudo', estudo: e }));
   return r.ok ? 'aceito' : r.mensagem;
+};
+
+const recusado = (e: unknown) => {
+  try {
+    estudo(e, '');
+    return 'aceito';
+  } catch (erro) {
+    if (!(erro instanceof ValorInvalido)) throw erro;
+    return [erro.caminho, erro.motivo];
+  }
 };
 
 test('novoEstudoQuadros cria um estudo que se grava e reabre, com um quadro e a cópia dos cabos', async () => {
@@ -59,6 +70,11 @@ describe('incompleto não é danificado: grava, reabre e passa por arquivo como 
     ['sem disjuntores nem cabos', (e) => { e.projeto.disjuntores = []; e.projeto.cabos = []; }],
     ['fator sem motivo e fora da faixa', (e) => { e.projeto.ajustes.d1 = { fator: 3, motivo: '', daTabela: null }; }],
     ['ajuste opcional presente e indefinido', (e) => { e.projeto.quadros[1].ajuste = undefined; }],
+    ['fator alterado que voltou ao da tabela, com a chave ainda lá', (e) => { e.projeto.ajustes.d2 = undefined; }],
+    ['método de instalação por escolher', (e) => {
+      e.projeto.circuitos[0].trecho.instalacao.metodo = '';
+      e.projeto.quadros[0].alimentador.instalacao.metodo = '';
+    }],
     ['rascunho de alvo já excluído', (e) => { e.rascunhos.sumiu = { potencia: 'abc' }; }],
   ])('%s', async (_, mudar) => {
     const e = com(mudar);
@@ -129,7 +145,12 @@ describe('forma errada é dano: o arquivo é recusado, não se grava e não se a
 
   test.each(casos)('%s', async (caminho, mudar) => {
     const ruim = com(mudar);
-    expect(mensagem(ruim)).toBe(`O arquivo está danificado: valor inválido em "estudo.${caminho}".`);
+    expect(recusado(ruim)).toEqual([caminho, 'valor inválido']);
+    // Dito como na tela: nenhum nome de campo do código, nem índice entre colchetes.
+    if (caminho !== 'modulo') {
+      expect(mensagem(ruim)).toMatch(/^O arquivo está danificado: estudo “[^”]+”, .+ \(valor inválido\)\.$/);
+      expect(mensagem(ruim)).not.toMatch(/[a-z][A-Z]|\[|projeto\.|undefined/);
+    }
     await banco.estudos.put(ruim);
     await expect(abrirEstudo('quadros-1')).rejects.toThrow(EstudoMaisNovo);
     await expect(salvarEstudo(estudoQuadros())).rejects.toThrow(EstudoMaisNovo);
@@ -145,12 +166,13 @@ describe('forma errada é dano: o arquivo é recusado, não se grava e não se a
     ['pai que não existe', 'ligação a um quadro que não existe', 'quadros[1].paiId', (e) => { e.projeto.quadros[1].paiId = 'x'; }],
     ['pai que é um circuito', 'ligação a um quadro que não existe', 'quadros[1].paiId', (e) => { e.projeto.quadros[1].paiId = 'c1'; }],
     ['circuito sem quadro', 'ligação a um quadro que não existe', 'circuitos[0].quadroId', (e) => { e.projeto.circuitos[0].quadroId = 'x'; }],
-    ['A → B → A', 'quadros ligados em círculo', 'quadros', (e) => { e.projeto.quadros[1].paiId = 'QD2'; }],
-    ['quadro ligado a si mesmo', 'quadros ligados em círculo', 'quadros', (e) => { e.projeto.quadros[0].paiId = 'QDG'; }],
+    ['A → B → A', 'ligados em círculo', 'quadros', (e) => { e.projeto.quadros[1].paiId = 'QD2'; }],
+    ['quadro ligado a si mesmo', 'ligados em círculo', 'quadros', (e) => { e.projeto.quadros[0].paiId = 'QDG'; }],
   ];
   test.each(arvore)('%s', async (_, motivo, caminho, mudar) => {
     const ruim = com(mudar);
-    expect(mensagem(ruim)).toBe(`O arquivo está danificado: ${motivo} em "estudo.projeto.${caminho}".`);
+    expect(recusado(ruim)).toEqual([`projeto.${caminho}`, motivo]);
+    expect(mensagem(ruim)).toContain(`(${motivo}).`);
     await expect(salvarEstudo(ruim)).rejects.toThrow(motivo);
     expect(await banco.estudos.count()).toBe(0);
   });
@@ -159,8 +181,8 @@ describe('forma errada é dano: o arquivo é recusado, não se grava e não se a
     await salvarEstudo(estudoQuadros());
     const antes = await banco.estudos.toArray();
     const ruim = com((e) => { e.projeto.circuitos[1].cargas[0].potencia = valor; });
-    await expect(salvarEstudo(ruim)).rejects.toThrow(new Error('Não foi possível salvar. O estudo "Galpão de exemplo" tem um problema '
-      + 'no circuito "c2", campo cargas[0].potencia: valor inválido.'));
+    await expect(salvarEstudo(ruim)).rejects.toThrow(new Error('Não foi possível salvar. Confira o estudo “Galpão de exemplo”, '
+      + 'circuito 1 “c2”, carga 1: potência (valor inválido).'));
     expect(await banco.estudos.toArray()).toEqual(antes);
   });
 });
@@ -194,4 +216,30 @@ test('campo a mais no estudo em edição não é gravado: o estudo continua abri
   expect(salvo.projeto).toEqual(estudoQuadros().projeto);
   expect(await abrirEstudo(e.id)).toEqual(salvo);
   await expect(salvarEstudo(e)).resolves.toBeTruthy();
+});
+
+test('método de instalação por escolher é pendência no cálculo, nunca ATENDE', () => {
+  const calculado = (metodo: string) => calcularProjeto(projeto({
+    circuitos: [circuito('c', 'QDG', 'A', [carga()], {
+      trecho: { instalacao: { ...quadro('QDG').alimentador.instalacao, metodo } },
+    })],
+  }));
+  expect(calculado('7').atende).toBe(true);
+  const r = calculado('');
+  expect(r.atende).toBe(false);
+  expect(r.circuitos.c).toMatchObject({ dimensionado: null, pendencias: ['Escolha o método de instalação da Tabela 33.'] });
+});
+
+test.each<[string, (e: any) => void]>([
+  ['circuito 3 “Chuveiro”, carga 1: potência', (e) => {
+    Object.assign(e.projeto.circuitos[0], { numero: '3', nome: 'Chuveiro' });
+    e.projeto.circuitos[0].cargas[0].potencia = '1';
+  }],
+  ['circuito 1: eletroduto', (e) => { Object.assign(e.projeto.circuitos[0], { numero: '', nome: '' }).trecho.eletroduto = null; }],
+  ['quadro 2 “QD1”, alimentador: método de instalação', (e) => { e.projeto.quadros[1].alimentador.instalacao.metodo = 'x'; }],
+  ['quadro 2 “QD1”: quadro de origem', (e) => { e.projeto.quadros[1].paiId = 'x'; }],
+  ['carga a distribuir 1: fator de potência', (e) => { e.projeto.aDistribuir[0].fp = null; }],
+  ['cliente', (e) => { e.cliente = null; }],
+])('a mensagem diz onde: %s', (onde, mudar) => {
+  expect(mensagem(com(mudar))).toContain(`estudo “Galpão de exemplo”, ${onde} (`);
 });

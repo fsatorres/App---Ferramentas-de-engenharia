@@ -1,9 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { banco } from '../estudos/banco';
 import { calcular } from '../modulos/queda-tensao/calculo';
 import type { EstudoQueda } from '../estudos/tipos';
 import { cabo, comoQueda, entrada, estudo } from '../testes/dados';
+import { estudoQuadros } from '../testes/quadros';
 import { abrirApp, campo, escrever, limparBanco, simularCelular } from '../testes/tela';
+import { App } from './App';
 
 beforeEach(async () => {
   await limparBanco();
@@ -479,6 +481,73 @@ describe('cópia de segurança das edições', () => {
     expect(campo('Nome do estudo').value).toBe('Atual');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(localStorage.length).toBe(0);
+  });
+
+  const CHAVE = `${PREFIXO}quadros-1`;
+  const guardar = (e: unknown, quando = '2026-05-01T00:00:00.000Z') =>
+    localStorage.setItem(CHAVE, JSON.stringify({ quando, estudo: e }));
+  const deAppNovo = {
+    'com um tipo de carga que este app não conhece': () => {
+      const e = estudoQuadros({ nome: 'Editado' });
+      Object.assign(e.projeto.circuitos[0].cargas[0], { tipo: 'carregador-veicular' });
+      return e;
+    },
+    'com um campo que este app não conhece': () => ({ ...estudoQuadros({ nome: 'Editado' }), curto: { icc: 5 } }),
+  };
+  const aviso = () => screen.findByRole('alert');
+
+  test.each(Object.entries(deAppNovo))('edição pendente %s: avisa, não grava e não apaga', async (_, edicao) => {
+    await banco.estudos.bulkPut([estudoQuadros(), valido({ nome: 'Atual' })]);
+    guardar(edicao());
+    const antes = localStorage.getItem(CHAVE);
+    const { usuario } = await abrirApp();
+    expect(await aviso()).toHaveTextContent(/“Editado”.*esta versão do app não consegue ler/);
+    expect(localStorage.getItem(CHAVE)).toBe(antes);
+    expect(await banco.estudos.get('quadros-1')).toEqual(estudoQuadros());
+    // Os outros estudos continuam sendo gravados.
+    await escrever(usuario, 'Comprimento', '75');
+    await waitFor(async () => expect(comoQueda(await banco.estudos.get('estudo-1')).cenarios[0].entrada!.comprimento).toBe(75));
+    expect(localStorage.getItem(CHAVE)).toBe(antes);
+  });
+
+  test('a edição ilegível mais antiga que o estudo gravado é esquecida, sem aviso', async () => {
+    await banco.estudos.bulkPut([estudoQuadros({ alteradoEm: '2026-05-02T00:00:00.000Z' }), valido({ alteradoEm: '2026-06-01T00:00:00.000Z' })]);
+    guardar(deAppNovo['com um campo que este app não conhece']());
+    await abrirApp();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(localStorage.length).toBe(0);
+  });
+
+  test('a edição guardada só se descarta com confirmação', async () => {
+    guardar(deAppNovo['com um campo que este app não conhece']());
+    const { usuario } = await abrirApp();
+    const descartar = async (resposta: string) => {
+      await usuario.click(within(await aviso()).getByRole('button', { name: 'Descartar a edição' }));
+      await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: resposta }));
+    };
+    await descartar('Cancelar');
+    expect(localStorage.length).toBe(1);
+    await descartar('Descartar');
+    expect(localStorage.length).toBe(0);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('edição boa sobre um estudo danificado: avisa e guarda; quando ele volta a ser lido, entra como cópia', async () => {
+    const danificado = { ...estudoQuadros(), projeto: null };
+    await banco.estudos.bulkPut([danificado as never, valido({ nome: 'Atual', alteradoEm: '2026-04-01T00:00:00.000Z' })]);
+    guardar(estudoQuadros({ nome: 'Editado' }));
+    const primeira = await abrirApp();
+    expect(await aviso()).toHaveTextContent(/“Editado”.*danificado.*continua guardada neste aparelho/);
+    expect(localStorage.length).toBe(1);
+    expect(await banco.estudos.get('quadros-1')).toEqual(danificado);
+    primeira.unmount();
+
+    // Como depois de atualizar o app: o que está no banco era de uma versão mais nova, e não se passa por cima.
+    await banco.estudos.put(estudoQuadros({ nome: 'Gravado' }));
+    render(<App />);
+    await waitFor(async () => expect((await gravados()).map((e) => e.nome).sort())
+      .toEqual(['Atual', 'Editado (edição recuperada)', 'Gravado']));
+    await waitFor(() => expect(localStorage.length).toBe(0));
   });
 
   test('não passa por cima de uma versão gravada depois dela', async () => {

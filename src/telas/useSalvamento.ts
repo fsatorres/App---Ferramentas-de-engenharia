@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { abrirEstudo, EstudoMaisNovo, salvarEstudo } from '../estudos/estudos';
+import { abrirEstudo, EstudoMaisNovo, gravadoDepoisDe, salvarEstudo } from '../estudos/estudos';
 import type { Estudo } from '../estudos/tipos';
 import { mensagemDe } from './arquivos';
-import { anotarPendente, esquecerPendente, lerPendentes } from './pendentes';
+import { anotarPendente, esquecerPendente, lerPendentes, reterPendente } from './pendentes';
 import { pedirPersistencia } from './preferencias';
 
 const ESPERA = 500; // ms após a última alteração
 
-export type Falha = { id: string; nome: string; mensagem: string };
+// `acao`: o que resta fazer quando não adianta tentar de novo. 'descartar': a edição está guardada, à espera;
+// 'fechar': já não há edição, é só um aviso.
+export type Falha = { id: string; nome: string; mensagem: string; acao?: 'descartar' | 'fechar' };
+
+const CONTINUA = 'A edição que estava por gravar continua guardada neste aparelho';
+const DEPOIS = 'e será tentada de novo na próxima abertura.';
+const naoLida = (problema: string) => `Há uma edição que não chegou a ser gravada e que esta versão do app não consegue ler: ${problema}. `
+  + `${CONTINUA} e será gravada quando o app, atualizado, conseguir lê-la. Se você editar este estudo aqui, a nova edição a substitui.`;
 
 // Salvamento automático. Fica acima das telas: trocar de tela ou de estudo não perde nada.
 export function useSalvamento() {
@@ -43,14 +50,21 @@ export function useSalvamento() {
       if (!pendente.current) definirSituacao('Salvo');
     } catch (erro) {
       if (!vigente()) return;
-      if (erro instanceof EstudoMaisNovo) {
-        // Guardar esta edição para depois passaria por cima do estudo mais novo, já com o app atualizado.
-        naoGravados.current.delete(estudo.id);
-        esquecerPendente(estudo.id);
-      } else {
+      const falha: Falha = { id: estudo.id, nome: estudo.nome, mensagem: mensagemDe(erro) };
+      if (!(erro instanceof EstudoMaisNovo)) {
         naoGravados.current.set(estudo.id, estudo);
+      } else {
+        naoGravados.current.delete(estudo.id);
+        if (erro.problema === undefined) {
+          // Guardar esta edição para depois passaria por cima do estudo mais novo, já com o app atualizado.
+          esquecerPendente(estudo.id);
+        } else {
+          // Se já se digitou mais, a cópia mais nova é a que vale.
+          if (pendente.current?.id !== estudo.id) reterPendente(estudo, new Date().toISOString());
+          Object.assign(falha, { mensagem: `${falha.mensagem} ${CONTINUA} ${DEPOIS}`, acao: 'descartar' });
+        }
       }
-      definirFalhas((lista) => [...semFalha(lista), { id: estudo.id, nome: estudo.nome, mensagem: mensagemDe(erro) }]);
+      definirFalhas((lista) => [...semFalha(lista), falha]);
       definirSituacao('Não salvo');
     }
   }, []);
@@ -127,18 +141,48 @@ export function useSalvamento() {
   }, [descarregar, tentarDeNovo]);
 
   // Na abertura: grava o que ficou por gravar da vez anterior, sem passar por cima de algo mais novo.
+  // O que não puder ser gravado é dito, e não impede os outros.
   const recuperar = useCallback(async () => {
-    for (const { quando, estudo } of lerPendentes()) {
+    const avisar = (falha: Falha) => definirFalhas((lista) => [...lista.filter((f) => f.id !== falha.id), falha]);
+    for (const { id, nome, quando, estudo, problema, retida } of lerPendentes()) {
+      if (await gravadoDepoisDe(id, quando)) {
+        esquecerPendente(id);
+        continue;
+      }
+      if (!estudo) {
+        avisar({ id, nome, mensagem: naoLida(problema), acao: 'descartar' });
+        continue;
+      }
       try {
-        const guardado = await abrirEstudo(estudo.id);
-        if (guardado && guardado.alteradoEm > quando) esquecerPendente(estudo.id);
-        else await gravar(estudo);
+        const guardado = await abrirEstudo(id);
+        if (retida && guardado) {
+          // O estudo não estava danificado: era de um app mais novo que o da edição. Ficam os dois.
+          const copia = { ...estudo, id: crypto.randomUUID(), nome: `${nome} (edição recuperada)` };
+          await salvarEstudo(copia).then(() => esquecerPendente(id), (erro) => avisar({
+            id, nome, mensagem: `${mensagemDe(erro)} ${CONTINUA} ${DEPOIS}`, acao: 'descartar',
+          }));
+        } else {
+          await gravar(estudo);
+        }
       } catch (erro) {
         if (!(erro instanceof EstudoMaisNovo)) throw erro;
-        esquecerPendente(estudo.id);
+        if (erro.problema === undefined) {
+          // De um app mais novo com certeza: recuperada depois, a edição passaria por cima dele.
+          esquecerPendente(id);
+          avisar({ id, nome, mensagem: `${mensagemDe(erro)} A edição que estava por gravar foi descartada.`, acao: 'fechar' });
+        } else {
+          reterPendente(estudo, quando);
+          avisar({ id, nome, mensagem: `${mensagemDe(erro)} ${CONTINUA} ${DEPOIS}`, acao: 'descartar' });
+        }
       }
     }
   }, [gravar]);
+
+  // O que se digitou depois, e ainda está indo para o banco, não é descartado.
+  const dispensar = useCallback((id: string) => {
+    if (pendente.current?.id !== id && !naoGravados.current.has(id)) esquecerPendente(id);
+    definirFalhas((lista) => lista.filter((f) => f.id !== id || !f.acao));
+  }, []);
 
   const zerar = useCallback(() => definirSituacao(''), []);
 
@@ -157,7 +201,9 @@ export function useSalvamento() {
   }, [descarregar]);
 
   return useMemo(
-    () => ({ situacao, falhas, agendar, descarregar, descartar, excluir, abrir, recuperar, tentarDeNovo, gravarTudo, zerar }),
-    [situacao, falhas, agendar, descarregar, descartar, excluir, abrir, recuperar, tentarDeNovo, gravarTudo, zerar],
+    () => ({
+      situacao, falhas, agendar, descarregar, descartar, dispensar, excluir, abrir, recuperar, tentarDeNovo, gravarTudo, zerar,
+    }),
+    [situacao, falhas, agendar, descarregar, descartar, dispensar, excluir, abrir, recuperar, tentarDeNovo, gravarTudo, zerar],
   );
 }

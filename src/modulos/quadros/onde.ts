@@ -1,0 +1,58 @@
+// Diz em português onde fica, no estudo de quadros, um valor que o leitor recusou.
+
+const CAMPOS: Record<string, string> = {
+  id: 'identificação', nome: 'nome', cliente: 'cliente', local: 'local', responsavel: 'responsável', registro: 'registro',
+  art: 'ART', revisao: 'revisão', criadoEm: 'data de criação', alteradoEm: 'data de alteração', versaoApp: 'versão do app',
+  textos: 'textos do relatório', objetivo: 'objetivo', conclusao: 'conclusão', rascunhos: 'textos por terminar',
+  projeto: 'projeto', tensaoLinha: 'tensão de linha', tensaoFase: 'tensão de fase', origem: 'origem',
+  quedaInicialPct: 'queda inicial', atividade: 'atividade', ajustes: 'fatores de demanda alterados',
+  desprezarLeves: 'desprezar os circuitos pouco carregados', quadros: 'quadros', circuitos: 'circuitos',
+  aDistribuir: 'cargas a distribuir', disjuntores: 'disjuntores', cabos: 'cabos',
+  paiId: 'quadro de origem', alimentador: 'alimentador', reservaPct: 'reserva para crescimento',
+  ajuste: 'fator de demanda alterado', fator: 'fator', motivo: 'motivo', daTabela: 'fator da tabela',
+  quadroId: 'quadro', numero: 'número', uso: 'uso', fases: 'fases', comNeutro: 'neutro', cargas: 'cargas', trecho: 'cabo e proteção',
+  descricao: 'descrição', tipo: 'tipo da carga', quantidade: 'quantidade', potencia: 'potência', unidade: 'unidade da potência',
+  fp: 'fator de potência', cv: 'potência em cv', reserva: 'aparelho de reserva',
+  origemCabo: 'cabo', arranjo: 'arranjo dos cabos', comprimento: 'comprimento', condutoresPorFase: 'condutores por fase',
+  tempCondutor: 'temperatura do condutor', secao: 'seção', disjuntor: 'disjuntor', curva: 'curva do disjuntor',
+  tipoDisjuntor: 'tipo do disjuntor', eletroduto: 'eletroduto', circuitosInformados: 'circuitos agrupados',
+  paralelosConferidos: 'conferência dos condutores em paralelo', neutroCarregado: 'neutro carregado', neutroReduzido: 'neutro reduzido',
+  instalacao: 'instalação', metodo: 'método de instalação', tipoCabo: 'tipo de cabo', classe: 'classe da isolação',
+  agrupamento: 'agrupamento', temperatura: 'temperatura da instalação', resistividadeSolo: 'resistividade do solo',
+  disposicao: 'disposição', distancia: 'distância entre cabos',
+  material: 'material', isolacao: 'isolação', r: 'resistência', x: 'reatância', tempRef: 'temperatura de referência', fonte: 'fonte',
+  emissoes: 'revisões emitidas', data: 'data', resultados: 'resultados', atende: 'situação', demandaKva: 'demanda',
+  alvoId: 'identificação', in: 'corrente do disjuntor', ib: 'corrente de projeto', iz: 'capacidade do cabo',
+  quedaAcumuladaPct: 'queda acumulada',
+};
+// Um item de cada lista.
+const ITENS: Record<string, string> = {
+  quadros: 'quadro', circuitos: 'circuito', cargas: 'carga', aDistribuir: 'carga a distribuir', cabos: 'cabo', disjuntores: 'disjuntor',
+  fases: 'fase', emissoes: 'revisão emitida', resultados: 'resultado',
+};
+
+const escrito = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+
+// 'projeto.circuitos[2].cargas[0].potencia' → 'circuito 3 “Chuveiro”, carga 1: potência'. O estudo pode estar danificado.
+export function ondeNoEstudo(estudo: unknown, caminho: string): string {
+  const partes: string[] = [];
+  let atual = estudo;
+  let anterior = '';
+  let campo = '';
+  for (const [, nome, indice] of caminho.matchAll(/([^.[\]]+)|\[(\d+)\]/g)) {
+    atual = (atual as Record<string, unknown> | null | undefined)?.[nome ?? indice];
+    if (indice !== undefined) {
+      const item = atual as { nome?: unknown; numero?: unknown } | null | undefined;
+      // O circuito é chamado pelo número que o usuário deu; sem ele, e nos demais, vale a posição.
+      const numero = (anterior === 'circuitos' && escrito(item?.numero)) || Number(indice) + 1;
+      const chamado = escrito(item?.nome);
+      partes.push(`${ITENS[anterior] ?? 'item'} ${numero}${chamado && ` “${chamado}”`}`);
+      campo = '';
+    } else if (Object.hasOwn(CAMPOS, nome)) {
+      if (anterior === 'alimentador') partes.push(CAMPOS.alimentador);
+      campo = CAMPOS[nome];
+    } // Chaves dos ajustes e dos rascunhos não dizem nada a quem lê: fica o nome da lista.
+    anterior = nome ?? '';
+  }
+  return partes.join(', ') + (partes.length && campo ? ': ' : '') + campo;
+}
