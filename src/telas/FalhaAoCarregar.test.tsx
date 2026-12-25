@@ -1,0 +1,37 @@
+// Uma parte do app que não carrega (publicação no meio, rede) não pode derrubar a tela.
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { banco } from '../estudos/banco';
+import type { EstudoQuadros } from '../estudos/tipos';
+import { corfio, estudoDeExemplo } from '../testes/quadros';
+import { limparBanco } from '../testes/tela';
+import { App } from './App';
+import * as arquivos from './arquivos';
+
+vi.mock('./quadros/RelatorioQuadros', () => {
+  throw new Error('Failed to fetch dynamically imported module');
+});
+
+beforeEach(async () => {
+  await limparBanco();
+  await banco.cabos.bulkPut(corfio);
+});
+afterEach(() => vi.restoreAllMocks());
+
+test('a aba Relatório que não carrega diz isso, deixa usar o resto e recarrega depois de gravar', async () => {
+  const recarregar = vi.spyOn(arquivos, 'recarregar').mockImplementation(() => {});
+  await banco.estudos.put(estudoDeExemplo());
+  const usuario = userEvent.setup();
+  render(<App />);
+  await screen.findByRole('group', { name: 'Partes do projeto' });
+  // O que acabou de ser digitado é gravado antes de recarregar.
+  await usuario.type(screen.getByLabelText('Nome do projeto'), ' 2');
+  await usuario.click(screen.getByRole('button', { name: 'Relatório' }));
+  expect(await screen.findByText(/Não foi possível carregar o relatório/)).toBeInTheDocument();
+  await usuario.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+  await waitFor(() => expect(recarregar).toHaveBeenCalledOnce());
+  expect(((await banco.estudos.get('exemplo')) as EstudoQuadros).nome).toBe('Edificação de exemplo 2');
+  await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
+  expect(screen.queryByText(/Não foi possível carregar o relatório/)).not.toBeInTheDocument();
+  expect(within(screen.getByRole('main')).getAllByRole('button').length).toBeGreaterThan(0);
+});

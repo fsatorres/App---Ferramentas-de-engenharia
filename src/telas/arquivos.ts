@@ -39,4 +39,7 @@ export async function entregarArquivo(
   return 'baixado';
 }
 
+// À parte para os testes a trocarem.
+export const recarregar = () => window.location.reload();
+
 export const mensagemDe = (erro: unknown) => (erro instanceof Error ? erro.message : String(erro));

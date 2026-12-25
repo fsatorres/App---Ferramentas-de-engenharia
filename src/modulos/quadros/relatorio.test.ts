@@ -212,8 +212,10 @@ const abaixoDaTabela = (e: EstudoQuadros, id: string) =>
 
 test('o fator da instalação abaixo do da tabela de um quadro avisa no alimentador dele', () => {
   const e = comChuveirosA(0.55); // na instalação (8 aparelhos) a tabela dá 0,53; no QD1 (5), 0,62; no QD2 (2), 0,75
-  const dito = (tabela: string) =>
-    [`Aquecimento de água: fator 0,55 abaixo do da tabela para este quadro, ${tabela}. Motivo: Medição no local.`];
+  // A frase do fator leva junto as duas correntes.
+  const dito = (tabela: string) => [expect.stringMatching(new RegExp(
+    `^Aquecimento de água: fator 0,55 abaixo do da tabela para este quadro, ${tabela}\\. Motivo: Medição no local\\. `
+    + 'Com os fatores alterados, a corrente do alimentador é de [\\d,]+ A, contra [\\d,]+ A só com os fatores da tabela\\.$'))];
   expect(abaixoDaTabela(e, 'QDG')).toEqual([]);
   expect(abaixoDaTabela(e, 'QD1')).toEqual(dito('0,62'));
   expect(abaixoDaTabela(e, 'QD2')).toEqual(dito('0,75'));
@@ -233,9 +235,9 @@ test('o fator do quadro e o de uma carga específica abaixo da tabela também av
     id: 'forno', descricao: 'Forno de teste', ajuste: { fator: 0.4, motivo: 'Uso eventual', daTabela: null },
   }));
   expect(abaixoDaTabela(e, 'QD2')).toEqual([expect.stringMatching(
-    /^Fator do alimentador 0,5 abaixo do da tabela para este quadro, 0,\d\d \(média das parcelas\)\. Motivo: Uso alternado\.$/)]);
-  expect(abaixoDaTabela(e, 'QDG')).toEqual(
-    ['Forno de teste: fator 0,4 abaixo do da tabela para este quadro, 1,00. Motivo: Uso eventual.']);
+    /^Fator do alimentador 0,5 abaixo do da tabela para este quadro, 0,\d\d \(média das parcelas\)\. Motivo: Uso alternado\. Com os fatores alterados/)]);
+  expect(abaixoDaTabela(e, 'QDG')).toEqual([expect.stringContaining(
+    'Forno de teste: fator 0,4 abaixo do da tabela para este quadro, 1,00. Motivo: Uso eventual.')]);
   e.projeto.quadros[2].ajuste.fator = 1;
   expect(abaixoDaTabela(e, 'QD2')).toEqual([]);
 });
@@ -276,7 +278,7 @@ test('com cargas a distribuir, a árvore, os alimentadores e a memória dizem qu
   expect((await gerar(estudoDeExemplo())).corrido).not.toContain('ainda não a incluem');
   const e = estudoDeExemplo();
   e.projeto.aDistribuir = [carga()];
-  expect((await gerar(e)).corrido.split(nota)).toHaveLength(4);
+  expect((await gerar(e)).corrido.split(nota)).toHaveLength(5);
 });
 
 test('a memória do alimentador vai das correntes por fase ao Ib e nomeia o piso quando ele governa', async () => {
@@ -302,4 +304,30 @@ test('a situação na memória não termina em dois pontos finais', async () => 
   const e = estudoDeExemplo();
   Object.assign(e.projeto.circuitos[0].trecho, { disjuntor: 100, secao: 4 });
   expect((await gerar(e, { memoriaCompleta: true })).corrido).not.toContain('.).');
+});
+
+test('onde o fator da tabela varia por carga sai a faixa, e a corrente de cada alimentador com e sem a alteração', async () => {
+  const e = estudoDeExemplo();
+  e.projeto.quadros = [e.projeto.quadros[0]];
+  const solda = (potencia: number, id: string) => carga({ id, tipo: 'solda-arco', potencia });
+  e.projeto.circuitos = [
+    { ...e.projeto.circuitos[0], id: 'a', fases: ['A'], cargas: [solda(10000, 's1')] },
+    { ...e.projeto.circuitos[0], id: 'b', fases: ['B'], cargas: [solda(10000, 's2')] },
+    { ...e.projeto.circuitos[0], id: 'c', fases: ['A'], cargas: [carga({ id: 'x', potencia: 8000 })] },
+  ];
+  e.projeto.ajustes = { 'd7-arco': { fator: 0.86, motivo: 'Medição no local', daTabela: null } };
+  const doc = await gerar(e);
+  const fatores = doc.tabelas.find((t) => t[0].includes('Fator da tabela do quadro'))!;
+  expect(fatores[1][2]).toBe('0,70 a 1,00 (média 0,85)');
+  const correntes = doc.tabelas.find((t) => t[0].includes('Ib só com os fatores da tabela (A)'))!;
+  expect(correntes[1]).toEqual(['QDG', '130,71', '141,73']);
+  expect(doc.corrido).toContain('contra 141,73 A só com os fatores da tabela');
+});
+
+test('a legenda das correntes por fase diz o que está a distribuir', async () => {
+  const e = estudoDeExemplo();
+  e.projeto.aDistribuir = [carga()];
+  const textos = (await gerar(e)).paragrafos.map((p) => p.texto);
+  const legenda = textos.indexOf('Com a demanda e a reserva para crescimento.');
+  expect(textos[legenda + 1]).toContain('a distribuir');
 });

@@ -8,6 +8,7 @@ import type { Cabo } from '../nucleo/tipos';
 import { baixar, mensagemDe } from './arquivos';
 import { Campo } from './Campo';
 import { Dialogo } from './Dialogo';
+import { FalhaAoCarregar } from './FalhaAoCarregar';
 import type { EstudoAberto } from './useEstudoAberto';
 
 const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -43,7 +44,8 @@ type Modulo = {
   antesDoRascunho: string;
   conferir: () => void; // lança quando o estudo não pode ser emitido
   avisoAoConferir: string;
-  gerar: (descricao: string) => Promise<{ blob: Blob; emissao: Emissao | EmissaoQuadros; nome: string }>;
+  // Traz o gerador, que só é carregado na hora, e devolve a geração.
+  carregar: () => Promise<(descricao: string) => Promise<{ blob: Blob; emissao: Emissao | EmissaoQuadros; nome: string }>>;
 };
 
 // Só em quem pode gerar o Word (useNotebook): textos do relatório, revisão e o botão do Word.
@@ -51,6 +53,7 @@ export function PainelRelatorio({ aberto, estudo, modelo, aoFalhar, children }: 
   aberto: EstudoAberto; estudo: Estudo; modelo: Modulo; aoFalhar: (mensagem: string) => void; children?: ReactNode;
 }) {
   const [passo, definirPasso] = useState<Passo>({ tipo: 'fechado' });
+  const [semGerador, definirSemGerador] = useState(false);
   // O rascunho aberto para edição continua sendo rascunho até ser alterado.
   const [mostrarRascunho, definirMostrarRascunho] = useState(false);
   const { objetivo, conclusao } = estudo.textos;
@@ -104,7 +107,14 @@ export function PainelRelatorio({ aberto, estudo, modelo, aoFalhar, children }: 
       // Texto igual ao rascunho não é do usuário: guardado, ficaria para trás quando os números mudassem.
       if (conclusao && !proprio) aberto.mudarTextos({ conclusao: '' });
       await aberto.salvamento.descarregar();
-      const { blob, emissao, nome } = await modelo.gerar(descricao);
+      let gerarArquivo: Awaited<ReturnType<Modulo['carregar']>>;
+      try {
+        gerarArquivo = await modelo.carregar();
+      } catch {
+        definirSemGerador(true);
+        return;
+      }
+      const { blob, emissao, nome } = await gerarArquivo(descricao);
       await aberto.gravarEmissao(estudo.id, emissao);
       if (proprio) aberto.conclusaoEscrita.current.set(estudo.id, { texto: conclusao, resumo });
       baixar(new File([blob], nome, { type: WORD }));
@@ -119,6 +129,7 @@ export function PainelRelatorio({ aberto, estudo, modelo, aoFalhar, children }: 
     <section id={ID_RELATORIO} className="relatorio" aria-label="Relatório">
       <h3>Relatório</h3>
       {children}
+      {semGerador && <FalhaAoCarregar oQue="o gerador do Word" salvamento={aberto.salvamento} />}
       <Texto rotulo="Objetivo" valor={objetivo} aoMudar={(v) => aberto.mudarTextos({ objetivo: v })} />
       {!objetivo.trim() && <p className="ajuda">Em branco, sai o texto sugerido: {modelo.objetivo}</p>}
       <Texto rotulo="Conclusões" valor={conclusao || (mostrarRascunho ? rascunho : '')} aoMudar={mudarConclusao} />
@@ -208,7 +219,10 @@ export function Relatorio({ aberto, estudo, catalogo, aoFalhar }: {
       antesDoRascunho: 'Em branco, sai este rascunho, seguido do aviso sobre o critério:',
       conferir: () => void calcularCenarios(estudo),
       avisoAoConferir: avisoDaAmpacidade(estudo),
-      gerar: async (descricao) => (await import('./gerarRelatorio')).gerarRelatorio(estudo, descricao),
+      carregar: async () => {
+        const { gerarRelatorio } = await import('./gerarRelatorio');
+        return (descricao) => gerarRelatorio(estudo, descricao);
+      },
     }} />
   );
 }

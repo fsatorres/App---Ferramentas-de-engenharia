@@ -18,6 +18,7 @@ export type ParcelaDemanda = {
   motivo?: string;
   demandaKw: number;
   fonte: string;
+  faixaTabela?: [number, number]; // só na parcela alterada cujo fator da tabela varia de carga para carga
   tabelaMudou: boolean; // o fator da tabela não é mais o que havia quando o usuário alterou
 };
 
@@ -259,7 +260,11 @@ export function calcularDemanda(
       demandaKw: ajuste ? instaladaKw * fator : demandaKw, fonte,
       tabelaMudou: ajuste?.daTabela != null && Math.abs(ajuste.daTabela - fatorTabela) > 1e-9,
     };
-    if (ajuste) parcela.motivo = ajuste.motivo;
+    if (ajuste) {
+      parcela.motivo = ajuste.motivo;
+      const faixa: [number, number] = [Math.min(...linhas), Math.max(...linhas)];
+      if (faixa[1] - faixa[0] > 1e-9) parcela.faixaTabela = faixa;
+    }
     return parcela;
   });
 

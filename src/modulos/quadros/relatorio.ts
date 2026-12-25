@@ -7,6 +7,7 @@ import { doGuia, NORMA } from '../ampacidade/calculo';
 import { carregadosDe, fatorDaTabela, QUEDA_TERMINAL, QUEDA_TOTAL, type ResultadoTrecho } from './calculo';
 import { AVISO_DIMENSIONAMENTO, type Criterio } from './dimensionamento';
 import { ARRANJO_AUTOMATICO, chaveDeTexto, ordemDosQuadros, type Circuito, type Projeto, type Quadro, type Trecho } from './projeto';
+import type { ParcelaDemanda } from './demanda';
 import { calcularComRascunhos, DO_PROJETO, type ResultadoNaTela } from './rascunhos';
 import {
   ATIVIDADES, avisosDo, cargasPorTerminar, nomeDoAlvo, nomeDoQuadro, ORIGENS, passosDaMemoria, potenciaDoCircuito, relacaoDeCarga,
@@ -312,14 +313,29 @@ function cargas(c: Contexto): Bloco[] {
 
 // O fator alterado vale em todo alimentador: cada um mostra o da própria tabela ao lado do usado.
 function fatoresPorAlimentador(c: Contexto): Bloco[] {
+  const daTabela = ({ fator, fatorTabela, faixaTabela }: ParcelaDemanda) => {
+    const media = parComparado(fator, fatorTabela, 1e-9).b;
+    return faixaTabela ? `${formatar(faixaTabela[0], 2)} a ${formatar(faixaTabela[1], 2)} (média ${media})` : media;
+  };
   const linhas = c.quadros.flatMap((q) => (c.r.quadros[q.id].demanda?.parcelas ?? [])
     .filter((x) => x.motivo !== undefined)
-    .map((x) => [nomeDoQuadro(q), x.descricao || 'Carga específica', parComparado(x.fator, x.fatorTabela, 1e-9).b,
-      paraCampo(x.fator), x.motivo!]));
-  return linhas.length ? [{ tabela: {
-    titulo: 'Fatores alterados em cada alimentador', compacta: true, proporcoes: [12, 28, 14, 12, 34],
-    colunas: ['Quadro', 'Parcela', 'Fator da tabela do quadro', 'Fator usado', 'Motivo'], linhas,
-  } }] : [];
+    .map((x) => [nomeDoQuadro(q), x.descricao || 'Carga específica', daTabela(x), paraCampo(x.fator), x.motivo!]));
+  const correntes = c.quadros.flatMap((q) => {
+    const { ib, ibDaTabela } = c.r.quadros[q.id];
+    if (ibDaTabela === undefined) return [];
+    const par = parComparado(ib, ibDaTabela, 1e-9);
+    return [[nomeDoQuadro(q), par.a, par.b]];
+  });
+  return [
+    ...(linhas.length ? [{ tabela: {
+      titulo: 'Fatores alterados em cada alimentador', compacta: true, proporcoes: [12, 28, 16, 12, 32],
+      colunas: ['Quadro', 'Parcela', 'Fator da tabela do quadro', 'Fator usado', 'Motivo'], linhas,
+    } }] : []),
+    ...(correntes.length ? [{ tabela: {
+      titulo: 'Corrente de cada alimentador com e sem os fatores alterados', compacta: true, proporcoes: [2, 3, 3],
+      colunas: ['Quadro', 'Ib com os fatores alterados (A)', 'Ib só com os fatores da tabela (A)'], linhas: correntes,
+    } }] : []),
+  ];
 }
 
 function demandas(c: Contexto): Bloco[] {
@@ -393,7 +409,7 @@ function fases(c: Contexto): Bloco[] {
       return [nomeDoQuadro(q), ...[f.A, f.B, f.C].map((v) => (calculada ? formatar(v, 2) : '–')),
         calculada ? formatar(desequilibrioPct, 1) : '–'];
     }),
-  } }, { texto: 'Com a demanda e a reserva para crescimento.' }];
+  } }, { texto: 'Com a demanda e a reserva para crescimento.' }, ...notaADistribuir(c)];
 }
 
 function quedas(c: Contexto): Bloco[] {

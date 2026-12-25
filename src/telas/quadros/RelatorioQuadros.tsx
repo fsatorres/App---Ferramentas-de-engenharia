@@ -76,8 +76,10 @@ export function RelatorioQuadros({ aberto, estudo, resultado, aoFalhar }: {
         if (!normalizarRevisao(estudo.revisao)) throw new Error('Informe a revisão em “Dados do estudo” antes de gerar o relatório.');
       },
       avisoAoConferir: `Situação calculada: ${texto}.`,
-      gerar: async (descricao) =>
-        (await import('../gerarRelatorio')).gerarRelatorioQuadros(estudo, descricao, memoriaCompleta),
+      carregar: async () => {
+        const { gerarRelatorioQuadros } = await import('../gerarRelatorio');
+        return (descricao) => gerarRelatorioQuadros(estudo, descricao, memoriaCompleta);
+      },
     }}>
       {texto !== 'ATENDE' && (
         <p className="aviso">O documento sai como {texto}{resultado.pendencias.length > 0 && ', com as pendências listadas'}.</p>

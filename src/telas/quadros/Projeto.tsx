@@ -1,17 +1,15 @@
 // Um projeto de quadros na tela: cabeçalho, situação e as três partes.
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo } from '../Campo';
 import type { EstudoAberto, Meta } from '../useEstudoAberto';
+import { AbaRelatorio } from './AbaRelatorio';
 import { ConsultaDaDemanda, ConsultaDosQuadros } from './Consulta';
 import { Demanda } from './Demanda';
 import { Verificacoes } from './Pendencias';
 import { Quadros } from './Quadros';
 import { useProjeto } from './useProjeto';
-
-// O relatório só é carregado quando se abre a aba.
-const RelatorioQuadros = lazy(async () => ({ default: (await import('./RelatorioQuadros')).RelatorioQuadros }));
 
 const ABAS = { demanda: 'Cargas e demanda', quadros: 'Quadros', verificacoes: 'Verificações', relatorio: 'Relatório' };
 type Aba = keyof typeof ABAS;
@@ -98,11 +96,7 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
           aoEscolher={escolherQuadro} detalhado={detalhado} aoDetalhar={definirDetalhado} />
       ) : <ConsultaDosQuadros estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} />)}
       {aba === 'verificacoes' && <Verificacoes projeto={projeto} resultado={resultado} aoIr={edita ? irPara : undefined} />}
-      {aba === 'relatorio' && (
-        <Suspense fallback={<p className="ajuda">Carregando o relatório…</p>}>
-          <RelatorioQuadros aberto={aberto} estudo={estudo} resultado={resultado} aoFalhar={aoFalhar} />
-        </Suspense>
-      )}
+      {aba === 'relatorio' && <AbaRelatorio aberto={aberto} estudo={estudo} resultado={resultado} aoFalhar={aoFalhar} />}
     </section>
   );
 }

@@ -27,6 +27,7 @@ export type ResultadoQuadro = ResultadoTrecho & {
   demanda: Demanda | null; // sem a reserva para crescimento
   correntePorFase: Record<Fase, number>; // com a reserva, sem o piso do maior trecho abaixo
   desequilibrioPct: number;
+  ibDaTabela?: number; // o Ib só com os fatores das tabelas; só quando há fator alterado que o possa mudar
 };
 export type ResultadoProjeto = {
   demanda: Demanda | null;
@@ -257,7 +258,28 @@ function casoDoCircuito(
   return montarCaso(p, c.id, porTerminar, c.trecho, carregados, eletrico, indice, pendencias, []);
 }
 
-type DoQuadro = Pick<ResultadoQuadro, 'demanda' | 'correntePorFase' | 'desequilibrioPct'>;
+type DoQuadro = Pick<ResultadoQuadro, 'demanda' | 'correntePorFase' | 'desequilibrioPct' | 'ibDaTabela'>;
+
+// A corrente de cada fase de um alimentador, com a reserva para crescimento.
+const correntesDoQuadro = (p: Projeto, q: Quadro, circuitos: Circuito[], fatorPorCarga: Record<string, number>) =>
+  somarPorFase(circuitos.map((c) => ({ fases: c.fases, corrente: correnteDoCircuito(p, c, fatorPorCarga) * (1 + q.reservaPct / 100) })));
+
+// As mesmas correntes sem nenhum fator alterado, do projeto, do quadro ou de carga.
+function correntesDaTabela(p: Projeto, q: Quadro, circuitos: Circuito[]): Record<Fase, number> | null {
+  const semAjuste = circuitos.map((c) => ({ ...c, cargas: c.cargas.map((x) => ({ ...x, ajuste: undefined })) }));
+  const saida = demandaDoQuadro({ ...p, ajustes: {} }, { ...q, ajuste: undefined }, semAjuste);
+  return saida.ok ? correntesDoQuadro(p, q, semAjuste, saida.fatorPorCarga) : null;
+}
+
+// Comparar médias em kW não basta: o alimentador sai da fase mais carregada. O aviso leva as duas correntes e vai na
+// frase do fator alterado, quando ela é uma só.
+function avisarReducao(avisos: string[], doFator: string[], ib: number, daTabela: number): void {
+  if (!(ib < daTabela * (1 - TOLERANCIA))) return;
+  const par = parComparado(ib, daTabela, TOLERANCIA);
+  const frase = `Com os fatores alterados, a corrente do alimentador é de ${par.a} A, contra ${par.b} A só com os fatores da tabela.`;
+  if (doFator.length === 1) avisos[avisos.indexOf(doFator[0])] = `${doFator[0]} ${frase}`;
+  else avisos.push(frase);
+}
 
 // Mesmas fases e mesmo FP: basta o de maior corrente. Serve só a casos de um circuito, iguais nas fases que ligam.
 function maioresCasos(casos: CasoDeCarga[]): CasoDeCarga[] {
@@ -294,7 +316,7 @@ function fatoresAbaixoDaTabela({ ajuste }: Quadro, demanda: Demanda): string[] {
 
 // `piso`: a maior corrente entre os circuitos e os quadros ligados diretamente a este.
 function casoDoQuadro(
-  p: Projeto, q: Quadro, circuitos: Circuito[], piso: number, abaixo: Abaixo, comErro: Map<string, string[]>, indice: Indice,
+  p: Projeto, q: Quadro, circuitos: Circuito[], piso: { alterado: number; daTabela: number }, abaixo: Abaixo, comErro: Map<string, string[]>, indice: Indice,
   porTerminar: PorTerminar,
 ): { caso: Caso; doQuadro: DoQuadro } {
   const pendencias: string[] = [];
@@ -303,9 +325,10 @@ function casoDoQuadro(
   const carregados = carregadosDe(3, true, q.alimentador.neutroCarregado);
   const cargas = circuitos.flatMap((c) => ativas(c.cargas));
   const saida = demandaDoQuadro(p, q, circuitos);
+  const doFator = saida.ok ? fatoresAbaixoDaTabela(q, saida.demanda) : [];
   if (saida.ok) {
     doQuadro.demanda = saida.demanda;
-    avisos.push(...fatoresAbaixoDaTabela(q, saida.demanda));
+    avisos.push(...doFator);
   }
 
   if (circuitos.some((c) => c.cargas.length) && !cargas.length) {
@@ -336,10 +359,18 @@ function casoDoQuadro(
   let eletrico: Eletrico | null = null;
   if (saida.ok && cargas.length && !semFase && reservaValida) {
     const { fatorPorCarga } = saida;
-    const reserva = 1 + q.reservaPct / 100;
-    const porFase = somarPorFase(circuitos.map((c) => ({ fases: c.fases, corrente: correnteDoCircuito(p, c, fatorPorCarga) * reserva })));
-    const ib = Math.max(...Object.values(porFase), piso);
+    const porFase = correntesDoQuadro(p, q, circuitos, fatorPorCarga);
+    const ib = Math.max(...Object.values(porFase), piso.alterado);
     if (positivo(ib)) {
+      const daTabela = correntesDaTabela(p, q, circuitos);
+      if (daTabela) {
+        const ibDaTabela = Math.max(...Object.values(daTabela), piso.daTabela);
+        // Sem fator alterado aqui nem abaixo, as duas são a mesma e nada se acrescenta.
+        if (saida.demanda.parcelas.some((x) => x.motivo !== undefined) || Math.abs(ibDaTabela - ib) > ibDaTabela * TOLERANCIA) {
+          doQuadro.ibDaTabela = ibDaTabela;
+          avisarReducao(avisos, doFator, ib, ibDaTabela);
+        }
+      }
       doQuadro.correntePorFase = porFase;
       doQuadro.desequilibrioPct = desequilibrio(porFase);
       const fpDe = (fator: (c: Carga) => number) => {
@@ -480,7 +511,11 @@ function calcularTrechos(
 
   // De baixo para cima: o piso do alimentador depende dos quadros ligados a ele.
   const piso = new Map<string, number>();
-  const elevarPiso = (id: string, ib: number) => piso.set(id, Math.max(piso.get(id) ?? 0, ib));
+  const pisoDaTabela = new Map<string, number>(); // o mesmo, com os quadros de baixo sem fator alterado
+  const elevarPiso = (id: string, ib: number, daTabela = ib) => {
+    piso.set(id, Math.max(piso.get(id) ?? 0, ib));
+    pisoDaTabela.set(id, Math.max(pisoDaTabela.get(id) ?? 0, daTabela));
+  };
   const abaixo = new Map<string, Abaixo>(ordem.map((q) => [q.id, { sozinhos: [], demandas: [] }]));
   for (const c of comQuadro) {
     elevarPiso(c.quadroId, casos.get(c.id)!.ib);
@@ -489,11 +524,12 @@ function calcularTrechos(
   for (const q of [...ordem].reverse()) {
     const { sozinhos, demandas } = abaixo.get(q.id)!;
     const deste = { sozinhos: maioresCasos(sozinhos), demandas };
-    const r = casoDoQuadro(p, q, circuitosAbaixo(p, ordem, q.id), piso.get(q.id) ?? 0, deste, errosPorCircuito, indice, porTerminar);
+    const pisos = { alterado: piso.get(q.id) ?? 0, daTabela: pisoDaTabela.get(q.id) ?? 0 };
+    const r = casoDoQuadro(p, q, circuitosAbaixo(p, ordem, q.id), pisos, deste, errosPorCircuito, indice, porTerminar);
     casos.set(q.id, r.caso);
     doQuadro.set(q.id, r.doQuadro);
     if (q.paiId !== null) {
-      elevarPiso(q.paiId, r.caso.ib);
+      elevarPiso(q.paiId, r.caso.ib, r.doQuadro.ibDaTabela ?? r.caso.ib);
       const doPai = abaixo.get(q.paiId)!;
       doPai.sozinhos.push(...deste.sozinhos);
       const { nome, id } = q;

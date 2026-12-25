@@ -1,0 +1,22 @@
+// O relatório só é carregado quando se abre a aba; se não vier, o resto do projeto continua em uso.
+import { useEffect, useState, type ComponentProps } from 'react';
+import { FalhaAoCarregar } from '../FalhaAoCarregar';
+import type { RelatorioQuadros } from './RelatorioQuadros';
+
+export function AbaRelatorio(props: ComponentProps<typeof RelatorioQuadros>) {
+  const [carga, definirCarga] = useState<{ Tela: typeof RelatorioQuadros } | 'falhou' | null>(null);
+  useEffect(() => {
+    let naTela = true;
+    import('./RelatorioQuadros').then(
+      (m) => naTela && definirCarga({ Tela: m.RelatorioQuadros }),
+      () => naTela && definirCarga('falhou'),
+    );
+    return () => {
+      naTela = false;
+    };
+  }, []);
+
+  if (carga === 'falhou') return <FalhaAoCarregar oQue="o relatório" salvamento={props.aberto.salvamento} />;
+  if (!carga) return <p className="ajuda">Carregando o relatório…</p>;
+  return <carga.Tela {...props} />;
+}
