@@ -117,3 +117,8 @@ Avisado na tela e no relatório: curto-circuito, capacidade de interrupção, se
 ## Decisões depois da aprovação
 - **Atividade inicial:** escritório (86% até 20 kW e 70% no que exceder), à vista e editável em cada projeto.
 - **Diagrama de blocos e unifilar:** entram na entrega 3, com projeto próprio, porque usam os quadros desta entrega. Aqui, quadros e circuitos já nascem com identificação fixa para o diagrama se ligar a eles.
+- **Motores em W ou VA:** a potência é a do eixo; motor sem o cv pede o rendimento (1 se a potência já é a elétrica absorvida); sem ele o circuito fica pendente.
+- **Meta de queda do alimentador:** a seção automática procura cumpri-la e pode sair maior que a pedida pela capacidade; a tela e o relatório dizem quando isso acontece. Não cumpri-la só gera aviso.
+- **Duas fases com neutro:** a queda é verificada também entre fase e neutro, com metade da carga em cada fase; a corrente é a da carga entre fases. Nos trifásicos, a carga é suposta equilibrada.
+- **Situação:** uma só regra na tela e no relatório. Queda acumulada acima do total é NÃO ATENDE.
+- **Duas janelas no mesmo estudo:** a segunda gravação não apaga a primeira; o app pergunta qual versão fica, ou guarda uma cópia.

@@ -75,6 +75,8 @@ test('a meta de queda que define a seção diz a que a capacidade pediria', () =
   expect(notaDaMeta(de(80))).toBe('seção pela meta de queda; por capacidade seria 70 mm²');
   expect(de(100)).toMatchObject({ secao: 70 });
   expect(notaDaMeta(de(100))).toBe('nenhuma seção desta família cumpre a meta de queda; ficou a menor que cumpre os outros critérios');
+  // Reprovado por outro motivo, não diz que a seção cumpre o resto.
+  expect(notaDaMeta({ ...de(100), atende: false })).toBe('nenhuma seção desta família cumpre a meta de queda');
   expect(notaDaMeta(de(5))).toBeNull();
   expect(notaDaMeta(de(100, 70))).toBeNull(); // fixada: a escolha não é do app
 });

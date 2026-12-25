@@ -169,9 +169,11 @@ export function notaADistribuir(p: Projeto): string | null {
 }
 
 // No alimentador, o que a meta de queda fez com a seção automática. null: nada a dizer.
-export function notaDaMeta({ criterio, porCapacidade, calculo }: Dimensionado): string | null {
+export function notaDaMeta({ criterio, porCapacidade, calculo, atende }: Dimensionado): string | null {
   if (criterio === 'fixada') return null;
-  if (!calculo.atendeQueda) return 'nenhuma seção desta família cumpre a meta de queda; ficou a menor que cumpre os outros critérios';
+  if (!calculo.atendeQueda) {
+    return `nenhuma seção desta família cumpre a meta de queda${atende ? '; ficou a menor que cumpre os outros critérios' : ''}`;
+  }
   return porCapacidade === undefined ? null : `seção pela meta de queda; por capacidade seria ${paraCampo(porCapacidade)} mm²`;
 }
 
