@@ -9,15 +9,17 @@ export const mensagemDoRascunho = (texto: string | undefined) => {
   return texto.trim() ? `“${texto}” não é um número claro. Use vírgula nas casas decimais.` : 'Informe o valor.';
 };
 
-// Nas tabelas: Enter vai ao mesmo campo da linha seguinte; Shift+Enter, da anterior.
+// Nas tabelas: Enter vai ao mesmo campo da próxima linha que o tem; Shift+Enter, da anterior.
 export function teclar(e: KeyboardEvent<HTMLTableSectionElement>) {
   const alvo = e.target as HTMLElement;
   const coluna = alvo.dataset.col;
   if (e.key !== 'Enter' || !coluna) return;
   e.preventDefault();
-  const linha = alvo.closest('tr');
-  const vizinha = e.shiftKey ? linha?.previousElementSibling : linha?.nextElementSibling;
-  const proximo = vizinha?.querySelector<HTMLElement>(`[data-col="${coluna}"]`);
+  const vizinha = (linha: Element | null) => linha && (e.shiftKey ? linha.previousElementSibling : linha.nextElementSibling);
+  let proximo: HTMLElement | null = null;
+  for (let linha = vizinha(alvo.closest('tr')); linha && !proximo; linha = vizinha(linha)) {
+    proximo = linha.querySelector<HTMLElement>(`[data-col="${coluna}"]`);
+  }
   proximo?.focus();
   if (proximo instanceof HTMLInputElement) proximo.select();
 }
