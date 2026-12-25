@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect id="fundo" width="512" height="512" rx="96" fill="#1f5f8b"/>
+  <!-- Queda de tensão: o nível na origem (tracejado), a linha que cai até a carga e a diferença. -->
+  <g id="desenho" fill="none" stroke="#ffffff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M112 168H400" stroke-width="18" stroke-dasharray="4 42"/>
+    <path d="M112 168L400 344"/>
+    <path d="M400 188V292M372 266L400 294L428 266" stroke-width="22"/>
+    <circle cx="112" cy="168" r="34" fill="#ffffff" stroke="none"/>
+    <circle cx="400" cy="344" r="34" fill="#ffffff" stroke="none"/>
+  </g>
+</svg>
