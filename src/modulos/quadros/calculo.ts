@@ -1,5 +1,5 @@
 // O projeto inteiro: correntes, eletrodutos, dimensionamento de cada trecho e queda acumulada.
-import { formatar, parComparado } from '../../nucleo/numeros';
+import { formatar, paraCampo, parComparado } from '../../nucleo/numeros';
 import type { Cabo, Erro } from '../../nucleo/tipos';
 import { classeDaIsolacao, paralelosPorFase } from '../ampacidade/calculo';
 import { TOLERANCIA, type CasoDeCarga } from '../queda-tensao/calculo';
@@ -279,6 +279,19 @@ const circuitoSozinho = (c: Circuito, { ib, fp }: Caso): CasoDeCarga[] => (ib > 
   correntes: somarPorFase([{ fases: c.fases, corrente: ib }]), fp,
 }] : []);
 
+// Fator alterado que baixa o do quadro: o mesmo fator vale em todo alimentador, mas o da tabela muda com o que há abaixo.
+function fatoresAbaixoDaTabela({ ajuste }: Quadro, demanda: Demanda): string[] {
+  const aviso = (quem: string, fator: number, daTabela: number, nota: string, motivo: string) => {
+    if (!(fator < daTabela - TOLERANCIA)) return [];
+    const par = parComparado(fator, daTabela, TOLERANCIA);
+    return [`${quem} ${paraCampo(fator)} abaixo do da tabela para este quadro, ${par.b}${nota}. Motivo: ${motivo.trim().replace(/\.+$/, '')}.`];
+  };
+  // O fator do quadro é um só: compara-se com a média das tabelas.
+  if (ajuste) return aviso('Fator do alimentador', ajuste.fator, fatorDaTabela(demanda), ' (média das parcelas)', ajuste.motivo);
+  return demanda.parcelas.flatMap((x) => (x.motivo === undefined ? []
+    : aviso(`${x.descricao || 'Carga específica'}: fator`, x.fator, x.fatorTabela, '', x.motivo)));
+}
+
 // `piso`: a maior corrente entre os circuitos e os quadros ligados diretamente a este.
 function casoDoQuadro(
   p: Projeto, q: Quadro, circuitos: Circuito[], piso: number, abaixo: Abaixo, comErro: Map<string, string[]>, indice: Indice,
@@ -290,7 +303,10 @@ function casoDoQuadro(
   const carregados = carregadosDe(3, true, q.alimentador.neutroCarregado);
   const cargas = circuitos.flatMap((c) => ativas(c.cargas));
   const saida = demandaDoQuadro(p, q, circuitos);
-  if (saida.ok) doQuadro.demanda = saida.demanda;
+  if (saida.ok) {
+    doQuadro.demanda = saida.demanda;
+    avisos.push(...fatoresAbaixoDaTabela(q, saida.demanda));
+  }
 
   if (circuitos.some((c) => c.cargas.length) && !cargas.length) {
     return {

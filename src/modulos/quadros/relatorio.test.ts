@@ -199,3 +199,107 @@ test('nas normas, cada tabela usada aparece sem repetir o nome da norma', () => 
   const [daNorma] = montarConteudo(estudoDeExemplo()).normas;
   expect(daNorma.match(/NBR 5410/g)).toHaveLength(1);
 });
+
+// ---- Fatores alterados em cada alimentador ----
+
+const comChuveirosA = (fator: number) => {
+  const e = estudoDeExemplo();
+  e.projeto.ajustes = { d2: { fator, motivo: 'Medição no local', daTabela: null } };
+  return e;
+};
+const abaixoDaTabela = (e: EstudoQuadros, id: string) =>
+  calculo(e).quadros[id].avisos.filter((a) => a.includes('abaixo do da tabela'));
+
+test('o fator da instalação abaixo do da tabela de um quadro avisa no alimentador dele', () => {
+  const e = comChuveirosA(0.55); // na instalação (8 aparelhos) a tabela dá 0,53; no QD1 (5), 0,62; no QD2 (2), 0,75
+  const dito = (tabela: string) =>
+    [`Aquecimento de água: fator 0,55 abaixo do da tabela para este quadro, ${tabela}. Motivo: Medição no local.`];
+  expect(abaixoDaTabela(e, 'QDG')).toEqual([]);
+  expect(abaixoDaTabela(e, 'QD1')).toEqual(dito('0,62'));
+  expect(abaixoDaTabela(e, 'QD2')).toEqual(dito('0,75'));
+});
+
+test('fator acima do da tabela não avisa, e sem fator alterado também não', () => {
+  const avisos = (e: EstudoQuadros) => Object.values(calculo(e).quadros).map((q) => q.avisos);
+  const semAjuste = avisos(estudoDeExemplo());
+  expect(avisos(comChuveirosA(0.9))).toEqual(semAjuste);
+  expect(semAjuste.flat().join(' ')).not.toContain('abaixo do da tabela');
+});
+
+test('o fator do quadro e o de uma carga específica abaixo da tabela também avisam', () => {
+  const e = estudoDeExemplo();
+  e.projeto.quadros[2].ajuste = { fator: 0.5, motivo: 'Uso alternado.', daTabela: null };
+  e.projeto.circuitos[0].cargas.push(carga({
+    id: 'forno', descricao: 'Forno de teste', ajuste: { fator: 0.4, motivo: 'Uso eventual', daTabela: null },
+  }));
+  expect(abaixoDaTabela(e, 'QD2')).toEqual([expect.stringMatching(
+    /^Fator do alimentador 0,5 abaixo do da tabela para este quadro, 0,\d\d \(média das parcelas\)\. Motivo: Uso alternado\.$/)]);
+  expect(abaixoDaTabela(e, 'QDG')).toEqual(
+    ['Forno de teste: fator 0,4 abaixo do da tabela para este quadro, 1,00. Motivo: Uso eventual.']);
+  e.projeto.quadros[2].ajuste.fator = 1;
+  expect(abaixoDaTabela(e, 'QD2')).toEqual([]);
+});
+
+test('o relatório mostra, por alimentador, o fator da tabela do quadro, o usado, o motivo e o aviso', async () => {
+  const doc = await gerar(comChuveirosA(0.55));
+  const tabela = doc.tabelas.find((t) => t[0].includes('Fator da tabela do quadro'))!;
+  expect(tabela.slice(1)).toEqual([
+    ['QDG', 'Aquecimento de água', '0,53', '0,55', 'Medição no local'],
+    ['QD1', 'Aquecimento de água', '0,62', '0,55', 'Medição no local'],
+    ['QD2', 'Aquecimento de água', '0,75', '0,55', 'Medição no local'],
+  ]);
+  const avisos = doc.tabelas.find((t) => t[0].join() === 'Onde,Aviso')!;
+  expect(avisos.filter((l) => l[1].includes('abaixo do da tabela')).map((l) => l[0])).toEqual(['Quadro QD1', 'Quadro QD2']);
+});
+
+// ---- Situação, cargas a distribuir e memória do alimentador ----
+
+test('o que reprova e também tem dado faltando sai como as duas coisas', async () => {
+  const e = estudoDeExemplo();
+  const c = e.projeto.circuitos[0];
+  // Reserva com a potência por terminar: o circuito é dimensionado, mas falta um dado dele.
+  c.cargas.push(carga({ id: 'res', reserva: true }));
+  e.rascunhos = { res: { potencia: '' } };
+  c.trecho.disjuntor = 100; // maior que o cabo de 4 mm²
+  c.trecho.secao = 4;
+  const r = calculo(e);
+  expect(r.circuitos[c.id].dimensionado!.atende).toBe(false);
+  expect(situacao(e).texto).toBe('NÃO ATENDE, COM PENDÊNCIAS');
+  const doc = await gerar(e);
+  const linha = doc.tabelas.filter((t) => t[0].includes('Iz (A)')).flatMap((t) => t).find((l) => l[1] === 'Iluminação 1')!;
+  expect(linha.at(-1)).toBe('NÃO ATENDE, COM PENDÊNCIAS');
+  expect(doc.tabelas.find((t) => t[0].includes('Local'))![1].at(-1)).toBe('NÃO ATENDE, COM PENDÊNCIAS');
+});
+
+test('com cargas a distribuir, a árvore, os alimentadores e a memória dizem que não as incluem', async () => {
+  const nota = 'os alimentadores ainda não a incluem, e a situação deles não a considera';
+  expect((await gerar(estudoDeExemplo())).corrido).not.toContain('ainda não a incluem');
+  const e = estudoDeExemplo();
+  e.projeto.aDistribuir = [carga()];
+  expect((await gerar(e)).corrido.split(nota)).toHaveLength(4);
+});
+
+test('a memória do alimentador vai das correntes por fase ao Ib e nomeia o piso quando ele governa', async () => {
+  const semPiso = (await gerar(estudoDeExemplo())).corrido;
+  expect(semPiso).toContain('Corrente de projeto do alimentador');
+  expect(semPiso).not.toContain('Vale o piso');
+  const e = estudoDeExemplo();
+  e.projeto.quadros[2].ajuste = { fator: 0.1, motivo: 'Teste do piso', daTabela: null };
+  const r = calculo(e);
+  const maior = e.projeto.circuitos.filter((c) => c.quadroId === 'QD2')
+    .find((c) => r.circuitos[c.id].ib === r.quadros.QD2.ib)!;
+  expect((await gerar(e)).corrido).toContain(`Vale o piso: a corrente de QD2, Circuito ${maior.numero} “${maior.nome}”`);
+});
+
+test('o comprimento máximo do alimentador é dito como o da meta, que só avisa; o do circuito, não', async () => {
+  const doc = await gerar(estudoDeExemplo());
+  const titulos = doc.paragrafos.map((p) => p.texto).filter((t) => t.startsWith('Comprimento máximo'));
+  expect(titulos.filter((t) => t === 'Comprimento máximo pela meta de queda (só aviso)')).toHaveLength(3);
+  expect(titulos.filter((t) => t === 'Comprimento máximo')).toHaveLength(4);
+});
+
+test('a situação na memória não termina em dois pontos finais', async () => {
+  const e = estudoDeExemplo();
+  Object.assign(e.projeto.circuitos[0].trecho, { disjuntor: 100, secao: 4 });
+  expect((await gerar(e, { memoriaCompleta: true })).corrido).not.toContain('.).');
+});

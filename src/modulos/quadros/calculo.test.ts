@@ -231,7 +231,7 @@ describe('alimentador', () => {
     expect(r.demanda!.demandaKva).toBeCloseTo(11.684 * 0.5 / 0.92, 10);
     expect(r.demanda!.parcelas.every((x) => x.fator === 0.5)).toBe(true);
     expect(fatorDaTabela(r.demanda!)).toBeCloseTo(tabela, 10);
-    expect(r.avisos.join()).not.toMatch(/tabela/);
+    expect(r.avisos.join()).not.toMatch(/mudou/);
     expect(alimentador({ ajuste: ajuste(0.5, 0.7) }, cargas).avisos.join()).toMatch(/fator da tabela.*mudou/i);
   });
 

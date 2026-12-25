@@ -269,7 +269,7 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
           </dl>
           <p className="ajuda">{CRITERIOS[d.criterio]}</p>
           <h3>Memória de cálculo</h3>
-          <Memoria passos={passosDaMemoria(d)} />
+          <Memoria passos={passosDaMemoria(d, !circuito)} />
         </>
       )}
     </section>

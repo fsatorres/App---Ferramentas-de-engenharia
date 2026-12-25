@@ -1,6 +1,7 @@
 // Miolo do relatório do projeto de quadros. Nenhuma conta é feita aqui: tudo vem de `calcularComRascunhos`.
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { formatar, formatarContraLimite, paraCampo } from '../../nucleo/numeros';
+import { computado, formatar, formatarContraLimite, paraCampo, parComparado } from '../../nucleo/numeros';
+import type { Passo } from '../../nucleo/tipos';
 import type { Bloco, ConteudoEmSecoes, Tabela } from '../../relatorio/modelo';
 import { doGuia, NORMA } from '../ampacidade/calculo';
 import { carregadosDe, fatorDaTabela, QUEDA_TERMINAL, QUEDA_TOTAL, type ResultadoTrecho } from './calculo';
@@ -55,8 +56,24 @@ function contexto(e: EstudoQuadros): Contexto {
 // O quadro cuja queda acumulada passa do total admitido: não atende, mesmo com o alimentador dimensionado.
 const acimaDoTotal = (p: Projeto, r: ResultadoTrecho) => r.quedaAcumuladaPct > QUEDA_TOTAL[p.origem] * (1 + 1e-9);
 
-const situacaoNoRelatorio = (p: Projeto, r: ResultadoTrecho) =>
-  (acimaDoTotal(p, r) ? 'NÃO ATENDE' : situacaoDoTrecho(r).texto);
+const reprovado = (p: Projeto, r: ResultadoTrecho) => r.dimensionado?.atende === false || acimaDoTotal(p, r);
+
+// Pendência que não é a própria reprovação: falta um dado, e o resultado está incompleto.
+const faltaDado = ({ dimensionado }: ResultadoTrecho, mensagem: string) =>
+  !dimensionado?.pendencias.includes(mensagem) && !mensagem.startsWith('Queda acumulada de ');
+
+function situacaoNoRelatorio(p: Projeto, r: ResultadoTrecho): string {
+  if (!reprovado(p, r)) return situacaoDoTrecho(r).texto;
+  return r.pendencias.some((m) => faltaDado(r, m)) ? 'NÃO ATENDE, COM PENDÊNCIAS' : 'NÃO ATENDE';
+}
+
+// O alimentador e os circuitos juntos.
+function situacaoDoQuadroNoRelatorio(p: Projeto, r: ResultadoNaTela, quadroId: string): string {
+  const trechos = [r.quadros[quadroId], ...p.circuitos.filter((c) => c.quadroId === quadroId).map((c) => r.circuitos[c.id])];
+  if (!trechos.some((t) => reprovado(p, t))) return situacaoDoQuadro(p, r, quadroId).texto;
+  const incompleto = trechos.some((t) => t.pendencias.some((m) => faltaDado(t, m)));
+  return incompleto ? 'NÃO ATENDE, COM PENDÊNCIAS' : 'NÃO ATENDE';
+}
 
 export type SituacaoDoProjeto = {
   texto: 'ATENDE' | 'NÃO ATENDE' | 'COM PENDÊNCIAS' | 'NÃO ATENDE, COM PENDÊNCIAS' | 'SEM RESULTADO';
@@ -65,11 +82,11 @@ export type SituacaoDoProjeto = {
 
 export function situacaoDoProjeto(p: Projeto, r: ResultadoNaTela): SituacaoDoProjeto {
   const naoAtendem = [
-    ...p.quadros.filter(({ id }) => r.quadros[id].dimensionado?.atende === false || acimaDoTotal(p, r.quadros[id])),
-    ...p.circuitos.filter(({ id }) => r.circuitos[id].dimensionado?.atende === false),
+    ...p.quadros.filter(({ id }) => reprovado(p, r.quadros[id])),
+    ...p.circuitos.filter(({ id }) => reprovado(p, r.circuitos[id])),
   ].map((x) => x.id);
-  // Pendência além da própria reprovação: o resultado está incompleto.
-  const incompleto = r.pendencias.some(({ alvoId }) => alvoId === null || !naoAtendem.includes(alvoId));
+  const incompleto = r.pendencias.some(({ alvoId, mensagem }) => alvoId === null || !naoAtendem.includes(alvoId)
+    || faltaDado(r.quadros[alvoId] ?? r.circuitos[alvoId], mensagem));
   const texto = naoAtendem.length ? (incompleto ? 'NÃO ATENDE, COM PENDÊNCIAS' : 'NÃO ATENDE')
     : r.pendencias.length ? 'COM PENDÊNCIAS' : r.atende ? 'ATENDE' : 'SEM RESULTADO';
   return { texto, naoAtendem };
@@ -186,6 +203,14 @@ const tabela = (titulo: string, colunas: string[], linhas: string[][], proporcoe
 const DE_CABO = ['Compr. (m)', 'Cabo', 'Seção (mm²)', 'Neutro (mm²)', 'Terra (mm²)'];
 const DE_PROTECAO = ['Disjuntor (In, curva, polos)', 'Iz (A)', 'Eletroduto', 'Queda (%)', 'Queda acum. (%)', 'Situação'];
 
+// Vai junto de toda situação de alimentador que o documento mostra.
+function notaADistribuir({ p }: Contexto): Bloco[] {
+  const n = p.aDistribuir.length;
+  if (!n) return [];
+  const [ha, as] = n === 1 ? ['uma carga', 'a'] : [`${n} cargas`, 'as'];
+  return [{ texto: `Atenção: há ${ha} a distribuir; os alimentadores ainda não ${as} incluem, e a situação deles não ${as} considera.` }];
+}
+
 // Cada quadro em duas tabelas, as duas com o nº e o nome.
 function quadrosECircuitos(c: Contexto): Bloco[] {
   const { p, r } = c;
@@ -206,6 +231,7 @@ function quadrosECircuitos(c: Contexto): Bloco[] {
       ['Quadro', ...DE_PROTECAO],
       c.quadros.map((q) => [nomeDoQuadro(q), ...protecao(p, q.alimentador, 3, r.quadros[q.id])]),
       [16, 16, 8, 16, 9, 10, 13]),
+    ...notaADistribuir(c),
     ...c.quadros.flatMap((q): Bloco[] => {
       const circuitos = c.circuitos.filter((x) => x.quadroId === q.id);
       if (!circuitos.length) return [{ texto: `${nomeDoQuadro(q)}: sem circuitos.` }];
@@ -284,6 +310,18 @@ function cargas(c: Contexto): Bloco[] {
   ];
 }
 
+// O fator alterado vale em todo alimentador: cada um mostra o da própria tabela ao lado do usado.
+function fatoresPorAlimentador(c: Contexto): Bloco[] {
+  const linhas = c.quadros.flatMap((q) => (c.r.quadros[q.id].demanda?.parcelas ?? [])
+    .filter((x) => x.motivo !== undefined)
+    .map((x) => [nomeDoQuadro(q), x.descricao || 'Carga específica', parComparado(x.fator, x.fatorTabela, 1e-9).b,
+      paraCampo(x.fator), x.motivo!]));
+  return linhas.length ? [{ tabela: {
+    titulo: 'Fatores alterados em cada alimentador', compacta: true, proporcoes: [12, 28, 14, 12, 34],
+    colunas: ['Quadro', 'Parcela', 'Fator da tabela do quadro', 'Fator usado', 'Motivo'], linhas,
+  } }] : [];
+}
+
 function demandas(c: Contexto): Bloco[] {
   const { p, r } = c;
   const d = r.demanda;
@@ -312,10 +350,12 @@ function demandas(c: Contexto): Bloco[] {
           nomeDoQuadro(q), formatar(x.instaladaKw, 2), formatar(x.demandaKw, 2), formatar(x.demandaKva, 2),
           // Com o fator do quadro, o da tabela é o que as cargas teriam sem ele.
           formatar(fatorDaTabela(x), 2),
-          q.ajuste ? paraCampo(q.ajuste.fator) : formatar(x.demandaKw / x.instaladaKw, 2), q.ajuste?.motivo ?? '–',
+          q.ajuste ? paraCampo(q.ajuste.fator) : formatar(x.demandaKw / x.instaladaKw, 2),
+          q.ajuste?.motivo ?? (x.parcelas.some((y) => y.motivo !== undefined) ? 'por parcela, abaixo' : '–'),
         ];
       }),
     } },
+    ...fatoresPorAlimentador(c),
     ...(p.quadros.some((q) => q.reservaPct > 0) ? [{ texto: 'A reserva para crescimento de cada quadro entra na corrente do '
       + 'alimentador dele, não na demanda desta tabela.' }] : []),
   ];
@@ -337,10 +377,10 @@ function arvore(c: Contexto): Bloco[] {
         `${n ? `${'\u00a0\u00a0\u00a0'.repeat(n - 1)}└ ` : ''}${nomeDoQuadro(q)}`, q.local.trim() || '–',
         c.porTerminar(q.id, 'reservaPct') ? '–' : paraCampo(q.reservaPct), casas(t.demanda?.demandaKva ?? NaN), casas(t.ib),
         t.dimensionado ? paraCampo(t.dimensionado.in) : '–', acumulada(p, t),
-        acimaDoTotal(p, t) ? 'NÃO ATENDE' : situacaoDoQuadro(p, r, q.id).texto,
+        situacaoDoQuadroNoRelatorio(p, r, q.id),
       ];
     }),
-  } }, { texto: 'A situação de um quadro junta o alimentador e os circuitos dele.' }];
+  } }, { texto: 'A situação de um quadro junta o alimentador e os circuitos dele.' }, ...notaADistribuir(c)];
 }
 
 function fases(c: Contexto): Bloco[] {
@@ -398,6 +438,27 @@ function pendenciasEAvisos(c: Contexto): Bloco[] {
 
 // ---- Memória ----
 
+// Da demanda por fase ao Ib: a maior das três, sem ficar abaixo do maior circuito ou quadro ligado diretamente (o piso).
+function passoDoIb(c: Contexto, q: Quadro): Passo {
+  const { p, r } = c;
+  const t = r.quadros[q.id];
+  const { A, B, C } = t.correntePorFase;
+  const diretos = [
+    ...p.circuitos.filter((x) => x.quadroId === q.id).map((x) => ({ nome: nomeDoAlvo(p, x.id), ib: r.circuitos[x.id].ib })),
+    ...p.quadros.filter((x) => x.paiId === q.id).map((x) => ({ nome: `o alimentador de ${nomeDoQuadro(x)}`, ib: r.quadros[x.id].ib })),
+  ];
+  const piso = t.ib > Math.max(A, B, C) ? diretos.find((x) => x.ib === t.ib) : undefined;
+  return {
+    titulo: 'Corrente de projeto do alimentador',
+    formula: piso ? 'Ib = máx(IA; IB; IC; Ipiso)' : 'Ib = máx(IA; IB; IC)',
+    substituicao: `Ib = máx(${[A, B, C, ...(piso ? [piso.ib] : [])].map(computado).join('; ')})`,
+    valor: t.ib, unidade: 'A',
+    referencia: `IA, IB e IC: correntes por fase da demanda do quadro, com a reserva para crescimento de ${paraCampo(q.reservaPct)}%. `
+      + (piso ? `Vale o piso: a corrente de ${piso.nome}, o maior circuito ou quadro ligado diretamente a este.`
+        : 'O maior circuito ou quadro ligado diretamente não passa dessas correntes.'),
+  };
+}
+
 // Um circuito de cada tipo (uso, número de fases e método), o de maior Ib; a completa traz todos.
 function circuitosDaMemoria(c: Contexto, completa: boolean): Circuito[] {
   const dimensionados = c.circuitos.filter((x) => c.r.circuitos[x.id].dimensionado);
@@ -414,28 +475,29 @@ function circuitosDaMemoria(c: Contexto, completa: boolean): Circuito[] {
 
 function memoria(c: Contexto, completa: boolean): Bloco[] {
   const { p, r } = c;
-  const item = (titulo: string, t: ResultadoTrecho) => {
+  const item = (titulo: string, t: ResultadoTrecho, quadro?: Quadro) => {
     const d = t.dimensionado!;
     return {
-      titulo, passos: passosDaMemoria(d),
+      titulo, passos: [...(quadro ? [passoDoIb(c, quadro)] : []), ...passosDaMemoria(d, quadro !== undefined)],
       verificacao: [
         `Seção de ${paraCampo(d.secao)} mm². Critério: ${CRITERIOS[d.criterio]}.`,
         `Corrente de projeto de ${correnteDe(t)} A, disjuntor de ${paraCampo(d.in)} A e capacidade do cabo de `
           + `${formatarContraLimite(d.iz, d.in)} A.`,
         `Queda do trecho de ${quedaDoTrecho(t)}%; acumulada ${t.quedaAcumuladaPct ? `de ${acumulada(p, t)}%` : 'não calculada'}.`,
-        `Situação: ${situacaoNoRelatorio(p, t)}${t.pendencias.length ? ` (${t.pendencias.join(' ')})` : ''}.`,
+        `Situação: ${situacaoNoRelatorio(p, t)}${t.pendencias.length ? ` (${t.pendencias.join(' ').replace(/\.$/, '')})` : ''}.`,
       ].join('\n'),
     };
   };
   const itens = [
     ...c.quadros.filter((q) => r.quadros[q.id].dimensionado)
-      .map((q) => item(`Alimentador de ${nomeDoQuadro(q)}`, r.quadros[q.id])),
+      .map((q) => item(`Alimentador de ${nomeDoQuadro(q)}`, r.quadros[q.id], q)),
     ...circuitosDaMemoria(c, completa).map((x) => item(nomeDoAlvo(p, x.id), r.circuitos[x.id])),
   ];
   return [
     { texto: completa ? 'Memória completa: todos os alimentadores e circuitos dimensionados.'
       : 'Os alimentadores e um circuito de cada tipo (uso, número de fases e método de instalação), o de maior corrente. '
         + 'Os demais seguem o mesmo procedimento.' },
+    ...notaADistribuir(c),
     itens.length ? { memoria: itens } : { texto: 'Nenhum trecho dimensionado.' },
   ];
 }

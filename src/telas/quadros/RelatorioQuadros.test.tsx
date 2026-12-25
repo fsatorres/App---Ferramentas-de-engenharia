@@ -39,6 +39,12 @@ async function emitir(usuario: Awaited<ReturnType<typeof abrir>>, descricao: str
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(), { timeout: 10_000 });
 }
 
+// O relatório é carregado só ao abrir a aba.
+async function abrirAba(usuario: ReturnType<typeof userEvent.setup>) {
+  await usuario.click(screen.getByRole('button', { name: 'Relatório' }));
+  await screen.findByRole('region', { name: 'Relatório' });
+}
+
 test('no celular o projeto não tem a aba Relatório', async () => {
   simularCelular();
   await abrir();
@@ -47,7 +53,7 @@ test('no celular o projeto não tem a aba Relatório', async () => {
 
 test('gera o Word, grava a revisão e a lista; o que muda depois é apontado', async () => {
   const usuario = await abrir();
-  await usuario.click(screen.getByRole('button', { name: 'Relatório' }));
+  await abrirAba(usuario);
   expect(screen.getByText(/Nenhuma revisão emitida/)).toBeInTheDocument();
   await emitir(usuario, 'Emissão inicial');
   await waitFor(() => expect(arquivos.baixar).toHaveBeenCalledOnce());
@@ -60,7 +66,7 @@ test('gera o Word, grava a revisão e a lista; o que muda depois é apontado', a
   await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
   await usuario.clear(screen.getByLabelText('Potência, circuito 1'));
   await usuario.type(screen.getByLabelText('Potência, circuito 1'), '60');
-  await usuario.click(screen.getByRole('button', { name: 'Relatório' }));
+  await abrirAba(usuario);
   const mudou = screen.getByRole('list', { name: 'Mudou desde a última emissão' });
   expect(mudou).toHaveTextContent('QDG');
   expect((await gravado()).emissoes).toHaveLength(1);
@@ -70,7 +76,7 @@ test('a conclusão do usuário é guardada, pede conferência quando os números
   const e = estudoDeExemplo();
   e.textos.conclusao = 'Meu texto.';
   const usuario = await abrir(e);
-  await usuario.click(screen.getByRole('button', { name: 'Relatório' }));
+  await abrirAba(usuario);
   expect(screen.getByLabelText('Conclusões')).toHaveValue('Meu texto.');
   await usuario.click(screen.getByRole('button', { name: 'Gerar Word' }));
   expect(within(dialogo()).getByRole('checkbox', { name: /Conferi/ })).not.toBeChecked();
@@ -84,7 +90,7 @@ test('com campo por terminar, emite com pendências e diz isso antes', async () 
   const e = estudoDeExemplo();
   e.rascunhos = { 'QDG-1': { comprimento: '12,' } };
   const usuario = await abrir(e);
-  await usuario.click(screen.getByRole('button', { name: 'Relatório' }));
+  await abrirAba(usuario);
   expect(screen.getByText(/O documento sai como COM PENDÊNCIAS/)).toBeInTheDocument();
   await emitir(usuario, 'Parcial');
   const [emissao] = (await gravado()).emissoes;
@@ -94,7 +100,7 @@ test('com campo por terminar, emite com pendências e diz isso antes', async () 
 
 test('memória completa é uma opção, avisada como longa', async () => {
   const usuario = await abrir();
-  await usuario.click(screen.getByRole('button', { name: 'Relatório' }));
+  await abrirAba(usuario);
   const marca = screen.getByRole('checkbox', { name: /Memória completa/ });
   expect(marca).not.toBeChecked();
   expect(screen.getByText(/o documento fica longo/i)).toBeInTheDocument();

@@ -132,8 +132,12 @@ export const NAO_VERIFICA = [
 ];
 
 // A memória como a tela e o relatório a mostram: a queda entre fase e neutro é dita no nome do passo.
-export function passosDaMemoria({ calculo }: Dimensionado): Passo[] {
-  if (!calculo.faseNeutro) return calculo.passos;
+// No alimentador, o comprimento máximo vem da meta de queda, que não reprova.
+export function passosDaMemoria({ calculo }: Dimensionado, alimentador = false): Passo[] {
   const daQueda = ['Queda de tensão', 'Queda percentual', 'Tensão na carga'];
-  return calculo.passos.map((p) => (daQueda.includes(p.titulo) ? { ...p, titulo: `${p.titulo} (fase-neutro)` } : p));
+  return calculo.passos.map((p) => {
+    if (calculo.faseNeutro && daQueda.includes(p.titulo)) return { ...p, titulo: `${p.titulo} (fase-neutro)` };
+    if (alimentador && p.titulo === 'Comprimento máximo') return { ...p, titulo: `${p.titulo} pela meta de queda (só aviso)` };
+    return p;
+  });
 }
