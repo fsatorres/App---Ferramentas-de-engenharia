@@ -32,7 +32,7 @@
 
 **Arquivos:** criar `src/modulos/quadros/tiposDeCarga.ts`, `ndu.ts`, `demanda.ts` e testes ao lado.
 
-**Fonte, só para leitura:** `C:\Users\Administrador\AppData\Local\Temp\claude\s\560917901135\scratchpad\ref\NDU 001*.pdf`, páginas 56 e 57 (regras) e 63 a 70 (Tabelas 5 a 14). Extraia por programa e confira com a imagem da página.
+**Fonte, só para leitura:** `NDU 001*.pdf` (na pasta temporária de referências, fora do repositório), páginas 56 e 57 (regras) e 63 a 70 (Tabelas 5 a 14). Extraia por programa e confira com a imagem da página.
 
 **Produz:**
 ```ts

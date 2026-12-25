@@ -32,7 +32,7 @@
 
 **Arquivos:** criar `src/modulos/ampacidade/tabelas.ts`, `metodos.ts`, `calculo.ts` e testes ao lado.
 
-**Fontes, só para leitura** (em `C:\Users\Administrador\AppData\Local\Temp\claude\s\560917901135\scratchpad\ref`): `img\t33_1..6.png` (Tabela 33), `img\t36_1..12.png` (Tabelas 36 a 46), os PDFs correspondentes. Guia Prysmian em `..\pdf\Guia_de_Dimensionamento-Baixa_Tensao_Rev9.pdf`: p. 7 (métodos), 9 a 13 (capacidades), 15 (solo), 16 a 18 (agrupamento enterrado). Extraia os números por programa e confira com a imagem; o texto do PDF desalinha a coluna das seções.
+**Fontes, só para leitura** (na pasta temporária de referências, fora do repositório): `img\t33_1..6.png` (Tabela 33), `img\t36_1..12.png` (Tabelas 36 a 46), os PDFs correspondentes. Guia Prysmian em `..\pdf\Guia_de_Dimensionamento-Baixa_Tensao_Rev9.pdf`: p. 7 (métodos), 9 a 13 (capacidades), 15 (solo), 16 a 18 (agrupamento enterrado). Extraia os números por programa e confira com a imagem; o texto do PDF desalinha a coluna das seções.
 
 **Produz:**
 ```ts
@@ -84,7 +84,7 @@ iz({metodo:'7',tipoCabo:'unipolar',classe:90,condutoresCarregados:4,agrupamento:
 
 ### Task 2: cabos de fábrica
 
-**Arquivos:** criar `src/catalogo/fabrica.ts` e `src/catalogo/dados/cabos-corfio-bt.csv`, `cabos-prysmian-bt.csv` (cópias de `G:\Meu Drive\App - Ferramentas de engenharia\dados`, sem alterar os originais); modificar `src/telas/App.tsx`, `src/telas/Catalogo.tsx`, `useEstudoAberto.ts`, `SeletorCabo.tsx` ou `campos.ts` conforme preciso; testes ao lado e em `e2e/`.
+**Arquivos:** criar `src/catalogo/fabrica.ts` e `src/catalogo/dados/cabos-corfio-bt.csv`, `cabos-prysmian-bt.csv` (cópias da pasta de dados do projeto, fora do repositório, sem alterar os originais); modificar `src/telas/App.tsx`, `src/telas/Catalogo.tsx`, `useEstudoAberto.ts`, `SeletorCabo.tsx` ou `campos.ts` conforme preciso; testes ao lado e em `e2e/`.
 
 **Produz:** `carregarCabosDeFabrica(): Promise<void>`; `restaurarCabosDeFabrica(): Promise<number>`; `ORIGEM_PADRAO = 'Corfio BWF Flexível 750 V'`.
 

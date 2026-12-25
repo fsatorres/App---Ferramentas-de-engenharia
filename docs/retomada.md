@@ -127,7 +127,7 @@ Ao retomar: a construção terminou. Falta a tarefa 8 e a autorização do usuá
 - TypeScript 6, porque o 7 falha em caminhos longos do Windows.
 - Tarefa 5: ler o CSV em bytes e chamar `decodificarCsv` antes de `lerCsv`; filtrar cabos por origem, arranjo e seção; estudo novo sugere o último limite e a última referência digitados, guardados em `config`, nunca fixos no código; declarar `@testing-library/dom`; chamar `registrarBackup` só depois de entregar o arquivo.
 - Tarefa 6: nas fórmulas dos passos, L está sempre em metros, com `(L / 1000)` explícito; negativos vêm entre parênteses.
-- Enviar `etapa-0` ao GitHub a cada tarefa aprovada. Catálogos e CSVs de cabos nunca entram no repositório.
+- Enviar `etapa-0` ao GitHub a cada tarefa aprovada. Os catálogos dos fabricantes (PDF) não entram no repositório; os dois CSVs do catálogo de fábrica (Corfio e Prysmian) estão em `src/catalogo/dados/`, com a fonte em cada linha.
 
 ### Confirmado pelo usuário
 - Cabos mais usados: Superastic Flex e Afumex Green.
