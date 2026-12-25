@@ -1,6 +1,6 @@
 # Planejamento: app de ferramentas de engenharia elétrica
 
-Atualizado em 24/12/2026. Etapa 0 construída; falta a validação com dados reais.
+Atualizado em 25/12/2026. Etapa 0 e, da etapa 1, as entregas 1 e 2 e o unifilar estão construídos (versão 0.4.1, em teste pelo usuário). Falta a validação com dados reais.
 
 ## Objetivo
 Reunir cálculos, análises e verificações de norma em um app de uso pessoal, com possibilidade de abrir para outras pessoas depois.
@@ -23,9 +23,9 @@ Reunir cálculos, análises e verificações de norma em um app de uso pessoal, 
 | 6 | Aterramento | NBR 7117, 15749, 16527, 15751 |
 | 7 | SPDA | NBR 5419:2026 |
 
-A etapa 1 começa em três entregas (as duas primeiras aprovadas em 24/12/2026): **1)** ampacidade com método de instalação e agrupamento, cabos já carregados e botão do Word ([projeto](projeto-etapa-1a.md)); **2)** módulo de quadros e demanda: relação de carga, demanda, quadros, circuitos, proteção, queda acumulada e balanceamento de fases, com base na planilha Relação de Carga ([projeto](projeto-etapa-1b.md)); **3)** diagrama de blocos e unifilar (pedido de 24/12/2026, abaixo; [projeto](projeto-etapa-1c.md); unifilar pronto na 0.4.0, aguardando o teste do usuário; blocos e transformador entre quadros não começados). Os demais itens da etapa 1 vêm depois.
+A etapa 1 começa em três entregas (as duas primeiras aprovadas em 24/12/2026): **1)** ampacidade com método de instalação e agrupamento, cabos já carregados e botão do Word ([projeto](projeto-etapa-1a.md)); **2)** módulo de quadros e demanda: relação de carga, demanda, quadros, circuitos, proteção, queda acumulada e balanceamento de fases, com base na planilha Relação de Carga ([projeto](projeto-etapa-1b.md)); **3)** diagrama de blocos e unifilar (pedido de 24/12/2026, abaixo; [projeto](projeto-etapa-1c.md); unifilar na 0.4.1, em teste pelo usuário; blocos e transformador entre quadros não começados). Os demais itens da etapa 1 vêm depois.
 
-### Entrega 3: diagramas ([projeto](projeto-etapa-1c.md); unifilar pronto, aguardando o teste do usuário; o resto não começado)
+### Entrega 3: diagramas ([projeto](projeto-etapa-1c.md); unifilar em teste pelo usuário; o resto não começado)
 **Diagrama de blocos editável**
 - Blocos: fonte, medidor, quadro, transformador, cargas (resistivas, capacitivas e indutivas), geração distribuída (painel solar e inversor), gerador, bateria e DPS.
 - Parâmetros ao adicionar o bloco ou com duplo clique: tensão, ligação (mono, bi ou trifásica), potência, fator de potência, rendimento e outros, conforme o tipo.
@@ -34,6 +34,7 @@ A etapa 1 começa em três entregas (as duas primeiras aprovadas em 24/12/2026):
 
 **Diagrama unifilar**
 - Gerado a partir dos quadros de cargas e do diagrama de blocos.
+- Quadros a jusante têm disjuntor geral próprio na entrada, além do disjuntor do alimentador no quadro a montante (resposta de 25/12/2026). Falta incluir.
 
 O curto-circuito básico foi antecipado porque a verificação da proteção e a ressonância dependem dele.
 
@@ -59,4 +60,4 @@ Modelo único e editável: capa, objetivo, normas e premissas, dados de entrada,
 ## Pendências
 - Logotipo, identidade visual e, se houver, um relatório Word existente como referência.
 - Edições das normas disponíveis.
-- Validação da etapa 0 ([projeto](projeto-etapa-0.md)) e aprovação do projeto da entrega 1.
+- Validação da etapa 0 ([projeto](projeto-etapa-0.md)) e das entregas 1 e 2.

@@ -85,7 +85,7 @@ Projeto: [projeto-etapa-1c.md](projeto-etapa-1c.md), com as três respostas do u
 
 Versão 0.4.0 (00db65b) aprovada na revisão final em 25/12/2026, com 1.771 testes e 36 no Chrome. Instalada em 25/12/2026 (cópia da anterior em `app-versao-0.3.1`).
 
-Versão 0.4.1 (a7a78ff), correções do teste do usuário na 0.4.0, revisada em 25/12/2026, com 1.813 testes e 40 no Chrome: quadros a jusante na tabela do quadro a montante, com a situação do quadro inteiro; "Demanda por quadro"; "Soma total" na folha com os quadros abaixo; seletor de quadro sempre à vista. Nenhum resultado de cálculo mudou. Compilada em `app-nova-versao`; instalar só com as janelas do app fechadas, guardando a atual em `app-versao-0.4.0`.
+Versão 0.4.1 (a7a78ff), correções do teste do usuário na 0.4.0, revisada em 25/12/2026, com 1.813 testes e 40 no Chrome: quadros a jusante na tabela do quadro a montante, com a situação do quadro inteiro; "Demanda por quadro"; "Soma total" na folha com os quadros abaixo; seletor de quadro sempre à vista. Nenhum resultado de cálculo mudou. Instalada em 25/12/2026 (cópia da anterior em `app-versao-0.4.0`). A fazer na próxima versão: disjuntor geral próprio nos quadros a jusante (resposta do usuário em 25/12/2026) e contagem de pendências do quadro, que repete esperas.
 
 Pendências menores da 0.4.1: dois avisos juntos no alto cobrem o cabeçalho da tabela de circuitos em 1366x768; digitar potência com 86 circuitos ficou um pouco mais lento em máquina lenta; quadros de nomes iguais não se distinguem no Word nem na folha; projeto emitido na 0.4.0 com carga de potência zero pode acusar mudança depois da emissão (aceito: o valor impresso mudou).
 
