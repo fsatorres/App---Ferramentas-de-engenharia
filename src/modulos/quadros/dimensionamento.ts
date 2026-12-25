@@ -46,7 +46,9 @@ export type Dimensionado = {
 
 // Vale para todo resultado: a tela e o relatório o dizem uma vez, fora de `avisos`.
 export const AVISO_DIMENSIONAMENTO =
-  'Não verifica curto-circuito, capacidade de interrupção, seletividade nem proteção contra choques.';
+  'Não verifica curto-circuito, capacidade de interrupção, seletividade nem proteção contra choques. '
+  + 'Supõe o condutor de proteção no mesmo cabo ou eletroduto das fases; fora dele, a NBR 5410 (6.4.3.1.4) pede no mínimo, '
+  + 'em cobre, 2,5 mm² com proteção mecânica ou 4 mm² sem ela, e 16 mm² em alumínio.';
 
 const SERIE = [
   0.5, 0.75, 1, 1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185, 240, 300, 400, 500, 630, 800, 1000,
@@ -88,6 +90,19 @@ type Secao = { secao: number; avaliar: () => Avaliacao };
 type Aceita = Extract<Avaliacao, { iz: number }>;
 type Escolha = { ok: true; indice: number } | { ok: false; pendencias: string[] };
 
+// Sem limite a cumprir, nada do que depende dele vale.
+const semLimite = (r: Resultado): Resultado => ({
+  ...r,
+  atende: false,
+  atendeQueda: false,
+  comprimentoMax: null,
+  passos: r.passos.filter((passo) => passo.titulo !== 'Comprimento máximo').map((passo) => {
+    if (passo.titulo !== 'Queda percentual') return passo;
+    const { limite: _limite, comparacao: _comparacao, ...resto } = passo;
+    return resto;
+  }),
+});
+
 // Entre cabos da mesma seção vale o de maior queda, porque o resultado só diz a seção.
 function avaliarSecao(p: Pedido, cabos: Cabo[]): Avaliacao {
   let pior: Aceita | undefined;
@@ -95,13 +110,13 @@ function avaliarSecao(p: Pedido, cabos: Cabo[]): Avaliacao {
     const entrada = {
       sistema: p.sistema, tensao: p.tensao, carga: { tipo: 'corrente' as const, a: p.ib }, fp: p.fp, natureza: p.natureza,
       comprimento: p.comprimento, cabo, condutoresPorFase: p.condutoresPorFase, tempCondutor: p.tempCondutor,
-      // Sem folga para o trecho, `calcular` recusaria o limite: vai o menor que se imprime, e `cumpreQueda` o reprova.
-      limitePct: p.limiteQuedaPct <= 0 ? 0.01 : p.limiteQuedaPct,
+      // `calcular` recusa um limite que não seja positivo: vai um qualquer, e `semLimite` tira o que sai dele.
+      limitePct: p.limiteQuedaPct <= 0 ? 1 : p.limiteQuedaPct,
       limiteReferencia: '', instalacao: p.instalacao,
     };
     const saida = calcular(entrada);
     if (!saida.ok) return { motivos: saida.erros.map((e) => e.mensagem) };
-    const calculo = saida.resultado;
+    const calculo = p.limiteQuedaPct <= 0 ? semLimite(saida.resultado) : saida.resultado;
     if (!calculo.ampacidade) return { motivos: ['Informe a instalação.'] };
     if (!pior || Math.abs(calculo.quedaPct) > Math.abs(pior.calculo.quedaPct)) {
       pior = { calculo, iz: calculo.ampacidade.iz, avisos: avisosDoCalculo(entrada, calculo) };
@@ -122,7 +137,7 @@ function secoesDaFamilia(p: Pedido): Secao[] {
   });
 }
 
-const cumpreQueda = (p: Pedido, { calculo }: Aceita) => p.limiteQuedaPct > 0 && calculo.atendeQueda;
+const consumido = (p: Pedido) => `a queda até a origem dele já consome ${p.limiteRigido ? 'todo o limite' : 'toda a meta'}.`;
 
 // Queda (ou elevação) e limite, com casas que não contradizem a comparação.
 function textoDaQueda(p: Pedido, { calculo }: Aceita) {
@@ -152,16 +167,18 @@ function escolherSecao(p: Pedido, secoes: Secao[], minima: number, corrente: num
     maior = { secao, a };
     if (!cabe(p.ib, a.iz) || !cabe(corrente, a.iz)) continue;
     maiorComCapacidade = maior;
-    if (cumpreQueda(p, a)) return { ok: true, indice };
+    if (a.calculo.atendeQueda) return { ok: true, indice };
     if (a.calculo.tensaoCarga > 0) semMeta ??= indice;
   }
   if (!p.limiteRigido && semMeta !== undefined) return { ok: true, indice: semMeta };
 
   const recusar = (...pendencias: string[]): Escolha => ({ ok: false, pendencias });
   if (maiorComCapacidade) {
+    if (p.limiteRigido && p.limiteQuedaPct <= 0) return recusar(`Não sobra queda de tensão para este trecho: ${consumido(p)}`);
     const { nome, valor, limite } = textoDaQueda(p, maiorComCapacidade.a);
-    return recusar(`Nenhuma seção desta família cumpre ${p.limiteRigido ? 'o limite' : 'a meta'} de queda de tensão de `
-      + `${limite}: a de ${mm2(maiorComCapacidade.secao)} dá ${nome} de ${valor}.`);
+    // A meta só recusa quando nem sobra tensão na carga.
+    return recusar(`Nenhuma seção desta família ${p.limiteRigido ? `cumpre o limite de queda de tensão de ${limite}`
+      : 'evita uma queda de tensão igual ou maior que a tensão da rede'}: a de ${mm2(maiorComCapacidade.secao)} dá ${nome} de ${valor}.`);
   }
   if (maior) {
     const { a: { iz }, secao } = maior;
@@ -195,10 +212,20 @@ function disjuntorAutomatico(p: Pedido): number | string {
   return `Nenhum disjuntor da lista atende à corrente de ${parDeAmpacidade(p.ib, maior).corrente}: o maior é de ${paraCampo(maior)} A.`;
 }
 
+// Combinações que contariam menos condutores que os do circuito, com capacidade maior que a real.
+function errosDosCondutores({ sistema, comNeutro, instalacao: { condutoresCarregados: carregados } }: Pedido): string[] {
+  if (sistema === 'mono') return comNeutro ? [] : ['Um circuito de uma fase precisa do neutro.'];
+  if (carregados >= 3) return [];
+  if (sistema === 'tri') return [`Um circuito trifásico tem pelo menos 3 condutores carregados: a instalação informa ${carregados}.`];
+  return comNeutro ? [`Duas fases com neutro têm 3 condutores carregados: a instalação informa ${carregados}.`] : [];
+}
+
 export function dimensionar(p: Pedido): { ok: true; resultado: Dimensionado } | { ok: false; pendencias: string[] } {
   const recusar = (...pendencias: string[]) => ({ ok: false as const, pendencias });
   if (!positivo(p.ib)) return recusar('Informe a carga: a corrente de projeto precisa ser maior que zero.');
   if (p.disjuntor !== null && !positivo(p.disjuntor)) return recusar('Informe a corrente do disjuntor, maior que zero.');
+  const dosCondutores = errosDosCondutores(p);
+  if (dosCondutores.length) return recusar(...dosCondutores);
   const secoes = secoesDaFamilia(p);
   if (!secoes.length) return recusar('Escolha um cabo do catálogo: não há seções desta família.');
 
@@ -249,11 +276,13 @@ export function dimensionar(p: Pedido): { ok: true; resultado: Dimensionado } | 
   if (!cabe(corrente, a.iz)) {
     pendencias.push(`Disjuntor de ${paraCampo(corrente)} A maior que a capacidade do cabo, ${parDeAmpacidade(corrente, a.iz).capacidade}.`);
   }
-  if (!cumpreQueda(p, a)) {
+  if (!a.calculo.atendeQueda) {
     const { nome, valor, limite } = textoDaQueda(p, a);
-    const texto = `${nome === 'queda' ? 'Queda' : 'Elevação'} de tensão de ${valor} acima`;
-    if (p.limiteRigido || a.calculo.tensaoCarga <= 0) pendencias.push(`${texto} do limite de ${limite}.`);
-    else avisos.push(`${texto} da meta de ${limite}${p.secao === null ? ': nenhuma seção desta família a cumpre' : ''}.`);
+    const texto = `${nome === 'queda' ? 'Queda' : 'Elevação'} de tensão de ${valor}`;
+    const recusada = p.limiteRigido || a.calculo.tensaoCarga <= 0;
+    if (p.limiteQuedaPct <= 0) (recusada ? pendencias : avisos).push(`${texto} neste trecho: ${consumido(p)}`);
+    else if (recusada) pendencias.push(`${texto} acima do limite de ${limite}.`);
+    else avisos.push(`${texto} acima da meta de ${limite}${p.secao === null ? ': nenhuma seção desta família a cumpre' : ''}.`);
   }
 
   // Neutro carregado por harmônicas contraria as condições da redução.

@@ -3,7 +3,7 @@ import { lerCsv } from '../../catalogo/csv';
 import { cabo, instalacao } from '../../testes/dados';
 import type { Cabo } from '../../nucleo/tipos';
 import {
-  dimensionar, DISJUNTORES, secaoDoNeutro, secaoDoTerra, secaoMinimaDoUso, type Dimensionado, type Pedido,
+  AVISO_DIMENSIONAMENTO, dimensionar, DISJUNTORES, secaoDoNeutro, secaoDoTerra, secaoMinimaDoUso, type Dimensionado, type Pedido,
 } from './dimensionamento';
 
 const lido = lerCsv(corfioCsv);
@@ -148,11 +148,43 @@ describe('limite de queda', () => {
     expect(r.avisos[0]).toMatch(/meta de 0,00\d*%.*nenhuma seção/i);
   });
 
+  // Sem limite a cumprir, o cálculo não pode trazer nada que dependa de um.
+  const semLimiteInventado = (r: Dimensionado) => {
+    expect(r.calculo).toMatchObject({ atende: false, atendeQueda: false, comprimentoMax: null });
+    expect(r.calculo.passos.map((p) => p.titulo)).not.toContain('Comprimento máximo');
+    const queda = r.calculo.passos.find((p) => p.titulo === 'Queda percentual')!;
+    expect(queda.valor).toBe(r.calculo.quedaPct);
+    expect(queda).not.toHaveProperty('limite');
+    expect(queda).not.toHaveProperty('comparacao');
+    expect(JSON.stringify(r)).not.toMatch(/0,01%|-\d+,\d+%/);
+  };
+
   test.each([0, -0.3])('meta de %d%, já consumida antes do trecho: avisa, sem recusar', (limiteQuedaPct) => {
     const r = dimensionado(pedido({ limiteQuedaPct, limiteRigido: false }));
     expect(r).toMatchObject({ secao: 10, atende: true });
-    expect(r.avisos).toHaveLength(1);
-    expect(recusa(pedido({ limiteQuedaPct }))[0]).toMatch(/limite de queda/);
+    expect(r.avisos).toEqual([
+      expect.stringMatching(/^Queda de tensão de [\d,]+% neste trecho: a queda até a origem dele já consome toda a meta\.$/),
+    ]);
+    semLimiteInventado(r);
+    expect(recusa(pedido({ limiteQuedaPct })))
+      .toEqual(['Não sobra queda de tensão para este trecho: a queda até a origem dele já consome todo o limite.']);
+  });
+
+  test('meta de 0% em trecho curto: a queda mínima também não a cumpre', () => {
+    const r = dimensionado(pedido({
+      ib: 2, comprimento: 0.2, instalacao: sozinho, limiteQuedaPct: 0, limiteRigido: false,
+    }));
+    expect(r.calculo.quedaPct).toBeLessThan(0.01);
+    expect(r).toMatchObject({ atende: true, avisos: [expect.stringMatching(/já consome toda a meta/)] });
+    semLimiteInventado(r);
+  });
+
+  test('seção fixada com limite rígido de -1%: pendência, sem sugestão', () => {
+    const r = dimensionado(pedido({ ib: 5, instalacao: sozinho, secao: 4, limiteQuedaPct: -1 }));
+    expect(r.atende).toBe(false);
+    expect(r.pendencias).toEqual([expect.stringMatching(/neste trecho: a queda até a origem dele já consome todo o limite\.$/)]);
+    expect(r.sugestao).toBeUndefined();
+    semLimiteInventado(r);
   });
 
   test('meta: nunca aceita queda maior que a própria tensão', () => {
@@ -264,7 +296,25 @@ describe('avisos', () => {
   });
 });
 
+test('o aviso fixo diz onde o condutor de proteção é suposto e os mínimos fora dali', () => {
+  expect(AVISO_DIMENSIONAMENTO).toMatch(/curto-circuito.*mesmo cabo ou eletroduto.*2,5 mm².*4 mm².*16 mm² em alumínio/);
+});
+
 describe('recusas', () => {
+  test('duas fases com neutro contam 3 condutores carregados', () => {
+    const p = (condutoresCarregados: 2 | 3) => pedido({
+      ib: 28, comNeutro: true, instalacao: instalacao({ circuitos: 1, condutoresCarregados }),
+    });
+    expect(recusa(p(2))).toEqual(['Duas fases com neutro têm 3 condutores carregados: a instalação informa 2.']);
+    expect(dimensionado(p(3))).toMatchObject({ secao: 6, in: 32, neutro: 6 });
+  });
+
+  test('trifásico com 2 carregados e monofásico sem neutro', () => {
+    expect(recusa(tri({ instalacao: sozinho })))
+      .toEqual(['Um circuito trifásico tem pelo menos 3 condutores carregados: a instalação informa 2.']);
+    expect(recusa(pedido({ ...mono, comNeutro: false }))).toEqual(['Um circuito de uma fase precisa do neutro.']);
+  });
+
   test.each([0, -1, NaN, Infinity])('corrente %d', (ib) => {
     expect(recusa(pedido({ ib }))).toHaveLength(1);
   });
