@@ -25,16 +25,21 @@ Reunir cálculos, análises e verificações de norma em um app de uso pessoal, 
 
 A etapa 1 começa em três entregas (as duas primeiras aprovadas em 24/12/2026): **1)** ampacidade com método de instalação e agrupamento, cabos já carregados e botão do Word ([projeto](projeto-etapa-1a.md)); **2)** módulo de quadros e demanda: relação de carga, demanda, quadros, circuitos, proteção, queda acumulada e balanceamento de fases, com base na planilha Relação de Carga ([projeto](projeto-etapa-1b.md)); **3)** diagrama de blocos e unifilar (pedido de 24/12/2026, abaixo; [projeto](projeto-etapa-1c.md); unifilar na 0.4.1, em teste pelo usuário; blocos e transformador entre quadros não começados). Os demais itens da etapa 1 vêm depois.
 
+**Ordem do que falta na etapa 1 (pedido de 25/12/2026):** 1) versão 0.4.2, abaixo; 2) transformador entre quadros; 3) curto-circuito básico; 4) queda em média tensão; 5) diagrama de blocos, por último, com a geração solar e o quadro CC.
+
+**Versão 0.4.2:** disjuntor geral na entrada dos quadros a jusante (vem por padrão e pode ser retirado); cargas do circuito em tabela; dica na seção com a ampacidade nos métodos B1, B2 e D; cabos unipolares por padrão (falta confirmar qual cabo); ajustes para o iPhone.
+
 ### Entrega 3: diagramas ([projeto](projeto-etapa-1c.md); unifilar em teste pelo usuário; o resto não começado)
 **Diagrama de blocos editável**
 - Blocos: fonte, medidor, quadro, transformador, cargas (resistivas, capacitivas e indutivas), geração distribuída (painel solar e inversor), gerador, bateria e DPS.
 - Parâmetros ao adicionar o bloco ou com duplo clique: tensão, ligação (mono, bi ou trifásica), potência, fator de potência, rendimento e outros, conforme o tipo.
 - Confere se as tensões dos blocos ligados batem; se não, avisa para colocar um transformador.
 - Ligado aos quadros e circuitos da entrega 2.
+- Quadro CC (string box) no lado de corrente contínua do inversor solar, entre os módulos e o inversor, com disjuntores CC, chave seccionadora, fusíveis e DPS, cada um opcional (pedido de 25/12/2026).
 
 **Diagrama unifilar**
 - Gerado a partir dos quadros de cargas e do diagrama de blocos.
-- Quadros a jusante têm disjuntor geral próprio na entrada, além do disjuntor do alimentador no quadro a montante (resposta de 25/12/2026). Falta incluir.
+- Quadros a jusante têm disjuntor geral próprio na entrada, além do disjuntor do alimentador no quadro a montante (resposta de 25/12/2026); vem por padrão e o usuário pode retirar. Entra na 0.4.2.
 
 O curto-circuito básico foi antecipado porque a verificação da proteção e a ressonância dependem dele.
 
