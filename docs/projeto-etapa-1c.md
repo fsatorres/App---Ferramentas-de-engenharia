@@ -114,29 +114,32 @@ Para os três casos:
 O alimentador continua dimensionado para a demanda cheia, **sem descontar a geração**, porque ela pode faltar. O circuito do inversor é dimensionado pela corrente nominal dele. Dimensionar arranjo, bateria e retorno financeiro fica para a etapa 3.
 
 ## Unifilar
-Símbolos da IEC 60617. Gerado automaticamente, com uma folha por quadro (P). Na parte 2 entra a folha de entrada, com fonte, medição, transformador e geração:
+Layout refeito a partir do unifilar que você enviou em 25/12/2026. Símbolos da IEC 60617, inclusive os traços de fase, neutro e terra. Esboço: `esboco-unifilar.svg`, na pasta `exemplos` do Drive.
 
-```
- Fonte 380/220 V
-   │
-  [Medidor]
-   │
-   ✕ 3P 160 A C
-   │  3×70 + N 35 + T 35 mm² · 30 m
- ══╪══════════ QDG ═══════════════════════════
-   │        │          │           │
-   ✕ 10 A   ✕ 16 A     ✕ 32 A 3P   ✕ 63 A 3P
-   │ 1,5    │ 2,5      │ 6         │ 16
-   1 Ilum.  2 Tomadas  3 Motor     QDS1
-   A        B          ABC         ABC
-```
+Uma folha por quadro (P), com:
+- **Entrada à esquerda:** de onde vem, cabo, disjuntor geral, DPS e barra de terra.
+- **Quadro em tracejado**, com o resumo no canto: potência aparente total, FP, fator de demanda, potência demandada e corrente.
+- **Barramento na vertical e circuitos empilhados à direita:** fases, disjuntor, número, cabo e destino.
+- **Espaços de reserva** no fim da lista.
+- **Tabela do quadro embaixo**, com as colunas da sua: potência, FP, corrente, seções, isolação, agrupamento, método, disjuntor, comprimento, queda e balanceamento de fases.
+- **Carimbo** com obra, local, conteúdo, autor, data, revisões e número da folha.
 
-- Cada circuito mostra número, nome, fases, disjuntor, seção, eletroduto e potência.
-- **Não se edita o desenho:** muda-se o dado e ele se refaz. Assim o unifilar nunca discorda do cálculo.
-- O que estiver pendente ou não atender sai marcado, também na impressão.
-- Na parte 1, o medidor é um símbolo fixo na entrada do primeiro quadro, que você pode ocultar (P).
+O desenho e a tabela saem dos mesmos dados. **Não se edita o desenho:** muda-se o dado e ele se refaz. O que estiver pendente ou não atender sai marcado, também na impressão.
+
+Dados novos, opcionais, que não mudam o cálculo:
+
+| Onde | Dado |
+|---|---|
+| Quadro | Corrente do barramento, com aviso se for menor que o disjuntor geral (P) |
+| Quadro | DPS: quantidade, tensão, classe e corrente nominal |
+| Quadro | Espaços de reserva: o app sugere o mínimo da Tabela 59 da NBR 5410 e você pode mudar |
+| Circuito e alimentador | Observação no desenho, por exemplo "comando por temporizador" ou o tipo do eletroduto |
+
+- O medidor aparece na entrada do primeiro quadro, e você pode ocultá-lo (P).
+- Na parte 2 entra a folha geral, com fonte, medição, transformador e geração.
 - Quadro com muitos circuitos continua em outra folha, com a indicação da continuação (P).
-- Saídas: página do relatório Word, em imagem, e arquivo SVG para abrir em programas de desenho (P). DXF para CAD fica para depois, se você precisar.
+- Saídas: folha A3 ou A1 para imprimir ou salvar em PDF pelo navegador (P), arquivo SVG e imagem no relatório Word. DXF para CAD fica para depois, se você precisar.
+- Ficam de fora o layout físico do quadro, a vista frontal, a lista de materiais e os diagramas de comando.
 
 ## Formas de construir
 1. **Desenho próprio em SVG, sem biblioteca nova (escolhida, P).** O mesmo código desenha a tela, o unifilar e a imagem do Word, e funciona sem internet. Dá mais trabalho em arrastar e ligar.
@@ -150,7 +153,8 @@ Curto-circuito, seletividade, escolha de DPS e de DR, cabos de média tensão, d
 ## Critérios de aceite
 Parte 1:
 - Um projeto de quadros já existente mostra o unifilar sem digitar nada, e os resultados continuam idênticos.
-- Mudar a seção na aba Quadros muda o unifilar.
+- Mudar a seção na aba Quadros muda o desenho e a tabela.
+- Os dados novos entram no backup e na troca de arquivos, e estudos antigos abrem sem eles.
 - Pendência e "não atende" aparecem marcados na tela, no SVG e no Word.
 - Um projeto de 5 quadros e 86 circuitos abre sem travar, e nenhum texto fica por cima de outro.
 
@@ -159,6 +163,3 @@ Parte 2:
 - Um motor de 440 V num quadro de 380 V gera o aviso, e inserir o transformador resolve.
 - Diagrama entra no backup e na troca de arquivos entre aparelhos.
 - Um projeto de 5 quadros e 86 circuitos abre e arrasta sem travar.
-
-## Preciso de você
-Se tiver um unifilar seu como modelo, coloque na pasta do Drive. Ele ajuda no layout da folha, mas não trava a construção.
