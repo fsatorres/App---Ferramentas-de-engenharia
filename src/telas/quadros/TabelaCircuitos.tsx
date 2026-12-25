@@ -4,8 +4,8 @@ import { memo, useCallback, useMemo, useState, type KeyboardEvent } from 'react'
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto, ResultadoTrecho } from '../../modulos/quadros/calculo';
 import type { Circuito, Fase } from '../../modulos/quadros/projeto';
-import { potenciaDoCircuito, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
-import type { TipoCarga } from '../../modulos/quadros/tiposDeCarga';
+import { cargasPorTerminar, potenciaDoCircuito, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
+import { DICAS_DE_CARGA, type TipoCarga } from '../../modulos/quadros/tiposDeCarga';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import { Dialogo } from '../Dialogo';
 import { opcoesDeTipo, tabelaDoMotor } from './Cargas';
@@ -21,6 +21,7 @@ type Linha = {
   circuito: Circuito;
   doCircuito: Record<string, string> | undefined; // rascunhos do circuito
   daCarga: Record<string, string> | undefined; // e da primeira carga
+  semValor: ReadonlySet<string>; // cargas com texto por terminar
   secoes: number[];
   disjuntores: number[];
   ib: string; secao: number | undefined; disjuntor: number | undefined; neutro: string; terra: string;
@@ -39,7 +40,7 @@ const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
   const varias = cargas.length > 1;
   const [carga] = cargas;
   const motor = !varias && carga?.cv !== undefined && tabelaDoMotor(carga.tipo) !== null;
-  const total = varias || motor ? potenciaDoCircuito(c) : null;
+  const total = varias || motor ? potenciaDoCircuito(c, p.semValor) : null;
   const numeroDaCarga = (campo: 'quantidade' | 'potencia' | 'fp', nome: string, vazio: number | null) => (
     <CelulaNumero {...rotulo(nome)} valor={carga ? carga[campo] : vazio} zeroVazio={campo === 'potencia'}
       rascunho={p.daCarga?.[campo]} aoEscrever={(t) => editar(escreverCarga(id, campo, t))} />
@@ -68,6 +69,7 @@ const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
           <button type="button" onClick={() => p.aoDetalhar(id)}>{cargas.length} cargas</button>
         ) : (
           <select {...rotulo('Tipo de carga')} value={carga?.tipo ?? ''}
+            title={carga && (DICAS_DE_CARGA[carga.tipo] ?? opcoesDeTipo.find(([v]) => v === carga.tipo)?.[1])}
             onChange={(e) => editar(tipoDaCarga(id, e.target.value as TipoCarga))}>
             {!carga && <option value="">Escolha…</option>}
             {opcoesDeTipo.map(([v, texto]) => <option key={v} value={v}>{texto}</option>)}
@@ -118,18 +120,18 @@ const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
       <td>{p.terra}</td>
       <td>{p.queda}</td>
       <td>{p.acumulada}</td>
-      <td>
-        <button type="button" className={`situacao-trecho ${p.classe}`} title={p.dica || undefined}
-          aria-label={`${p.situacao}: detalhar ${quem}`} onClick={() => p.aoDetalhar(id)}>
-          {p.situacao}
-        </button>
-      </td>
       <td className="acoes">
         <button type="button" aria-label={`Detalhar ${quem}`} onClick={() => p.aoDetalhar(id)}>Detalhar</button>
         <button type="button" aria-label={`Duplicar ${quem}`} onClick={() => editar(duplicarCircuito(id))}>Duplicar</button>
         <button type="button" aria-label={`Subir ${quem}`} disabled={p.primeiro} onClick={() => editar(moverCircuito(id, -1))}>↑</button>
         <button type="button" aria-label={`Descer ${quem}`} disabled={p.ultimo} onClick={() => editar(moverCircuito(id, 1))}>↓</button>
         <button type="button" aria-label={`Excluir ${quem}`} onClick={() => p.aoExcluir(id)}>×</button>
+      </td>
+      <td className="fim">
+        <button type="button" className={`situacao-trecho ${p.classe}`} title={p.dica || undefined}
+          aria-label={`${p.situacao}: detalhar ${quem}`} onClick={() => p.aoDetalhar(id)}>
+          {p.situacao}
+        </button>
       </td>
     </tr>
   );
@@ -151,8 +153,9 @@ function textos(r: ResultadoTrecho) {
 }
 
 const COLUNAS = ['Nº', 'Nome', 'Uso', 'Tipo de carga', 'Qtd', 'Potência (W)', 'FP', 'Fases', 'Compr. (m)', 'Eletroduto', 'Ib',
-  'Seção', 'Disjuntor', 'Neutro (mm²)', 'Terra (mm²)', 'Queda', 'Acumulada', 'Situação', 'Ações'];
-const CLASSES = ['fixa numero', 'fixa nome'];
+  'Seção', 'Disjuntor', 'Neutro (mm²)', 'Terra (mm²)', 'Queda', 'Acumulada', 'Ações', 'Situação'];
+// Paradas ao rolar: número e nome à esquerda, situação à direita.
+const CLASSES: Record<string, string> = { 'Nº': 'fixa numero', Nome: 'fixa nome', Situação: 'fim' };
 
 function teclar(e: KeyboardEvent<HTMLTableSectionElement>) {
   const alvo = e.target as HTMLElement;
@@ -166,6 +169,14 @@ function teclar(e: KeyboardEvent<HTMLTableSectionElement>) {
   if (proximo instanceof HTMLInputElement) proximo.select();
 }
 
+// O navegador não rola por um campo só em parte encoberto pelas colunas paradas. Os botões ficam de fora: rolar no
+// meio do clique o perderia.
+function mostrarCampo({ target }: { target: EventTarget }) {
+  if (target instanceof HTMLElement && target.matches('input, select') && !target.closest('.fixa')) {
+    target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+}
+
 export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado, aoDetalhar }: {
   estudo: EstudoQuadros; resultado: ResultadoProjeto; quadroId: string; editar: Editar;
   detalhado: string | null; aoDetalhar: (id: string) => void;
@@ -173,6 +184,9 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
   const { projeto, rascunhos } = estudo;
   const circuitos = projeto.circuitos.filter((c) => c.quadroId === quadroId);
   const [excluindo, definirExcluindo] = useState<Circuito>();
+  // O mesmo conjunto enquanto as cargas por terminar são as mesmas, para as linhas não se redesenharem à toa.
+  const porTerminar = [...cargasPorTerminar(rascunhos)].join(' ');
+  const semValor = useMemo(() => new Set(porTerminar.split(' ')), [porTerminar]);
   // A mesma lista para todas as linhas de uma família, enquanto os cabos não mudam.
   const familias = useMemo(() => new Map<string, number[]>(), [projeto.cabos]);
   const secoes = (c: Circuito) => {
@@ -194,12 +208,12 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
       <div className="rolagem circuitos" role="region" aria-label="Circuitos do quadro">
         <table>
           <thead>
-            <tr>{COLUNAS.map((c, i) => <th key={c} scope="col" className={CLASSES[i]}>{c}</th>)}</tr>
+            <tr>{COLUNAS.map((c) => <th key={c} scope="col" className={CLASSES[c]}>{c}</th>)}</tr>
           </thead>
-          <tbody onKeyDown={teclar}>
+          <tbody onKeyDown={teclar} onFocus={mostrarCampo}>
             {circuitos.map((c, i) => (
               <LinhaDoCircuito key={c.id} circuito={c} doCircuito={rascunhos[c.id]} daCarga={rascunhos[c.cargas[0]?.id ?? '']}
-                secoes={secoes(c)} disjuntores={projeto.disjuntores} {...textos(resultado.circuitos[c.id])}
+                semValor={semValor} secoes={secoes(c)} disjuntores={projeto.disjuntores} {...textos(resultado.circuitos[c.id])}
                 primeiro={i === 0} ultimo={i === circuitos.length - 1} detalhado={detalhado === c.id}
                 editar={editar} aoDetalhar={aoDetalhar} aoExcluir={excluir} />
             ))}

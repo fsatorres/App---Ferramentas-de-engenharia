@@ -2,8 +2,8 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { banco } from '../../estudos/banco';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { carga, circuito, corfio, estudoQuadros, projeto, quadro } from '../../testes/quadros';
-import { campo, limparBanco, simularCelular } from '../../testes/tela';
+import { carga, circuito, corfio, estudoQuadros, HEPR, projeto, quadro } from '../../testes/quadros';
+import { campo, limparBanco, simularCelular, simularTela } from '../../testes/tela';
 import { App } from '../App';
 
 beforeEach(async () => {
@@ -123,7 +123,7 @@ test('excluir um quadro diz o que vai junto; o último não se exclui', async ()
   expect(screen.getByRole('button', { name: 'Excluir quadro' })).toBeDisabled(); // levaria todos
   await usuario.click(screen.getByRole('button', { name: /^└ QD1/ }));
   await usuario.click(screen.getByRole('button', { name: 'Excluir quadro' }));
-  expect(screen.getByRole('dialog')).toHaveTextContent('1 circuito e 0 quadros abaixo dele');
+  expect(screen.getByRole('dialog')).toHaveTextContent('Vai junto 1 circuito.');
   await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Excluir' }));
   expect(screen.queryByRole('button', { name: /QD1/ })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Excluir quadro' })).toBeDisabled();
@@ -131,9 +131,7 @@ test('excluir um quadro diz o que vai junto; o último não se exclui', async ()
 
 test('o fator da demanda exige o motivo, e a tabela continua à vista enquanto ele falta', async () => {
   const { usuario } = await abrir();
-  const fator = () => screen.getByLabelText('Alterar o fator, Equipamento', { selector: 'input' });
   const primeiro = () => screen.getAllByLabelText(/^Alterar o fator/)[0];
-  expect(fator).toBeDefined();
   await usuario.type(primeiro(), '0,5');
   expect(primeiro()).toHaveValue('0,5');
   expect(screen.getByText('Informe o motivo.')).toBeInTheDocument();
@@ -187,4 +185,132 @@ test('importar por cima de um estudo com edição guardada diz que ela vai junto
   const texto = JSON.stringify({ formato: 'ferramentas-eng', versao: 3, tipo: 'estudo', estudo: pronto({ nome: 'Do arquivo' }) });
   await usuario.upload(campo('Importar arquivo'), new File([texto], 'b.fengs.json'));
   expect(await screen.findByRole('dialog')).toHaveTextContent(/vai junto a edição guardada.*“Guardado”/);
+});
+
+const celulas = (tabela: HTMLElement, coluna: string) => {
+  const i = within(tabela).getAllByRole('columnheader').findIndex((c) => c.textContent === coluna);
+  return within(tabela).getAllByRole('row').slice(1).map((l) => l.children[i].textContent);
+};
+const tabela = (nome: string) => screen.getByRole('table', { name: nome });
+
+test('com uma carga por terminar, nenhum kW antigo fica na demanda nem na relação', async () => {
+  const { usuario } = await abrir(pronto({ rascunhos: { k1: { potencia: '1.250' } } }));
+  expect(celulas(tabela('Parcelas da demanda'), 'Instalada (kW)')).toEqual(['–', '–', '–']);
+  expect(celulas(tabela('Parcelas da demanda'), 'Demanda (kW)')).toEqual(['–', '–', '–']);
+  expect(celulas(tabela('Relação de carga'), 'Instalada (kW)').every((t) => t === '–')).toBe(true);
+  expect(screen.getAllByLabelText(/^Alterar o fator/)).toHaveLength(3);
+  expect(screen.getAllByLabelText(/^Motivo,/)).toHaveLength(3);
+  await aba(usuario, 'Quadros');
+  expect(situacao()).toHaveTextContent(/pendência/);
+});
+
+test('no celular, o circuito com carga por terminar não mostra a potência antiga; e traz neutro, eletroduto e comprimento', async () => {
+  simularCelular();
+  const e = pronto({ rascunhos: { k1: { potencia: '1.250' } } });
+  e.projeto.circuitos[1].trecho.eletroduto = 'E7';
+  const { usuario } = await abrir(e);
+  await aba(usuario, 'Quadros');
+  const cartao = (nome: string) => screen.getByText(`Circuito ${nome}`).closest('li')!;
+  expect(cartao('1 “Um”')).not.toHaveTextContent('1.000 W');
+  expect(cartao('1 “Um”')).toHaveTextContent('potência –');
+  expect(cartao('2 “Dois”')).toHaveTextContent(/comprimento 1 m · eletroduto E7/);
+  expect(cartao('2 “Dois”')).toHaveTextContent(/neutro [\d,]+ mm²/);
+});
+
+test('uma carga nova, ainda sem potência, não esconde os fatores nem oferece apagá-los', async () => {
+  const e = pronto();
+  e.projeto.ajustes = {};
+  e.projeto.circuitos[0].cargas[0].ajuste = { fator: 0.5, motivo: 'Medição', daTabela: 1 };
+  const { usuario } = await abrir(e);
+  await usuario.click(screen.getByRole('button', { name: 'Adicionar carga a distribuir' }));
+  expect(screen.getAllByLabelText(/^Motivo,/)[0]).toHaveValue('Medição');
+  expect(screen.getAllByLabelText(/^Alterar o fator/)[0]).toHaveValue('0,5');
+  expect(celulas(tabela('Parcelas da demanda'), 'Demanda (kW)').every((t) => t === '–')).toBe(true);
+  expect(screen.queryByRole('button', { name: /Voltar todos/ })).not.toBeInTheDocument();
+});
+
+test('fator gravado inválido: voltar todos pede confirmação e diz o que se perde', async () => {
+  const e = pronto();
+  e.projeto.circuitos[0].cargas[0].ajuste = { fator: 2, motivo: 'Medição', daTabela: 1 };
+  const { usuario } = await abrir(e);
+  await usuario.click(screen.getByRole('button', { name: 'Voltar todos os fatores ao da tabela' }));
+  const dialogo = screen.getByRole('dialog');
+  expect(dialogo).toHaveTextContent('Equipamento: 2,00, “Medição”');
+  await usuario.click(within(dialogo).getByRole('button', { name: 'Voltar todos' }));
+  expect(situacao()).toHaveTextContent('ATENDE');
+});
+
+test('janela estreita de notebook edita', async () => {
+  simularTela({ ponteiroFino: true });
+  const { usuario } = await abrir();
+  expect(screen.queryByText('A edição é feita no notebook.')).not.toBeInTheDocument();
+  await aba(usuario, 'Quadros');
+  expect(screen.getByLabelText('Nome, circuito 1')).toBeInTheDocument();
+});
+
+test('a parte e o quadro escolhidos continuam depois de ir a Cabos e voltar', async () => {
+  const { usuario } = await abrir();
+  await aba(usuario, 'Quadros');
+  await usuario.click(screen.getByRole('button', { name: /^└ QD1/ }));
+  await usuario.click(screen.getByRole('button', { name: 'Cabos' }));
+  await usuario.click(screen.getByRole('button', { name: 'Projeto' }));
+  expect(screen.getByRole('heading', { name: 'Circuitos de QD1' })).toBeInTheDocument();
+});
+
+test('a tabela explica o tipo de carga escolhido', async () => {
+  const { usuario } = await abrir();
+  await aba(usuario, 'Quadros');
+  await usuario.selectOptions(screen.getByLabelText('Tipo de carga, circuito 1'), 'iluminacao');
+  expect(screen.getByLabelText('Tipo de carga, circuito 1').title).toMatch(/[Ll]etreiro/);
+});
+
+const detalhar = async (usuario: Usuario) => {
+  await aba(usuario, 'Quadros');
+  await usuario.click(screen.getByRole('button', { name: 'Detalhar circuito 1' }));
+  return within(screen.getByRole('region', { name: /^Detalhe: Circuito 1/ }));
+};
+
+test('neutro reduzido: só com as três condições', async () => {
+  const e = pronto();
+  Object.assign(e.projeto.circuitos[0], { fases: ['A', 'B', 'C'] });
+  Object.assign(e.projeto.circuitos[0].trecho, { secao: 35 });
+  const { usuario } = await abrir(e);
+  const detalhe = await detalhar(usuario);
+  const caixas = within(detalhe.getByRole('group', { name: /Neutro reduzido/ })).getAllByRole('checkbox');
+  const reduzido = async () => (await gravado()).projeto.circuitos[0].trecho.neutroReduzido;
+  await usuario.click(caixas[0]);
+  await usuario.click(caixas[1]);
+  expect(await reduzido()).toBe(false);
+  await usuario.click(caixas[2]);
+  await waitFor(async () => expect(await reduzido()).toBe(true));
+});
+
+test('menos circuitos que condutores por fase pede "Conferi"', async () => {
+  const e = pronto();
+  Object.assign(e.projeto.circuitos[0].trecho, { condutoresPorFase: 2 });
+  const { usuario } = await abrir(e);
+  const detalhe = await detalhar(usuario);
+  await usuario.click(detalhe.getByLabelText(/^Conferi:/));
+  await waitFor(async () => expect((await gravado()).projeto.circuitos[0].trecho.paralelosConferidos).toBe(true));
+});
+
+test('trocar a família de cabo atualiza as cópias do projeto', async () => {
+  const { usuario } = await abrir();
+  const detalhe = await detalhar(usuario);
+  await usuario.selectOptions(detalhe.getByLabelText('Origem'), HEPR);
+  await waitFor(async () => {
+    const { projeto: p } = await gravado();
+    expect(p.circuitos[0].trecho.origemCabo).toBe(HEPR);
+    expect(new Set(p.cabos.map((c) => c.origem))).toContain(HEPR);
+  });
+});
+
+test('eletroduto com nome e outro agrupamento: o botão muda para feixe', async () => {
+  const e = pronto();
+  e.projeto.circuitos[0].trecho.eletroduto = 'E1';
+  e.projeto.circuitos[0].trecho.instalacao.agrupamento = 'camada-parede';
+  const { usuario } = await abrir(e);
+  const detalhe = await detalhar(usuario);
+  await usuario.click(detalhe.getByRole('button', { name: 'Mudar o agrupamento para feixe' }));
+  await waitFor(async () => expect((await gravado()).projeto.circuitos[0].trecho.instalacao.agrupamento).toBe('feixe'));
 });

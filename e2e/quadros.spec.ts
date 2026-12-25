@@ -64,3 +64,28 @@ test('quadros: cria, dimensiona, fixa a seção, aceita a sugestão e reabre igu
   await expect(campo(page, 'Potência, circuito 2')).toHaveValue('1200');
   await expect(campo(page, 'Eletroduto, circuito 2')).toHaveValue('E1');
 });
+
+// Janela estreita de notebook: edita, e a situação fica à vista junto do campo em que se digita.
+for (const largura of [1366, 900, 846, 700]) {
+  test(`quadros a ${largura} px: situação e campo digitado aparecem juntos`, async ({ page }) => {
+    await page.setViewportSize({ width: largura, height: 768 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Cabos' }).waitFor();
+    if (largura < 900) await page.getByRole('button', { name: 'Estudos', exact: true }).click();
+    await page.getByRole('button', { name: 'Novo estudo' }).click();
+    await page.getByRole('button', { name: 'Quadros e demanda' }).click();
+    await page.getByRole('button', { name: 'Quadros', exact: true }).click();
+    await lancar(page, 1, 'Tomadas de um nome comprido', '1000');
+    const situacaoDaLinha = situacao(page, 1);
+    for (const coluna of ['Tipo de carga', 'Potência', 'Comprimento', 'Eletroduto', 'Seção', 'Disjuntor', 'Uso', 'Fases']) {
+      const alvo = campo(page, `${coluna}, circuito 1`);
+      await alvo.focus();
+      const [digitado, parado, nome] = await Promise.all(
+        [alvo, situacaoDaLinha, campo(page, 'Nome, circuito 1')].map(async (x) => (await x.boundingBox())!),
+      );
+      expect(digitado.x, coluna).toBeGreaterThanOrEqual(nome.x + nome.width);
+      expect(digitado.x + digitado.width, coluna).toBeLessThanOrEqual(parado.x);
+      await expect(situacaoDaLinha).toBeInViewport({ ratio: 1 });
+    }
+  });
+}

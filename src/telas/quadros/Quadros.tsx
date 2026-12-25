@@ -59,6 +59,15 @@ export function NumerosDoQuadro({ resultado, quadroId }: { resultado: ResultadoN
   );
 }
 
+// Só o que existe entra na frase.
+function vaoJunto(circuitos: number, quadros: number): string {
+  const plural = (n: number, um: string, varios: string) => (n ? `${n} ${n === 1 ? um : varios}` : '');
+  const partes = [
+    plural(circuitos, 'circuito', 'circuitos'), plural(quadros, 'quadro abaixo dele', 'quadros abaixo dele'),
+  ].filter(Boolean);
+  return partes.length ? `${circuitos + quadros === 1 ? 'Vai' : 'Vão'} junto ${partes.join(' e ')}. ` : '';
+}
+
 function DadosDoQuadro({ quadro, estudo, resultado, editar, aoDetalhar, aoEscolher }: {
   quadro: Quadro; estudo: EstudoQuadros; resultado: ResultadoNaTela; editar: Editar;
   aoDetalhar: (id: string) => void; aoEscolher: (id: string) => void;
@@ -70,7 +79,6 @@ function DadosDoQuadro({ quadro, estudo, resultado, editar, aoDetalhar, aoEscolh
   const abaixo = fora.quadros.length - 1;
   const demanda = resultado.guardado.quadros[id].demanda;
   const nome = nomeDoQuadro(quadro);
-  const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
   return (
     <fieldset>
@@ -111,10 +119,7 @@ function DadosDoQuadro({ quadro, estudo, resultado, editar, aoDetalhar, aoEscolh
               editar(excluirQuadro(id));
             },
           }]}>
-          <p>
-            Excluir o quadro {nome}? Vão junto {plural(fora.circuitos.length, 'circuito', 'circuitos')} e{' '}
-            {plural(abaixo, 'quadro abaixo dele', 'quadros abaixo dele')}. Não há como desfazer.
-          </p>
+          <p>Excluir o quadro {nome}? {vaoJunto(fora.circuitos.length, abaixo)}Não há como desfazer.</p>
         </Dialogo>
       )}
     </fieldset>

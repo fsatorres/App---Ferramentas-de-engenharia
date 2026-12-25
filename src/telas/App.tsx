@@ -12,7 +12,7 @@ import { DescartarCabo } from './DescartarCabo';
 import { Dialogo } from './Dialogo';
 import { FormularioQueda } from './FormularioQueda';
 import { ListaEstudos } from './ListaEstudos';
-import { Projeto } from './quadros/Projeto';
+import { Projeto, type Visao } from './quadros/Projeto';
 import { gravarPendencias, haRascunho } from './pendencias';
 import { lerPendentes } from './pendentes';
 import { irParaORelatorio, Relatorio } from './Relatorio';
@@ -20,7 +20,7 @@ import { Destaque, ResultadoQueda } from './ResultadoQueda';
 import { useCabosDeFabrica } from './useCabosDeFabrica';
 import { useConsulta } from './useConsulta';
 import { useEstudoAberto } from './useEstudoAberto';
-import { useLargo, usePodeGerarWord } from './useLargo';
+import { useLargo, useNotebook } from './useLargo';
 import type { Falha } from './useSalvamento';
 import './estilos.css';
 
@@ -49,7 +49,7 @@ const semBackup = () => backupPendente(new Date());
 
 export function App() {
   const largo = useLargo();
-  const podeGerarWord = usePodeGerarWord();
+  const notebook = useNotebook();
   const aberto = useEstudoAberto();
   const { salvamento, estudo, campos, cenarioId } = aberto;
   const cabos = useConsulta(listarCabos);
@@ -61,6 +61,8 @@ export function App() {
   const [importacoes, definirImportacoes] = useState(0);
   const [telaEscolhida, definirTela] = useState<Tela>('estudo');
   const [erro, definirErro] = useState('');
+  // Ir a Cabos e voltar não perde a parte nem o quadro em que se estava no projeto.
+  const [visao, definirVisao] = useState<Visao>();
   const [baixado, definirBaixado] = useState('');
   const [destino, definirDestino] = useState<Tela>();
   const [incompleta, definirIncompleta] = useState<Copia>();
@@ -146,15 +148,15 @@ export function App() {
     if (estudo?.modulo === 'quadros') {
       if (!catalogo) return <p>Carregando…</p>;
       return (
-        <Projeto key={estudo.id} aberto={aberto} estudo={estudo} catalogo={catalogo} largo={largo}
-          aoEnviar={() => void enviar()} />
+        <Projeto key={estudo.id} aberto={aberto} estudo={estudo} catalogo={catalogo} edita={notebook}
+          visao={visao?.estudo === estudo.id ? visao : undefined} aoVer={definirVisao} aoEnviar={() => void enviar()} />
       );
     }
     if (!estudo || !campos || !cenarioId || !catalogo) return <p>Carregando…</p>;
     const avaliacao = avaliar(campos[cenarioId], catalogo.length > 0);
     const destaque = (
       <Destaque avaliacao={avaliacao} situacao={salvamento.situacao} aoSalvar={aberto.salvar} aoEnviar={() => void enviar()}
-        aoIrParaORelatorio={!largo && podeGerarWord ? irParaORelatorio : undefined} />
+        aoIrParaORelatorio={!largo && notebook ? irParaORelatorio : undefined} />
     );
     const detalhes = (
       <ResultadoQueda estudo={estudo} cenarioId={cenarioId} campos={campos} catalogo={catalogo} comparar={largo}
@@ -172,7 +174,7 @@ export function App() {
         />
       </section>
     );
-    const relatorio = podeGerarWord
+    const relatorio = notebook
       ? <Relatorio key={estudo.id} aberto={aberto} estudo={estudo} catalogo={catalogo} aoFalhar={definirErro} />
       : <p className="ajuda">O Word é gerado no notebook.</p>;
     if (!largo) {

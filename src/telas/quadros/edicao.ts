@@ -46,10 +46,10 @@ export const escreverNumero = (
   return comRascunho(noProjeto((p) => gravar(p, valor))(e), alvoId, campo, null);
 };
 
-// Correntes separadas por ponto e vírgula ou espaço.
+// Correntes separadas por ponto e vírgula, espaço ou linha. A vírgula não separa: “10,16” seriam um ou dois?
 export const escreverDisjuntores = (texto: string): Mudanca => (e) => {
-  const valores = texto.split(/;|\s|,(?=\s|$)/).filter(Boolean).map((t) => lerNumero(t));
-  if (!valores.length || !valores.every((v): v is number => v !== null && v > 0)) {
+  const valores = texto.split(/[;\s]+/).filter(Boolean).map((t) => lerNumero(t));
+  if (texto.includes(',') || !valores.length || !valores.every((v): v is number => v !== null && v > 0)) {
     return comRascunho(e, DO_PROJETO, 'disjuntores', texto);
   }
   const disjuntores = [...new Set(valores)].sort((a, b) => a - b);
@@ -346,7 +346,7 @@ function comAjuste(alvo: AlvoDoAjuste, ajuste: Ajuste | undefined): Mudanca {
 
 // O fator alterado só entra no projeto com o motivo e entre 0 e 1; até lá, é texto por terminar.
 // `daTabela`: o fator que a tabela dá agora, guardado quando o fator muda.
-export const escreverAjuste = (alvo: AlvoDoAjuste, parte: { fator?: string; motivo?: string }, daTabela: number): Mudanca => (e) => {
+export const escreverAjuste = (alvo: AlvoDoAjuste, parte: { fator?: string; motivo?: string }, daTabela: number | null): Mudanca => (e) => {
   const antes = ajusteDe(e.projeto, alvo);
   const texto = (campo: 'fator' | 'motivo') => {
     const [id, nome] = chaveDoRascunho(alvo, campo);
@@ -362,4 +362,16 @@ export const escreverAjuste = (alvo: AlvoDoAjuste, parte: { fator?: string; moti
   if (valor === null || valor < 0 || valor > 1 || !motivo.trim()) return rascunhos(e, true);
   const guardado = antes && antes.fator === valor ? antes.daTabela : daTabela;
   return rascunhos(comAjuste(alvo, { fator: valor, motivo, daTabela: guardado })(e), false);
+};
+
+// Os das parcelas e os das cargas específicas, com o que estiver por terminar. Os dos quadros ficam.
+export const voltarTodosOsFatores: Mudanca = (e) => {
+  const semAjuste = (c: Carga) => (c.ajuste ? { ...c, ajuste: undefined } : c);
+  const novo = noProjeto((p) => ({
+    ...p, ajustes: {},
+    circuitos: p.circuitos.map((c) => ({ ...c, cargas: c.cargas.map(semAjuste) })),
+    aDistribuir: p.aDistribuir.map(semAjuste),
+  }))(e);
+  return Object.keys(e.rascunhos[DO_PROJETO] ?? {}).filter((campo) => /^(fator|motivo):/.test(campo))
+    .reduce((x, campo) => comRascunho(x, DO_PROJETO, campo, null), novo);
 };

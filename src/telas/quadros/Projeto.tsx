@@ -12,14 +12,19 @@ import { useProjeto } from './useProjeto';
 
 const ABAS = { demanda: 'Cargas e demanda', quadros: 'Quadros', verificacoes: 'Verificações' };
 type Aba = keyof typeof ABAS;
+// Onde se estava no projeto. Quem guarda é o App, que continua na tela quando este sai.
+export type Visao = { estudo: string; aba: Aba; quadro: string };
 
-export function Projeto({ aberto, estudo, catalogo, largo, aoEnviar }: {
-  aberto: EstudoAberto; estudo: EstudoQuadros; catalogo: Cabo[]; largo: boolean; aoEnviar: () => void;
+export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnviar }: {
+  aberto: EstudoAberto; estudo: EstudoQuadros; catalogo: Cabo[];
+  edita: boolean; // no celular é só consulta
+  visao: Visao | undefined; aoVer: (visao: Visao) => void; aoEnviar: () => void;
 }) {
   const { resultado, editar } = useProjeto(aberto, estudo);
   const { projeto } = estudo;
-  const [aba, definirAba] = useState<Aba>('demanda');
-  const [quadroEscolhido, definirQuadro] = useState('');
+  const aba = visao?.aba ?? 'demanda';
+  const quadroEscolhido = visao?.quadro ?? '';
+  const ver = (novaAba: Aba, quadro = quadroEscolhido) => aoVer({ estudo: estudo.id, aba: novaAba, quadro });
   const [detalhado, definirDetalhado] = useState<string | null>(null);
   // O escolhido pode ter sido excluído.
   const quadroId = projeto.quadros.some((q) => q.id === quadroEscolhido) ? quadroEscolhido : projeto.quadros[0].id;
@@ -29,14 +34,13 @@ export function Projeto({ aberto, estudo, catalogo, largo, aoEnviar }: {
       : { classe: 'sem', texto: 'Sem resultado' };
 
   function escolherQuadro(id: string) {
-    definirQuadro(id);
+    ver('quadros', id);
     definirDetalhado(null);
   }
 
   function irPara(alvoId: string | null) {
-    if (alvoId === null) return definirAba('demanda');
-    definirAba('quadros');
-    definirQuadro(projeto.circuitos.find((c) => c.id === alvoId)?.quadroId ?? alvoId);
+    if (alvoId === null) return ver('demanda');
+    ver('quadros', projeto.circuitos.find((c) => c.id === alvoId)?.quadroId ?? alvoId);
     definirDetalhado(alvoId);
   }
 
@@ -46,7 +50,7 @@ export function Projeto({ aberto, estudo, catalogo, largo, aoEnviar }: {
 
   return (
     <section className="pagina projeto">
-      {largo ? (
+      {edita ? (
         <>
           {meta('nome', 'Nome do projeto')}
           <details>
@@ -77,18 +81,18 @@ export function Projeto({ aberto, estudo, catalogo, largo, aoEnviar }: {
       </div>
       <div className="abas" role="group" aria-label="Partes do projeto">
         {(Object.keys(ABAS) as Aba[]).map((a) => (
-          <button key={a} type="button" aria-pressed={a === aba} onClick={() => definirAba(a)}>{ABAS[a]}</button>
+          <button key={a} type="button" aria-pressed={a === aba} onClick={() => ver(a)}>{ABAS[a]}</button>
         ))}
       </div>
 
-      {aba === 'demanda' && (largo
+      {aba === 'demanda' && (edita
         ? <Demanda estudo={estudo} resultado={resultado} editar={editar} />
         : <ConsultaDaDemanda estudo={estudo} resultado={resultado} />)}
-      {aba === 'quadros' && (largo ? (
+      {aba === 'quadros' && (edita ? (
         <Quadros estudo={estudo} resultado={resultado} catalogo={catalogo} editar={editar} quadroId={quadroId}
           aoEscolher={escolherQuadro} detalhado={detalhado} aoDetalhar={definirDetalhado} />
       ) : <ConsultaDosQuadros estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} />)}
-      {aba === 'verificacoes' && <Verificacoes projeto={projeto} resultado={resultado} aoIr={largo ? irPara : undefined} />}
+      {aba === 'verificacoes' && <Verificacoes projeto={projeto} resultado={resultado} aoIr={edita ? irPara : undefined} />}
     </section>
   );
 }

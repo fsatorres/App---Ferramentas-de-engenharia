@@ -1,17 +1,18 @@
 // Cargas e demanda: dados da instalação, relação de carga, o que falta distribuir e as parcelas.
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { QUEDA_TOTAL } from '../../modulos/quadros/calculo';
 import type { Projeto } from '../../modulos/quadros/projeto';
 import { DO_PROJETO, type ResultadoNaTela } from '../../modulos/quadros/rascunhos';
-import { relacaoDeCarga } from '../../modulos/quadros/resumo';
+import { cargasPorTerminar, estruturaDasParcelas, relacaoDeCarga } from '../../modulos/quadros/resumo';
 import type { Atividade } from '../../modulos/quadros/tiposDeCarga';
 import { formatar, paraCampo } from '../../nucleo/numeros';
-import { Campo, Selecao } from '../Campo';
+import { Selecao } from '../Campo';
+import { Dialogo } from '../Dialogo';
 import { CelulasDoAjuste } from './Ajuste';
 import { CamposDaCarga } from './Cargas';
-import { adicionarCarga, distribuirCarga, escreverDisjuntores, escreverNumero, noProjeto } from './edicao';
-import { CampoNumero, Marca, mensagemDoRascunho } from './Entradas';
+import { adicionarCarga, distribuirCarga, escreverDisjuntores, escreverNumero, noProjeto, voltarTodosOsFatores, ajusteDe } from './edicao';
+import { CampoNumero, Marca } from './Entradas';
 import { ATIVIDADES, nomeDoAlvo, ORIGENS, TIPOS_DE_CARGA } from './rotulos';
 import type { Editar } from './useProjeto';
 
@@ -19,11 +20,34 @@ const PRONTAS = ['220/127', '380/220'];
 const DESPREZAR = 'Circuitos com corrente até 30% da própria capacidade deixam de contar para os demais (6.2.5.5.2). '
   + 'Isso deixa de valer se a carga deles crescer.';
 
+// Caixa de várias linhas: num campo de uma, as linhas coladas se emendariam num número só.
+function Disjuntores({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar }) {
+  const id = useId();
+  const [texto, definir] = useState<string>();
+  const rascunho = estudo.rascunhos[DO_PROJETO]?.disjuntores;
+  return (
+    <div className="campo">
+      <label htmlFor={id}>Disjuntores disponíveis (A)</label>
+      <textarea id={id} rows={2} value={texto ?? rascunho ?? estudo.projeto.disjuntores.map(paraCampo).join('; ')}
+        aria-invalid={rascunho !== undefined || undefined} aria-describedby={`${id}-e`}
+        onChange={(e) => {
+          definir(e.target.value);
+          editar(escreverDisjuntores(e.target.value));
+        }}
+        onBlur={() => definir(undefined)} />
+      <span className="erro" id={`${id}-e`} aria-live="polite">
+        {rascunho === undefined ? undefined
+          : 'Informe correntes maiores que zero, separadas por ponto e vírgula, espaço ou linha. A vírgula não separa: '
+            + '“10,16” tanto pode ser um disjuntor como dois.'}
+      </span>
+    </div>
+  );
+}
+
 function Instalacao({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar }) {
   const { projeto: p } = estudo;
   const rascunhos = estudo.rascunhos[DO_PROJETO];
   const [outras, definirOutras] = useState(false);
-  const [disjuntores, definirDisjuntores] = useState<string>();
   const par = `${p.tensaoLinha}/${p.tensaoFase}`;
   const livre = outras || !PRONTAS.includes(par) || rascunhos?.tensaoLinha !== undefined || rascunhos?.tensaoFase !== undefined;
   const mudar = (parte: Partial<Projeto>) => editar(noProjeto((antes) => ({ ...antes, ...parte })));
@@ -58,14 +82,7 @@ function Instalacao({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar 
         {livre && numero('tensaoFase', 'Tensão de fase', 'V')}
         {numero('quedaInicialPct', 'Queda inicial', '%')}
       </div>
-      <Campo rotulo="Disjuntores disponíveis" unidade="A" valor={disjuntores ?? rascunhos?.disjuntores ?? p.disjuntores.map(paraCampo).join('; ')}
-        erro={rascunhos?.disjuntores === undefined ? undefined
-          : `${mensagemDoRascunho(rascunhos.disjuntores)} Separe as correntes com ponto e vírgula ou espaço.`}
-        aoMudar={(t) => {
-          definirDisjuntores(t);
-          editar(escreverDisjuntores(t));
-        }}
-        onBlur={() => definirDisjuntores(undefined)} />
+      <Disjuntores estudo={estudo} editar={editar} />
       <Marca rotulo="Não contar, no eletroduto, os circuitos pouco carregados" marcada={p.desprezarLeves}
         aoMudar={(desprezarLeves) => mudar({ desprezarLeves })} ajuda={DESPREZAR} />
     </fieldset>
@@ -74,12 +91,12 @@ function Instalacao({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar 
 
 const kw = (v: number) => (Number.isFinite(v) ? formatar(v, 2) : '–');
 
-export function RelacaoDeCarga({ projeto }: { projeto: Projeto }) {
-  const linhas = relacaoDeCarga(projeto);
+export function RelacaoDeCarga({ estudo, resultado }: { estudo: EstudoQuadros; resultado: ResultadoNaTela }) {
+  const linhas = relacaoDeCarga(estudo.projeto, cargasPorTerminar(estudo.rascunhos));
   if (!linhas.length) return <p className="ajuda">Nenhuma carga lançada: elas entram pelos circuitos, na aba Quadros.</p>;
   return (
     <div className="rolagem">
-      <table>
+      <table aria-label="Relação de carga">
         <thead><tr><th scope="col">Carga</th><th scope="col">Tipo</th><th scope="col">Qtd</th><th scope="col">Instalada (kW)</th></tr></thead>
         <tbody>
           {linhas.map((l) => (
@@ -89,7 +106,7 @@ export function RelacaoDeCarga({ projeto }: { projeto: Projeto }) {
               </th>
               <td>{TIPOS_DE_CARGA[l.tipo]}</td>
               <td>{l.quantidade}</td>
-              <td>{kw(l.kw)}</td>
+              <td>{resultado.demanda ? kw(l.kw) : '–'}</td>
             </tr>
           ))}
         </tbody>
@@ -109,67 +126,111 @@ export function ResumoDaDemanda({ resultado }: { resultado: ResultadoNaTela }) {
   );
 }
 
+// Os fatores que "voltar todos" apaga, para a confirmação.
+function fatoresAlterados(p: Projeto) {
+  const nomes = new Map(estruturaDasParcelas(p).map((x) => [x.id, x.descricao]));
+  return [
+    ...Object.entries(p.ajustes).map(([id, a]) => ({ nome: nomes.get(id) ?? id, ajuste: a! })),
+    ...[...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir]
+      .flatMap((c) => (c.ajuste ? [{ nome: c.descricao || 'Carga específica', ajuste: c.ajuste }] : [])),
+  ];
+}
+
+function VoltarTodos({ projeto, editar }: { projeto: Projeto; editar: Editar }) {
+  const [perguntando, definir] = useState(false);
+  return (
+    <>
+      <button type="button" className="ao-inicio" onClick={() => definir(true)}>Voltar todos os fatores ao da tabela</button>
+      {perguntando && (
+        <Dialogo titulo="Voltar todos os fatores" aoCancelar={() => definir(false)}
+          acoes={[{
+            texto: 'Voltar todos', perigo: true,
+            aoEscolher: () => {
+              definir(false);
+              editar(voltarTodosOsFatores);
+            },
+          }]}>
+          <p>Perdem-se estes fatores alterados e os motivos deles:</p>
+          <ul>
+            {fatoresAlterados(projeto).map((x, i) => (
+              <li key={i}>{x.nome}: {kw(x.ajuste.fator)}, “{x.ajuste.motivo}”</li>
+            ))}
+          </ul>
+        </Dialogo>
+      )}
+    </>
+  );
+}
+
 // Sem `editar`, é a consulta do celular.
 export function Parcelas({ estudo, resultado, editar }: {
   estudo: EstudoQuadros; resultado: ResultadoNaTela; editar?: Editar;
 }) {
-  // As parcelas do projeto gravado: continuam à vista enquanto um fator está por terminar.
-  const { demanda } = resultado.guardado;
-  if (!demanda) {
-    return (
-      <>
-        <p className="ajuda">Demanda não calculada. Corrija:</p>
-        <ul className="pendencias">{resultado.guardado.erros.map((e) => <li key={e.campo}>{e.mensagem}</li>)}</ul>
-        {editar && Object.keys(estudo.projeto.ajustes).length > 0 && (
-          <button type="button" className="ao-inicio" onClick={() => editar(noProjeto((p) => ({ ...p, ajustes: {} })))}>
-            Voltar todos os fatores ao da tabela
-          </button>
-        )}
-      </>
-    );
-  }
-  if (!demanda.parcelas.length) return <p className="ajuda">Sem cargas, não há parcelas.</p>;
+  const { projeto } = estudo;
+  const { demanda } = resultado; // null: nenhum kW daqui vale
+  const { demanda: gravada, erros } = resultado.guardado;
+  const ajusteDaParcela = (id: string) => ajusteDe(projeto, { parcela: id });
+  // As parcelas do projeto gravado, para o fator por terminar. Sem elas, ficam à vista as que as cargas formam,
+  // se houver fator alterado a mostrar.
+  const estrutura = gravada ? [] : estruturaDasParcelas(projeto);
+  const linhas = gravada?.parcelas ?? (estrutura.some((x) => ajusteDaParcela(x.id)) ? estrutura.map((x) => ({
+    ...x, quantidade: NaN, instaladaKw: NaN, demandaKw: NaN, fatorTabela: NaN, fator: ajusteDaParcela(x.id)?.fator ?? NaN,
+    motivo: ajusteDaParcela(x.id)?.motivo, tabelaMudou: false,
+  })) : []);
+  const valor = (v: number) => (demanda ? kw(v) : '–');
+
   return (
     <>
-      <div className="rolagem">
-        <table className="parcelas">
-          <thead>
-            <tr>
-              <th scope="col">Parcela</th><th scope="col">Qtd</th><th scope="col">Instalada (kW)</th>
-              <th scope="col">Fator da tabela</th>
-              {editar && <th scope="col">Alterar para</th>}
-              <th scope="col">Fator usado</th><th scope="col">Motivo</th><th scope="col">Demanda (kW)</th><th scope="col">Fonte</th>
-            </tr>
-          </thead>
-          <tbody>
-            {demanda.parcelas.map((x) => (
-              <tr key={x.id}>
-                <th scope="row">
-                  {x.descricao || 'Carga específica'}
-                  {x.tabelaMudou && (
-                    <span className="aviso">O fator da tabela mudou desde a alteração: confira o fator usado.</span>
-                  )}
-                </th>
-                <td>{x.quantidade}</td>
-                <td>{kw(x.instaladaKw)}</td>
-                <td>{formatar(x.fatorTabela, 2)}</td>
-                {editar ? (
-                  <CelulasDoAjuste alvo={{ parcela: x.id }} estudo={estudo} editar={editar} daTabela={x.fatorTabela}
-                    usado={x.fator} nome={x.descricao || 'carga específica'} />
-                ) : (
-                  <>
-                    <td>{formatar(x.fator, 2)}</td>
-                    <td>{x.motivo ?? '–'}</td>
-                  </>
-                )}
-                <td>{kw(x.demandaKw)}</td>
-                <td>{x.fonte}</td>
+      {!demanda && (
+        <>
+          <p className="ajuda">Demanda não calculada. {erros.length ? 'Corrija:' : 'Há campos por terminar.'}</p>
+          {erros.length > 0 && <ul className="pendencias">{erros.map((e) => <li key={e.campo}>{e.mensagem}</li>)}</ul>}
+          {editar && erros.some((e) => e.campo.endsWith('.ajuste')) && <VoltarTodos projeto={projeto} editar={editar} />}
+        </>
+      )}
+      {demanda && !linhas.length && <p className="ajuda">Sem cargas, não há parcelas.</p>}
+      {linhas.length > 0 && (
+        <div className="rolagem">
+          <table className="parcelas" aria-label="Parcelas da demanda">
+            <thead>
+              <tr>
+                <th scope="col">Parcela</th><th scope="col">Qtd</th><th scope="col">Instalada (kW)</th>
+                <th scope="col">Fator da tabela</th>
+                {editar && <th scope="col">Alterar para</th>}
+                <th scope="col">Fator usado</th><th scope="col">Motivo</th><th scope="col">Demanda (kW)</th><th scope="col">Fonte</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {demanda.avisos.map((a) => <p className="aviso" key={a}>{a}</p>)}
+            </thead>
+            <tbody>
+              {linhas.map((x) => (
+                <tr key={x.id}>
+                  <th scope="row">
+                    {x.descricao || 'Carga específica'}
+                    {x.tabelaMudou && (
+                      <span className="aviso">O fator da tabela mudou desde a alteração: confira o fator usado.</span>
+                    )}
+                  </th>
+                  <td>{Number.isFinite(x.quantidade) ? x.quantidade : '–'}</td>
+                  <td>{valor(x.instaladaKw)}</td>
+                  <td>{kw(x.fatorTabela)}</td>
+                  {editar ? (
+                    <CelulasDoAjuste alvo={{ parcela: x.id }} estudo={estudo} editar={editar}
+                      daTabela={gravada ? x.fatorTabela : ajusteDaParcela(x.id)?.daTabela ?? null}
+                      usado={x.fator} nome={x.descricao || 'carga específica'} />
+                  ) : (
+                    <>
+                      <td>{kw(x.fator)}</td>
+                      <td>{x.motivo ?? '–'}</td>
+                    </>
+                  )}
+                  <td>{valor(x.demandaKw)}</td>
+                  <td>{x.fonte}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {demanda?.avisos.map((a) => <p className="aviso" key={a}>{a}</p>)}
     </>
   );
 }
@@ -202,7 +263,7 @@ export function Demanda({ estudo, resultado, editar }: { estudo: EstudoQuadros; 
       <ResumoDaDemanda resultado={resultado} />
       <Parcelas estudo={estudo} resultado={resultado} editar={editar} />
       <h3>Relação de carga</h3>
-      <RelacaoDeCarga projeto={estudo.projeto} />
+      <RelacaoDeCarga estudo={estudo} resultado={resultado} />
       <ADistribuir estudo={estudo} editar={editar} />
     </>
   );

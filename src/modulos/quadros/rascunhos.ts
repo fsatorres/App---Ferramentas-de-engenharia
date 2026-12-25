@@ -50,6 +50,16 @@ function substituir(p: Projeto, r: Rascunhos): Projeto {
   };
 }
 
+// O que o cálculo diz do valor que o rascunho tirou. No alvo dele sai essa mensagem: fica só a do texto.
+const DO_CALCULO: Record<string, RegExp> = {
+  comprimento: /^Informe o comprimento/, circuitosInformados: /^Informe o eletroduto ou o número/,
+  condutoresPorFase: /número inteiro de condutores por fase/, tempCondutor: /^Informe a temperatura do condutor/,
+  temperatura: /^Informe a temperatura, /, resistividadeSolo: /^Informe a resistividade/, reservaPct: /^Informe a reserva/,
+  tensaoLinha: /^Informe as tensões/, tensaoFase: /^Informe as tensões/, quedaInicialPct: /^Informe a queda inicial/,
+  quantidade: /: informe uma quantidade inteira/, potencia: /: (informe uma potência|a potência total)/,
+  fp: /: o fator de potência deve/, fator: /fator (alterado|do alimentador) deve/, motivo: /fator (alterado|do alimentador) deve/,
+};
+
 function mensagemDe(campo: string, texto: string): string {
   if (doAjuste(campo)) return 'Há um fator de demanda por terminar: informe o fator, de 0 a 1, e o motivo.';
   const dito = texto.trim() ? `“${texto}” não é um número claro` : 'em branco';
@@ -77,11 +87,21 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
 
   const saida = calcularProjeto(substituir(p, r));
   const circuitoDaCarga = new Map(p.circuitos.flatMap((c) => c.cargas.map((x) => [x.id, c.id] as const)));
+  const cargas = new Map([...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir].map((c) => [c.id, c]));
   for (const [alvo, campos] of Object.entries(r)) {
     const alvoId = circuitoDaCarga.get(alvo) ?? (Object.hasOwn(saida.quadros, alvo) || Object.hasOwn(saida.circuitos, alvo) ? alvo : null);
+    const doTrecho = alvoId === null ? null : saida.quadros[alvoId] ?? saida.circuitos[alvoId];
+    const carga = cargas.get(alvo);
+    for (const campo of Object.keys(campos)) {
+      const padrao = DO_CALCULO[campo.split(':')[0]];
+      // A de uma carga começa com o nome dela.
+      const repetida = (mensagem: string) => Boolean(padrao?.test(mensagem))
+        && (!carga || mensagem.startsWith(`${carga.descricao || 'Carga'}: `));
+      saida.pendencias = saida.pendencias.filter((x) => x.alvoId !== alvoId || !repetida(x.mensagem));
+      if (doTrecho) doTrecho.pendencias = doTrecho.pendencias.filter((m) => !repetida(m));
+    }
     for (const mensagem of new Set(Object.entries(campos).map(([campo, texto]) => mensagemDe(campo, texto)))) {
       saida.pendencias.push({ alvoId, mensagem });
-      const doTrecho = alvoId === null ? null : saida.quadros[alvoId] ?? saida.circuitos[alvoId];
       // Lista nova: trechos não calculados partilham a mesma.
       if (doTrecho) doTrecho.pendencias = [...doTrecho.pendencias, mensagem];
     }

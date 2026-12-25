@@ -310,18 +310,20 @@ td.acoes button + button { margin-left: 6px; }
 .circuitos thead th { position: sticky; top: 0; z-index: 2; padding: 6px; background: var(--cartao); }
 .circuitos .fixa { position: sticky; z-index: 1; background: var(--cartao); }
 .circuitos thead .fixa { z-index: 3; }
+.circuitos .fim { position: sticky; right: 0; z-index: 1; min-width: 112px; background: var(--cartao); border-left: 1px solid var(--borda); }
+.circuitos thead .fim { z-index: 3; }
 .circuitos .numero { left: 0; width: 60px; min-width: 60px; max-width: 60px; }
 .circuitos .nome { left: 60px; width: 160px; min-width: 160px; border-right: 1px solid var(--borda); }
 .circuitos input[type="text"], .circuitos select { padding: 4px 6px; font-weight: 400; }
 .circuitos td.curta input { width: 64px; }
 .circuitos td.curta:has(input) { width: 72px; }
 .circuitos td.potencia input { width: 80px; }
-.circuitos td.tipo select { width: 215px; }
+.circuitos td.tipo select { width: 150px; }
 .circuitos td.fases select { width: 76px; }
-.circuitos td.secao select { width: 172px; }
-.circuitos td.disjuntor select { width: 160px; }
+.circuitos td.secao select { width: 158px; }
+.circuitos td.disjuntor select { width: 150px; }
 .circuitos td button { padding: 4px 8px; }
 .circuitos td.acoes button + button { margin-left: 4px; }
 .circuitos tr.atual > * { background: var(--fundo); }
 /* O foco não fica escondido atrás das colunas e do cabeçalho parados. */
-.circuitos { scroll-padding: 40px 0 0 224px; }
+.circuitos { scroll-padding: 40px 122px 0 224px; }

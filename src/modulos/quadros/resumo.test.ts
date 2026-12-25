@@ -50,3 +50,11 @@ test('o quadro não atende se um circuito dele não atende, e soma as pendência
   p.circuitos[0].trecho = { ...p.circuitos[0].trecho, comprimento: 500, secao: 1.5 };
   expect(situacao()).toBe('NÃO ATENDE');
 });
+
+test('carga por terminar não tem potência a mostrar', () => {
+  const c = circuito('c1', 'QDG', 'A', [carga({ id: 'k1' }), carga({ id: 'k2', descricao: 'Outra' })]);
+  const semValor = new Set(['k1']);
+  expect(potenciaDoCircuito(c, semValor)).toBeNull();
+  const p = projeto({ circuitos: [c] });
+  expect(relacaoDeCarga(p, semValor).map((l) => l.kw)).toEqual([NaN, 1]);
+});

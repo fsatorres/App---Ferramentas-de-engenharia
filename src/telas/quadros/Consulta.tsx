@@ -1,7 +1,7 @@
 // No celular o projeto é só para consulta: demanda, quadros, circuitos e pendências.
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
-import { potenciaDoCircuito, situacaoDoTrecho } from '../../modulos/quadros/resumo';
+import { cargasPorTerminar, potenciaDoCircuito, situacaoDoTrecho } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import { Parcelas, RelacaoDeCarga, ResumoDaDemanda } from './Demanda';
 import { ArvoreDeQuadros, NumerosDoQuadro } from './Quadros';
@@ -14,7 +14,7 @@ export function ConsultaDaDemanda({ estudo, resultado }: { estudo: EstudoQuadros
       <ResumoDaDemanda resultado={resultado} />
       <Parcelas estudo={estudo} resultado={resultado} />
       <h3>Relação de carga</h3>
-      <RelacaoDeCarga projeto={estudo.projeto} />
+      <RelacaoDeCarga estudo={estudo} resultado={resultado} />
     </>
   );
 }
@@ -37,7 +37,9 @@ export function ConsultaDosQuadros({ estudo, resultado, quadroId, aoEscolher }: 
           const r = resultado.circuitos[c.id];
           const d = r.dimensionado;
           const situacao = situacaoDoTrecho(r);
-          const potencia = potenciaDoCircuito(c);
+          const potencia = potenciaDoCircuito(c, cargasPorTerminar(estudo.rascunhos));
+          const { comprimento, eletroduto } = c.trecho;
+          const porTerminar = estudo.rascunhos[c.id]?.comprimento !== undefined;
           return (
             <li key={c.id} className="cartao">
               <div className="cabecalho">
@@ -45,12 +47,17 @@ export function ConsultaDosQuadros({ estudo, resultado, quadroId, aoEscolher }: 
                 <span className={`situacao-trecho ${situacao.classe}`}>{situacao.texto}</span>
               </div>
               <span>
-                {potencia ? `${formatar(potencia.w, 0)} W, FP ${formatar(potencia.fp, 2)}` : 'sem carga'} · fases {textoDasFases(c.fases)}
+                {potencia ? `${formatar(potencia.w, 0)} W, FP ${formatar(potencia.fp, 2)}` : c.cargas.length ? 'potência –' : 'sem carga'}
+                {' '}· fases {textoDasFases(c.fases)}
                 {d && ` · Ib ${formatar(r.ib, 2)} A`}
+              </span>
+              <span>
+                comprimento {comprimento === null || porTerminar ? '–' : paraCampo(comprimento)} m · eletroduto {eletroduto.trim() || '–'}
               </span>
               {d && (
                 <span>
-                  {paraCampo(d.secao)} mm² · disjuntor {paraCampo(d.in)} A · terra {paraCampo(d.terra)} mm² · queda{' '}
+                  {paraCampo(d.secao)} mm² · disjuntor {paraCampo(d.in)} A · neutro{' '}
+                  {d.neutro === null ? '–' : `${paraCampo(d.neutro)} mm²`} · terra {paraCampo(d.terra)} mm² · queda{' '}
                   {formatar(r.quedaPct, 2)}%{r.quedaAcumuladaPct ? `, acumulada ${formatar(r.quedaAcumuladaPct, 2)}%` : ''}
                 </span>
               )}

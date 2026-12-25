@@ -34,7 +34,7 @@ function Texto({ rotulo, valor, aoMudar }: { rotulo: string; valor: string; aoMu
   );
 }
 
-// Só em quem pode gerar o Word (usePodeGerarWord): textos do relatório, revisão e o botão do Word.
+// Só em quem pode gerar o Word (useNotebook): textos do relatório, revisão e o botão do Word.
 export function Relatorio({ aberto, estudo, catalogo, aoFalhar }: {
   aberto: EstudoAberto; estudo: EstudoQueda; catalogo: Cabo[]; aoFalhar: (mensagem: string) => void;
 }) {

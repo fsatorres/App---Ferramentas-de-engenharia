@@ -5,7 +5,7 @@ import { estudoQuadros } from '../../testes/quadros';
 import { carga, circuito, corfio, HEPR, projeto, quadro } from '../../testes/quadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import {
-  adicionarCircuito, adicionarQuadro, atualizarFamilia, distribuirCarga, duplicarCircuito, enxugar, escolherFamilia,
+  adicionarCircuito, adicionarQuadro, atualizarFamilia, distribuirCarga, duplicarCircuito, enxugar, escolherFamilia, escreverDisjuntores, voltarTodosOsFatores,
   escreverAjuste, escreverCarga, escreverNoTrecho, excluirCircuito, excluirQuadro, moverCircuito, mudarCarga, mudarInstalacao,
   mudarTrecho,
 } from './edicao';
@@ -157,4 +157,24 @@ test('eletroduto e solo: rascunho sem campo some; a temperatura alterada é pedi
   e = mudarInstalacao('c1', { metodo: '7' })(e);
   expect(e.rascunhos.c1).toEqual({ temperatura: '' });
   await gravavel(e);
+});
+
+test('disjuntores: ponto e vírgula, espaço ou linha separam; vírgula é ambígua e fica por terminar', () => {
+  expect(escreverDisjuntores('20; 10\n16  25')(inicial()).projeto.disjuntores).toEqual([10, 16, 20, 25]);
+  for (const texto of ['10,16', '10, 16', '10; 16,']) {
+    const e = escreverDisjuntores(texto)(inicial());
+    expect(e.projeto.disjuntores).toEqual(inicial().projeto.disjuntores);
+    expect(e.rascunhos.projeto.disjuntores).toBe(texto);
+  }
+});
+
+test('voltar todos os fatores: os das parcelas e os das cargas específicas, com o que estiver por terminar', () => {
+  const e = inicial();
+  e.projeto.ajustes = { d1: { fator: 2, motivo: 'x', daTabela: null } };
+  e.projeto.circuitos[0].cargas[0].ajuste = { fator: 0.5, motivo: 'y', daTabela: null };
+  e.rascunhos = { projeto: { 'fator:d2': '0,', quedaInicialPct: 'x' } };
+  const saida = voltarTodosOsFatores(e);
+  expect(saida.projeto.ajustes).toEqual({});
+  expect(saida.projeto.circuitos[0].cargas[0].ajuste).toBeUndefined();
+  expect(saida.rascunhos).toEqual({ projeto: { quedaInicialPct: 'x' } });
 });

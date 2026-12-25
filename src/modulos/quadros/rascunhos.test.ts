@@ -54,3 +54,29 @@ test('temperatura da instalação por terminar', () => {
   const r = calcularComRascunhos(p, { c1: { temperatura: '' } });
   expect(r.circuitos.c1.dimensionado).toBeNull();
 });
+
+// Uma pendência por campo: a do texto, sem a que o cálculo daria pelo valor que falta.
+test.each([
+  ['c1', 'comprimento', 'Comprimento'],
+  ['c1', 'circuitosInformados', 'Circuitos agrupados'],
+  ['c1', 'condutoresPorFase', 'Condutores por fase'],
+  ['k1', 'potencia', 'Potência'],
+  ['k1', 'quantidade', 'Quantidade'],
+  ['k1', 'fp', 'Fator de potência'],
+])('%s.%s por terminar: uma pendência só', (alvo, campo, nome) => {
+  const so = [`${nome}: “1,” não é um número claro. O resultado espera a correção.`];
+  const r = calcularComRascunhos(base(), { [alvo]: { [campo]: '1,' } });
+  expect(r.circuitos.c1.pendencias).toEqual(so);
+  expect(r.pendencias.filter((x) => x.alvoId === 'c1').map((x) => x.mensagem)).toEqual(so);
+});
+
+test('o mesmo nos dados gerais e na carga a distribuir', () => {
+  const p = base();
+  p.aDistribuir = [carga({ id: 'k2' })];
+  const doProjeto = (r: ReturnType<typeof calcularComRascunhos>) =>
+    r.pendencias.filter((x) => x.alvoId === null && !x.mensagem.includes('a distribuir')).map((x) => x.mensagem);
+  expect(doProjeto(calcularComRascunhos(p, { k2: { potencia: '' } })))
+    .toEqual(['Potência: em branco. O resultado espera a correção.']);
+  expect(doProjeto(calcularComRascunhos(p, { projeto: { tensaoLinha: '' } })))
+    .toEqual(['Tensão de linha: em branco. O resultado espera a correção.']);
+});

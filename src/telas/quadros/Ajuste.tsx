@@ -9,7 +9,7 @@ import type { Editar } from './useProjeto';
 
 type Props = {
   alvo: AlvoDoAjuste; estudo: EstudoQuadros; editar: Editar;
-  daTabela: number; // o que a tabela dá agora
+  daTabela: number | null; // o que a tabela dá agora; null: a demanda não está calculada
   nome: string; // de que é o fator, para o leitor de tela
 };
 
@@ -41,7 +41,7 @@ export function CamposDoAjuste(props: Props) {
   return (
     <>
       <div className="grade">
-        <Campo rotulo="Fator de demanda do alimentador" numerico placeholder={`${formatar(props.daTabela, 2)} (tabelas)`}
+        <Campo rotulo="Fator de demanda do alimentador" numerico placeholder={`${formatar(props.daTabela!, 2)} (tabelas)`}
           {...a.fator} erro={a.erroDoFator} />
         <Campo rotulo="Motivo da alteração" valor={a.motivo} aoMudar={a.mudarMotivo} erro={a.erroDoMotivo} />
       </div>
@@ -55,15 +55,16 @@ export function CelulasDoAjuste(props: Props & { usado: number }) {
   const a = useAjuste(props);
   const id = useId();
   const { valor, aoMudar, onBlur } = a.fator;
+  const usado = Number.isFinite(props.usado) ? formatar(props.usado, 2) : '–';
   return (
     <>
       <td className="curta">
         <input type="text" inputMode="decimal" autoComplete="off" aria-label={`Alterar o fator, ${props.nome}`}
-          value={valor} placeholder={formatar(props.usado, 2)} onChange={(e) => aoMudar(e.target.value)} onBlur={onBlur}
+          value={valor} placeholder={usado} onChange={(e) => aoMudar(e.target.value)} onBlur={onBlur}
           aria-invalid={a.erroDoFator ? true : undefined} aria-describedby={a.erroDoFator ? `${id}-f` : undefined} />
         {a.erroDoFator && <span className="erro" id={`${id}-f`}>{a.erroDoFator}</span>}
       </td>
-      <td className="curta">{formatar(props.usado, 2)}</td>
+      <td className="curta">{usado}</td>
       <td className="motivo">
         <input type="text" autoComplete="off" aria-label={`Motivo, ${props.nome}`} value={a.motivo}
           onChange={(e) => a.mudarMotivo(e.target.value)}
