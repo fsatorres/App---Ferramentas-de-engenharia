@@ -115,3 +115,14 @@ test('retirar o geral depois de emitir aparece na comparação com a revisão', 
   e.projeto.quadros[1].geral = null;
   expect(detalharDivergenciasQuadros(e)).toEqual([expect.objectContaining({ alvoId: 'QD1', campos: ['geral'] })]);
 });
+
+test('com o alimentador sem dimensionamento, o automático sai "–" como o do quadro de cima; o fixado aparece', () => {
+  const semComprimento = (geral?: Geral) => com(geral, (x) => {
+    Object.assign(x.projeto.quadros[1].alimentador, { comprimento: null, disjuntor: 63 });
+  });
+  const e = semComprimento();
+  expect(doQD1(e)).toEqual({ corrente: null });
+  expect(folhaDe(e).entrada).toMatchObject({ disjuntor: '3P –', geral: '3P –' });
+  expect(JSON.stringify(montarConteudo(e).secoes)).toContain('QD1: disjuntor geral na entrada de –, 3 polos.');
+  expect(folhaDe(semComprimento({ corrente: 100 })).entrada).toMatchObject({ disjuntor: '3P –', geral: '3P 100 A' });
+});

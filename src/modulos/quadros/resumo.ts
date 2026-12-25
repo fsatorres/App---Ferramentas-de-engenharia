@@ -235,11 +235,12 @@ export function situacaoDoProjeto(p: Projeto, r: ResultadoProjeto): SituacaoDoPr
 }
 
 // O disjuntor geral na entrada do quadro. null: não há (retirado, ou o quadro é o primeiro); corrente null: automático,
-// com o alimentador ainda sem disjuntor. Não entra em conta nenhuma.
-export function geralDoQuadro({ paiId, geral, alimentador }: Quadro, r: ResultadoTrecho): { corrente: number | null } | null {
+// com o alimentador ainda sem dimensionamento. Não entra em conta nenhuma.
+export function geralDoQuadro({ paiId, geral }: Quadro, r: ResultadoTrecho): { corrente: number | null } | null {
   if (paiId === null || geral === null) return null;
   const fixado = typeof geral?.corrente === 'number' ? geral.corrente : null;
-  return { corrente: fixado ?? alimentador.disjuntor ?? r.dimensionado?.in ?? null };
+  // O automático é o mesmo que o desenho mostra no quadro de cima.
+  return { corrente: fixado ?? r.dimensionado?.in ?? null };
 }
 
 export function avisoDoGeral(q: Quadro, r: ResultadoProjeto): string | null {
