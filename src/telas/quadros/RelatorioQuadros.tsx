@@ -7,7 +7,7 @@ import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import { PainelRelatorio } from '../Relatorio';
 import type { EstudoAberto } from '../useEstudoAberto';
 import { Marca } from './Entradas';
-import { nomeDoAlvo } from './rotulos';
+import { nomeDoAlvo, nomeDoQuadro } from './rotulos';
 
 const CAMPOS: Record<DivergenciaQuadros['campos'][number], string> = {
   secao: 'seção', in: 'disjuntor', ib: 'corrente de projeto', iz: 'capacidade do cabo', quedaAcumuladaPct: 'queda acumulada',
@@ -21,11 +21,12 @@ const CAMPOS: Record<DivergenciaQuadros['campos'][number], string> = {
   raizes: 'ordem dos quadros',
 };
 
-function textoDaDivergencia({ presenca, campos, situacao }: DivergenciaQuadros): string {
+function textoDaDivergencia({ presenca, campos, situacao, geralNovo }: DivergenciaQuadros, quadro: string): string {
   if (presenca === 'novo') return 'incluído depois da emissão.';
   if (presenca === 'excluido') return 'excluído depois da emissão.';
   return [
     campos.length > 0 && `mudou ${campos.map((c) => CAMPOS[c]).join(', ')}.`,
+    geralNovo && `disjuntor geral na entrada de ${quadro}, que não havia na revisão emitida.`,
     situacao && (situacao.atual ? 'Passou a atender.' : 'Deixou de atender: há pendência ou reprovação.'),
   ].filter(Boolean).join(' ');
 }
@@ -57,7 +58,7 @@ function Revisoes({ estudo }: { estudo: EstudoQuadros }) {
             {mudancas.map((d) => (
               <li key={d.alvoId ?? 'projeto'}>
                 <strong>{d.alvoId === null || d.presenca === 'excluido' ? d.nome : nomeDoAlvo(estudo.projeto, d.alvoId)}:</strong>{' '}
-                {textoDaDivergencia(d)}
+                {textoDaDivergencia(d, d.geralNovo ? nomeDoQuadro(estudo.projeto.quadros.find((q) => q.id === d.alvoId)!) : '')}
               </li>
             ))}
           </ul>

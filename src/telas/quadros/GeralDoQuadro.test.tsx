@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { banco } from '../../estudos/banco';
+import { novaEmissaoQuadros } from '../../estudos/emissao';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { estudoComQuadroAbaixo } from '../../testes/jusante';
 import { corfio } from '../../testes/quadros';
@@ -49,4 +50,16 @@ test('no primeiro quadro o campo não aparece', async () => {
   await abrirAlimentador('QDG');
   expect(screen.getByRole('region', { name: /^Detalhe/ })).toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: 'Disjuntor geral na entrada do quadro' })).not.toBeInTheDocument();
+});
+
+test('a aba Relatório avisa que o geral não havia na revisão emitida antes da 0.4.2', async () => {
+  const e = estudoComQuadroAbaixo();
+  e.emissoes = [{ ...novaEmissaoQuadros(e, 'Inicial', new Date(2026, 0, 10)), versaoApp: '0.4.1' }];
+  await banco.estudos.put(e);
+  const usuario = userEvent.setup();
+  render(<App />);
+  await screen.findByRole('group', { name: 'Partes do projeto' });
+  await usuario.click(screen.getByRole('button', { name: 'Relatório' }));
+  expect(await screen.findByRole('list', { name: 'Mudou desde a última emissão' }))
+    .toHaveTextContent('disjuntor geral na entrada de QD1, que não havia na revisão emitida.');
 });

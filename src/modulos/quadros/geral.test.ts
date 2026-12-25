@@ -126,3 +126,21 @@ test('com o alimentador sem dimensionamento, o automático sai "–" como o do q
   expect(JSON.stringify(montarConteudo(e).secoes)).toContain('QD1: disjuntor geral na entrada de –, 3 polos.');
   expect(folhaDe(semComprimento({ corrente: 100 })).entrada).toMatchObject({ disjuntor: '3P –', geral: '3P 100 A' });
 });
+
+test('revisão emitida antes da 0.4.2: o app diz que o geral não havia nela; retirá-lo, ou emitir de novo, encerra', () => {
+  const emitidoEm = (versaoApp: string, comUnifilar: boolean) => {
+    const e = com();
+    const emissao = { ...novaEmissaoQuadros(e, 'Inicial', new Date(2026, 0, 10), comUnifilar), versaoApp };
+    for (const q of emissao.unifilar?.quadros ?? []) if (versaoApp < '0.4.2') delete q.geral;
+    e.emissoes = [emissao];
+    return e;
+  };
+  for (const comUnifilar of [true, false]) {
+    const e = emitidoEm('0.4.1', comUnifilar);
+    expect(detalharDivergenciasQuadros(e)).toEqual([expect.objectContaining({ alvoId: 'QD1', campos: [], geralNovo: true })]);
+    e.projeto.quadros[1].geral = null;
+    expect(detalharDivergenciasQuadros(e)).toEqual([]);
+    expect(detalharDivergenciasQuadros(emitidoEm('0.4.2', comUnifilar))).toEqual([]);
+  }
+  expect(detalharDivergenciasQuadros(emitidoEm('0.10.0', true))).toEqual([]);
+});
