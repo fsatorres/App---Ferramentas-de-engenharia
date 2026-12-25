@@ -1,6 +1,6 @@
 # Ponto de retomada
 
-Atualizado em 25/12/2026. Ramo atual: `etapa-1b`, que contém a `etapa-1a` e a `etapa-0`. Nada foi juntado ao `main` nem publicado.
+Atualizado em 25/12/2026. Ramo atual: `etapa-1c`, que contém a `etapa-1b`, a `etapa-1a` e a `etapa-0`. Nada foi juntado ao `main` nem publicado.
 
 ## Etapa 1, entrega 1: ampacidade, cabos carregados e botão do Word
 Plano: [plano-etapa-1a.md](plano-etapa-1a.md). Projeto: [projeto-etapa-1a.md](projeto-etapa-1a.md).
@@ -82,6 +82,23 @@ Telas e dados:
 
 ## Etapa 1, entrega 3: diagramas
 Projeto: [projeto-etapa-1c.md](projeto-etapa-1c.md), com as três respostas do usuário: unifilar primeiro, símbolos da IEC 60617, transformador principalmente para carga específica e geração solar. Partes: 1) unifilar; 2) blocos; 3) transformador entre quadros. A parte 1, o unifilar, está pronta no ramo `etapa-1c` ([plano-etapa-1c.md](plano-etapa-1c.md)): versão 0.4.0, **aguardando o teste do usuário**. As partes 2 e 3 não foram começadas.
+
+Versão 0.4.0 (00db65b) aprovada na revisão final em 25/12/2026, com 1.771 testes e 36 no Chrome. Compilada em `app-nova-versao`; instalar só com as janelas do app fechadas, como na 0.3.1 (cópia da anterior em `app-versao-0.3.1`).
+
+### Decisões tomadas na construção do unifilar
+- Dados do desenho não mudam cálculo. Estudo com eles usa a versão 5 do arquivo, que a 0.3.1 recusa com aviso.
+- Símbolos conferidos na base da IEC: neutro com ponto na ponta de cima, medidor com seta e "Wh", DPS com seta.
+- Campo do desenho por terminar sai como "–". Fator de demanda em kW ÷ kW, como no relatório.
+- Quadro ligado a outro: o único disjuntor do alimentador aparece fora do tracejado, "no QDG". **Perguntado ao usuário** se os quadros secundários têm disjuntor geral próprio; sem resposta ainda.
+- A emissão com o unifilar guarda os dados do desenho; mudança posterior acusa na aba Relatório e na aba Unifilar. Emissão sem o unifilar não acusa mudança só do desenho.
+
+### Pendências menores do unifilar
+- Uma mudança que mexe na queda de muitos circuitos gera uma linha de divergência para cada um.
+- No Word, nome muito longo pode ser quebrado no meio da palavra ou cortado; sai inteiro nas tabelas.
+- O aviso da aba Unifilar compara só com a última revisão emitida, não com números mais antigos.
+- Desmarcar "Tem DPS" apaga os dados do DPS sem perguntar.
+- Circuito pendente mostra corrente "–" na aba Quadros e o valor calculado na folha.
+- Não testados: janela de impressão real, papel, celular e as páginas no Word.
 
 ## Etapa 0
 
