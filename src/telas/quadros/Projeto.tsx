@@ -11,9 +11,10 @@ import { Demanda } from './Demanda';
 import { noProjeto } from './edicao';
 import { Verificacoes } from './Pendencias';
 import { Quadros } from './Quadros';
+import { Unifilar } from './Unifilar';
 import { useProjeto } from './useProjeto';
 
-const ABAS = { demanda: 'Cargas e demanda', quadros: 'Quadros', verificacoes: 'Verificações', relatorio: 'Relatório' };
+const ABAS = { demanda: 'Cargas e demanda', quadros: 'Quadros', unifilar: 'Unifilar', verificacoes: 'Verificações', relatorio: 'Relatório' };
 type Aba = keyof typeof ABAS;
 // Onde se estava no projeto. Quem guarda é o App, que continua na tela quando este sai.
 export type Visao = { estudo: string; aba: Aba; quadro: string };
@@ -40,8 +41,8 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
     : pendencias ? { classe: 'pendente', texto: pendencias === 1 ? '1 pendência' : `${pendencias} pendências` }
       : { classe: 'sem', texto: 'Sem resultado' };
 
-  function escolherQuadro(id: string) {
-    ver('quadros', id);
+  function escolherQuadro(id: string, naAba: Aba = 'quadros') {
+    ver(naAba, id);
     definirDetalhado(null);
   }
 
@@ -108,6 +109,10 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
         <Quadros estudo={estudo} resultado={resultado} catalogo={catalogo} editar={editar} quadroId={quadroId}
           aoEscolher={escolherQuadro} detalhado={detalhado} aoDetalhar={definirDetalhado} />
       ) : <ConsultaDosQuadros estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} />)}
+      {aba === 'unifilar' && (
+        <Unifilar estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={(id) => escolherQuadro(id, 'unifilar')}
+          editar={edita ? editar : undefined} aoAbrir={edita ? irPara : undefined} aoVerificar={() => ver('verificacoes')} />
+      )}
       {aba === 'verificacoes' && (
         <Verificacoes projeto={projeto} rascunhos={estudo.rascunhos} resultado={resultado} aoIr={edita ? irPara : undefined} />
       )}

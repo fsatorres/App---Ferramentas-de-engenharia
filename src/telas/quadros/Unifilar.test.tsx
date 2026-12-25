@@ -1,0 +1,181 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { banco } from '../../estudos/banco';
+import type { EstudoQuadros } from '../../estudos/tipos';
+import { carga, circuito, corfio, estudoQuadros, projeto, quadro } from '../../testes/quadros';
+import { limparBanco, simularCelular } from '../../testes/tela';
+import { App } from '../App';
+import * as arquivos from '../arquivos';
+
+beforeEach(async () => {
+  await limparBanco();
+  await banco.cabos.bulkPut(corfio);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const circuitos = (quadroId: string, quantos: number) => Array.from({ length: quantos }, (_, i) =>
+  circuito(`${quadroId}-${i + 1}`, quadroId, 'A', [carga({ id: `k-${quadroId}-${i + 1}` })], { numero: String(i + 1), nome: `Saída ${i + 1}` }));
+const pronto = (dados: Partial<EstudoQuadros> = {}, quantos = 2) => estudoQuadros({
+  rascunhos: {}, emissoes: [],
+  projeto: projeto({
+    quadros: [quadro('QDG'), quadro('QD/1', { paiId: 'QDG' })],
+    circuitos: [...circuitos('QDG', quantos), ...circuitos('QD/1', 1)],
+    cabos: corfio,
+  }),
+  ...dados,
+});
+const gravado = async () => (await banco.estudos.get('quadros-1')) as EstudoQuadros;
+
+async function abrir(e = pronto()) {
+  await banco.estudos.put(e);
+  const usuario = userEvent.setup();
+  render(<App />);
+  await screen.findByRole('group', { name: 'Partes do projeto' });
+  return usuario;
+}
+type Usuario = Awaited<ReturnType<typeof abrir>>;
+const aba = (usuario: Usuario, nome: string) => usuario.click(screen.getByRole('button', { name: nome }));
+const folhas = () => screen.queryAllByRole('img', { name: /^Unifilar do quadro/ });
+const escolher = (usuario: Usuario, nome: RegExp) =>
+  usuario.click(within(screen.getByRole('list', { name: 'Quadros' })).getByRole('button', { name: nome }));
+const impressas = () => [...document.querySelectorAll<HTMLElement>('body > .impressao > div')];
+
+test('a aba fica entre Quadros e Verificações, desenha o quadro escolhido e a escolha vale para as duas', async () => {
+  const usuario = await abrir();
+  const nomes = within(screen.getByRole('group', { name: 'Partes do projeto' })).getAllByRole('button').map((b) => b.textContent);
+  expect(nomes).toEqual(['Cargas e demanda', 'Quadros', 'Unifilar', 'Verificações', 'Relatório']);
+
+  await aba(usuario, 'Unifilar');
+  expect(folhas()).toHaveLength(1);
+  expect(folhas()[0]).toHaveAccessibleName(/quadro QDG, folha 1 de 2/);
+  expect(folhas()[0].querySelector('svg')).toHaveTextContent('Saída 2');
+
+  await escolher(usuario, /QD\/1/);
+  expect(folhas()[0]).toHaveAccessibleName(/quadro QD\/1, folha 2 de 2/);
+  await aba(usuario, 'Quadros');
+  expect(screen.getByRole('group', { name: 'Quadro QD/1' })).toBeInTheDocument();
+});
+
+test('o desenho tem uma alternativa em texto, com as saídas e a tabela', async () => {
+  const usuario = await abrir();
+  await aba(usuario, 'Unifilar');
+  await usuario.click(screen.getByText('Descrição em texto das folhas'));
+  const saidas = within(screen.getByRole('list', { name: 'Saídas da folha 1' }));
+  expect(saidas.getByText(/^1, Saída 1/)).toHaveTextContent('1P');
+  expect(screen.getByRole('table', { name: 'Tabela da folha 1' })).toHaveTextContent('Saída 2');
+});
+
+test('zoom: ajusta à largura por padrão e mostra em tamanho real', async () => {
+  const usuario = await abrir();
+  await aba(usuario, 'Unifilar');
+  const ajustar = screen.getByRole('button', { name: 'Ajustar à largura' });
+  const real = screen.getByRole('button', { name: 'Tamanho real' });
+  const regiao = screen.getByRole('region', { name: 'Folhas do unifilar' });
+  expect(ajustar).toHaveAttribute('aria-pressed', 'true');
+  expect(regiao).not.toHaveClass('real');
+  await usuario.click(real);
+  expect(real).toHaveAttribute('aria-pressed', 'true');
+  expect(regiao).toHaveClass('real');
+});
+
+test('Enter numa saída leva ao circuito, com o detalhe aberto', async () => {
+  const usuario = await abrir();
+  await aba(usuario, 'Unifilar');
+  screen.getByRole('button', { name: 'Abrir o circuito 2, Saída 2, em Quadros' }).focus();
+  await usuario.keyboard('{Enter}');
+  expect(screen.getByRole('region', { name: 'Detalhe: Circuito 2 “Saída 2”' })).toBeInTheDocument();
+});
+
+test('clique na saída de um quadro leva ao alimentador dele', async () => {
+  const usuario = await abrir();
+  await aba(usuario, 'Unifilar');
+  await usuario.click(screen.getByRole('button', { name: 'Abrir o quadro QD/1 em Quadros' }));
+  expect(screen.getByRole('region', { name: 'Detalhe: Alimentador de QD/1' })).toBeInTheDocument();
+});
+
+test('a marca do medidor grava no projeto e muda o desenho', async () => {
+  const usuario = await abrir(pronto({ projeto: { ...pronto().projeto, semMedidor: undefined } }));
+  await aba(usuario, 'Unifilar');
+  const marca = screen.getByRole('checkbox', { name: 'Mostrar o medidor na entrada' });
+  expect(marca).toBeChecked();
+  expect(folhas()[0]).toHaveTextContent('Wh');
+  await usuario.click(marca);
+  expect(folhas()[0]).not.toHaveTextContent('Wh');
+  await waitFor(async () => expect((await gravado()).projeto.semMedidor).toBe(true));
+});
+
+test('com pendência, um aviso acima do desenho leva às Verificações', async () => {
+  const usuario = await abrir(pronto({ rascunhos: { 'QDG-1': { comprimento: '1,,' } } }));
+  await aba(usuario, 'Unifilar');
+  expect(screen.getByText(/o desenho marca o que não está certo/)).toBeInTheDocument();
+  await usuario.click(screen.getByRole('button', { name: 'Ver em Verificações' }));
+  expect(screen.getByRole('list', { name: 'Pendências' })).toBeInTheDocument();
+});
+
+test('campo do desenho por terminar é listado acima dele e marcado nos dados do quadro, sem o valor antigo', async () => {
+  const base = pronto();
+  base.projeto.quadros[0].unifilar = { barramento: 125, dps: null, reservas: null, entrada: '' };
+  const usuario = await abrir({ ...base, rascunhos: { QDG: { 'unifilar:barramento': '12,' } } });
+  await aba(usuario, 'Unifilar');
+  expect(screen.getByRole('list', { name: 'Campos do desenho por terminar' })).toHaveTextContent('Quadro QDG: Corrente do barramento');
+  expect(folhas()[0]).toHaveTextContent('Barramento – A');
+  expect(folhas()[0]).not.toHaveTextContent('125');
+  await aba(usuario, 'Quadros');
+  expect(screen.getByText(/Dados para o unifilar/)).toHaveTextContent('campo por terminar');
+});
+
+test.each([['A3', '420mm 297mm'], ['A1', '841mm 594mm']])('imprime em %s uma página por folha, só as do quadro ou todas', async (papel, tamanho) => {
+  const imprimir = vi.fn();
+  vi.stubGlobal('print', imprimir);
+  const usuario = await abrir(pronto({}, 20));
+  await aba(usuario, 'Unifilar');
+  expect(document.querySelector('.impressao')).toBeNull();
+  await usuario.selectOptions(screen.getByLabelText('Tamanho do papel'), papel);
+  await usuario.click(screen.getByRole('button', { name: 'Imprimir ou salvar em PDF' }));
+  expect(imprimir).toHaveBeenCalledOnce();
+  expect(impressas()).toHaveLength(2);
+  expect(document.querySelector('.impressao style')).toHaveTextContent(`size: ${tamanho}`);
+
+  await usuario.selectOptions(screen.getByLabelText('O que imprimir'), 'todos');
+  expect(impressas()).toHaveLength(3);
+  await aba(usuario, 'Quadros');
+  expect(document.querySelector('.impressao')).toBeNull();
+});
+
+test('o Ctrl+P do navegador também prepara só as folhas', async () => {
+  const usuario = await abrir();
+  await aba(usuario, 'Unifilar');
+  window.dispatchEvent(new Event('beforeprint'));
+  expect(impressas()).toHaveLength(1);
+});
+
+test('baixa um SVG por folha do quadro, com nome seguro, que abre sozinho', async () => {
+  const baixar = vi.spyOn(arquivos, 'baixar').mockImplementation(() => {});
+  const usuario = await abrir(pronto({}, 20));
+  await aba(usuario, 'Unifilar');
+  await usuario.click(screen.getByRole('button', { name: 'Baixar SVG' }));
+  expect(baixar.mock.calls.map(([f]) => f.name)).toEqual(['unifilar-QDG-1.svg', 'unifilar-QDG-2.svg']);
+  const arquivo = baixar.mock.calls[0][0];
+  expect(arquivo.type).toBe('image/svg+xml');
+  const xml = new DOMParser().parseFromString(await arquivo.text(), 'image/svg+xml');
+  expect(xml.querySelector('parsererror')).toBeNull();
+  expect(xml.documentElement.getAttribute('width')).toBe('420mm');
+
+  baixar.mockClear();
+  await escolher(usuario, /QD\/1/);
+  await usuario.click(screen.getByRole('button', { name: 'Baixar SVG' }));
+  expect(baixar.mock.calls.map(([f]) => f.name)).toEqual(['unifilar-QD-1-1.svg']);
+});
+
+test('no celular é só consulta: sem marca do medidor e sem abrir circuito', async () => {
+  simularCelular();
+  const usuario = await abrir();
+  await aba(usuario, 'Unifilar');
+  expect(folhas()).toHaveLength(1);
+  expect(screen.queryByRole('checkbox', { name: 'Mostrar o medidor na entrada' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Abrir o / })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Tamanho real' })).toBeInTheDocument();
+});

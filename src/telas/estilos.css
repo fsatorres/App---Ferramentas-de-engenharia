@@ -333,3 +333,26 @@ td.acoes button + button { margin-left: 6px; }
 .circuitos tr.atual > * { background: var(--fundo); }
 /* O foco não fica escondido atrás das colunas e do cabeçalho parados. */
 .circuitos { scroll-padding: 40px 122px 0 224px; }
+
+/* Unifilar: as folhas na tela, sempre em papel branco */
+.zoom button[aria-pressed="true"] { border-color: var(--acento); color: var(--acento); font-weight: 700; }
+.folhas { overflow: auto; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.folhas.real { max-height: 80vh; }
+.folha { position: relative; flex-shrink: 0; width: 100%; background: #fff; border: 1px solid var(--borda); }
+.folhas.real .folha { width: 420mm; box-sizing: content-box; }
+.folha svg { display: block; width: 100%; height: auto; }
+.folha .saida { position: absolute; min-height: 0; padding: 0; background: transparent; border: 0; border-radius: 2px; }
+.folha .saida:hover { background: rgb(31 95 139 / 12%); }
+.folha .saida:focus-visible { outline: 3px solid #1f5f8b; outline-offset: 0; }
+
+/* Impressão do unifilar: só as folhas, uma por página. Sem a área `.impressao`, as outras telas imprimem como antes. */
+.impressao { display: none; }
+@media print {
+  :root:has(.impressao) { color-scheme: light; }
+  body:has(> .impressao) { background: #fff; }
+  body:has(> .impressao) > :not(.impressao) { display: none !important; }
+  .impressao { display: block; }
+  .impressao > div { overflow: hidden; break-after: page; }
+  .impressao > div:last-child { break-after: auto; }
+  .impressao svg { display: block; width: 100%; height: 100%; }
+}

@@ -7,7 +7,7 @@ import {
 } from './simbolos';
 import { desenharTabela } from './tabela';
 
-const FOLHA = { largura: 420, altura: 297 };
+export const FOLHA = { largura: 420, altura: 297 };
 const TOPO = 8;
 const PRIMEIRA_SAIDA = TOPO + 13;
 const ENTRELINHA = 2.95;
@@ -103,12 +103,24 @@ function comObservacao(s: Saida, y: number, fim: number, x: Leiaute): string {
     + linhas(x.observacao + largura / 2, y - altura / 2 + 2.45, partes, ENTRELINHA, { ancora: 'middle' });
 }
 
+// Da primeira saída à última.
+const vaoDasSaidas = (f: Folha, x: Leiaute) => Math.max(0, f.saidas.length - 1) * x.passo;
+// Com poucas saídas, elas ficam em volta da linha de entrada.
+const primeiraSaida = (f: Folha, x: Leiaute) => Math.max(PRIMEIRA_SAIDA, x.entrada - vaoDasSaidas(f, x) / 2);
+
+// Onde está cada saída de circuito ou quadro na folha de `desenharFolha`, em mm: a tela põe um botão sobre ela.
+export function areasDasSaidas(f: Folha): { saida: Saida; alvoId: string; x: number; y: number; largura: number; altura: number }[] {
+  const { barra, direita, passo } = NA_FOLHA;
+  const primeira = primeiraSaida(f, NA_FOLHA);
+  return f.saidas.flatMap((saida, i) => (saida.alvoId === null ? [] : [{
+    saida, alvoId: saida.alvoId, x: barra, y: primeira + i * passo - passo / 2, largura: direita - barra, altura: passo,
+  }]));
+}
+
 // O diagrama e a altura dele, a partir do topo da folha.
 function diagrama(f: Folha, x: Leiaute): { svg: string; altura: number } {
-  const ultimaDe = (primeira: number) => primeira + Math.max(0, f.saidas.length - 1) * x.passo;
-  // Com poucas saídas, elas ficam em volta da linha de entrada.
-  const primeira = Math.max(PRIMEIRA_SAIDA, x.entrada - ultimaDe(0) / 2);
-  const ultima = ultimaDe(primeira);
+  const primeira = primeiraSaida(f, x);
+  const ultima = primeira + vaoDasSaidas(f, x);
   const doResumo = x.quadro + 3;
   const largura = x.barra - doResumo - 3;
   const fases = x.barra + 2;

@@ -2,7 +2,7 @@ import type { EstudoQuadros } from '../../../estudos/tipos';
 import { carga, circuito, estudoDeExemplo, estudoDoRoteiro, estudoQuadros, projeto, quadro } from '../../../testes/quadros';
 import type { DadosDoUnifilar, Projeto } from '../projeto';
 import { calcularComRascunhos } from '../rascunhos';
-import { desenharDiagrama, desenharFolha } from './desenho';
+import { areasDasSaidas, desenharDiagrama, desenharFolha } from './desenho';
 import { COLUNAS, montarFolhas, type Folha } from './folhas';
 import { larguraDoTexto, quebrar, VERMELHO } from './simbolos';
 
@@ -422,4 +422,19 @@ test('5 quadros e 86 circuitos em menos de 200 ms, fora o cálculo', () => {
     return performance.now() - antes;
   });
   expect(Math.min(...tempos)).toBeLessThan(200);
+});
+
+test('a área de cada saída cobre a linha dela, sem cobrir a vizinha, e a reserva não tem área', () => {
+  for (const f of folhasDe(estudoDeExemplo())) {
+    const raiz = ler(desenharFolha(f));
+    const areas = areasDasSaidas(f);
+    expect(areas.map((a) => a.alvoId)).toEqual(f.saidas.flatMap((s) => s.alvoId ?? []));
+    areas.forEach((a, i) => {
+      // O primeiro traço de cada saída é a linha que sai do barramento.
+      const linhaDela = daSaida(raiz, a.alvoId).querySelector('line')!;
+      expect(n(linhaDela, 'x1')).toBe(a.x);
+      expect(n(linhaDela, 'y1')).toBeCloseTo(a.y + a.altura / 2, 2);
+      if (i) expect(a.y).toBeGreaterThanOrEqual(areas[i - 1].y + areas[i - 1].altura - 1e-9);
+    });
+  }
 });

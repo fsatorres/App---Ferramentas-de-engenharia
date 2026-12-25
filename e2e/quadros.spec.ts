@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { campo, NOTEBOOK } from './apoio';
+import { APARELHO_CELULAR, campo, NOTEBOOK, semRolagemHorizontal } from './apoio';
 
 const linha = (page: Page, numero: number) => page.getByRole('row').filter({ has: campo(page, `Nome, circuito ${numero}`) });
 const situacao = (page: Page, numero: number) => linha(page, numero).getByRole('button', { name: /detalhar circuito/ });
@@ -137,4 +137,87 @@ test('quadros: cola do Excel, desfaz, cola de novo, equilibra as fases e reabre 
   await expect(campo(page, 'Nome, circuito 6')).toHaveValue('Bebedouro');
   await expect(campo(page, 'Comprimento, circuito 3')).toHaveValue('18,5');
   expect(await fases()).toEqual(aplicadas);
+});
+
+// As páginas de um PDF do Chromium, em pontos.
+const paginas = (pdf: Buffer) => [...pdf.toString('latin1').matchAll(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/g)]
+  .map(([, largura, altura]) => [Number(largura), Number(altura)]);
+const emPontos = (mm: number) => (mm * 72) / 25.4;
+
+test('quadros: o unifilar segue a seção, leva ao circuito e sai em PDF, uma folha por página', async ({ page }) => {
+  await page.addInitScript(() => { window.print = () => {}; }); // o diálogo do navegador não abre no teste
+  await page.setViewportSize(NOTEBOOK);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Novo estudo' }).click();
+  await page.getByRole('button', { name: 'Quadros e demanda' }).click();
+  await page.getByRole('button', { name: 'Quadros', exact: true }).click();
+  await preencherAlimentador(page);
+  await lancar(page, 1, 'Tomadas', '600');
+  await campo(page, 'Eletroduto, circuito 1').fill('E1');
+
+  await page.getByRole('button', { name: 'Unifilar' }).click();
+  const folhas = page.getByRole('img', { name: /^Unifilar do quadro QDG/ });
+  await expect(folhas).toHaveCount(1);
+  await expect(folhas).toContainText('1×2,5 (2,5) + T 2,5 mm²');
+  await page.getByRole('button', { name: 'Abrir o circuito 1, Tomadas, em Quadros' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: /^Detalhe: Circuito 1/ })).toBeVisible();
+  await campo(page, 'Seção, circuito 1').selectOption('6');
+  await page.getByRole('button', { name: 'Unifilar' }).click();
+  await expect(folhas).toContainText('1×6 (6) + T 6 mm²');
+
+  // Uma folha em A3.
+  const imprimir = page.getByRole('button', { name: 'Imprimir ou salvar em PDF' });
+  await imprimir.click();
+  const conferir = async (quantas: number, [largura, altura]: [number, number]) => {
+    const tamanhos = paginas(await page.pdf({ preferCSSPageSize: true }));
+    expect(tamanhos).toHaveLength(quantas);
+    for (const [x, y] of tamanhos) {
+      expect(Math.abs(x - emPontos(largura))).toBeLessThan(2);
+      expect(Math.abs(y - emPontos(altura))).toBeLessThan(2);
+    }
+  };
+  await conferir(1, [420, 297]);
+
+  // Várias: vinte circuitos colados passam de uma folha, e há um quadro abaixo.
+  await page.getByRole('button', { name: 'Quadros', exact: true }).click();
+  await page.getByRole('button', { name: 'Colar do Excel' }).click();
+  const linhas = Array.from({ length: 20 }, (_, i) => [i + 2, `Ponto ${i + 2}`, 'F', 'Tomadas de uso geral', 1, 100, '0,92', 'A', '', 10].join('\t'));
+  await campo(page, 'Linhas coladas do Excel').fill([COLADAS.split('\r\n')[0], ...linhas].join('\r\n'));
+  await page.getByRole('button', { name: 'Adicionar 20 circuitos' }).click();
+  await page.getByRole('button', { name: 'Adicionar quadro abaixo' }).click();
+  await page.getByRole('button', { name: 'Unifilar' }).click();
+  await page.getByRole('button', { name: /^QDG/ }).click();
+  await expect(folhas).toHaveCount(2);
+  await campo(page, 'Tamanho do papel').selectOption('A1');
+  await imprimir.click();
+  await conferir(2, [841, 594]);
+  await campo(page, 'O que imprimir').selectOption('todos');
+  await conferir(3, [841, 594]);
+  await campo(page, 'Tamanho do papel').selectOption('A3');
+  await conferir(3, [420, 297]);
+
+  // As outras abas imprimem como antes, sem as folhas nem o tamanho delas.
+  await page.getByRole('button', { name: 'Quadros', exact: true }).click();
+  await expect(page.locator('.impressao')).toHaveCount(0);
+  const [outra] = paginas(await page.pdf({ preferCSSPageSize: true }));
+  expect(outra[0]).toBeLessThan(emPontos(420) - 2);
+});
+
+test('no celular o unifilar é só consulta e não rola a página de lado', async ({ browser }) => {
+  const contexto = await browser.newContext(APARELHO_CELULAR);
+  const page = await contexto.newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Estudos', exact: true }).click();
+  await page.getByRole('button', { name: 'Novo estudo' }).click();
+  await page.getByRole('button', { name: 'Quadros e demanda' }).click();
+  await page.getByRole('button', { name: 'Unifilar' }).click();
+  await expect(page.getByRole('img', { name: /^Unifilar do quadro QDG/ })).toBeVisible();
+  await semRolagemHorizontal(page);
+  await page.getByRole('button', { name: 'Tamanho real' }).click();
+  await semRolagemHorizontal(page);
+  const folhas = page.getByRole('region', { name: 'Folhas do unifilar' });
+  expect(await folhas.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeGreaterThan(1000);
+  await expect(page.getByRole('button', { name: /^Abrir o / })).toHaveCount(0);
+  await contexto.close();
 });
