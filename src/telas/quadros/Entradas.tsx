@@ -1,6 +1,6 @@
 // Campos numéricos do projeto. Enquanto há foco, vale o que se digita (“1,50” não vira “1,5” no meio); o texto que
 // não é um número fica guardado nos rascunhos do estudo e volta a aparecer depois.
-import { useState, type InputHTMLAttributes } from 'react';
+import { useState, type InputHTMLAttributes, type KeyboardEvent } from 'react';
 import { paraCampo } from '../../nucleo/numeros';
 import { Campo } from '../Campo';
 
@@ -8,6 +8,19 @@ export const mensagemDoRascunho = (texto: string | undefined) => {
   if (texto === undefined) return undefined;
   return texto.trim() ? `“${texto}” não é um número claro. Use vírgula nas casas decimais.` : 'Informe o valor.';
 };
+
+// Nas tabelas: Enter vai ao mesmo campo da linha seguinte; Shift+Enter, da anterior.
+export function teclar(e: KeyboardEvent<HTMLTableSectionElement>) {
+  const alvo = e.target as HTMLElement;
+  const coluna = alvo.dataset.col;
+  if (e.key !== 'Enter' || !coluna) return;
+  e.preventDefault();
+  const linha = alvo.closest('tr');
+  const vizinha = e.shiftKey ? linha?.previousElementSibling : linha?.nextElementSibling;
+  const proximo = vizinha?.querySelector<HTMLElement>(`[data-col="${coluna}"]`);
+  proximo?.focus();
+  if (proximo instanceof HTMLInputElement) proximo.select();
+}
 
 type Numero = {
   valor: number | null;
@@ -45,7 +58,7 @@ export function CelulaNumero({ valor, rascunho, aoEscrever, zeroVazio, ...resto 
   return (
     <input type="text" inputMode="decimal" autoComplete="off" {...resto} value={texto.valor}
       onChange={(e) => texto.aoMudar(e.target.value)} onBlur={texto.onBlur}
-      aria-invalid={rascunho !== undefined || undefined} title={mensagemDoRascunho(rascunho)} />
+      aria-invalid={resto['aria-invalid'] ?? (rascunho !== undefined || undefined)} title={mensagemDoRascunho(rascunho) ?? resto.title} />
   );
 }
 

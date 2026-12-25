@@ -1,6 +1,6 @@
 // A tabela dos circuitos de um quadro, feita para o teclado: Tab segue a linha, Enter vai ao mesmo campo da linha
 // seguinte (Shift+Enter, da anterior). Cada linha só se redesenha quando o que ela mostra muda.
-import { memo, useCallback, useMemo, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { memo, useCallback, useMemo, useState, type FocusEvent } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto, ResultadoTrecho } from '../../modulos/quadros/calculo';
 import type { Circuito, Fase, Projeto } from '../../modulos/quadros/projeto';
@@ -15,7 +15,7 @@ import {
   adicionarCircuito, duplicarCircuito, escreverCarga, escreverNoTrecho, excluirCircuito, moverCircuito, mudarCircuito,
   mudarTrecho, tipoDaCarga,
 } from './edicao';
-import { CelulaNumero } from './Entradas';
+import { CelulaNumero, teclar } from './Entradas';
 import { FASES_POSSIVEIS, nomeDoCircuito, textoDasFases } from './rotulos';
 import type { Editar } from './useProjeto';
 
@@ -201,18 +201,6 @@ const COLUNAS = ['Nº', 'Nome', 'Uso', 'Tipo de carga', 'Qtd', 'Potência (W)', 
   'Seção', 'Disjuntor', 'Neutro (mm²)', 'Terra (mm²)', 'Queda', 'Acumulada', 'Ações', 'Situação'];
 // Paradas ao rolar: número e nome à esquerda, situação à direita.
 const CLASSES: Record<string, string> = { 'Nº': 'fixa numero', Nome: 'fixa nome', Situação: 'fim' };
-
-function teclar(e: KeyboardEvent<HTMLTableSectionElement>) {
-  const alvo = e.target as HTMLElement;
-  const coluna = alvo.dataset.col;
-  if (e.key !== 'Enter' || !coluna) return;
-  e.preventDefault();
-  const linha = alvo.closest('tr');
-  const vizinha = e.shiftKey ? linha?.previousElementSibling : linha?.nextElementSibling;
-  const proximo = vizinha?.querySelector<HTMLElement>(`[data-col="${coluna}"]`);
-  proximo?.focus();
-  if (proximo instanceof HTMLInputElement) proximo.select();
-}
 
 // O navegador não rola por um campo só em parte encoberto pelas colunas paradas. Os botões ficam de fora: rolar no
 // meio do clique o perderia.

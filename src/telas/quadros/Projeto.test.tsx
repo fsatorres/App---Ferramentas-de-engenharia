@@ -508,7 +508,7 @@ test('motor colado em W: pendente até o rendimento, que se informa no detalhe',
   await usuario.click(botao());
   const detalhe = () => within(screen.getByRole('region', { name: /^Detalhe: Circuito 10/ }));
   expect(detalhe().getAllByText(/informe o rendimento, ou 1 se a potência já for a elétrica absorvida/).length).toBeGreaterThan(0);
-  const rendimento = detalhe().getByLabelText('Rendimento');
+  const rendimento = detalhe().getByLabelText('Rendimento, carga 1');
   await usuario.type(rendimento, '0,');
   expect(botao()).not.toHaveTextContent(/^ATENDE$/);
   await usuario.type(rendimento, '9');
@@ -516,8 +516,8 @@ test('motor colado em W: pendente até o rendimento, que se informa no detalhe',
   expect(detalhe().getByText('Potência elétrica: Bomba')).toBeInTheDocument();
   await waitFor(async () => expect((await gravado()).projeto.circuitos.at(-1)!.cargas[0].rendimento).toBe(0.9));
   // Com o motor da tabela, o campo sai.
-  await usuario.selectOptions(detalhe().getByLabelText('Potência do motor'), '10');
-  expect(detalhe().queryByLabelText('Rendimento')).not.toBeInTheDocument();
+  await usuario.selectOptions(detalhe().getByLabelText('Potência do motor, carga 1'), '10');
+  expect(detalhe().queryByLabelText('Rendimento, carga 1')).not.toBeInTheDocument();
   expect(botao()).toHaveTextContent(/^ATENDE$/);
 });
 

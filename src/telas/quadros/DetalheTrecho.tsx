@@ -18,10 +18,10 @@ import { ajudaDoMetodo, CLASSE_DO_GRUPO, UM_POR_ELETRODUTO } from '../Formulario
 import { Memoria } from '../ResultadoQueda';
 import { SeletorFamilia } from '../SeletorCabo';
 import { useConsulta } from '../useConsulta';
-import { CamposDaCarga } from './Cargas';
+import { TabelaDeCargas } from './Cargas';
 import {
-  adicionarCarga, atualizarFamilia, caboDesatualizado, escolherFamilia, escolherGeral, escreverNoTrecho, escreverObservacao, mudarCircuito,
-  mudarInstalacao, mudarTrecho, novaCarga, temAutomatico,
+  atualizarFamilia, caboDesatualizado, escolherFamilia, escolherGeral, escreverNoTrecho, escreverObservacao, mudarCircuito,
+  mudarInstalacao, mudarTrecho, temAutomatico,
 } from './edicao';
 import { CampoNumero, Marca } from './Entradas';
 import { FASES_POSSIVEIS, nomeDoCircuito, nomeDoQuadro, textoDasFases } from './rotulos';
@@ -271,12 +271,8 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
             aoMudar={(comNeutro) => editar(mudarCircuito(alvoId, { comNeutro }))} />
           <Campo rotulo="Observação no unifilar" maxLength={60} valor={circuito.observacao ?? ''}
             aoMudar={(t) => editar(escreverObservacao(alvoId, t))} />
-          {circuito.cargas.map((c, i) => (
-            <CamposDaCarga key={c.id} carga={c} rascunhos={estudo.rascunhos[c.id]} rotulo={`Carga ${i + 1}`} editar={editar} />
-          ))}
-          <button type="button" className="ao-inicio" onClick={() => editar(adicionarCarga(alvoId, novaCarga()))}>
-            Adicionar carga
-          </button>
+          <TabelaDeCargas key={alvoId} nome="Cargas do circuito" alvo={alvoId} cargas={circuito.cargas} rascunhos={estudo.rascunhos}
+            editar={editar} adicionar="Adicionar carga" />
         </>
       )}
 

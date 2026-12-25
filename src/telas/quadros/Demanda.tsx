@@ -14,9 +14,9 @@ import { formatar, paraCampo } from '../../nucleo/numeros';
 import { Selecao } from '../Campo';
 import { Dialogo } from '../Dialogo';
 import { CelulasDoAjuste } from './Ajuste';
-import { CamposDaCarga } from './Cargas';
+import { TabelaDeCargas } from './Cargas';
 import {
-  adicionarCarga, ajusteDe, chaveDoRascunho, distribuirCarga, escreverDisjuntores, escreverNumero, noProjeto, voltarTodosOsFatores,
+  ajusteDe, chaveDoRascunho, distribuirCarga, escreverDisjuntores, escreverNumero, noProjeto, voltarTodosOsFatores,
 } from './edicao';
 import { CampoNumero, Marca } from './Entradas';
 import { ATIVIDADES, nomeDoAlvo, nomeDoQuadro, ORIGENS, TIPOS_DE_CARGA } from './rotulos';
@@ -367,18 +367,14 @@ function ADistribuir({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar
     <>
       <h3>Cargas a distribuir</h3>
       <p className="ajuda">Ainda sem circuito: já contam na demanda do projeto, mas não nos alimentadores.</p>
-      {p.aDistribuir.map((c, i) => (
-        <div key={c.id} id={`a-distribuir-${c.id}`} data-alvo={c.id} tabIndex={-1}>
-        <CamposDaCarga carga={c} rascunhos={estudo.rascunhos[c.id]} rotulo={`Carga a distribuir ${i + 1}`} editar={editar}>
-          <select aria-label={`Mover a carga a distribuir ${i + 1} para um circuito`} value=""
+      <TabelaDeCargas nome="Cargas a distribuir" alvo={null} cargas={p.aDistribuir} rascunhos={estudo.rascunhos} editar={editar}
+        adicionar="Adicionar carga a distribuir" mover={(c, numero) => (
+          <select aria-label={`Mover a carga a distribuir ${numero} para um circuito`} value=""
             disabled={!p.circuitos.length} onChange={(e) => editar(distribuirCarga(c.id, e.target.value))}>
             <option value="">{p.circuitos.length ? 'Mover para o circuito…' : 'Sem circuito para receber'}</option>
             {p.circuitos.map((x) => <option key={x.id} value={x.id}>{nomeDoAlvo(p, x.id)}</option>)}
           </select>
-        </CamposDaCarga>
-        </div>
-      ))}
-      <button type="button" className="ao-inicio" onClick={() => editar(adicionarCarga(null))}>Adicionar carga a distribuir</button>
+        )} />
     </>
   );
 }
