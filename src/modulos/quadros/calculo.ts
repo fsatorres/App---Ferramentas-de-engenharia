@@ -36,6 +36,15 @@ export type ResultadoProjeto = {
   atende: boolean;
 };
 
+// O que a tela ainda está digitando. O cálculo não dá pendência pelo valor que falta: quem chama a dá.
+export type PorTerminar = {
+  campos: ReadonlySet<string>; // `<id do alvo>.<campo>`; do projeto, `projeto.<campo>`; fator alterado, `<id>.ajuste`
+  esperam: ReadonlySet<string>; // trechos cuja queda acumulada depende de um desses campos
+};
+const NADA_POR_TERMINAR: PorTerminar = { campos: new Set(), esperam: new Set() };
+const DA_CARGA = ['quantidade', 'potencia', 'fp'];
+const DO_TRECHO = ['comprimento', 'circuitosInformados', 'condutoresPorFase', 'tempCondutor', 'temperatura', 'resistividadeSolo'];
+
 export const QUEDA_TERMINAL = 4; // %, NBR 5410, 6.2.7.2
 export const QUEDA_TOTAL: Record<Projeto['origem'], number> = { 'entrega-bt': 5, 'trafo-ou-gerador': 7 }; // 6.2.7.1
 
@@ -156,26 +165,29 @@ function classeDoTrecho({ origemCabo, instalacao }: Trecho, indice: Indice): 70 
 
 // Tudo o que falta sai de uma vez. `eletrico` null: a corrente não é conhecida, e o motivo já está em `pendencias`.
 function montarCaso(
-  p: Projeto, trecho: Trecho, carregados: Caso['carregados'], eletrico: Eletrico | null, indice: Indice,
-  pendencias: string[], avisos: string[],
+  p: Projeto, id: string, { campos }: PorTerminar, trecho: Trecho, carregados: Caso['carregados'],
+  eletrico: Eletrico | null, indice: Indice, pendencias: string[], avisos: string[],
 ): Caso {
   const grupo = chaveDoEletroduto(trecho.eletroduto);
   const familia = familiaDoTrecho(trecho, carregados, indice);
   const faltas = [...pendencias];
-  if (!positivo(trecho.comprimento)) faltas.push('Informe o comprimento, maior que zero.');
+  const digitando = (...nomes: string[]) => nomes.some((campo) => campos.has(`${id}.${campo}`));
+  if (!positivo(trecho.comprimento) && !digitando('comprimento')) faltas.push('Informe o comprimento, maior que zero.');
   if (typeof familia === 'string') faltas.push(familia);
   if (!trecho.instalacao) faltas.push('Informe a instalação do cabo.');
   else if (!['isolado', 'unipolar', 'multipolar'].includes(trecho.instalacao.tipoCabo)) faltas.push('Escolha o tipo de cabo da instalação.');
-  if (!grupo && !inteiro(trecho.circuitosInformados)) {
+  if (!grupo && !inteiro(trecho.circuitosInformados) && !digitando('circuitosInformados')) {
     faltas.push('Informe o eletroduto ou o número de circuitos agrupados, um inteiro a partir de 1.');
-  } else if (!grupo && trecho.circuitosInformados! < trecho.condutoresPorFase && trecho.paralelosConferidos !== true) {
+  } else if (!grupo && inteiro(trecho.circuitosInformados) && trecho.circuitosInformados < trecho.condutoresPorFase
+    && trecho.paralelosConferidos !== true) {
     faltas.push(`Circuitos agrupados: ${paralelosPorFase(trecho.circuitosInformados!, trecho.condutoresPorFase)}. No mesmo eletroduto, `
       + 'cada conjunto em paralelo conta como um circuito: corrija o número ou confirme que há conjuntos separados.');
   }
   const doNome = pendenciaDoNome(trecho);
   if (doNome) faltas.push(doNome);
   const { condutoresPorFase, tempCondutor, secao, disjuntor, neutroReduzido } = trecho;
-  const pronto = eletrico && !faltas.length && positivo(trecho.comprimento) && typeof familia !== 'string';
+  const porTerminar = digitando(...DO_TRECHO) || campos.has('projeto.disjuntores');
+  const pronto = eletrico && !faltas.length && !porTerminar && positivo(trecho.comprimento) && typeof familia !== 'string';
   return {
     trecho, grupo, classe: classeDoTrecho(trecho, indice), carregados, ib: eletrico?.ib ?? 0, fp: eletrico?.fp ?? 0, pendencias: faltas, avisos,
     pedido: pronto ? {
@@ -199,7 +211,10 @@ function motoresForaDoLugar(cargas: Carga[], numeroDeFases: number): string[] {
   });
 }
 
-function casoDoCircuito(p: Projeto, c: Circuito, errosDasCargas: string[], indice: Indice): Caso {
+function casoDoCircuito(
+  p: Projeto, c: Circuito, errosDasCargas: string[], indice: Indice, porTerminar: PorTerminar,
+): Caso {
+  const digitando = (x: Carga) => DA_CARGA.some((campo) => porTerminar.campos.has(`${x.id}.${campo}`));
   const cargas = ativas(c.cargas);
   const n = c.fases.length;
   const validas = fasesValidas(c.fases);
@@ -216,11 +231,11 @@ function casoDoCircuito(p: Projeto, c: Circuito, errosDasCargas: string[], indic
   if (!validas) pendencias.push('Escolha as fases do circuito, sem repetir.');
   else {
     if (n === 1 && !c.comNeutro) pendencias.push('Um circuito de uma fase precisa do neutro.');
-    pendencias.push(...motoresForaDoLugar(cargas, n));
+    pendencias.push(...motoresForaDoLugar(cargas.filter((x) => !digitando(x)), n));
   }
 
   let eletrico: Eletrico | null = null;
-  if (cargas.length && validas && !errosDasCargas.length) {
+  if (cargas.length && validas && !errosDasCargas.length && !cargas.some(digitando)) {
     const potencias = cargas.map(potenciaDaCarga);
     const ib = correnteDoCircuito(p, c);
     if (positivo(ib)) {
@@ -231,7 +246,7 @@ function casoDoCircuito(p: Projeto, c: Circuito, errosDasCargas: string[], indic
       };
     } else pendencias.push('A corrente do circuito está fora do que dá para calcular: confira as cargas.');
   }
-  return montarCaso(p, c.trecho, carregados, eletrico, indice, pendencias, []);
+  return montarCaso(p, c.id, porTerminar, c.trecho, carregados, eletrico, indice, pendencias, []);
 }
 
 type DoQuadro = Pick<ResultadoQuadro, 'demanda' | 'correntePorFase' | 'desequilibrioPct'>;
@@ -259,6 +274,7 @@ const circuitoSozinho = (c: Circuito, { ib, fp }: Caso): CasoDeCarga[] => (ib > 
 // `piso`: a maior corrente entre os circuitos e os quadros ligados diretamente a este.
 function casoDoQuadro(
   p: Projeto, q: Quadro, circuitos: Circuito[], piso: number, abaixo: Abaixo, comErro: Map<string, string[]>, indice: Indice,
+  porTerminar: PorTerminar,
 ): { caso: Caso; doQuadro: DoQuadro } {
   const pendencias: string[] = [];
   const avisos: string[] = [];
@@ -283,13 +299,15 @@ function casoDoQuadro(
     const dasCargas = circuitos.some((c) => comErro.has(c.id));
     if (dasCargas) pendencias.push('Demanda não calculada: corrija as cargas dos circuitos abaixo deste quadro.');
     // Sem erro nas cargas, o erro é de um fator.
-    else pendencias.push(...saida.erros.map((e) => e.mensagem));
+    else pendencias.push(...saida.erros.filter((e) => !porTerminar.campos.has(e.campo)).map((e) => e.mensagem));
   }
   // Sem a fase de um circuito, a corrente sairia menor que a real.
   const semFase = circuitos.some((c) => ativas(c.cargas).length && !fasesValidas(c.fases));
   if (semFase) pendencias.push('Corrente por fase não calculada: escolha as fases dos circuitos abaixo deste quadro.');
   const reservaValida = Number.isFinite(q.reservaPct) && q.reservaPct >= 0;
-  if (!reservaValida) pendencias.push('Informe a reserva para crescimento, em %, zero ou maior.');
+  if (!reservaValida && !porTerminar.campos.has(`${q.id}.reservaPct`)) {
+    pendencias.push('Informe a reserva para crescimento, em %, zero ou maior.');
+  }
 
   let eletrico: Eletrico | null = null;
   if (saida.ok && cargas.length && !semFase && reservaValida) {
@@ -321,7 +339,7 @@ function casoDoQuadro(
       avisos.push(`O fator da tabela para este quadro mudou de ${par.a} para ${par.b}: confira o fator alterado.`);
     }
   }
-  return { doQuadro, caso: montarCaso(p, q.alimentador, carregados, eletrico, indice, pendencias, avisos) };
+  return { doQuadro, caso: montarCaso(p, q.id, porTerminar, q.alimentador, carregados, eletrico, indice, pendencias, avisos) };
 }
 
 // Para cada alimentador, o maior comprimento, da origem ao fim, entre os caminhos que passam por ele.
@@ -367,12 +385,14 @@ const semResultado = (pendencias: string[]): ResultadoTrecho => ({
   ib: 0, circuitosNoEletroduto: 0, quedaPct: 0, quedaAcumuladaPct: 0, dimensionado: null, pendencias, avisos: [],
 });
 
-export function calcularProjeto(recebido: Projeto): ResultadoProjeto {
+export function calcularProjeto(recebido: Projeto, porTerminar = NADA_POR_TERMINAR): ResultadoProjeto {
   const { projeto: p, faltas } = sanear(recebido);
   const erros = errosDoProjeto(p);
   const geral = erros.some((e) => e.campo === 'atividade') ? { ok: false as const, erros: [] }
     : calcularDemanda([...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir], p.atividade, p.ajustes);
-  const doProjeto = [...faltas.filter((f) => f.alvoId === null), ...erros].map((e) => e.mensagem);
+  // Os erros de dados gerais ainda impedem o cálculo; só não se repete o que está sendo digitado.
+  const errosDitos = erros.filter((e) => !porTerminar.campos.has(`projeto.${e.campo}`));
+  const doProjeto = [...faltas.filter((f) => f.alvoId === null), ...errosDitos].map((e) => e.mensagem);
 
   // Cada erro de carga vai para o circuito dela; o resto é do projeto.
   const dono = new Map(p.circuitos.flatMap((c) => c.cargas.map((carga) => [carga.id, c.id] as const)));
@@ -382,6 +402,7 @@ export function calcularProjeto(recebido: Projeto): ResultadoProjeto {
     if (faltas.length) errosPorCircuito.set(c.id, faltas);
   }
   for (const { campo, mensagem } of geral.ok ? [] : geral.erros) {
+    if (porTerminar.campos.has(campo)) continue;
     const circuitoId = dono.get(campo.slice(0, campo.lastIndexOf('.')));
     if (circuitoId === undefined) doProjeto.push(mensagem);
     else errosPorCircuito.set(circuitoId, [...(errosPorCircuito.get(circuitoId) ?? []), mensagem]);
@@ -391,7 +412,8 @@ export function calcularProjeto(recebido: Projeto): ResultadoProjeto {
   }
 
   const ordem = erros.length ? null : ordemDosQuadros(p);
-  const { quadros, circuitos } = ordem ? calcularTrechos(p, ordem, errosPorCircuito) : naoCalculados(p);
+  const { quadros, circuitos } = ordem ? calcularTrechos(p, ordem, errosPorCircuito, porTerminar)
+    : naoCalculados(p, errosDitos.length > 0);
   for (const r of [quadros, circuitos]) {
     for (const [id, trecho] of Object.entries(r)) {
       const deste = faltas.filter((f) => f.alvoId === id).map((f) => f.mensagem);
@@ -413,8 +435,8 @@ export function calcularProjeto(recebido: Projeto): ResultadoProjeto {
 
 type Trechos = Pick<ResultadoProjeto, 'quadros' | 'circuitos'>;
 
-function naoCalculados(p: Projeto): Trechos {
-  const motivo = ['Não calculado: corrija antes os dados gerais do projeto.'];
+function naoCalculados(p: Projeto, avisar: boolean): Trechos {
+  const motivo = avisar ? ['Não calculado: corrija antes os dados gerais do projeto.'] : [];
   return {
     quadros: Object.fromEntries(p.quadros.map((q) =>
       [q.id, { ...semResultado(motivo), demanda: null, correntePorFase: { A: 0, B: 0, C: 0 }, desequilibrioPct: 0 }])),
@@ -422,13 +444,15 @@ function naoCalculados(p: Projeto): Trechos {
   };
 }
 
-function calcularTrechos(p: Projeto, ordem: Quadro[], errosPorCircuito: Map<string, string[]>): Trechos {
+function calcularTrechos(
+  p: Projeto, ordem: Quadro[], errosPorCircuito: Map<string, string[]>, porTerminar: PorTerminar,
+): Trechos {
   const indice = indexarCabos(p.cabos);
   const casos = new Map<string, Caso>();
   const doQuadro = new Map<string, DoQuadro>();
   const existentes = new Set(ordem.map((q) => q.id));
   const comQuadro = p.circuitos.filter((c) => existentes.has(c.quadroId));
-  for (const c of comQuadro) casos.set(c.id, casoDoCircuito(p, c, errosPorCircuito.get(c.id) ?? [], indice));
+  for (const c of comQuadro) casos.set(c.id, casoDoCircuito(p, c, errosPorCircuito.get(c.id) ?? [], indice, porTerminar));
 
   // De baixo para cima: o piso do alimentador depende dos quadros ligados a ele.
   const piso = new Map<string, number>();
@@ -441,7 +465,7 @@ function calcularTrechos(p: Projeto, ordem: Quadro[], errosPorCircuito: Map<stri
   for (const q of [...ordem].reverse()) {
     const { sozinhos, demandas } = abaixo.get(q.id)!;
     const deste = { sozinhos: maioresCasos(sozinhos), demandas };
-    const r = casoDoQuadro(p, q, circuitosAbaixo(p, ordem, q.id), piso.get(q.id) ?? 0, deste, errosPorCircuito, indice);
+    const r = casoDoQuadro(p, q, circuitosAbaixo(p, ordem, q.id), piso.get(q.id) ?? 0, deste, errosPorCircuito, indice, porTerminar);
     casos.set(q.id, r.caso);
     doQuadro.set(q.id, r.doQuadro);
     if (q.paiId !== null) {
@@ -517,7 +541,7 @@ function calcularTrechos(p: Projeto, ordem: Quadro[], errosPorCircuito: Map<stri
     return {
       ib: caso.ib, circuitosNoEletroduto: inteiro(circuitos) ? circuitos : 0,
       quedaPct: dimensionado?.calculo.quedaPct ?? 0, quedaAcumuladaPct: acumulada ?? 0, dimensionado,
-      pendencias: [...caso.pendencias, ...pendencias, ...(dimensionado && acumulada === null ? [SEM_ACUMULADA] : [])],
+      pendencias: [...caso.pendencias, ...pendencias, ...(dimensionado && acumulada === null && !porTerminar.esperam.has(id) ? [SEM_ACUMULADA] : [])],
       avisos: [...caso.avisos, ...(dimensionado?.avisos ?? []), ...eletrodutos.avisos(caso, final.leves, espalhados, p.desprezarLeves)],
     };
   }

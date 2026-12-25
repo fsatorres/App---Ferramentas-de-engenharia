@@ -161,7 +161,7 @@ test('eletroduto e solo: rascunho sem campo some; a temperatura alterada é pedi
 
 test('disjuntores: ponto e vírgula, espaço ou linha separam; vírgula é ambígua e fica por terminar', () => {
   expect(escreverDisjuntores('20; 10\n16  25')(inicial()).projeto.disjuntores).toEqual([10, 16, 20, 25]);
-  for (const texto of ['10,16', '10, 16', '10; 16,']) {
+  for (const texto of ['10,16', '10, 16', '10; 16,', '10.16', '10.5', '10; 12.5']) {
     const e = escreverDisjuntores(texto)(inicial());
     expect(e.projeto.disjuntores).toEqual(inicial().projeto.disjuntores);
     expect(e.rascunhos.projeto.disjuntores).toBe(texto);

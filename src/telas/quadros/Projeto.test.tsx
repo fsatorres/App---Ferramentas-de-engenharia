@@ -314,3 +314,49 @@ test('eletroduto com nome e outro agrupamento: o botão muda para feixe', async 
   await usuario.click(detalhe.getByRole('button', { name: 'Mudar o agrupamento para feixe' }));
   await waitFor(async () => expect((await gravado()).projeto.circuitos[0].trecho.instalacao.agrupamento).toBe('feixe'));
 });
+
+test('excluir um quadro com mais de um circuito: a frase vai no plural', async () => {
+  const e = pronto();
+  e.projeto.circuitos.push(circuito('c4', 'QD1', 'A', [carga({ id: 'k4' })]));
+  e.projeto.quadros.push(quadro('QD2', { paiId: 'QD1' }));
+  const { usuario } = await abrir(e);
+  await aba(usuario, 'Quadros');
+  await usuario.click(screen.getByRole('button', { name: /^└ QD1/ }));
+  await usuario.click(screen.getByRole('button', { name: 'Excluir quadro' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('Vão junto 2 circuitos e 1 quadro abaixo dele.');
+});
+
+test('fator só por terminar, com uma carga incompleta: a tabela continua', async () => {
+  const e = pronto({ rascunhos: { projeto: { 'fator:especifico-k1': '0,5' } } });
+  e.projeto.circuitos[1].cargas[0].potencia = 0;
+  await abrir(e);
+  expect(screen.getAllByLabelText(/^Alterar o fator/)[0]).toHaveValue('0,5');
+});
+
+test('voltar todos lista também o que está por terminar', async () => {
+  const e = pronto({ rascunhos: { projeto: { 'fator:especifico-k2': '0,7' } } });
+  e.projeto.circuitos[0].cargas[0].ajuste = { fator: 2, motivo: 'Medição', daTabela: 1 };
+  const { usuario } = await abrir(e);
+  await usuario.click(screen.getByRole('button', { name: 'Voltar todos os fatores ao da tabela' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('Equipamento: por terminar, fator “0,7”');
+});
+
+test('quantidade por terminar: sem a quantidade antiga, e sem os avisos da demanda antiga', async () => {
+  const e = pronto({ rascunhos: { k1: { quantidade: '1,' } } });
+  e.projeto.circuitos[0].cargas[0].tipo = 'solda-arco';
+  const { usuario } = await abrir(e);
+  expect(celulas(tabela('Parcelas da demanda'), 'Qtd').every((t) => t === '–')).toBe(true);
+  expect(celulas(tabela('Relação de carga'), 'Qtd')).toContain('–');
+  await aba(usuario, 'Verificações');
+  expect(screen.queryByText(/V-V invertida/)).not.toBeInTheDocument();
+});
+
+test('a dica do tipo de carga aparece para quem usa o teclado', async () => {
+  const { usuario } = await abrir();
+  await aba(usuario, 'Quadros');
+  const tipo = screen.getByLabelText('Tipo de carga, circuito 1');
+  await usuario.selectOptions(tipo, 'iluminacao');
+  tipo.focus();
+  expect(tipo).toHaveAccessibleDescription(/[Ll]etreiro/);
+  expect(screen.getByText(/[Ll]etreiro/)).toBeVisible();
+});

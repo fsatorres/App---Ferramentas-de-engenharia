@@ -37,8 +37,8 @@ function Disjuntores({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar
         onBlur={() => definir(undefined)} />
       <span className="erro" id={`${id}-e`} aria-live="polite">
         {rascunho === undefined ? undefined
-          : 'Informe correntes maiores que zero, separadas por ponto e vírgula, espaço ou linha. A vírgula não separa: '
-            + '“10,16” tanto pode ser um disjuntor como dois.'}
+          : 'Informe correntes inteiras, maiores que zero, separadas por ponto e vírgula, espaço ou linha. Vírgula e ponto '
+            + 'não são aceitos: “10,16” tanto pode ser um disjuntor como dois.'}
       </span>
     </div>
   );
@@ -92,7 +92,8 @@ function Instalacao({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar 
 const kw = (v: number) => (Number.isFinite(v) ? formatar(v, 2) : '–');
 
 export function RelacaoDeCarga({ estudo, resultado }: { estudo: EstudoQuadros; resultado: ResultadoNaTela }) {
-  const linhas = relacaoDeCarga(estudo.projeto, cargasPorTerminar(estudo.rascunhos));
+  const semQuantidade = new Set(Object.keys(estudo.rascunhos).filter((id) => estudo.rascunhos[id].quantidade !== undefined));
+  const linhas = relacaoDeCarga(estudo.projeto, cargasPorTerminar(estudo.rascunhos), semQuantidade);
   if (!linhas.length) return <p className="ajuda">Nenhuma carga lançada: elas entram pelos circuitos, na aba Quadros.</p>;
   return (
     <div className="rolagem">
@@ -105,7 +106,7 @@ export function RelacaoDeCarga({ estudo, resultado }: { estudo: EstudoQuadros; r
                 {[l.descricao || TIPOS_DE_CARGA[l.tipo], l.cv && `${l.cv} cv`, l.reserva && '(reserva)'].filter(Boolean).join(' ')}
               </th>
               <td>{TIPOS_DE_CARGA[l.tipo]}</td>
-              <td>{l.quantidade}</td>
+              <td>{Number.isFinite(l.quantidade) ? l.quantidade : '–'}</td>
               <td>{resultado.demanda ? kw(l.kw) : '–'}</td>
             </tr>
           ))}
@@ -136,7 +137,17 @@ function fatoresAlterados(p: Projeto) {
   ];
 }
 
-function VoltarTodos({ projeto, editar }: { projeto: Projeto; editar: Editar }) {
+// Os que ainda estão só no texto: também se apagam.
+function fatoresPorTerminar(p: Projeto, rascunhos: Record<string, string> = {}) {
+  const nomes = new Map(estruturaDasParcelas(p).map((x) => [x.id, x.descricao]));
+  return Object.entries(rascunhos).flatMap(([campo, texto]) => {
+    const [, qual, id] = /^(fator|motivo):(.+)$/.exec(campo) ?? [];
+    return qual ? [`${nomes.get(id) || id}: por terminar, ${qual} “${texto}”`] : [];
+  });
+}
+
+function VoltarTodos({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar }) {
+  const { projeto } = estudo;
   const [perguntando, definir] = useState(false);
   return (
     <>
@@ -155,6 +166,7 @@ function VoltarTodos({ projeto, editar }: { projeto: Projeto; editar: Editar }) 
             {fatoresAlterados(projeto).map((x, i) => (
               <li key={i}>{x.nome}: {kw(x.ajuste.fator)}, “{x.ajuste.motivo}”</li>
             ))}
+            {fatoresPorTerminar(projeto, estudo.rascunhos[DO_PROJETO]).map((t) => <li key={t}>{t}</li>)}
           </ul>
         </Dialogo>
       )}
@@ -173,7 +185,10 @@ export function Parcelas({ estudo, resultado, editar }: {
   // As parcelas do projeto gravado, para o fator por terminar. Sem elas, ficam à vista as que as cargas formam,
   // se houver fator alterado a mostrar.
   const estrutura = gravada ? [] : estruturaDasParcelas(projeto);
-  const linhas = gravada?.parcelas ?? (estrutura.some((x) => ajusteDaParcela(x.id)) ? estrutura.map((x) => ({
+  const porTerminar = estudo.rascunhos[DO_PROJETO] ?? {};
+  const temFator = (id: string) => Boolean(ajusteDaParcela(id))
+    || porTerminar[`fator:${id}`] !== undefined || porTerminar[`motivo:${id}`] !== undefined;
+  const linhas = gravada?.parcelas ?? (estrutura.some((x) => temFator(x.id)) ? estrutura.map((x) => ({
     ...x, quantidade: NaN, instaladaKw: NaN, demandaKw: NaN, fatorTabela: NaN, fator: ajusteDaParcela(x.id)?.fator ?? NaN,
     motivo: ajusteDaParcela(x.id)?.motivo, tabelaMudou: false,
   })) : []);
@@ -185,7 +200,7 @@ export function Parcelas({ estudo, resultado, editar }: {
         <>
           <p className="ajuda">Demanda não calculada. {erros.length ? 'Corrija:' : 'Há campos por terminar.'}</p>
           {erros.length > 0 && <ul className="pendencias">{erros.map((e) => <li key={e.campo}>{e.mensagem}</li>)}</ul>}
-          {editar && erros.some((e) => e.campo.endsWith('.ajuste')) && <VoltarTodos projeto={projeto} editar={editar} />}
+          {editar && erros.some((e) => e.campo.endsWith('.ajuste')) && <VoltarTodos estudo={estudo} editar={editar} />}
         </>
       )}
       {demanda && !linhas.length && <p className="ajuda">Sem cargas, não há parcelas.</p>}
@@ -205,11 +220,11 @@ export function Parcelas({ estudo, resultado, editar }: {
                 <tr key={x.id}>
                   <th scope="row">
                     {x.descricao || 'Carga específica'}
-                    {x.tabelaMudou && (
+                    {demanda && x.tabelaMudou && (
                       <span className="aviso">O fator da tabela mudou desde a alteração: confira o fator usado.</span>
                     )}
                   </th>
-                  <td>{Number.isFinite(x.quantidade) ? x.quantidade : '–'}</td>
+                  <td>{demanda ? x.quantidade : '–'}</td>
                   <td>{valor(x.instaladaKw)}</td>
                   <td>{kw(x.fatorTabela)}</td>
                   {editar ? (

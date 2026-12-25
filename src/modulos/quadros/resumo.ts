@@ -31,7 +31,7 @@ export type LinhaDaRelacao = {
 };
 
 // Cargas iguais, dos circuitos e das a distribuir, numa linha só.
-export function relacaoDeCarga(p: Projeto, semValor = NENHUMA): LinhaDaRelacao[] {
+export function relacaoDeCarga(p: Projeto, semValor = NENHUMA, semQuantidade = NENHUMA): LinhaDaRelacao[] {
   const linhas = new Map<string, LinhaDaRelacao>();
   for (const c of [...p.circuitos.flatMap((x) => x.cargas), ...p.aDistribuir]) {
     const { tipo, descricao, cv, reserva } = c;
@@ -39,7 +39,7 @@ export function relacaoDeCarga(p: Projeto, semValor = NENHUMA): LinhaDaRelacao[]
     const antes = linhas.get(chave);
     linhas.set(chave, {
       chave, tipo, descricao: descricao.trim(), cv, reserva,
-      quantidade: (antes?.quantidade ?? 0) + c.quantidade, kw: (antes?.kw ?? 0) + (semValor.has(c.id) ? NaN : potencia(c).kw),
+      quantidade: (antes?.quantidade ?? 0) + (semQuantidade.has(c.id) ? NaN : c.quantidade), kw: (antes?.kw ?? 0) + (semValor.has(c.id) ? NaN : potencia(c).kw),
     });
   }
   return [...linhas.values()];
@@ -82,4 +82,18 @@ export function situacaoDoQuadro(p: Projeto, r: ResultadoProjeto, quadroId: stri
     dimensionado: trechos.find((t) => t.dimensionado && !t.dimensionado.atende)?.dimensionado ?? trechos[0].dimensionado,
     pendencias: trechos.flatMap((t) => t.pendencias),
   });
+}
+
+// Como o usuário conhece cada coisa.
+export const nomeDoQuadro = ({ nome }: { nome: string }) => nome.trim() || 'sem nome';
+export const nomeDoCircuito = ({ numero, nome }: { numero: string; nome: string }) =>
+  ['Circuito', numero.trim() || 'sem número', nome.trim() && `“${nome.trim()}”`].filter(Boolean).join(' ');
+
+export function nomeDoAlvo(p: Projeto, alvoId: string | null): string {
+  const quadro = p.quadros.find((q) => q.id === alvoId);
+  if (quadro) return `Quadro ${nomeDoQuadro(quadro)}`;
+  const circuito = p.circuitos.find((c) => c.id === alvoId);
+  if (!circuito) return 'Projeto';
+  const dono = p.quadros.find((q) => q.id === circuito.quadroId);
+  return `${dono ? `${nomeDoQuadro(dono)}, ` : ''}${nomeDoCircuito(circuito)}`;
 }

@@ -46,10 +46,11 @@ export const escreverNumero = (
   return comRascunho(noProjeto((p) => gravar(p, valor))(e), alvoId, campo, null);
 };
 
-// Correntes separadas por ponto e vírgula, espaço ou linha. A vírgula não separa: “10,16” seriam um ou dois?
+// Correntes inteiras, separadas por ponto e vírgula, espaço ou linha. Vírgula e ponto não passam: “10,16” e “10.16”
+// tanto podem ser um disjuntor como dois.
 export const escreverDisjuntores = (texto: string): Mudanca => (e) => {
   const valores = texto.split(/[;\s]+/).filter(Boolean).map((t) => lerNumero(t));
-  if (texto.includes(',') || !valores.length || !valores.every((v): v is number => v !== null && v > 0)) {
+  if (texto.includes(',') || !valores.length || !valores.every((v): v is number => Number.isInteger(v) && v! > 0)) {
     return comRascunho(e, DO_PROJETO, 'disjuntores', texto);
   }
   const disjuntores = [...new Set(valores)].sort((a, b) => a - b);

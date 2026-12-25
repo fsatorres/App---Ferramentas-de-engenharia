@@ -22,15 +22,4 @@ export const ORIGENS: Record<Projeto['origem'], string> = {
 export const FASES_POSSIVEIS = ['A', 'B', 'C', 'AB', 'BC', 'AC', 'ABC'];
 export const textoDasFases = (fases: Fase[]) => [...fases].sort().join('');
 
-export const nomeDoQuadro = ({ nome }: { nome: string }) => nome.trim() || 'sem nome';
-export const nomeDoCircuito = ({ numero, nome }: { numero: string; nome: string }) =>
-  ['Circuito', numero.trim() || 'sem número', nome.trim() && `“${nome.trim()}”`].filter(Boolean).join(' ');
-
-export function nomeDoAlvo(p: Projeto, alvoId: string | null): string {
-  const quadro = p.quadros.find((q) => q.id === alvoId);
-  if (quadro) return `Quadro ${nomeDoQuadro(quadro)}`;
-  const circuito = p.circuitos.find((c) => c.id === alvoId);
-  if (!circuito) return 'Projeto';
-  const dono = p.quadros.find((q) => q.id === circuito.quadroId);
-  return `${dono ? `${nomeDoQuadro(dono)}, ` : ''}${nomeDoCircuito(circuito)}`;
-}
+export { nomeDoAlvo, nomeDoCircuito, nomeDoQuadro } from '../../modulos/quadros/resumo';

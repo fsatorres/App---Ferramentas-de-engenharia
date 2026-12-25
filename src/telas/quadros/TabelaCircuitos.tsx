@@ -1,6 +1,6 @@
 // A tabela dos circuitos de um quadro, feita para o teclado: Tab segue a linha, Enter vai ao mesmo campo da linha
 // seguinte (Shift+Enter, da anterior). Cada linha só se redesenha quando o que ela mostra muda.
-import { memo, useCallback, useMemo, useState, type KeyboardEvent } from 'react';
+import { memo, useCallback, useMemo, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto, ResultadoTrecho } from '../../modulos/quadros/calculo';
 import type { Circuito, Fase } from '../../modulos/quadros/projeto';
@@ -49,7 +49,7 @@ const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
   const fixadoFora = trecho.disjuntor !== null && !p.disjuntores.includes(trecho.disjuntor) ? [trecho.disjuntor] : [];
 
   return (
-    <tr className={p.detalhado ? 'atual' : undefined}>
+    <tr className={p.detalhado ? 'atual' : undefined} data-id={id}>
       <td className="fixa numero">
         <input type="text" autoComplete="off" {...rotulo('Número')} value={c.numero}
           onChange={(e) => editar(mudarCircuito(id, { numero: e.target.value }))} />
@@ -68,7 +68,7 @@ const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
         {varias ? (
           <button type="button" onClick={() => p.aoDetalhar(id)}>{cargas.length} cargas</button>
         ) : (
-          <select {...rotulo('Tipo de carga')} value={carga?.tipo ?? ''}
+          <select {...rotulo('Tipo de carga')} aria-describedby="dica-do-tipo" value={carga?.tipo ?? ''}
             title={carga && (DICAS_DE_CARGA[carga.tipo] ?? opcoesDeTipo.find(([v]) => v === carga.tipo)?.[1])}
             onChange={(e) => editar(tipoDaCarga(id, e.target.value as TipoCarga))}>
             {!carga && <option value="">Escolha…</option>}
@@ -196,6 +196,15 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
     return lista;
   };
   // Só se pergunta por um circuito em que já se lançou algo.
+  // A dica do tipo em que o foco está, à vista também de quem usa o teclado.
+  const [noTipo, definirNoTipo] = useState<string>();
+  const tipoNoFoco = circuitos.find((c) => c.id === noTipo)?.cargas[0]?.tipo;
+  const dica = tipoNoFoco && DICAS_DE_CARGA[tipoNoFoco];
+  const focar = useCallback((e: FocusEvent) => {
+    mostrarCampo(e);
+    const alvo = e.target as HTMLElement;
+    definirNoTipo(alvo.dataset.col === 'Tipo de carga' ? alvo.closest('tr')!.dataset.id : undefined);
+  }, []);
   const excluir = useCallback((id: string) => editar((e) => {
     const c = e.projeto.circuitos.find((x) => x.id === id);
     if (!c || (!c.cargas.length && !c.nome.trim())) return excluirCircuito(id)(e);
@@ -210,7 +219,7 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
           <thead>
             <tr>{COLUNAS.map((c) => <th key={c} scope="col" className={CLASSES[c]}>{c}</th>)}</tr>
           </thead>
-          <tbody onKeyDown={teclar} onFocus={mostrarCampo}>
+          <tbody onKeyDown={teclar} onFocus={focar}>
             {circuitos.map((c, i) => (
               <LinhaDoCircuito key={c.id} circuito={c} doCircuito={rascunhos[c.id]} daCarga={rascunhos[c.cargas[0]?.id ?? '']}
                 semValor={semValor} secoes={secoes(c)} disjuntores={projeto.disjuntores} {...textos(resultado.circuitos[c.id])}
@@ -220,6 +229,7 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
           </tbody>
         </table>
       </div>
+      <p className="ajuda" id="dica-do-tipo" aria-live="polite">{dica}</p>
       {circuitos.length === 0 && <p className="ajuda">Nenhum circuito neste quadro.</p>}
       <button type="button" className="ao-inicio" onClick={() => editar(adicionarCircuito(quadroId))}>Adicionar circuito</button>
       {excluindo && (

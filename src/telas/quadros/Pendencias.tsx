@@ -19,7 +19,8 @@ const NAO_VERIFICA = [
 ];
 
 function avisosDo(p: Projeto, r: ResultadoNaTela): { alvoId: string | null; mensagem: string }[] {
-  const { demanda } = r.guardado;
+  // Só os da demanda que vale: com uma carga por terminar, os do que está gravado são de valores antigos.
+  const { demanda } = r;
   const doProjeto = [
     ...(demanda?.avisos ?? []),
     ...(demanda?.parcelas.filter((x) => x.tabelaMudou)

@@ -80,3 +80,73 @@ test('o mesmo nos dados gerais e na carga a distribuir', () => {
   expect(doProjeto(calcularComRascunhos(p, { projeto: { tensaoLinha: '' } })))
     .toEqual(['Tensão de linha: em branco. O resultado espera a correção.']);
 });
+
+// Cada pendência se identifica pelo alvo e pelo campo, não pelo texto.
+const duas = () => [carga({ id: 'k1', descricao: '' }), carga({ id: 'k2', descricao: '', potencia: 0 })];
+const DO_K2 = 'Carga: informe uma potência maior que zero.';
+const TEXTO = 'Potência: “1,” não é um número claro. O resultado espera a correção.';
+const de = (r: ReturnType<typeof calcularComRascunhos>, alvoId: string | null) =>
+  r.pendencias.filter((x) => x.alvoId === alvoId).map((x) => x.mensagem);
+
+test('duas cargas sem descrição no circuito: o rascunho de uma não engole o problema da outra', () => {
+  const p = base();
+  p.circuitos[0].cargas = duas();
+  const r = calcularComRascunhos(p, { k1: { potencia: '1,' } });
+  expect(r.circuitos.c1.pendencias.sort()).toEqual([DO_K2, TEXTO].sort());
+  expect(de(r, 'c1').sort()).toEqual([DO_K2, TEXTO].sort());
+});
+
+test('o mesmo nas cargas a distribuir', () => {
+  const p = base();
+  p.aDistribuir = duas().map((c, i) => ({ ...c, id: `d${i}` }));
+  const r = calcularComRascunhos(p, { d0: { potencia: '1,' } });
+  expect(de(r, null).filter((m) => !m.includes('a distribuir')).sort()).toEqual([DO_K2, TEXTO].sort());
+});
+
+const DO_FATOR = 'Há um fator de demanda por terminar: informe o fator, de 0 a 1, e o motivo.';
+// O que um fator por terminar deixa na lista: a linha do texto e uma só com quem espera por ele.
+function umFatorSo(r: ReturnType<typeof calcularComRascunhos>, alvoId: string | null) {
+  expect(de(r, alvoId).filter((m) => m === DO_FATOR)).toHaveLength(1);
+  expect(r.pendencias.filter((x) => x.mensagem !== DO_FATOR).map((x) => x.mensagem))
+    .toEqual([expect.stringMatching(/^Esperam o campo por terminar em /)]);
+  expect(r.atende).toBe(false);
+}
+
+test.each([
+  ['de carga específica', 'especifico', { projeto: { 'fator:especifico-k1': '0,5', 'motivo:especifico-k1': '' } }],
+  ['de parcela', 'iluminacao', { projeto: { 'fator:d1': '0,5', 'motivo:d1': '' } }],
+] as const)('fator %s por terminar: uma linha do fator e uma do que espera', (_, tipo, rascunhos) => {
+  const p = base();
+  p.circuitos[0].cargas[0].tipo = tipo;
+  const r = calcularComRascunhos(p, rascunhos);
+  umFatorSo(r, null);
+  expect(r.quadros.QDG.pendencias).toEqual([expect.stringMatching(/^Espera o campo por terminar em /)]);
+  expect(r.quadros.QD1.pendencias).toEqual(r.quadros.QDG.pendencias);
+  expect(r.circuitos.c1.pendencias).toEqual(r.quadros.QDG.pendencias); // sem o alimentador, falta a queda acumulada
+});
+
+test('fator do quadro por terminar', () => {
+  const r = calcularComRascunhos(base(), { QD1: { fator: '0,5', motivo: '' } });
+  umFatorSo(r, 'QD1');
+  expect(r.quadros.QD1.pendencias).toEqual([DO_FATOR]);
+});
+
+test('disjuntores por terminar: uma pendência, sem repetir em cada trecho', () => {
+  const r = calcularComRascunhos(base(), { projeto: { disjuntores: '10,16' } });
+  expect(r.pendencias.map((x) => x.mensagem)).toEqual(['Disjuntores: “10,16” não é um número claro. O resultado espera a correção.']);
+  expect([r.quadros.QDG, r.quadros.QD1, r.circuitos.c1].map((t) => [t.pendencias, t.dimensionado])).toEqual(Array(3).fill([[], null]));
+});
+
+test('carga por terminar: uma linha para os quadros que esperam, e cada trecho deles sem ATENDE', () => {
+  const r = calcularComRascunhos(base(), { k1: { potencia: '1,' } });
+  expect(r.pendencias.map((x) => x.mensagem)).toEqual([
+    TEXTO, 'Esperam o campo por terminar em QD1, Circuito 1 “c1”: Alimentador de QDG, Alimentador de QD1.',
+  ]);
+  expect(r.quadros.QDG.pendencias).toEqual(['Espera o campo por terminar em QD1, Circuito 1 “c1”.']);
+});
+
+test('comprimento de um alimentador por terminar: os circuitos abaixo esperam, sem outra mensagem', () => {
+  const r = calcularComRascunhos(base(), { QDG: { comprimento: '' } });
+  expect(r.circuitos.c1.pendencias).toEqual(['Espera o campo por terminar em Quadro QDG.']);
+  expect(r.pendencias).toHaveLength(2);
+});

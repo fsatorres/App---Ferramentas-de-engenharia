@@ -1,7 +1,8 @@
 // Texto por terminar nos campos numéricos. O projeto guarda o último valor válido; aqui o resultado nunca se apoia
 // nele: o campo entra no cálculo como o que falta, e o alvo ganha uma pendência que diz o texto.
 import { calcularProjeto, type ResultadoProjeto } from './calculo';
-import type { Projeto, Trecho } from './projeto';
+import { ordemDosQuadros, type Projeto, type Trecho } from './projeto';
+import { nomeDoAlvo, nomeDoQuadro, subarvore } from './resumo';
 import type { Ajuste, Carga } from './tiposDeCarga';
 
 export type Rascunhos = Record<string, Record<string, string>>; // alvoId → campo → texto
@@ -50,16 +51,6 @@ function substituir(p: Projeto, r: Rascunhos): Projeto {
   };
 }
 
-// O que o cálculo diz do valor que o rascunho tirou. No alvo dele sai essa mensagem: fica só a do texto.
-const DO_CALCULO: Record<string, RegExp> = {
-  comprimento: /^Informe o comprimento/, circuitosInformados: /^Informe o eletroduto ou o número/,
-  condutoresPorFase: /número inteiro de condutores por fase/, tempCondutor: /^Informe a temperatura do condutor/,
-  temperatura: /^Informe a temperatura, /, resistividadeSolo: /^Informe a resistividade/, reservaPct: /^Informe a reserva/,
-  tensaoLinha: /^Informe as tensões/, tensaoFase: /^Informe as tensões/, quedaInicialPct: /^Informe a queda inicial/,
-  quantidade: /: informe uma quantidade inteira/, potencia: /: (informe uma potência|a potência total)/,
-  fp: /: o fator de potência deve/, fator: /fator (alterado|do alimentador) deve/, motivo: /fator (alterado|do alimentador) deve/,
-};
-
 function mensagemDe(campo: string, texto: string): string {
   if (doAjuste(campo)) return 'Há um fator de demanda por terminar: informe o fator, de 0 a 1, e o motivo.';
   const dito = texto.trim() ? `“${texto}” não é um número claro` : 'em branco';
@@ -85,26 +76,96 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
   }
   if (!Object.values(r).some((campos) => Object.keys(campos).length)) return { ...guardado, guardado };
 
-  const saida = calcularProjeto(substituir(p, r));
-  const circuitoDaCarga = new Map(p.circuitos.flatMap((c) => c.cargas.map((x) => [x.id, c.id] as const)));
-  const cargas = new Map([...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir].map((c) => [c.id, c]));
-  for (const [alvo, campos] of Object.entries(r)) {
-    const alvoId = circuitoDaCarga.get(alvo) ?? (Object.hasOwn(saida.quadros, alvo) || Object.hasOwn(saida.circuitos, alvo) ? alvo : null);
-    const doTrecho = alvoId === null ? null : saida.quadros[alvoId] ?? saida.circuitos[alvoId];
-    const carga = cargas.get(alvo);
-    for (const campo of Object.keys(campos)) {
-      const padrao = DO_CALCULO[campo.split(':')[0]];
-      // A de uma carga começa com o nome dela.
-      const repetida = (mensagem: string) => Boolean(padrao?.test(mensagem))
-        && (!carga || mensagem.startsWith(`${carga.descricao || 'Carga'}: `));
-      saida.pendencias = saida.pendencias.filter((x) => x.alvoId !== alvoId || !repetida(x.mensagem));
-      if (doTrecho) doTrecho.pendencias = doTrecho.pendencias.filter((m) => !repetida(m));
-    }
-    for (const mensagem of new Set(Object.entries(campos).map(([campo, texto]) => mensagemDe(campo, texto)))) {
-      saida.pendencias.push({ alvoId, mensagem });
-      // Lista nova: trechos não calculados partilham a mesma.
-      if (doTrecho) doTrecho.pendencias = [...doTrecho.pendencias, mensagem];
-    }
+  const origens = origensDe(p, r, guardado);
+  const porTerminar = {
+    campos: new Set(origens.map((o) => o.chave)), esperam: new Set(origens.flatMap((o) => o.esperam)),
+  };
+  const saida = calcularProjeto(substituir(p, r), porTerminar);
+  const trecho = (id: string | null) => (id === null ? null : saida.quadros[id] ?? saida.circuitos[id]);
+  const anotar = (alvoId: string | null, mensagem: string) => {
+    const doTrecho = trecho(alvoId);
+    // Lista nova: trechos não calculados partilham a mesma.
+    if (doTrecho && !doTrecho.pendencias.includes(mensagem)) doTrecho.pendencias = [...doTrecho.pendencias, mensagem];
+  };
+  const ditas = new Set<string>();
+  const dizer = (alvoId: string | null, mensagem: string) => {
+    if (ditas.has(`${alvoId} ${mensagem}`)) return;
+    ditas.add(`${alvoId} ${mensagem}`);
+    saida.pendencias.push({ alvoId, mensagem });
+  };
+  for (const { alvoId, mensagem } of origens) {
+    dizer(alvoId, mensagem);
+    anotar(alvoId, mensagem);
+  }
+  // O que espera por um campo: uma linha em cada trecho e, na lista, uma só por origem.
+  for (const origem of new Set(origens.filter((o) => o.esperam.length).map((o) => o.origem))) {
+    const esperam = [...new Set(origens.filter((o) => o.origem === origem).flatMap((o) => o.esperam))];
+    for (const id of esperam) anotar(id, `Espera o campo por terminar em ${origem}.`);
+    const quadros = p.quadros.filter((q) => esperam.includes(q.id));
+    const circuitos = esperam.length - quadros.length;
+    const quem = [
+      ...quadros.map((q) => `Alimentador de ${nomeDoQuadro(q)}`),
+      ...(circuitos ? [`${circuitos} ${circuitos === 1 ? 'circuito' : 'circuitos'}`] : []),
+    ];
+    dizer(quadros[0]?.id ?? esperam[0], `Esperam o campo por terminar em ${origem}: ${quem.join(', ')}.`);
   }
   return { ...saida, atende: saida.atende && saida.pendencias.length === 0, guardado };
+}
+
+// Um campo por terminar: a chave com que o cálculo o conhece, onde se corrige e o que fica à espera dele.
+type Origem = { chave: string; alvoId: string | null; origem: string; mensagem: string; esperam: string[] };
+
+const DA_CARGA = ['quantidade', 'potencia', 'fp'];
+const GERAIS: Record<string, string> = { tensaoFase: 'tensaoLinha' }; // o cálculo confere as duas juntas
+
+function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem[] {
+  const ordem = ordemDosQuadros(p) ?? [];
+  const paiDe = new Map(ordem.map((q) => [q.id, q.paiId]));
+  const tudoAbaixo = (quadroId: string) => {
+    const { quadros, circuitos } = subarvore(p, quadroId);
+    return [...quadros, ...circuitos];
+  };
+  // A corrente de um quadro mudou: ele e os de cima ficam sem alimentador, e tudo abaixo do mais alto, sem a
+  // queda acumulada.
+  const pelaCorrente = (quadroId: string) => {
+    let topo = quadroId;
+    while (paiDe.get(topo)) topo = paiDe.get(topo)!;
+    return paiDe.has(topo) ? tudoAbaixo(topo) : [];
+  };
+  const cargas = [...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir];
+  const circuitoDe = new Map(p.circuitos.flatMap((c) => c.cargas.map((x) => [x.id, c] as const)));
+
+  return Object.entries(r).flatMap(([alvo, campos]) => Object.entries(campos).map(([campo, texto]): Origem => {
+    const mensagem = mensagemDe(campo, texto);
+    const [, , parcela] = /^(fator|motivo):(.+)$/.exec(campo) ?? [];
+    if (alvo === DO_PROJETO) {
+      // Dados gerais param tudo: os trechos só ficam sem resultado, sem repetir a pendência.
+      if (!parcela) {
+        return { chave: `projeto.${GERAIS[campo] ?? campo}`, alvoId: null, origem: 'Cargas e demanda', mensagem, esperam: [] };
+      }
+      const usam = p.quadros.filter((q) => {
+        const { demanda } = guardado.quadros[q.id];
+        return !q.ajuste && (!demanda || demanda.parcelas.some((x) => x.id === parcela));
+      });
+      const id = parcela.startsWith(ESPECIFICO) ? parcela.slice(ESPECIFICO.length) : parcela;
+      return {
+        chave: `${id}.ajuste`, alvoId: null, origem: 'Cargas e demanda', mensagem,
+        esperam: [...new Set(usam.flatMap((q) => pelaCorrente(q.id)))],
+      };
+    }
+    const carga = cargas.find((c) => c.id === alvo);
+    const dono = circuitoDe.get(alvo);
+    const alvoId = carga ? dono?.id ?? null : alvo;
+    const origem = nomeDoAlvo(p, alvoId);
+    let esperam: string[] = [];
+    if (carga) {
+      if (dono && !carga.reserva && DA_CARGA.includes(campo)) esperam = pelaCorrente(dono.quadroId);
+    } else if (p.quadros.some((q) => q.id === alvo)) {
+      esperam = campo === 'reservaPct' || doAjuste(campo) ? pelaCorrente(alvo) : tudoAbaixo(alvo);
+    }
+    return {
+      chave: `${alvo}.${doAjuste(campo) ? 'ajuste' : campo}`, alvoId, origem, mensagem,
+      esperam: esperam.filter((id) => id !== alvoId),
+    };
+  }));
 }
