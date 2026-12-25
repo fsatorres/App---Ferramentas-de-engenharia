@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { comEmissao } from '../estudos/emissao';
-import { excluirEstudo, lerPerfil, listarEstudos, novoEstudo, salvarEstudo } from '../estudos/estudos';
+import { listarCabos } from '../catalogo/catalogo';
+import { cabosDeFabricaAssentados } from '../catalogo/fabrica';
+import { excluirEstudo, lerPerfil, listarEstudos, novoEstudo, novoEstudoQuadros, salvarEstudo } from '../estudos/estudos';
 import type { Cenario, Emissao, Estudo, EstudoQuadros, EstudoQueda } from '../estudos/tipos';
 import { mensagemDe } from './arquivos';
 import { camposDoCenario, cenarioComCampos, comMudanca, filtrosPadrao, PADROES, type Campos } from './campos';
@@ -15,11 +17,11 @@ type QuedaAberta = {
   campos: Record<string, Campos>;
   intocado: boolean; // estudo novo em que o usuário ainda não mexeu
 };
-type QuadrosAbertos = { estudo: EstudoQuadros; cenarioId?: undefined; campos?: undefined; intocado: false };
+type QuadrosAbertos = { estudo: EstudoQuadros; cenarioId?: undefined; campos?: undefined; intocado: boolean };
 type Aberto = QuedaAberta | QuadrosAbertos;
 
 function montar(estudo: Estudo, intocado: boolean): Aberto {
-  if (estudo.modulo === 'quadros') return { estudo, intocado: false };
+  if (estudo.modulo === 'quadros') return { estudo, intocado };
   return {
     estudo,
     intocado,
@@ -37,6 +39,12 @@ async function criar(): Promise<EstudoQueda> {
     registro: perfil.registro,
     cenarios: [{ ...estudo.cenarios[0], rascunho: { ...PADROES, ...filtrosPadrao(PADROES.sistema), ...limite } }],
   };
+}
+
+async function criarQuadros(): Promise<EstudoQuadros> {
+  await cabosDeFabricaAssentados(); // o projeto nasce com uma cópia do cabo padrão
+  const [perfil, cabos] = await Promise.all([lerPerfil(), listarCabos()]);
+  return { ...novoEstudoQuadros(cabos), responsavel: perfil.responsavel, registro: perfil.registro };
 }
 
 // O estudo que está na tela. O texto dos campos vive aqui; gravar nunca o reescreve.
@@ -57,11 +65,11 @@ export function useEstudoAberto() {
   }, []);
 
   // Lê (ou cria) e mostra; um pedido mais novo cancela os anteriores.
-  const carregar = useCallback(async (buscar: () => Promise<Estudo | undefined>) => {
+  const carregar = useCallback(async (buscar: () => Promise<Estudo | undefined>, novoDo: () => Promise<Estudo> = criar) => {
     const meu = ++pedido.current;
     try {
       const achado = await buscar();
-      const estudo = achado ?? (await criar());
+      const estudo = achado ?? (await novoDo());
       if (meu !== pedido.current) return;
       definirErroAbertura('');
       zerar();
@@ -84,7 +92,16 @@ export function useEstudoAberto() {
     });
   }, [carregar, maisRecente, recuperar]);
 
-  // Só na queda de tensão: o projeto de quadros ainda não se edita na tela.
+  const mudarQuadros = useCallback((mudar: (e: EstudoQuadros) => EstudoQuadros) => {
+    const a = atual.current;
+    if (!a || a.estudo.modulo !== 'quadros') return;
+    const estudo = mudar(a.estudo);
+    if (estudo === a.estudo) return;
+    mostrar({ estudo, intocado: false });
+    agendar(estudo);
+  }, [mostrar, agendar]);
+
+  // Só na queda de tensão: cenários e campos.
   const alterar = useCallback((mudar: (a: QuedaAberta) => QuedaAberta) => {
     if (!atual.current?.campos) return;
     const novo = { ...mudar(atual.current), intocado: false };
@@ -108,8 +125,9 @@ export function useEstudoAberto() {
   }, [alterar]);
 
   const mudarMeta = useCallback((meta: Meta) => {
-    alterar((a) => ({ ...a, estudo: { ...a.estudo, ...meta } }));
-  }, [alterar]);
+    if (atual.current?.estudo.modulo === 'quadros') mudarQuadros((e) => ({ ...e, ...meta }));
+    else alterar((a) => ({ ...a, estudo: { ...a.estudo, ...meta } }));
+  }, [alterar, mudarQuadros]);
 
   const mudarTextos = useCallback((textos: Partial<Estudo['textos']>) => {
     alterar((a) => ({ ...a, estudo: { ...a.estudo, textos: { ...a.estudo.textos, ...textos } } }));
@@ -170,17 +188,18 @@ export function useEstudoAberto() {
   }, [alterar]);
 
   // Grava o pendente antes de trocar; o último pedido é o que vale, mesmo que seja ficar onde está.
-  const trocar = useCallback(async (id: string | null, buscar: () => Promise<Estudo | undefined>) => {
+  const trocar = useCallback(async (id: string | null, buscar: () => Promise<Estudo | undefined>, novoDo?: () => Promise<Estudo>) => {
     const meu = ++pedido.current;
     await descarregar();
     if (meu !== pedido.current) return;
     if (id !== null && atual.current?.estudo.id === id) definirErroAbertura('');
-    else await carregar(buscar);
+    else await carregar(buscar, novoDo);
   }, [descarregar, carregar]);
 
   const abrir = useCallback((id: string) => trocar(id, () => ler(id)), [trocar, ler]);
 
-  const novo = useCallback(() => trocar(null, async () => undefined), [trocar]);
+  const novo = useCallback((modulo: Estudo['modulo'] = 'queda-tensao') =>
+    trocar(null, async () => undefined, modulo === 'quadros' ? criarQuadros : criar), [trocar]);
 
   const excluir = useCallback(async (id: string) => {
     await apagar(id, () => excluirEstudo(id));
@@ -207,12 +226,12 @@ export function useEstudoAberto() {
     if (!atual.current?.intocado) return;
     const { responsavel, registro } = await lerPerfil();
     const a = atual.current;
-    if (a?.intocado) mostrar({ ...a, estudo: { ...a.estudo, responsavel, registro } });
+    if (a?.intocado) mostrar({ ...a, estudo: { ...a.estudo, responsavel, registro } } as Aberto);
   }, [mostrar]);
 
   return {
     estudo: aberto?.estudo, cenarioId: aberto?.cenarioId, campos: aberto?.campos,
-    erroAbertura, salvamento, mudarCampos, mudarMeta, mudarTextos, gravarEmissao, escolherCenario,
+    erroAbertura, salvamento, mudarCampos, mudarQuadros, mudarMeta, mudarTextos, gravarEmissao, escolherCenario,
     renomearCenario, conclusaoEscrita,
     adicionarCenario, excluirCenario, abrir, novo, excluir, recarregar, salvar, atualizarPerfil,
   };

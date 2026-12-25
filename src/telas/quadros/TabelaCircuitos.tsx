@@ -1,0 +1,225 @@
+// A tabela dos circuitos de um quadro, feita para o teclado: Tab segue a linha, Enter vai ao mesmo campo da linha
+// seguinte (Shift+Enter, da anterior). Cada linha só se redesenha quando o que ela mostra muda.
+import { memo, useCallback, useMemo, useState, type KeyboardEvent } from 'react';
+import type { EstudoQuadros } from '../../estudos/tipos';
+import type { ResultadoProjeto, ResultadoTrecho } from '../../modulos/quadros/calculo';
+import type { Circuito, Fase } from '../../modulos/quadros/projeto';
+import { potenciaDoCircuito, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
+import type { TipoCarga } from '../../modulos/quadros/tiposDeCarga';
+import { formatar, paraCampo } from '../../nucleo/numeros';
+import { Dialogo } from '../Dialogo';
+import { opcoesDeTipo, tabelaDoMotor } from './Cargas';
+import {
+  adicionarCircuito, duplicarCircuito, escreverCarga, escreverNoTrecho, excluirCircuito, moverCircuito, mudarCircuito,
+  mudarTrecho, tipoDaCarga,
+} from './edicao';
+import { CelulaNumero } from './Entradas';
+import { FASES_POSSIVEIS, nomeDoCircuito, textoDasFases } from './rotulos';
+import type { Editar } from './useProjeto';
+
+type Linha = {
+  circuito: Circuito;
+  doCircuito: Record<string, string> | undefined; // rascunhos do circuito
+  daCarga: Record<string, string> | undefined; // e da primeira carga
+  secoes: number[];
+  disjuntores: number[];
+  ib: string; secao: number | undefined; disjuntor: number | undefined; neutro: string; terra: string;
+  queda: string; acumulada: string; classe: string; situacao: string; dica: string;
+  primeiro: boolean; ultimo: boolean; detalhado: boolean;
+  editar: Editar;
+  aoDetalhar: (id: string) => void;
+  aoExcluir: (id: string) => void;
+};
+
+const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
+  const { circuito: c, editar } = p;
+  const { id, trecho, cargas } = c;
+  const quem = nomeDoCircuito({ numero: c.numero, nome: '' }).toLowerCase();
+  const rotulo = (campo: string) => ({ 'aria-label': `${campo}, ${quem}`, 'data-col': campo });
+  const varias = cargas.length > 1;
+  const [carga] = cargas;
+  const motor = !varias && carga?.cv !== undefined && tabelaDoMotor(carga.tipo) !== null;
+  const total = varias || motor ? potenciaDoCircuito(c) : null;
+  const numeroDaCarga = (campo: 'quantidade' | 'potencia' | 'fp', nome: string, vazio: number | null) => (
+    <CelulaNumero {...rotulo(nome)} valor={carga ? carga[campo] : vazio} zeroVazio={campo === 'potencia'}
+      rascunho={p.daCarga?.[campo]} aoEscrever={(t) => editar(escreverCarga(id, campo, t))} />
+  );
+  const fixadaFora = trecho.secao !== null && !p.secoes.includes(trecho.secao) ? [trecho.secao] : [];
+  const fixadoFora = trecho.disjuntor !== null && !p.disjuntores.includes(trecho.disjuntor) ? [trecho.disjuntor] : [];
+
+  return (
+    <tr className={p.detalhado ? 'atual' : undefined}>
+      <td className="fixa numero">
+        <input type="text" autoComplete="off" {...rotulo('Número')} value={c.numero}
+          onChange={(e) => editar(mudarCircuito(id, { numero: e.target.value }))} />
+      </td>
+      <th scope="row" className="fixa nome">
+        <input type="text" autoComplete="off" {...rotulo('Nome')} value={c.nome}
+          onChange={(e) => editar(mudarCircuito(id, { nome: e.target.value }))} />
+      </th>
+      <td>
+        <select {...rotulo('Uso')} value={c.uso} onChange={(e) => editar(mudarCircuito(id, { uso: e.target.value as Circuito['uso'] }))}>
+          <option value="forca">Força</option>
+          <option value="iluminacao">Iluminação</option>
+        </select>
+      </td>
+      <td className="tipo">
+        {varias ? (
+          <button type="button" onClick={() => p.aoDetalhar(id)}>{cargas.length} cargas</button>
+        ) : (
+          <select {...rotulo('Tipo de carga')} value={carga?.tipo ?? ''}
+            onChange={(e) => editar(tipoDaCarga(id, e.target.value as TipoCarga))}>
+            {!carga && <option value="">Escolha…</option>}
+            {opcoesDeTipo.map(([v, texto]) => <option key={v} value={v}>{texto}</option>)}
+          </select>
+        )}
+      </td>
+      <td className="curta">{varias ? '–' : numeroDaCarga('quantidade', 'Quantidade', 1)}</td>
+      <td className="potencia">
+        {varias ? (total ? formatar(total.w, 0) : '–') : motor ? <span>{carga.cv} cv</span> : (
+          <span className="controle">
+            {numeroDaCarga('potencia', 'Potência', null)}
+            {carga?.unidade === 'VA' && <span className="unidade">VA</span>}
+          </span>
+        )}
+      </td>
+      <td className="curta">{varias || motor ? (total ? formatar(total.fp, 2) : '–') : numeroDaCarga('fp', 'FP', null)}</td>
+      <td className="fases">
+        <select {...rotulo('Fases')} value={textoDasFases(c.fases)}
+          onChange={(e) => editar(mudarCircuito(id, { fases: [...e.target.value] as Fase[] }))}>
+          {!FASES_POSSIVEIS.includes(textoDasFases(c.fases)) && <option value={textoDasFases(c.fases)}>Escolha…</option>}
+          {FASES_POSSIVEIS.map((f) => <option key={f}>{f}</option>)}
+        </select>
+      </td>
+      <td className="curta">
+        <CelulaNumero {...rotulo('Comprimento')} valor={trecho.comprimento} rascunho={p.doCircuito?.comprimento}
+          aoEscrever={(t) => editar(escreverNoTrecho(id, 'comprimento', t))} />
+      </td>
+      <td className="curta">
+        <input type="text" autoComplete="off" {...rotulo('Eletroduto')} value={trecho.eletroduto}
+          onChange={(e) => editar(escreverNoTrecho(id, 'eletroduto', e.target.value))} />
+      </td>
+      <td>{p.ib}</td>
+      <td className="secao">
+        <select {...rotulo('Seção')} value={trecho.secao ?? ''}
+          onChange={(e) => editar(mudarTrecho(id, (t) => ({ ...t, secao: e.target.value ? Number(e.target.value) : null })))}>
+          <option value="">{trecho.secao === null && p.secao ? `Automática (${paraCampo(p.secao)} mm²)` : 'Automática'}</option>
+          {[...p.secoes, ...fixadaFora].map((s) => <option key={s} value={s}>{paraCampo(s)} mm²</option>)}
+        </select>
+      </td>
+      <td className="disjuntor">
+        <select {...rotulo('Disjuntor')} value={trecho.disjuntor ?? ''}
+          onChange={(e) => editar(mudarTrecho(id, (t) => ({ ...t, disjuntor: e.target.value ? Number(e.target.value) : null })))}>
+          <option value="">{trecho.disjuntor === null && p.disjuntor ? `Automático (${paraCampo(p.disjuntor)} A)` : 'Automático'}</option>
+          {[...p.disjuntores, ...fixadoFora].map((d) => <option key={d} value={d}>{paraCampo(d)} A</option>)}
+        </select>
+      </td>
+      <td>{p.neutro}</td>
+      <td>{p.terra}</td>
+      <td>{p.queda}</td>
+      <td>{p.acumulada}</td>
+      <td>
+        <button type="button" className={`situacao-trecho ${p.classe}`} title={p.dica || undefined}
+          aria-label={`${p.situacao}: detalhar ${quem}`} onClick={() => p.aoDetalhar(id)}>
+          {p.situacao}
+        </button>
+      </td>
+      <td className="acoes">
+        <button type="button" aria-label={`Detalhar ${quem}`} onClick={() => p.aoDetalhar(id)}>Detalhar</button>
+        <button type="button" aria-label={`Duplicar ${quem}`} onClick={() => editar(duplicarCircuito(id))}>Duplicar</button>
+        <button type="button" aria-label={`Subir ${quem}`} disabled={p.primeiro} onClick={() => editar(moverCircuito(id, -1))}>↑</button>
+        <button type="button" aria-label={`Descer ${quem}`} disabled={p.ultimo} onClick={() => editar(moverCircuito(id, 1))}>↓</button>
+        <button type="button" aria-label={`Excluir ${quem}`} onClick={() => p.aoExcluir(id)}>×</button>
+      </td>
+    </tr>
+  );
+});
+
+// O que a linha mostra do resultado, já em texto: é o que decide se ela se redesenha.
+function textos(r: ResultadoTrecho) {
+  const d = r.dimensionado;
+  const { classe, texto } = situacaoDoTrecho(r);
+  return {
+    ib: d ? `${formatar(r.ib, 2)} A` : '–',
+    secao: d?.secao, disjuntor: d?.in,
+    neutro: d?.neutro == null ? '–' : paraCampo(d.neutro),
+    terra: d ? paraCampo(d.terra) : '–',
+    queda: d ? `${formatar(r.quedaPct, 2)}%` : '–',
+    acumulada: d && r.quedaAcumuladaPct ? `${formatar(r.quedaAcumuladaPct, 2)}%` : '–',
+    classe, situacao: texto, dica: r.pendencias.join('\n'),
+  };
+}
+
+const COLUNAS = ['Nº', 'Nome', 'Uso', 'Tipo de carga', 'Qtd', 'Potência (W)', 'FP', 'Fases', 'Compr. (m)', 'Eletroduto', 'Ib',
+  'Seção', 'Disjuntor', 'Neutro (mm²)', 'Terra (mm²)', 'Queda', 'Acumulada', 'Situação', 'Ações'];
+const CLASSES = ['fixa numero', 'fixa nome'];
+
+function teclar(e: KeyboardEvent<HTMLTableSectionElement>) {
+  const alvo = e.target as HTMLElement;
+  const coluna = alvo.dataset.col;
+  if (e.key !== 'Enter' || !coluna) return;
+  e.preventDefault();
+  const linha = alvo.closest('tr');
+  const vizinha = e.shiftKey ? linha?.previousElementSibling : linha?.nextElementSibling;
+  const proximo = vizinha?.querySelector<HTMLElement>(`[data-col="${coluna}"]`);
+  proximo?.focus();
+  if (proximo instanceof HTMLInputElement) proximo.select();
+}
+
+export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado, aoDetalhar }: {
+  estudo: EstudoQuadros; resultado: ResultadoProjeto; quadroId: string; editar: Editar;
+  detalhado: string | null; aoDetalhar: (id: string) => void;
+}) {
+  const { projeto, rascunhos } = estudo;
+  const circuitos = projeto.circuitos.filter((c) => c.quadroId === quadroId);
+  const [excluindo, definirExcluindo] = useState<Circuito>();
+  // A mesma lista para todas as linhas de uma família, enquanto os cabos não mudam.
+  const familias = useMemo(() => new Map<string, number[]>(), [projeto.cabos]);
+  const secoes = (c: Circuito) => {
+    const chave = JSON.stringify([c.trecho.origemCabo, c.trecho.arranjo]);
+    let lista = familias.get(chave);
+    if (!lista) familias.set(chave, lista = secoesDoTrecho(c.trecho, projeto.cabos));
+    return lista;
+  };
+  // Só se pergunta por um circuito em que já se lançou algo.
+  const excluir = useCallback((id: string) => editar((e) => {
+    const c = e.projeto.circuitos.find((x) => x.id === id);
+    if (!c || (!c.cargas.length && !c.nome.trim())) return excluirCircuito(id)(e);
+    definirExcluindo(c);
+    return e;
+  }), [editar]);
+
+  return (
+    <>
+      <div className="rolagem circuitos" role="region" aria-label="Circuitos do quadro">
+        <table>
+          <thead>
+            <tr>{COLUNAS.map((c, i) => <th key={c} scope="col" className={CLASSES[i]}>{c}</th>)}</tr>
+          </thead>
+          <tbody onKeyDown={teclar}>
+            {circuitos.map((c, i) => (
+              <LinhaDoCircuito key={c.id} circuito={c} doCircuito={rascunhos[c.id]} daCarga={rascunhos[c.cargas[0]?.id ?? '']}
+                secoes={secoes(c)} disjuntores={projeto.disjuntores} {...textos(resultado.circuitos[c.id])}
+                primeiro={i === 0} ultimo={i === circuitos.length - 1} detalhado={detalhado === c.id}
+                editar={editar} aoDetalhar={aoDetalhar} aoExcluir={excluir} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {circuitos.length === 0 && <p className="ajuda">Nenhum circuito neste quadro.</p>}
+      <button type="button" className="ao-inicio" onClick={() => editar(adicionarCircuito(quadroId))}>Adicionar circuito</button>
+      {excluindo && (
+        <Dialogo titulo="Excluir circuito" aoCancelar={() => definirExcluindo(undefined)}
+          acoes={[{
+            texto: 'Excluir', perigo: true,
+            aoEscolher: () => {
+              definirExcluindo(undefined);
+              editar(excluirCircuito(excluindo.id));
+            },
+          }]}>
+          <p>Excluir o {nomeDoCircuito(excluindo).replace('Circuito', 'circuito')} e as cargas dele? Não há como desfazer.</p>
+        </Dialogo>
+      )}
+    </>
+  );
+}

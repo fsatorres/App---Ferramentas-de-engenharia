@@ -27,6 +27,20 @@ function atualizado(copia: Cabo | null, catalogo: Cabo[]): Cabo | undefined {
   return mudou ? atual : undefined;
 }
 
+// Origem e arranjo: a família do cabo. Nos quadros, é só o que se escolhe: a seção é do cálculo.
+export function SeletorFamilia({ origem, origens, aoMudarOrigem, arranjo, arranjos, aoMudarArranjo, erro }: {
+  origem: string; origens: string[]; aoMudarOrigem: (origem: string) => void;
+  arranjo: string; arranjos: [string, string][]; aoMudarArranjo: (arranjo: string) => void; erro?: string;
+}) {
+  return (
+    <div className="grade larga">
+      <Selecao rotulo="Origem" valor={origem} erro={erro} aoMudar={aoMudarOrigem}
+        opcoes={[['', 'Escolha…'], ...origens.map((o): [string, string] => [o, o])]} />
+      <Selecao rotulo="Arranjo" valor={arranjo} disabled={!origem} opcoes={arranjos} aoMudar={aoMudarArranjo} />
+    </div>
+  );
+}
+
 export function SeletorCabo({ campos, catalogo, carregando, erros, aoMudar }: Props) {
   const manual = (campos.caboModo || (catalogo.length ? 'catalogo' : 'manual')) === 'manual';
   const cc = campos.sistema === 'cc';
@@ -91,12 +105,11 @@ export function SeletorCabo({ campos, catalogo, carregando, erros, aoMudar }: Pr
 
   return (
     <>
-      <div className="grade larga">
-        <Selecao rotulo="Origem" valor={origem} aoMudar={(o) => filtrar(o, '')}
-          opcoes={[['', 'Escolha…'], ...distintos(opcoes.map((c) => c.origem)).map((o): [string, string] => [o, o])]} />
-        <Selecao rotulo="Arranjo" valor={arranjo} disabled={!origem} aoMudar={(a) => filtrar(origem, a)}
-          opcoes={[['', 'Escolha…'], ...distintos(daOrigem.map((c) => c.arranjo)).map((a): [string, string] => [a, a])]} />
-      </div>
+      <SeletorFamilia
+        origem={origem} origens={distintos(opcoes.map((c) => c.origem))} aoMudarOrigem={(o) => filtrar(o, '')}
+        arranjo={arranjo} aoMudarArranjo={(a) => filtrar(origem, a)}
+        arranjos={[['', 'Escolha…'], ...distintos(daOrigem.map((c) => c.arranjo)).map((a): [string, string] => [a, a])]}
+      />
       <Selecao rotulo="Seção" valor={temCabo ? campos.caboId : ''} disabled={!arranjo}
         erro={temCabo ? erros.secao || erros.r || erros.x || erros.tempRef : undefined}
         aoMudar={(id) => {

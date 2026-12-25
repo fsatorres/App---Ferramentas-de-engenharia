@@ -5,7 +5,7 @@ import { detalharDivergencias, type Divergencia } from '../estudos/emissao';
 import { normalizarRevisao } from '../nucleo/nomes';
 import { numeroDoPasso, paraCampo, sufixoDaUnidade } from '../nucleo/numeros';
 import * as formato from '../modulos/queda-tensao/formato';
-import type { Cabo } from '../nucleo/tipos';
+import type { Cabo, Passo } from '../nucleo/tipos';
 import { avaliar, escolhaDoCabo, type Avaliacao, type Campos } from './campos';
 import { avisoDe, avisosDaInstalacao } from './camposInstalacao';
 import { GraficoQueda } from './GraficoQueda';
@@ -53,6 +53,21 @@ export function Destaque({ avaliacao, situacao, aoSalvar, aoEnviar, aoIrParaORel
     </section>
   );
 }
+
+export const Memoria = ({ passos }: { passos: Passo[] }) => (
+  <ol className="memoria">
+    {passos.map((p) => (
+      <li key={p.titulo}>
+        <h4>{p.titulo}</h4>
+        <code>{p.formula}</code>
+        <code>{p.substituicao}</code>
+        <code className="valor">= {numeroDoPasso(p)}{sufixoDaUnidade(p.unidade)}</code>
+        {p.comparacao && <span className="ajuda">{p.comparacao}</span>}
+        {p.referencia && <span className="ajuda">Referência: {p.referencia}</span>}
+      </li>
+    ))}
+  </ol>
+);
 
 // A situação de um critério; a geral vem acima, com o seu nome.
 const Veredito = ({ atende }: { atende: boolean }) => (
@@ -195,18 +210,7 @@ export function ResultadoQueda({ estudo, cenarioId, campos, catalogo, comparar, 
       )}
 
       <h3>Memória de cálculo</h3>
-      <ol className="memoria">
-        {r.passos.map((p) => (
-          <li key={p.titulo}>
-            <h4>{p.titulo}</h4>
-            <code>{p.formula}</code>
-            <code>{p.substituicao}</code>
-            <code className="valor">= {numeroDoPasso(p)}{sufixoDaUnidade(p.unidade)}</code>
-            {p.comparacao && <span className="ajuda">{p.comparacao}</span>}
-            {p.referencia && <span className="ajuda">Referência: {p.referencia}</span>}
-          </li>
-        ))}
-      </ol>
+      <Memoria passos={r.passos} />
     </div>
   );
 }

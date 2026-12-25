@@ -272,3 +272,56 @@ td.acoes button + button { margin-left: 6px; }
   .resultados > * { flex-shrink: 0; }
   .destaque { top: 0; bottom: auto; box-shadow: 0 2px 8px rgb(0 0 0 / 14%); }
 }
+
+/* Projeto de quadros */
+.projeto > .campo { max-width: 560px; }
+.abas { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--borda); }
+.abas button { padding-inline: 10px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; }
+.abas button[aria-pressed="true"] { border-bottom-color: var(--acento); color: var(--acento); font-weight: 700; }
+.ao-inicio { align-self: flex-start; }
+.marca label { display: flex; align-items: center; gap: 8px; min-height: var(--toque); cursor: pointer; }
+.marca input { flex-shrink: 0; width: 18px; height: 18px; margin: 0; min-height: 0; }
+.marca .ajuda { display: block; }
+.situacao-trecho { font-weight: 700; white-space: nowrap; }
+.situacao-trecho.atende { color: var(--ok); }
+.situacao-trecho.nao-atende { color: var(--ruim); }
+.situacao-trecho.pendente { color: var(--atencao); }
+.situacao-trecho.sem { color: var(--suave); }
+.cabecalho { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.cabecalho h3 { flex: 1; min-width: 0; margin: 0; }
+.detalhe { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-top: 12px; border-top: 3px solid var(--acento); }
+.detalhe > * { flex-shrink: 0; }
+.arvore, .consulta, .verificacoes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.arvore button { width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 2px 14px; text-align: left; font-variant-numeric: tabular-nums; }
+.arvore button[aria-current="true"] { border-color: var(--acento); box-shadow: inset 3px 0 var(--acento); }
+.consulta li { display: flex; flex-direction: column; gap: 3px; font-size: 0.86rem; overflow-wrap: anywhere; }
+.verificacoes li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; font-size: 0.86rem; background: var(--cartao); border: 1px solid var(--borda); border-radius: 6px; }
+.verificacoes li > span { min-width: 0; overflow-wrap: anywhere; }
+
+.parcelas th[scope="row"] .aviso { display: block; font-weight: 400; }
+.parcelas td .erro, .parcelas td button.elo { display: block; }
+.parcelas td.curta input { width: 80px; }
+.parcelas td.motivo input { min-width: 160px; }
+
+/* A tabela dos circuitos rola por dentro, com o número, o nome e o cabeçalho parados. */
+.circuitos { overflow: auto; max-height: 70vh; border: 1px solid var(--borda); border-radius: 6px; }
+.circuitos table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; }
+.circuitos th, .circuitos td { padding: 3px 4px; white-space: nowrap; }
+.circuitos thead th { position: sticky; top: 0; z-index: 2; padding: 6px; background: var(--cartao); }
+.circuitos .fixa { position: sticky; z-index: 1; background: var(--cartao); }
+.circuitos thead .fixa { z-index: 3; }
+.circuitos .numero { left: 0; width: 60px; min-width: 60px; max-width: 60px; }
+.circuitos .nome { left: 60px; width: 160px; min-width: 160px; border-right: 1px solid var(--borda); }
+.circuitos input[type="text"], .circuitos select { padding: 4px 6px; font-weight: 400; }
+.circuitos td.curta input { width: 64px; }
+.circuitos td.curta:has(input) { width: 72px; }
+.circuitos td.potencia input { width: 80px; }
+.circuitos td.tipo select { width: 215px; }
+.circuitos td.fases select { width: 76px; }
+.circuitos td.secao select { width: 172px; }
+.circuitos td.disjuntor select { width: 160px; }
+.circuitos td button { padding: 4px 8px; }
+.circuitos td.acoes button + button { margin-left: 4px; }
+.circuitos tr.atual > * { background: var(--fundo); }
+/* O foco não fica escondido atrás das colunas e do cabeçalho parados. */
+.circuitos { scroll-padding: 40px 0 0 224px; }

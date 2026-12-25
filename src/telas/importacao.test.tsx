@@ -143,6 +143,6 @@ test('projeto de quadros importado sobre o daqui: resume pelos circuitos e subst
   const dialogo = await screen.findByRole('dialog');
   expect(dialogo).toHaveTextContent('tem 2 circuitos, e o do arquivo, 1: ao substituir, ficam os do arquivo');
   await usuario.click(within(dialogo).getByRole('button', { name: 'Substituir' }));
-  expect(await screen.findByRole('heading', { name: 'Do arquivo' })).toBeInTheDocument();
+  await waitFor(() => expect(campo('Nome do projeto').value).toBe('Do arquivo'));
   expect(await banco.estudos.get('quadros-1')).toEqual(outro);
 });

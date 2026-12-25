@@ -12,6 +12,7 @@ import { DescartarCabo } from './DescartarCabo';
 import { Dialogo } from './Dialogo';
 import { FormularioQueda } from './FormularioQueda';
 import { ListaEstudos } from './ListaEstudos';
+import { Projeto } from './quadros/Projeto';
 import { gravarPendencias, haRascunho } from './pendencias';
 import { lerPendentes } from './pendentes';
 import { irParaORelatorio, Relatorio } from './Relatorio';
@@ -143,14 +144,10 @@ export function App() {
   function editor() {
     if (aberto.erroAbertura) return <p className="alerta" role="alert">{aberto.erroAbertura}</p>;
     if (estudo?.modulo === 'quadros') {
+      if (!catalogo) return <p>Carregando…</p>;
       return (
-        <section className="pagina estreita">
-          <h2>{estudo.nome}</h2>
-          <p className="ajuda">
-            Este estudo é um projeto de quadros. Esta versão do app ainda não tem a tela para editá-lo; ele continua
-            guardado neste aparelho e entra no backup.
-          </p>
-        </section>
+        <Projeto key={estudo.id} aberto={aberto} estudo={estudo} catalogo={catalogo} largo={largo}
+          aoEnviar={() => void enviar()} />
       );
     }
     if (!estudo || !campos || !cenarioId || !catalogo) return <p>Carregando…</p>;
@@ -212,7 +209,7 @@ export function App() {
         <nav aria-label="Telas">
           {TELAS.filter(([t]) => !largo || t !== 'estudos').map(([t, nome]) => (
             <button key={t} type="button" aria-current={t === tela ? 'page' : undefined} onClick={() => ir(t)}>
-              {nome}
+              {t === 'estudo' && estudo?.modulo === 'quadros' ? 'Projeto' : nome}
             </button>
           ))}
         </nav>

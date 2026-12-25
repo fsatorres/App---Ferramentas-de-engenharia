@@ -291,14 +291,14 @@ test('um registro com o nome danificado aparece na lista sem derrubar o app', as
   expect(screen.queryByRole('button', { name: 'Abrir Estudo sem nome legível' })).not.toBeInTheDocument();
 });
 
-describe('projeto de quadros, antes de ter a sua tela', () => {
-  test('aparece na lista; abrir mostra o aviso e não o altera; volta-se à queda de tensão', async () => {
+describe('projeto de quadros na lista', () => {
+  test('aparece com o tipo; abrir não o altera; volta-se à queda de tensão', async () => {
     await banco.estudos.bulkPut([valido({ nome: 'Queda' }), estudoQuadros({ alteradoEm: '2020-01-01T00:00:00.000Z' })]);
     const antes = await banco.estudos.get('quadros-1');
     const { usuario } = await abrirApp();
     await usuario.click(await screen.findByRole('button', { name: /^Abrir Galpão de exemplo/ }));
-    expect(await screen.findByRole('heading', { name: 'Galpão de exemplo' })).toBeInTheDocument();
-    expect(screen.getByText(/Este estudo é um projeto de quadros/)).toBeInTheDocument();
+    await waitFor(() => expect(campo('Nome do projeto').value).toBe('Galpão de exemplo'));
+    expect(screen.getByRole('button', { name: /^Abrir Galpão de exemplo/ })).toHaveTextContent('Quadros e demanda');
     expect(screen.queryByRole('heading', { name: 'Entradas' })).not.toBeInTheDocument();
     await usuario.click(screen.getByRole('button', { name: /^Abrir Queda/ }));
     await waitFor(() => expect(campo('Nome do estudo').value).toBe('Queda'));
@@ -308,7 +308,7 @@ describe('projeto de quadros, antes de ter a sua tela', () => {
   test('sendo o mais recente, o app abre nele', async () => {
     await banco.estudos.put(estudoQuadros());
     render(<App />);
-    expect(await screen.findByText(/Este estudo é um projeto de quadros/)).toBeInTheDocument();
+    expect(await screen.findByLabelText('Nome do projeto')).toHaveValue('Galpão de exemplo');
   });
 });
 

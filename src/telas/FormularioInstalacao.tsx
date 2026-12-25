@@ -17,15 +17,15 @@ type Props = {
   aoMudar: (mudanca: Campos) => void;
 };
 
-const UM_POR_ELETRODUTO = 'O fator supõe um cabo multipolar, ou um condutor, por eletroduto. Com vários circuitos no '
+export const UM_POR_ELETRODUTO = 'O fator supõe um cabo multipolar, ou um condutor, por eletroduto. Com vários circuitos no '
   + 'mesmo eletroduto, escolha “Mesmo eletroduto ou feixe”.';
 const CONTAGEM = 'Conte este circuito e cada conjunto em paralelo. Circuitos com corrente até 30% da capacidade podem '
   + 'ficar fora da conta (NBR 5410, 6.2.5.5.2).';
-const CLASSE_DO_GRUPO = 'Use 70 °C se houver circuitos de 70 °C no mesmo grupo: a capacidade de todos é limitada pelo de menor '
+export const CLASSE_DO_GRUPO = 'Use 70 °C se houver circuitos de 70 °C no mesmo grupo: a capacidade de todos é limitada pelo de menor '
   + 'temperatura (NBR 5410, 6.2.5.5.1).';
 
 // A descrição importada ou, sem ela, o rótulo; e sempre a referência.
-function ajudaDoMetodo(campos: Campos, descricoes: Record<string, string>): string | undefined {
+export function ajudaDoMetodo(campos: Campos, descricoes: Record<string, string>): string | undefined {
   const metodo = metodoEscolhido(campos);
   if (!metodo) return undefined;
   const descricao = Object.hasOwn(descricoes, metodo.numero) ? descricoes[metodo.numero] : metodo.rotulo;

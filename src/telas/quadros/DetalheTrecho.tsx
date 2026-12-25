@@ -1,0 +1,285 @@
+// O detalhe de um trecho: um circuito, com as cargas, ou o alimentador de um quadro. Cabo, proteção, instalação,
+// resultado e memória de cálculo.
+import { useEffect, useRef, useState } from 'react';
+import { lerDescricoes } from '../../estudos/estudos';
+import type { EstudoQuadros } from '../../estudos/tipos';
+import type { Instalacao } from '../../modulos/ampacidade/calculo';
+import type { ResultadoProjeto } from '../../modulos/quadros/calculo';
+import { cabosEmUso, chaveDeTexto, type Circuito, type Fase, type Trecho } from '../../modulos/quadros/projeto';
+import { secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
+import { formatar, paraCampo } from '../../nucleo/numeros';
+import type { Cabo } from '../../nucleo/tipos';
+import { Campo, Selecao } from '../Campo';
+import {
+  NOMES, opcoesDeMetodo, opcoesInst, visivel, type CampoInst,
+} from '../camposInstalacao';
+import type { Campos } from '../campos';
+import { ajudaDoMetodo, CLASSE_DO_GRUPO, UM_POR_ELETRODUTO } from '../FormularioInstalacao';
+import { Memoria } from '../ResultadoQueda';
+import { SeletorFamilia } from '../SeletorCabo';
+import { useConsulta } from '../useConsulta';
+import { CamposDaCarga } from './Cargas';
+import {
+  adicionarCarga, atualizarFamilia, caboDesatualizado, escolherFamilia, escreverNoTrecho, mudarCircuito, mudarInstalacao,
+  mudarTrecho, novaCarga, temAutomatico,
+} from './edicao';
+import { CampoNumero, Marca } from './Entradas';
+import { FASES_POSSIVEIS, nomeDoCircuito, nomeDoQuadro, textoDasFases } from './rotulos';
+import type { Editar } from './useProjeto';
+
+const EXPLICACAO_DO_ELETRODUTO = 'Circuitos com o mesmo nome estão no mesmo conduto: o app os conta juntos, e isso '
+  + 'exige o agrupamento em feixe. Sem nome, informe o número de circuitos agrupados.';
+const CONDICOES_DO_NEUTRO = [
+  'Em serviço normal, a carga fica praticamente equilibrada entre as três fases.',
+  'Os harmônicos de ordem três e múltiplos não passam de 15% da corrente das fases.',
+  'O neutro está protegido contra sobrecorrente.',
+];
+
+// Os nomes que o formulário de instalação usa, para aproveitar dele as opções e o que aparece em cada método.
+function camposDaInstalacao(t: Trecho, carregados: number, isolacao: string): Campos {
+  const i = t.instalacao;
+  return {
+    instMetodo: i.metodo, instTipoCabo: i.tipoCabo, instClasse: String(i.classe), instAgrupamento: i.agrupamento,
+    instDisposicao: i.disposicao ?? '', instDistancia: i.distancia ?? '', instCarregados: String(carregados), isolacao,
+    instEscolhas: 'instTipoCabo instClasse instAgrupamento instDisposicao instDistancia instCarregados',
+  };
+}
+
+function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar, secoes, secao, disjuntor }: {
+  alvoId: string; trecho: Trecho; carregados: number; estudo: EstudoQuadros; catalogo: Cabo[]; editar: Editar;
+  secoes: number[]; secao: number | undefined; disjuntor: number | undefined;
+}) {
+  const { projeto } = estudo;
+  const descricoes = useConsulta(lerDescricoes);
+  const rascunhos = estudo.rascunhos[alvoId];
+  const disponiveis = [...projeto.cabos, ...catalogo];
+  const daOrigem = disponiveis.filter((c) => chaveDeTexto(c.origem) === chaveDeTexto(trecho.origemCabo));
+  const origens = [...new Set([...disponiveis.map((c) => c.origem), ...(trecho.origemCabo ? [trecho.origemCabo] : [])])]
+    .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const arranjos = [...new Set(daOrigem.map((c) => c.arranjo))];
+  const automatico = temAutomatico(trecho.origemCabo, daOrigem);
+  const cabo = cabosEmUso([trecho], projeto.cabos)[0];
+  const campos = camposDaInstalacao(trecho, carregados, cabo?.isolacao ?? '');
+
+  const numero = (campo: 'comprimento' | 'condutoresPorFase' | 'tempCondutor' | 'circuitosInformados', rotulo: string, unidade?: string) => (
+    <CampoNumero rotulo={rotulo} unidade={unidade} valor={trecho[campo]} rascunho={rascunhos?.[campo]}
+      aoEscrever={(t) => editar(escreverNoTrecho(alvoId, campo, t))} />
+  );
+  const daInstalacao = (campo: 'temperatura' | 'resistividadeSolo', rotulo: string, unidade: string) => (
+    <CampoNumero rotulo={rotulo} unidade={unidade} valor={trecho.instalacao[campo] ?? null} rascunho={rascunhos?.[campo]}
+      aoEscrever={(t) => editar(escreverNoTrecho(alvoId, campo, t))} />
+  );
+  const mudar = (parte: Partial<Trecho>) => editar(mudarTrecho(alvoId, (t) => ({ ...t, ...parte })));
+  const instalar = (parte: Partial<Instalacao>) => editar(mudarInstalacao(alvoId, parte));
+  const lista = (campo: CampoInst, chave: keyof Instalacao, rotulo = NOMES[campo], ajuda?: string) => visivel(campo, campos) && (
+    <Selecao rotulo={rotulo} ajuda={ajuda} valor={campos[campo]} opcoes={opcoesInst(campo, campos)}
+      aoMudar={(v) => instalar({ [chave]: campo === 'instClasse' ? Number(v) : v || undefined })} />
+  );
+  const fixadaFora = trecho.secao !== null && !secoes.includes(trecho.secao) ? [trecho.secao] : [];
+  const disjuntores = [...new Set([...projeto.disjuntores, ...(trecho.disjuntor === null ? [] : [trecho.disjuntor])])]
+    .sort((a, b) => a - b);
+  const agrupamento = trecho.instalacao.agrupamento;
+  const paralelos = !trecho.eletroduto.trim() && trecho.circuitosInformados !== null
+    && trecho.circuitosInformados < trecho.condutoresPorFase;
+
+  return (
+    <>
+      <fieldset>
+        <legend>Cabo e proteção</legend>
+        <SeletorFamilia
+          origem={trecho.origemCabo} origens={origens}
+          aoMudarOrigem={(origemCabo) => editar(escolherFamilia(alvoId, { origemCabo }, catalogo))}
+          arranjo={trecho.arranjo ?? ''}
+          aoMudarArranjo={(a) => editar(escolherFamilia(alvoId, { arranjo: a || null }, catalogo))}
+          arranjos={[
+            ...(automatico || trecho.arranjo === null
+              ? [['', 'Automático: trifólio ou justapostos'] as [string, string]] : []),
+            ...arranjos.map((a): [string, string] => [a, a]),
+          ]}
+        />
+        {caboDesatualizado(projeto, trecho, catalogo) && (
+          <div className="aviso" role="status">
+            Este cabo foi alterado no catálogo. O projeto mantém a própria cópia.
+            <button type="button" onClick={() => editar(atualizarFamilia(alvoId, catalogo))}>Atualizar e recalcular</button>
+          </div>
+        )}
+        <div className="grade">
+          {numero('comprimento', 'Comprimento', 'm')}
+          {numero('condutoresPorFase', 'Condutores por fase')}
+          {numero('tempCondutor', 'Temperatura do condutor', '°C')}
+          <Selecao rotulo="Seção" valor={trecho.secao === null ? '' : String(trecho.secao)}
+            aoMudar={(v) => mudar({ secao: v ? Number(v) : null })}
+            opcoes={[['', trecho.secao === null && secao ? `Automática (${paraCampo(secao)} mm²)` : 'Automática'],
+              ...[...secoes, ...fixadaFora].map((s): [string, string] => [String(s), `${paraCampo(s)} mm²`])]} />
+          <Selecao rotulo="Disjuntor" valor={trecho.disjuntor === null ? '' : String(trecho.disjuntor)}
+            aoMudar={(v) => mudar({ disjuntor: v ? Number(v) : null })}
+            opcoes={[['', trecho.disjuntor === null && disjuntor ? `Automático (${paraCampo(disjuntor)} A)` : 'Automático'],
+              ...disjuntores.map((d): [string, string] => [String(d), `${paraCampo(d)} A`])]} />
+          <Selecao rotulo="Curva do disjuntor" valor={trecho.curva} opcoes={[['B', 'B'], ['C', 'C'], ['D', 'D']]}
+            ajuda="Só registrada: não é verificada." aoMudar={(v) => mudar({ curva: v as Trecho['curva'] })} />
+          <Campo rotulo="Tipo do disjuntor" valor={trecho.tipoDisjuntor} aoMudar={(tipoDisjuntor) => mudar({ tipoDisjuntor })} />
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Instalação</legend>
+        <Selecao rotulo="Método (Tabela 33)" valor={trecho.instalacao.metodo}
+          ajuda={ajudaDoMetodo(campos, descricoes.valor ?? {})} aoMudar={(metodo) => instalar({ metodo })}
+          opcoes={opcoesDeMetodo(campos).map(([v, texto]) => [v, v ? texto : 'Escolha…'])} />
+        {descricoes.erro && <p className="alerta" role="alert">As descrições da Tabela 33 não puderam ser lidas. {descricoes.erro}</p>}
+        <div className="grade larga">
+          <Selecao rotulo={NOMES.instTipoCabo} valor={campos.instTipoCabo} opcoes={opcoesInst('instTipoCabo', campos)}
+            aoMudar={(v) => instalar({ tipoCabo: v as Instalacao['tipoCabo'] })} />
+          {lista('instClasse', 'classe', undefined, CLASSE_DO_GRUPO)}
+          {lista('instDisposicao', 'disposicao')}
+          {lista('instAgrupamento', 'agrupamento', undefined, agrupamento === 'eletrodutos-enterrados' ? UM_POR_ELETRODUTO : undefined)}
+          {lista('instDistancia', 'distancia', agrupamento === 'eletrodutos-enterrados' ? 'Distância entre eletrodutos' : 'Distância entre cabos')}
+        </div>
+        <div className="grade">
+          {visivel('instTemperaturaAr', campos) && daInstalacao('temperatura', 'Temperatura ambiente', '°C')}
+          {visivel('instTemperaturaSolo', campos) && daInstalacao('temperatura', 'Temperatura do solo', '°C')}
+          {visivel('instResistividade', campos) && daInstalacao('resistividadeSolo', 'Resistividade térmica do solo', 'K·m/W')}
+        </div>
+        <Campo rotulo="Eletroduto" valor={trecho.eletroduto} ajuda={EXPLICACAO_DO_ELETRODUTO}
+          aoMudar={(t) => editar(escreverNoTrecho(alvoId, 'eletroduto', t))} />
+        {trecho.eletroduto.trim() !== '' && agrupamento !== 'feixe' && (
+          <div className="aviso" role="status">
+            O eletroduto tem nome, mas o agrupamento não é em feixe.
+            <button type="button" onClick={() => instalar({ agrupamento: 'feixe' })}>Mudar o agrupamento para feixe</button>
+          </div>
+        )}
+        {!trecho.eletroduto.trim() && numero('circuitosInformados', 'Circuitos agrupados')}
+        {paralelos && (
+          <Marca rotulo="Conferi: há menos circuitos que condutores por fase porque os conjuntos estão separados"
+            marcada={trecho.paralelosConferidos} aoMudar={(paralelosConferidos) => mudar({ paralelosConferidos })} />
+        )}
+        <Marca rotulo="Neutro carregado por harmônicas" marcada={trecho.neutroCarregado}
+          aoMudar={(neutroCarregado) => mudar({ neutroCarregado })} />
+      </fieldset>
+    </>
+  );
+}
+
+// A redução do neutro só vale com as três condições; o projeto guarda apenas o conjunto.
+function NeutroReduzido({ marcado, aoMudar }: { marcado: boolean; aoMudar: (reduzir: boolean) => void }) {
+  const [marcadas, definir] = useState(() => CONDICOES_DO_NEUTRO.map(() => marcado));
+  const valem = marcado ? CONDICOES_DO_NEUTRO.map(() => true) : marcadas;
+  return (
+    <fieldset>
+      <legend>Neutro reduzido (NBR 5410, 6.2.6.2.6)</legend>
+      <p className="ajuda">O neutro só fica menor que a fase com as três condições confirmadas.</p>
+      {CONDICOES_DO_NEUTRO.map((texto, i) => (
+        <Marca key={texto} rotulo={texto} marcada={valem[i]} aoMudar={(v) => {
+          const novas = valem.map((antes, j) => (j === i ? v : antes));
+          definir(novas);
+          aoMudar(novas.every(Boolean));
+        }} />
+      ))}
+    </fieldset>
+  );
+}
+
+export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoFechar }: {
+  alvoId: string; estudo: EstudoQuadros; resultado: ResultadoProjeto; catalogo: Cabo[]; editar: Editar; aoFechar: () => void;
+}) {
+  const { projeto } = estudo;
+  const circuito: Circuito | undefined = projeto.circuitos.find((c) => c.id === alvoId);
+  const quadro = projeto.quadros.find((q) => q.id === alvoId);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  // Aberto pela situação ou pelas verificações, o detalhe vem para a vista.
+  useEffect(() => {
+    titulo.current?.focus();
+    titulo.current?.scrollIntoView?.({ block: 'start' });
+  }, [alvoId]);
+  const trecho = circuito?.trecho ?? quadro?.alimentador;
+  const r = circuito ? resultado.circuitos[alvoId] : resultado.quadros[alvoId];
+  if (!trecho || !r) return null;
+
+  const fases = circuito ? circuito.fases.length : 3;
+  const carregados = fases === 3 ? (trecho.neutroCarregado ? 4 : 3) : fases === 2 && circuito?.comNeutro ? 3 : 2;
+  const d = r.dimensionado;
+  const sugestao = d?.sugestao;
+  const situacao = situacaoDoTrecho(r);
+  const reduzivel = fases === 3 && (trecho.neutroReduzido || (d !== null && d.secao > 25));
+  const nome = circuito ? nomeDoCircuito(circuito) : `Alimentador de ${nomeDoQuadro(quadro!)}`;
+
+  return (
+    <section className="detalhe" aria-label={`Detalhe: ${nome}`}>
+      <div className="cabecalho">
+        <h3 ref={titulo} tabIndex={-1}>{nome}</h3>
+        <span className={`situacao-trecho ${situacao.classe}`}>{situacao.texto}</span>
+        <button type="button" onClick={aoFechar}>Fechar o detalhe</button>
+      </div>
+
+      {r.pendencias.length > 0 && (
+        <div className="alerta" role="status">
+          <ul>{r.pendencias.map((m) => <li key={m}>{m}</li>)}</ul>
+          {sugestao && (
+            <button type="button" onClick={() => editar(mudarTrecho(alvoId, (t) => ({
+              ...t, secao: t.secao === null ? null : sugestao.secao, disjuntor: t.disjuntor === null ? null : sugestao.in,
+            })))}>
+              Usar {paraCampo(sugestao.secao)} mm² e {paraCampo(sugestao.in)} A
+            </button>
+          )}
+        </div>
+      )}
+      {r.avisos.map((m) => <p className="aviso" key={m}>{m}</p>)}
+
+      {circuito && (
+        <>
+          <div className="grade">
+            <Campo rotulo="Número do circuito" valor={circuito.numero} aoMudar={(numero) => editar(mudarCircuito(alvoId, { numero }))} />
+            <Campo rotulo="Nome do circuito" valor={circuito.nome} aoMudar={(n) => editar(mudarCircuito(alvoId, { nome: n }))} />
+            <Selecao rotulo="Uso" valor={circuito.uso} opcoes={[['forca', 'Força e tomadas'], ['iluminacao', 'Iluminação']]}
+              aoMudar={(uso) => editar(mudarCircuito(alvoId, { uso: uso as Circuito['uso'] }))} />
+            <Selecao rotulo="Fases" valor={textoDasFases(circuito.fases)}
+              opcoes={FASES_POSSIVEIS.map((f) => [f, f])}
+              aoMudar={(f) => editar(mudarCircuito(alvoId, { fases: [...f] as Fase[] }))} />
+          </div>
+          <Marca rotulo="Com neutro" marcada={circuito.comNeutro}
+            aoMudar={(comNeutro) => editar(mudarCircuito(alvoId, { comNeutro }))} />
+          {circuito.cargas.map((c, i) => (
+            <CamposDaCarga key={c.id} carga={c} rascunhos={estudo.rascunhos[c.id]} rotulo={`Carga ${i + 1}`} editar={editar} />
+          ))}
+          <button type="button" className="ao-inicio" onClick={() => editar(adicionarCarga(alvoId, novaCarga()))}>
+            Adicionar carga
+          </button>
+        </>
+      )}
+
+      <CabosEInstalacao key={alvoId} alvoId={alvoId} trecho={trecho} carregados={carregados} estudo={estudo} catalogo={catalogo}
+        editar={editar} secoes={secoesDoTrecho(trecho, projeto.cabos)} secao={d?.secao} disjuntor={d?.in} />
+      {reduzivel && (
+        <NeutroReduzido key={`neutro ${alvoId}`} marcado={trecho.neutroReduzido}
+          aoMudar={(neutroReduzido) => editar(mudarTrecho(alvoId, (t) => ({ ...t, neutroReduzido })))} />
+      )}
+
+      {d && (
+        <>
+          <h3>Resultado</h3>
+          <dl className="numeros">
+            <div><dt>Corrente de projeto</dt><dd>{formatar(r.ib, 2)} A</dd></div>
+            <div><dt>Capacidade do cabo</dt><dd>{formatar(d.iz, 2)} A</dd></div>
+            <div><dt>Seção</dt><dd>{paraCampo(d.secao)} mm²</dd></div>
+            <div><dt>Disjuntor</dt><dd>{paraCampo(d.in)} A</dd></div>
+            <div><dt>Neutro</dt><dd>{d.neutro === null ? '–' : `${paraCampo(d.neutro)} mm²`}</dd></div>
+            <div><dt>Terra</dt><dd>{paraCampo(d.terra)} mm²</dd></div>
+            <div><dt>Queda do trecho</dt><dd>{formatar(r.quedaPct, 2)}%</dd></div>
+            <div><dt>Queda acumulada</dt><dd>{r.quedaAcumuladaPct ? `${formatar(r.quedaAcumuladaPct, 2)}%` : '–'}</dd></div>
+          </dl>
+          <p className="ajuda">{CRITERIOS[d.criterio]}</p>
+          <h3>Memória de cálculo</h3>
+          <Memoria passos={d.calculo.passos} />
+        </>
+      )}
+    </section>
+  );
+}
+
+const CRITERIOS = {
+  'secao-minima': 'A seção é a mínima para o uso do circuito.',
+  ampacidade: 'A seção foi definida pela capacidade de condução.',
+  protecao: 'A seção foi definida pela proteção: o disjuntor pede mais capacidade.',
+  queda: 'A seção foi definida pela queda de tensão.',
+  fixada: 'A seção foi fixada por você.',
+};

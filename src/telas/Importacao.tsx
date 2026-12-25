@@ -70,6 +70,12 @@ async function conflitoCom(conteudo: Conteudo): Promise<Pendencia | null> {
   return outro ? pendencia : null;
 }
 
+// Os estudos do arquivo com uma edição guardada neste aparelho: substituir a descarta.
+function editadosSemGravar(c: Conteudo): string[] {
+  const ids = new Set((c.tipo === 'estudo' ? [c.estudo] : c.estudos).map((e) => e.id));
+  return lerPendentes().filter((p) => ids.has(p.id)).map((p) => `“${p.nome}”`);
+}
+
 const naoDuplicados = (quantos: number) => {
   if (quantos === 0) return '';
   return quantos === 1
@@ -147,6 +153,7 @@ export function Importacao({ aberto, aoImportar, aoGravar }: Props) {
   }
 
   const backup = pendente?.conteudo.tipo === 'backup';
+  const comEdicaoGuardada = pendente ? editadosSemGravar(pendente.conteudo) : [];
 
   return (
     <>
@@ -174,6 +181,11 @@ export function Importacao({ aberto, aoImportar, aoGravar }: Props) {
             daqui seja mais recente. As revisões já emitidas aqui continuam registradas.
             {backup && ' Os cabos coincidentes, o perfil profissional e o último limite usado também são substituídos.'}
           </p>
+          {comEdicaoGuardada.length > 0 && (
+            <p className="aviso">
+              Com “Substituir”, vai junto a edição guardada que não chegou a ser gravada: {comEdicaoGuardada.join(', ')}.
+            </p>
+          )}
           <p>
             <strong>Manter ambos:</strong> nada do aparelho muda. Estudo que já existe entra como “(cópia)”; o
             idêntico não é duplicado.{backup && ' Cabos já cadastrados e o perfil atual são mantidos.'}

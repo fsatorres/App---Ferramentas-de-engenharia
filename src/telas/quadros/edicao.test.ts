@@ -1,0 +1,160 @@
+import { calcularProjeto } from '../../modulos/quadros/calculo';
+import { calcularComRascunhos } from '../../modulos/quadros/rascunhos';
+import { salvarEstudo } from '../../estudos/estudos';
+import { estudoQuadros } from '../../testes/quadros';
+import { carga, circuito, corfio, HEPR, projeto, quadro } from '../../testes/quadros';
+import type { EstudoQuadros } from '../../estudos/tipos';
+import {
+  adicionarCircuito, adicionarQuadro, atualizarFamilia, distribuirCarga, duplicarCircuito, enxugar, escolherFamilia,
+  escreverAjuste, escreverCarga, escreverNoTrecho, excluirCircuito, excluirQuadro, moverCircuito, mudarCarga, mudarInstalacao,
+  mudarTrecho,
+} from './edicao';
+
+const inicial = (): EstudoQuadros => estudoQuadros({
+  rascunhos: {}, emissoes: [],
+  projeto: projeto({
+    quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG' })],
+    circuitos: [circuito('c1', 'QDG', 'A', [carga({ id: 'k1' })]), circuito('c2', 'QD1', 'A', [carga({ id: 'k2' })])],
+    cabos: corfio,
+  }),
+});
+const c = (e: EstudoQuadros, id: string) => e.projeto.circuitos.find((x) => x.id === id)!;
+// O que se edita tem de poder ser gravado.
+const gravavel = (e: EstudoQuadros) => salvarEstudo(e);
+
+test('número: válido vai para o projeto e tira o rascunho; o ilegível fica como texto', async () => {
+  let e = escreverNoTrecho('c1', 'comprimento', '12,')(inicial());
+  expect(c(e, 'c1').trecho.comprimento).toBe(1);
+  expect(e.rascunhos.c1.comprimento).toBe('12,');
+  await gravavel(e);
+  e = escreverNoTrecho('c1', 'comprimento', '12,5')(e);
+  expect(c(e, 'c1').trecho.comprimento).toBe(12.5);
+  expect(e.rascunhos).toEqual({});
+});
+
+test('vazio é null onde cabe; onde não cabe, fica o rascunho', async () => {
+  let e = escreverNoTrecho('QD1', 'comprimento', '')(inicial());
+  expect(e.projeto.quadros[1].alimentador.comprimento).toBeNull();
+  expect(e.rascunhos).toEqual({});
+  e = escreverNoTrecho('QD1', 'condutoresPorFase', '')(e);
+  expect(e.projeto.quadros[1].alimentador.condutoresPorFase).toBe(1);
+  expect(e.rascunhos.QD1.condutoresPorFase).toBe('');
+  await gravavel(e);
+});
+
+test('escrever a potência num circuito sem carga cria a carga; o texto ilegível não zera nada', async () => {
+  let e = adicionarCircuito('QDG', 'novo')(inicial());
+  e = escreverCarga('novo', 'potencia', '1.5')(e);
+  expect(c(e, 'novo').cargas).toHaveLength(1);
+  e = escreverCarga('novo', 'potencia', '1.250')(e);
+  const [k] = c(e, 'novo').cargas;
+  expect(k.potencia).toBe(1.5);
+  expect(e.rascunhos[k.id].potencia).toBe('1.250');
+  await gravavel(e);
+});
+
+test('duplicar dá ids novos ao circuito e às cargas, leva os rascunhos e não repete o número', async () => {
+  let e = escreverCarga('c1', 'potencia', 'x')(inicial());
+  e = duplicarCircuito('c1')(e);
+  const [, novo] = e.projeto.circuitos;
+  expect(novo.id).not.toBe('c1');
+  expect(novo.cargas[0].id).not.toBe('k1');
+  expect(novo.numero).not.toBe(c(e, 'c1').numero);
+  expect(e.rascunhos[novo.cargas[0].id]).toEqual({ potencia: 'x' });
+  expect(calcularComRascunhos(e.projeto, e.rascunhos).circuitos[novo.id].dimensionado).toBeNull();
+  await gravavel(e);
+});
+
+test('mover circuito só troca com os do mesmo quadro', () => {
+  let e = adicionarCircuito('QDG', 'c3')(inicial());
+  e = moverCircuito('c3', -1)(e);
+  expect(e.projeto.circuitos.map((x) => x.id)).toEqual(['c3', 'c2', 'c1']);
+});
+
+test('excluir leva circuitos, quadros abaixo e rascunhos; o último quadro fica', () => {
+  let e = adicionarQuadro('QD1', 'QD9')(inicial());
+  e = escreverCarga('c2', 'potencia', 'x')(e);
+  e = excluirQuadro('QD1')(e);
+  expect(e.projeto.quadros.map((q) => q.id)).toEqual(['QDG']);
+  expect(e.projeto.circuitos.map((x) => x.id)).toEqual(['c1']);
+  expect(e.rascunhos).toEqual({});
+  expect(excluirQuadro('QDG')(e)).toBe(e);
+  e = excluirCircuito('c1')(e);
+  expect(e.projeto.circuitos).toEqual([]);
+});
+
+test('trocar o tipo apaga o fator da carga específica e o cv', () => {
+  let e = mudarCarga('k1', { ajuste: { fator: 0.5, motivo: 'm', daTabela: null } })(inicial());
+  e = mudarCarga('k1', { tipo: 'motor-tri' })(e);
+  expect(c(e, 'c1').cargas[0].ajuste).toBeUndefined();
+  e = mudarCarga('k1', { cv: '5' })(e);
+  e = mudarCarga('k1', { tipo: 'tug' })(e);
+  expect(c(e, 'c1').cargas[0].cv).toBeUndefined();
+});
+
+test('distribuir leva a carga para o circuito', () => {
+  let e = inicial();
+  e = { ...e, projeto: { ...e.projeto, aDistribuir: [carga({ id: 'solta' })] } };
+  e = distribuirCarga('solta', 'c1')(e);
+  expect(e.projeto.aDistribuir).toEqual([]);
+  expect(c(e, 'c1').cargas.map((x) => x.id)).toEqual(['k1', 'solta']);
+});
+
+test('fator alterado só entra com motivo; antes disso é rascunho', async () => {
+  const chave = { parcela: 'especifico-k1' };
+  let e = escreverAjuste(chave, { fator: '0,5' }, 1)(inicial());
+  expect(c(e, 'c1').cargas[0].ajuste).toBeUndefined();
+  expect(e.rascunhos.projeto).toEqual({ 'fator:especifico-k1': '0,5', 'motivo:especifico-k1': '' });
+  e = escreverAjuste(chave, { motivo: 'Medição' }, 1)(e);
+  expect(c(e, 'c1').cargas[0].ajuste).toEqual({ fator: 0.5, motivo: 'Medição', daTabela: 1 });
+  expect(e.rascunhos).toEqual({});
+  await gravavel(e);
+  e = escreverAjuste(chave, { fator: '', motivo: '' }, 1)(e);
+  expect(c(e, 'c1').cargas[0].ajuste).toBeUndefined();
+});
+
+test('fator do alimentador e da parcela da demanda', () => {
+  let e = escreverAjuste({ quadroId: 'QD1' }, { fator: '2', motivo: 'm' }, 0.9)(inicial());
+  expect(e.projeto.quadros[1].ajuste).toBeUndefined();
+  expect(e.rascunhos.QD1).toEqual({ fator: '2', motivo: 'm' });
+  e = escreverAjuste({ parcela: 'd1' }, { fator: '0,7', motivo: 'm' }, 0.86)(e);
+  expect(e.projeto.ajustes.d1).toEqual({ fator: 0.7, motivo: 'm', daTabela: 0.86 });
+});
+
+test('trocar de cabo copia a família do catálogo e retira as sem uso', async () => {
+  let e = inicial();
+  const bwf = e.projeto.quadros[0].alimentador.origemCabo;
+  e = enxugar(e);
+  expect(new Set(e.projeto.cabos.map((x) => x.origem))).toEqual(new Set([bwf]));
+  for (const id of ['QDG', 'QD1', 'c1', 'c2']) e = enxugar(escolherFamilia(id, { origemCabo: HEPR }, corfio)(e));
+  expect(new Set(e.projeto.cabos.map((x) => x.origem))).toEqual(new Set([HEPR]));
+  expect(c(e, 'c1').trecho.instalacao).toMatchObject({ classe: 90, tipoCabo: 'unipolar' });
+  expect(c(e, 'c1').trecho.tempCondutor).toBe(90);
+  expect(calcularProjeto(e.projeto).atende).toBe(true);
+  // A cópia do projeto se mantém até o usuário pedir a atualização.
+  const mudado = corfio.map((x) => ({ ...x, r: x.r * 2 }));
+  e = escolherFamilia('c1', { origemCabo: HEPR }, mudado)(e);
+  expect(e.projeto.cabos[0].r).toBe(corfio.find((x) => x.id === e.projeto.cabos[0].id)!.r);
+  e = atualizarFamilia('c1', mudado)(e);
+  expect(e.projeto.cabos.find((x) => x.arranjo === e.projeto.cabos[0].arranjo)!.r).toBeGreaterThan(corfio.find((x) => x.id === e.projeto.cabos[0].id)!.r);
+  await gravavel(e);
+});
+
+test('conferência dos paralelos cai quando muda o que foi conferido', () => {
+  let e = mudarTrecho('c1', (t) => ({ ...t, paralelosConferidos: true }))(inicial());
+  expect(c(e, 'c1').trecho.paralelosConferidos).toBe(true);
+  e = escreverNoTrecho('c1', 'condutoresPorFase', '3')(e);
+  expect(c(e, 'c1').trecho.paralelosConferidos).toBe(false);
+});
+
+test('eletroduto e solo: rascunho sem campo some; a temperatura alterada é pedida de novo', async () => {
+  let e = escreverNoTrecho('c1', 'circuitosInformados', 'x')(inicial());
+  e = escreverNoTrecho('c1', 'eletroduto', 'E1')(e);
+  expect(e.rascunhos).toEqual({});
+  e = mudarInstalacao('c1', { metodo: '61A', tipoCabo: 'unipolar' })(e);
+  expect(c(e, 'c1').trecho.instalacao).toMatchObject({ temperatura: 20, resistividadeSolo: 2.5 });
+  e = escreverNoTrecho('c1', 'temperatura', '35')(e);
+  e = mudarInstalacao('c1', { metodo: '7' })(e);
+  expect(e.rascunhos.c1).toEqual({ temperatura: '' });
+  await gravavel(e);
+});

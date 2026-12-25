@@ -181,6 +181,7 @@ test('estudo novo traz o perfil e o último limite informado', async () => {
   await escrever(usuario, 'Limite de queda', '3,5');
   await escrever(usuario, 'Norma e item do limite', 'Norma de exemplo, item 2');
   await usuario.click(screen.getByRole('button', { name: 'Novo estudo' }));
+  await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Queda de tensão' }));
   await waitFor(() => expect(campo('Limite de queda').value).toBe('3,5'));
   expect(campo('Norma e item do limite').value).toBe('Norma de exemplo, item 2');
   expect(campo('Responsável').value).toBe('Ana');

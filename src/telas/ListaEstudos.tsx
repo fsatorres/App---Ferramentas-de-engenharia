@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { listarEstudos, nomeGravado } from '../estudos/estudos';
 import { semCaixa } from '../nucleo/nomes';
 import { mensagemDe } from './arquivos';
@@ -8,10 +9,12 @@ import { Importacao } from './Importacao';
 import { useConsulta } from './useConsulta';
 import type { EstudoAberto } from './useEstudoAberto';
 
+const TIPOS: Record<string, string> = { 'queda-tensao': 'Queda de tensão', quadros: 'Quadros e demanda' };
+
 // Um registro ilegível também aparece, sem derrubar a lista.
 async function itens() {
   return (await listarEstudos()).map((e) => ({
-    id: e.id, nome: nomeGravado(e), cliente: typeof e.cliente === 'string' ? e.cliente : '', alteradoEm: e.alteradoEm,
+    id: e.id, nome: nomeGravado(e), tipo: TIPOS[e.modulo] ?? '', cliente: typeof e.cliente === 'string' ? e.cliente : '', alteradoEm: e.alteradoEm,
   }));
 }
 type Item = Awaited<ReturnType<typeof itens>>[number];
@@ -25,6 +28,13 @@ export function ListaEstudos({ aberto, aoAbrir, aoFazerBackup, aoImportar, aoFal
   const { valor: estudos, erro } = useConsulta(itens);
   const [excluindo, definirExcluindo] = useState<Item>();
   const [busca, definirBusca] = useState('');
+  const [criando, definirCriando] = useState(false);
+  const criar = (modulo: 'queda-tensao' | 'quadros') => () => {
+    definirCriando(false);
+    definirBusca('');
+    void aberto.novo(modulo);
+    aoAbrir();
+  };
   const edicao = excluindo && aberto.salvamento.edicaoGuardada(excluindo.id);
   const procurado = semCaixa(busca.trim());
   const visiveis = estudos?.filter((e) => [e.nome, e.cliente].some((t) => semCaixa(t).includes(procurado)));
@@ -34,8 +44,7 @@ export function ListaEstudos({ aberto, aoAbrir, aoFazerBackup, aoImportar, aoFal
       <h2>Estudos</h2>
       {/* Acima da lista e sempre à mão, por mais estudos que haja. */}
       <div className="barra">
-        <button type="button" className="principal"
-          onClick={() => { definirBusca(''); void aberto.novo(); aoAbrir(); }}>
+        <button type="button" className="principal" onClick={() => definirCriando(true)}>
           Novo estudo
         </button>
         <Importacao aberto={aberto} aoImportar={aoAbrir} aoGravar={aoImportar} />
@@ -54,7 +63,7 @@ export function ListaEstudos({ aberto, aoAbrir, aoFazerBackup, aoImportar, aoFal
               aria-current={e.id === aberto.estudo?.id || undefined}
               onClick={() => { void aberto.abrir(e.id); aoAbrir(); }}>
               <strong>{e.nome}</strong>
-              <span>{[e.cliente, dataCurta(e.alteradoEm)].filter(Boolean).join(' · ')}</span>
+              <span>{[e.tipo, e.cliente, dataCurta(e.alteradoEm)].filter(Boolean).join(' · ')}</span>
             </button>
             <button type="button" className="excluir" aria-label={`Excluir ${e.nome}`} onClick={() => definirExcluindo(e)}>
               ×
@@ -62,6 +71,18 @@ export function ListaEstudos({ aberto, aoAbrir, aoFazerBackup, aoImportar, aoFal
           </li>
         ))}
       </ul>
+      {/* Fora da barra presa ao topo: o diálogo cobre a tela inteira. */}
+      {criando && createPortal(
+        <Dialogo titulo="Novo estudo" aoCancelar={() => definirCriando(false)}
+          acoes={[
+            { texto: 'Queda de tensão', aoEscolher: criar('queda-tensao') },
+            { texto: 'Quadros e demanda', aoEscolher: criar('quadros') },
+          ]}>
+          <p><strong>Queda de tensão:</strong> um trecho, com cenários para comparar.</p>
+          <p><strong>Quadros e demanda:</strong> cargas, demanda, quadros e circuitos de uma edificação.</p>
+        </Dialogo>,
+        document.body,
+      )}
       {excluindo && (
         <Dialogo titulo="Excluir estudo" aoCancelar={() => definirExcluindo(undefined)}
           acoes={[{
