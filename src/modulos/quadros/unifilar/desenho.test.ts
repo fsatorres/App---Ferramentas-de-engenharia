@@ -484,3 +484,33 @@ test('no Word, a observação de circuito sem número leva o destino, não “s/
   const ditos = textos(ler(desenharDiagrama(folhasDe(e)[0])));
   expect(ditos).toEqual(expect.arrayContaining(['Sala: Comando', 'Copa: Comando']));
 });
+
+// Da Arial, em relação ao tamanho: o que sobe (maiúscula acentuada) e o que desce (perna do “g”, cedilha).
+const [SOBE, DESCE] = [0.9, 0.22];
+const RENTE = 0.1; // mm, do texto ao meio do traço da borda
+
+test('cada linha de texto fica dentro da própria linha da tabela: circuitos, quadros e totais', () => {
+  const comprido = 'Eletrocalha perfurada do corredor de serviço do pavimento superior até a sala técnica';
+  const [f] = folhasDe(estudoCom({
+    quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG', alimentador: { eletroduto: comprido, circuitosInformados: null } })],
+    circuitos: [
+      circuito('a', 'QDG', 'A', [carga()], { numero: '1', nome: `Bombas de recalque e pressurização do reservatório superior, com comando ${'g'.repeat(40)}` }),
+      circuito('b', 'QDG', 'B', [carga()], { numero: '2', nome: 'Tomadas', observacao: comprido }),
+      circuito('c', 'QD1', 'C', [carga()]),
+    ],
+  }));
+  expect(f.linhas.at(-1)!.extra).toContain('Eletroduto:'); // o quadro de baixo é a última linha, com a faixa
+  const grupos = [...ler(desenharFolha(f)).querySelectorAll('[data-linha],[data-total]')];
+  expect(grupos).toHaveLength(f.linhas.length + f.totais.length);
+  grupos.forEach((g) => {
+    const de = n(g.querySelector('rect')!, 'y');
+    const ate = de + n(g.querySelector('rect')!, 'height');
+    const daFaixa = Boolean(f.linhas.find((l) => l.alvoId === g.getAttribute('data-linha'))?.extra);
+    for (const t of g.querySelectorAll('text')) {
+      const tamanho = n(t, 'font-size');
+      expect(n(t, 'y') - SOBE * tamanho, t.textContent!).toBeGreaterThanOrEqual(de);
+      // Com a faixa de baixo, folga de verdade até a linha seguinte.
+      expect(n(t, 'y') + DESCE * tamanho, t.textContent!).toBeLessThanOrEqual(ate - (daFaixa && n(t, 'y') > de + 4.4 ? 0.8 : RENTE));
+    }
+  });
+});

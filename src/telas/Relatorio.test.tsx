@@ -55,7 +55,7 @@ test('pede a descrição, grava a emissão e só então baixa o arquivo', async 
   expect(baixar.mock.calls[0][0].name).toBe('Alimentador QGBT_R00.docx');
   await waitFor(() => expect(noBancoAoBaixar).toEqual([1]));
   const salvo = await um();
-  expect(salvo.emissoes).toMatchObject([{ revisao: '00', descricao: 'Emissão inicial', versaoApp: '0.4.0' }]);
+  expect(salvo.emissoes).toMatchObject([{ revisao: '00', descricao: 'Emissão inicial', versaoApp: '0.4.1' }]);
   expect(salvo.emissoes[0].resultados[0].quedaPct).toBeCloseTo(1.85, 2);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });

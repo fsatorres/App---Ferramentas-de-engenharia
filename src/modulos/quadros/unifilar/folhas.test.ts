@@ -52,7 +52,7 @@ describe('projeto do roteiro', () => {
 
   test('totais: circuitos e demanda em linhas próprias', () => {
     const [circuitos, demanda] = f.totais;
-    expect(circuitos.rotulo).toBe('Soma dos circuitos');
+    expect(circuitos.rotulo).toBe('Soma total');
     expect(circuitos.celulas[COLUNAS.indexOf('Pot. (W)')]).toBe('14.829');
     expect(circuitos.celulas.slice(-3)).toEqual(['27,15', '22,21', '27,50']);
     expect(demanda.rotulo).toMatch(/^Corrente demandada do quadro/);
@@ -289,9 +289,11 @@ test('observação e eletroduto longos demais para o desenho vão inteiros para 
 describe('continuação', () => {
   test('a quantidade por folha é constante; a numeração é do projeto', () => {
     expect(LINHAS_POR_FOLHA).toBe(18);
-    const folhas = folhasDe(estudoCom({ quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG' })], circuitos: varios(40) }));
+    const folhas = folhasDe(estudoCom({
+      quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG' })], circuitos: [...varios(40), circuito('d', 'QD1', 'A', [carga()])],
+    }));
     expect(folhas.map((f) => [f.quadroId, f.numero, f.total, f.continua, f.saidas.length])).toEqual([
-      ['QDG', 1, 4, true, 18], ['QDG', 2, 4, true, 18], ['QDG', 3, 4, false, 12], ['QD1', 4, 4, false, 2],
+      ['QDG', 1, 4, true, 18], ['QDG', 2, 4, true, 18], ['QDG', 3, 4, false, 12], ['QD1', 4, 4, false, 3],
     ]);
     expect(folhas.map((f) => [f.continuaNa, f.continuacaoDa])).toEqual([
       ['continua na folha 2', null], ['continua na folha 3', 'continuação da folha 1'], [null, 'continuação da folha 2'], [null, null],
@@ -300,9 +302,9 @@ describe('continuação', () => {
     expect(folhas.map((f) => f.entrada !== null)).toEqual([true, false, false, true]);
     expect(folhas.slice(0, 3).map((f) => f.totais.map((t) => t.rotulo))).toEqual([
       ['Totais na folha 3'], ['Totais na folha 3'],
-      ['Soma dos circuitos das folhas 1 a 3, sem os quadros ligados abaixo', expect.stringMatching(/^Corrente demandada/)],
+      ['Soma total das folhas 1 a 3', expect.stringMatching(/^Corrente demandada/)],
     ]);
-    expect(folhas[2].totais[0].celulas[COLUNAS.indexOf('Pot. (W)')]).toBe('20.000');
+    expect(folhas[2].totais[0].celulas[COLUNAS.indexOf('Pot. (W)')]).toBe('21.000'); // 40 circuitos e o quadro de baixo
   });
 
   test('circuitos antes dos quadros, reservas no fim', () => {

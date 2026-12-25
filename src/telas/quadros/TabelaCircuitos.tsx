@@ -4,7 +4,9 @@ import { memo, useCallback, useMemo, useState, type FocusEvent, type KeyboardEve
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto, ResultadoTrecho } from '../../modulos/quadros/calculo';
 import type { Circuito, Fase, Projeto } from '../../modulos/quadros/projeto';
-import { cargasPorTerminar, potenciaDoCircuito, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
+import {
+  cargasPorTerminar, linhasDosQuadrosAbaixo, potenciaDoCircuito, SEM_CARGA, secoesDoTrecho, situacaoDoTrecho,
+} from '../../modulos/quadros/resumo';
 import { DICAS_DE_CARGA, type TipoCarga } from '../../modulos/quadros/tiposDeCarga';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import { Dialogo } from '../Dialogo';
@@ -137,6 +139,45 @@ const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
   );
 });
 
+type LinhaAbaixo = ReturnType<typeof linhasDosQuadrosAbaixo>[number];
+
+// O quadro ligado abaixo, só de leitura: sem campos, o Enter dos circuitos para antes dele.
+function LinhaDoQuadroAbaixo({ q, detalhado, aoAbrir, aoDetalhar }: {
+  q: LinhaAbaixo; detalhado: boolean; aoAbrir: (id: string) => void; aoDetalhar: (id: string) => void;
+}) {
+  return (
+    <tr className={detalhado ? 'atual' : undefined}>
+      <td className="fixa numero" />
+      <th scope="row" className="fixa nome">
+        <button type="button" onClick={() => aoAbrir(q.id)}>Quadro {q.nome}</button>
+        {q.semCarga && <span className="aviso">{SEM_CARGA}</span>}
+      </th>
+      <td />
+      <td />
+      <td />
+      <td>{q.potencia ? formatar(q.potencia.w, 0) : '–'}</td>
+      <td>{q.potencia ? formatar(q.potencia.fp, 2) : '–'}</td>
+      <td>ABC</td>
+      <td>{q.comprimento}</td>
+      <td>{q.eletroduto || '–'}</td>
+      <td>{q.ib}</td>
+      <td>{q.secao === '–' ? '–' : `${q.secao} mm²`}</td>
+      <td>{q.disjuntor === undefined ? '–' : `${paraCampo(q.disjuntor)} A`}</td>
+      <td>{q.neutro}</td>
+      <td>{q.terra}</td>
+      <td>{q.queda}</td>
+      <td>{q.acumulada}</td>
+      <td />
+      <td className="fim">
+        <button type="button" className={`situacao-trecho ${q.classe}`} title={q.pendencias.join('\n') || undefined}
+          aria-label={`${q.situacao}: detalhar o alimentador de ${q.nome}`} onClick={() => aoDetalhar(q.id)}>
+          {q.situacao}
+        </button>
+      </td>
+    </tr>
+  );
+}
+
 // O que a linha mostra do resultado, já em texto: é o que decide se ela se redesenha.
 function textos(p: Projeto, r: ResultadoTrecho) {
   const d = r.dimensionado;
@@ -177,12 +218,13 @@ function mostrarCampo({ target }: { target: EventTarget }) {
   }
 }
 
-export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado, aoDetalhar }: {
+export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado, aoDetalhar, aoAbrir }: {
   estudo: EstudoQuadros; resultado: ResultadoProjeto; quadroId: string; editar: Editar;
-  detalhado: string | null; aoDetalhar: (id: string) => void;
+  detalhado: string | null; aoDetalhar: (id: string) => void; aoAbrir: (quadroId: string) => void;
 }) {
   const { projeto, rascunhos } = estudo;
   const circuitos = projeto.circuitos.filter((c) => c.quadroId === quadroId);
+  const abaixo = linhasDosQuadrosAbaixo(projeto, resultado, quadroId, rascunhos);
   const [excluindo, definirExcluindo] = useState<Circuito>();
   // O mesmo conjunto enquanto as cargas por terminar são as mesmas, para as linhas não se redesenharem à toa.
   const porTerminar = [...cargasPorTerminar(rascunhos)].join(' ');
@@ -227,10 +269,17 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
                 editar={editar} aoDetalhar={aoDetalhar} aoExcluir={excluir} />
             ))}
           </tbody>
+          {abaixo.length > 0 && (
+            <tbody>
+              {abaixo.map((q) => (
+                <LinhaDoQuadroAbaixo key={q.id} q={q} detalhado={detalhado === q.id} aoAbrir={aoAbrir} aoDetalhar={aoDetalhar} />
+              ))}
+            </tbody>
+          )}
         </table>
       </div>
       <p className="ajuda" id="dica-do-tipo" aria-live="polite">{dica}</p>
-      {circuitos.length === 0 && <p className="ajuda">Nenhum circuito neste quadro.</p>}
+      {circuitos.length === 0 && abaixo.length === 0 && <p className="ajuda">Nenhum circuito neste quadro.</p>}
       <button type="button" className="ao-inicio" onClick={() => editar(adicionarCircuito(quadroId))}>Adicionar circuito</button>
       {excluindo && (
         <Dialogo titulo="Excluir circuito" aoCancelar={() => definirExcluindo(undefined)}

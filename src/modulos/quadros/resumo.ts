@@ -54,6 +54,39 @@ export function potenciaDoQuadro(p: Projeto, quadroId: string, semValor = NENHUM
 
 export { nomeDoAlvo, nomeDoCircuito, nomeDoQuadro };
 
+const kwDe = (circuitos: Circuito[], semValor: ReadonlySet<string>) => soma(circuitos.flatMap((c) => c.cargas)
+  .filter((x) => !x.reserva).map((x) => (semValor.has(x.id) ? NaN : potencia(x).kw)));
+
+// A instalada dos circuitos do quadro e a com os dos quadros abaixo; NaN: há carga incompleta.
+export function instaladaNoQuadro(p: Projeto, quadroId: string, semValor = NENHUMA): { propria: number; total: number } {
+  return {
+    propria: kwDe(p.circuitos.filter((c) => c.quadroId === quadroId), semValor),
+    total: kwDe(circuitosAbaixo(p, ordemDosQuadros(p) ?? [], quadroId), semValor),
+  };
+}
+
+// Nem no quadro nem abaixo dele há carga que conte.
+export const semCargaNoQuadro = (p: Projeto, quadroId: string) =>
+  !circuitosAbaixo(p, ordemDosQuadros(p) ?? [], quadroId).some((c) => c.cargas.some((x) => !x.reserva));
+export const SEM_CARGA = 'sem carga: não entra na demanda';
+
+// Cada quadro depois do pai, com o nível dele na árvore.
+export function quadrosPorNivel(p: Projeto): { quadro: Quadro; nivel: number }[] {
+  const niveis = new Map<string, number>();
+  return (ordemDosQuadros(p) ?? p.quadros).map((quadro) => {
+    const nivel = quadro.paiId === null ? 0 : (niveis.get(quadro.paiId) ?? 0) + 1;
+    niveis.set(quadro.id, nivel);
+    return { quadro, nivel };
+  });
+}
+
+// Os circuitos com carga que impede o cálculo da demanda: incompleta, ou com um campo por terminar.
+export function cargasQueImpedem(p: Projeto, rascunhos: Rascunhos, circuitos: Circuito[]): { alvoId: string; nome: string }[] {
+  const semValor = cargasPorTerminar(rascunhos);
+  const impede = (c: Carga) => !c.reserva && (semValor.has(c.id) || faltasDaCarga(c).length > 0 || !calcularDemanda([c], p.atividade, {}).ok);
+  return circuitos.filter((c) => c.cargas.some(impede)).map((c) => ({ alvoId: c.id, nome: nomeDoAlvo(p, c.id) }));
+}
+
 export type LinhaDaRelacao = {
   chave: string; tipo: Carga['tipo']; descricao: string; cv?: string; reserva: boolean;
   rendimento?: number | null; // só do motor sem cv
@@ -189,6 +222,33 @@ export function avisoDasReservas(p: Projeto, q: Quadro, rascunhos: Rascunhos = {
 
 export const isolacaoDoCabo = (p: Projeto, t: Trecho) =>
   p.cabos.find((x) => chaveDeTexto(x.origem) === chaveDeTexto(t.origemCabo))?.isolacao.trim() ?? '';
+
+// Os quadros ligados direto neste, já em texto, como ele os mostra entre as saídas: os números são os do alimentador.
+export function linhasDosQuadrosAbaixo(p: Projeto, r: ResultadoProjeto, quadroId: string, rascunhos: Rascunhos) {
+  const semValor = cargasPorTerminar(rascunhos);
+  return p.quadros.filter((q) => q.paiId === quadroId).map((q) => {
+    const t = r.quadros[q.id];
+    const d = t.dimensionado;
+    const { comprimento, eletroduto } = q.alimentador;
+    const instalada = potenciaDoQuadro(p, q.id, semValor);
+    return {
+      id: q.id, nome: nomeDoQuadro(q), semCarga: semCargaNoQuadro(p, q.id),
+      potencia: instalada && { w: instalada.kw * 1000, fp: instalada.fp },
+      comprimento: comprimento === null || rascunhos[q.id]?.comprimento !== undefined ? '–' : paraCampo(comprimento),
+      eletroduto: eletroduto.trim(),
+      ib: d ? `${formatar(r.quadros[q.id].ib, 2)} A` : '–',
+      secao: d ? porFase(q.alimentador, d.secao) : '–',
+      disjuntor: d?.in,
+      neutro: d?.neutro == null ? '–' : porFase(q.alimentador, d.neutro),
+      terra: d ? porFase(q.alimentador, d.terra) : '–',
+      queda: d ? `${quedaDoTrecho(t)}%` : '–',
+      acumulada: d && t.quedaAcumuladaPct ? `${acumulada(p, t)}%` : '–',
+      faseNeutro: d?.calculo.faseNeutro ?? false,
+      pendencias: t.pendencias,
+      ...((s: Situacao) => ({ classe: s.classe, situacao: s.texto }))(situacaoDoTrecho(p, t)),
+    };
+  });
+}
 
 // Os avisos do projeto, dos quadros e dos circuitos; sem `alvoId`, é do projeto.
 export function avisosDo(p: Projeto, r: ResultadoProjeto, rascunhos: Rascunhos = {}): { alvoId: string | null; mensagem: string }[] {

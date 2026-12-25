@@ -14,6 +14,7 @@ const INICIOS = LARGURAS.map((_, i) => ESQUERDA + LARGURAS.slice(0, i).reduce((t
 const SIMPLES = 4.4;
 const CABECALHO = 4.6;
 const DO_EXTRA = 3; // entre as linhas da faixa de baixo
+const APOS_O_EXTRA = 1; // folga até a linha seguinte, para a perna das letras não encostar
 
 const centro = (i: number) => INICIOS[i] + LARGURAS[i] / 2;
 const divisorias = (y: number, altura: number, desde = 1) => INICIOS.slice(desde).map((x) => linha(x, y, x, y + altura, 0.2)).join('');
@@ -24,7 +25,7 @@ function medir({ celulas, marca, extra }: LinhaDaTabela) {
   // Um texto sem fim ainda tem de caber na folha: 20 linhas são mais de 3.000 letras.
   const faixa = quebrar(extra, DIREITA - INICIOS[1] - 2, 20);
   const daLinha = Math.max(...partes.map((x) => x.length)) > 1 ? 6 : SIMPLES;
-  return { partes, faixa, daLinha, altura: daLinha + faixa.length * DO_EXTRA + (faixa.length ? 0.4 : 0) };
+  return { partes, faixa, daLinha, altura: daLinha + faixa.length * DO_EXTRA + (faixa.length ? APOS_O_EXTRA : 0) };
 }
 export const alturaDaLinha = (l: LinhaDaTabela) => medir(l).altura;
 

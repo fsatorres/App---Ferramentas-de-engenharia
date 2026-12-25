@@ -11,7 +11,7 @@ import type { ParcelaDemanda } from './demanda';
 import { calcularComRascunhos, DO_PROJETO, doUnifilar, ESPECIFICO, unifilarPorTerminar, type ResultadoNaTela } from './rascunhos';
 import {
   acumulada, ATIVIDADES, avisosDo, cargasPorTerminar, casas, correnteDe, limiteDoTrecho, nomeDoAlvo, nomeDoQuadro, notaADistribuir,
-  ORIGENS, passosDaMemoria, passosDosMotores, porFase, potenciaDoCircuito, PREMISSAS_DO_CALCULO, quedaDoTrecho, relacaoDeCarga,
+  ORIGENS, passosDaMemoria, passosDosMotores, porFase, potenciaDoCircuito, potenciaDoQuadro, PREMISSAS_DO_CALCULO, quedaDoTrecho, relacaoDeCarga, semCargaNoQuadro,
   situacaoDoProjeto, situacaoDoQuadro, situacaoDoTrecho, textoDoRendimento,
 } from './resumo';
 import { ROTULOS_DE_CARGA } from './tiposDeCarga';
@@ -178,23 +178,30 @@ function quadrosECircuitos(c: Contexto): Bloco[] {
     ...aDistribuir(c),
     ...c.quadros.flatMap((q): Bloco[] => {
       const circuitos = c.circuitos.filter((x) => x.quadroId === q.id);
-      if (!circuitos.length) return [{ texto: `${nomeDoQuadro(q)}: sem circuitos.` }];
+      // Os quadros ligados direto neste são saídas dele: entram depois dos circuitos, com os números do alimentador.
+      const abaixo = p.quadros.filter((x) => x.paiId === q.id);
+      if (!circuitos.length && !abaixo.length) return [{ texto: `${nomeDoQuadro(q)}: sem circuitos.` }];
       const semValor = cargasPorTerminar(c.e.rascunhos);
       const nome = (x: Circuito) => [x.numero.trim() || '–', x.nome.trim() || '–'];
       return [
         tabela(`${nomeDoQuadro(q)}: cargas e cabos`,
           ['Nº', 'Circuito', 'Carga (W)', 'FP', 'Fases', 'Ib (A)', ...DE_CABO],
-          circuitos.map((x) => {
+          [...circuitos.map((x) => {
             const soReserva = x.cargas.length > 0 && x.cargas.every((carga) => carga.reserva);
             const potencia = potenciaDoCircuito(x, semValor);
             return [...nome(x), soReserva ? 'só reserva' : potencia ? formatar(potencia.w, 0) : '–',
               potencia ? formatar(potencia.fp, 2) : '–', [...x.fases].sort().join('') || '–', correnteDe(r.circuitos[x.id]),
               ...cabos(c, x.id, x.trecho, r.circuitos[x.id])];
-          }),
+          }), ...abaixo.map((x) => {
+            const instalada = potenciaDoQuadro(p, x.id, semValor);
+            return ['', `Quadro ${nomeDoQuadro(x)}`, instalada ? formatar(instalada.kw * 1000, 0) : semCargaNoQuadro(p, x.id) ? 'sem carga' : '–',
+              instalada ? formatar(instalada.fp, 2) : '–', 'ABC', correnteDe(r.quadros[x.id]), ...cabos(c, x.id, x.alimentador, r.quadros[x.id])];
+          })],
           [5, 20, 8, 5, 6, 8, 7, 20, 8, 7, 6]),
         tabela(`${nomeDoQuadro(q)}: proteção e queda`,
           ['Nº', 'Circuito', ...DE_PROTECAO],
-          circuitos.map((x) => [...nome(x), ...protecao(p, x.trecho, x.fases.length, r.circuitos[x.id])]),
+          [...circuitos.map((x) => [...nome(x), ...protecao(p, x.trecho, x.fases.length, r.circuitos[x.id])]),
+            ...abaixo.map((x) => ['', `Quadro ${nomeDoQuadro(x)}`, ...protecao(p, x.alimentador, 3, r.quadros[x.id])])],
           [5, 22, 15, 8, 14, 9, 10, 13]),
       ];
     }),

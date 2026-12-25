@@ -171,7 +171,7 @@ test('no celular é só consulta', async () => {
   await aba(usuario, 'Quadros');
   expect(screen.getByText('Circuito 1 “Um”').closest('li')).toHaveTextContent(/neutro [\d,]+ mm²/);
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  expect(screen.getAllByRole('combobox')).toEqual([screen.getByRole('combobox', { name: 'Quadro' })]); // só a escolha do quadro
 });
 
 test('importar por cima de um estudo com edição guardada diz que ela vai junto', async () => {

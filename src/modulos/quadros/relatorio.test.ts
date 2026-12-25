@@ -65,7 +65,7 @@ test('cada quadro tem os circuitos nas duas tabelas, com nº e nome, e o resulta
   const protecao = comCabecalho('Nº', 'Circuito', 'Disjuntor (In, curva, polos)', 'Iz (A)', 'Situação');
   expect(cargas).toHaveLength(3);
   expect(protecao).toHaveLength(3);
-  expect(cargas.map((t) => t.length - 1)).toEqual([14, 14, 12]);
+  expect(cargas.map((t) => t.length - 1)).toEqual([15, 15, 12]); // QDG e QD1 com o quadro de baixo
   const primeiro = r.circuitos['QDG-1'];
   expect(cargas[0][1].slice(0, 6)).toEqual(['1', 'Iluminação 1', '480', '0,92', 'A', formatar(primeiro.ib, 2)]);
   expect(protecao[0][1]).toEqual(expect.arrayContaining(['1', 'Iluminação 1', `${primeiro.dimensionado!.in}, C, 1P`, 'ATENDE']));

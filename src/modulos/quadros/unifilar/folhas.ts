@@ -4,7 +4,7 @@ import { normalizarRevisao } from '../../../nucleo/nomes';
 import { computado, formatar, paraCampo } from '../../../nucleo/numeros';
 import { classeDaIsolacao } from '../../ampacidade/calculo';
 import { METODOS } from '../../ampacidade/metodos';
-import { fasesValidas, somarPorFase, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrecho } from '../calculo';
+import { fasesValidas, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrecho } from '../calculo';
 import {
   nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto, type Quadro, type Trecho,
 } from '../projeto';
@@ -291,22 +291,31 @@ function itemDoQuadro(c: Contexto, q: Quadro): Item {
 const totalCom = (rotulo: string, valores: Partial<Record<(typeof COLUNAS)[number], string>> = {}): Total =>
   ({ rotulo, celulas: COLUNAS.map((coluna) => valores[coluna] ?? '') });
 
-function totaisDo(c: Contexto, q: Quadro, circuitos: Circuito[], temQuadros: boolean, folhas: [number, number]): Total[] {
-  // O circuito só com reservas não soma; o que ainda não tem corrente ou potência impede a soma.
-  const somam = circuitos.filter((x) => !x.cargas.length || x.cargas.some((carga) => !carga.reserva));
-  const trechos = somam.map((x) => ({ fases: x.fases, corrente: c.r.circuitos[x.id].ib }));
-  const completa = trechos.length > 0 && trechos.every((x) => x.corrente > 0 && fasesValidas(x.fases));
-  const soma = somarPorFase(completa ? trechos : []);
-  const potencias = somam.map((x) => potenciaDoCircuito(x, c.semValor)?.w ?? NaN);
-  const w = potencias.reduce((total, v) => total + v, 0);
+// A coluna como está escrita nas linhas; vazio é fase não ligada. null: alguma não foi calculada, ou não há linha.
+function somaDaColuna(linhas: LinhaDaTabela[], coluna: (typeof COLUNAS)[number]): number | null {
+  const i = COLUNAS.indexOf(coluna);
+  const valores = linhas.map((l) => Number(l.celulas[i].replace(/\./g, '').replace(',', '.')));
+  return linhas.length && valores.every(Number.isFinite) ? valores.reduce((total, v) => total + v, 0) : null;
+}
+
+// `linhas`: todas as do quadro, de todas as folhas dele.
+function totaisDo(c: Contexto, q: Quadro, linhas: LinhaDaTabela[], folhas: [number, number]): Total[] {
+  // A linha só com reservas não tem o que somar. Sem fases escolhidas, não se sabe em qual somar.
+  const somam = linhas.filter((l) => !c.p.circuitos.some((x) => x.id === l.alvoId && x.cargas.length > 0 && x.cargas.every((y) => y.reserva)));
+  // Sem fases, ou sem a corrente de uma linha, nenhuma fase tem soma: não se sabe o que falta em cada uma.
+  const semFases = somam.some((l) => [l.celulas[COLUNAS.indexOf('Fases')], ...l.celulas.slice(-3)].includes(NADA));
+  const w = somaDaColuna(somam, 'Pot. (W)');
   const { correntePorFase, ib } = c.r.quadros[q.id];
   const demandada = ib > 0 ? correntePorFase : null;
   const reserva = demandada && reservaEmTexto(q);
   const [primeira, ultima] = folhas;
   return [
-    totalCom(`Soma dos circuitos${primeira < ultima ? ` das folhas ${primeira} a ${ultima}` : ''}${temQuadros ? ', sem os quadros ligados abaixo' : ''}`, {
-      'Pot. (W)': w > 0 ? watts(w) : NADA,
-      ...Object.fromEntries(FASES.map((f) => [`${f} (A)`, completa ? emDuas(soma[f]) : NADA])),
+    totalCom(`Soma total${primeira < ultima ? ` das folhas ${primeira} a ${ultima}` : ''}`, {
+      'Pot. (W)': w === null ? NADA : watts(w),
+      ...Object.fromEntries(FASES.map((f) => {
+        const soma = semFases ? null : somaDaColuna(somam, `${f} (A)`);
+        return [`${f} (A)`, soma === null ? NADA : emDuas(soma)];
+      })),
     }),
     totalCom(`Corrente demandada do quadro${doMaiorTrecho(c.r.quadros[q.id])
       ? ` (${reserva ? `A, B, C com reserva de ${reserva}; ` : ''}Ib: maior trecho)` : reserva ? `, com reserva de ${reserva}` : ''}`, {
@@ -374,7 +383,7 @@ export function montarFolhas(e: EstudoQuadros, resultado: ResultadoProjeto, quan
         continuaNa: n < ultima ? `continua na folha ${n + 1}` : null, continuacaoDa: i ? `continuação da folha ${n - 1}` : null,
         entrada: i ? null : entradaDo(c, q), barramento: i ? null : barramentoDo(c, q), dps: i ? null : dpsDo(c, q),
         ...parte,
-        totais: n < ultima ? [totalCom(`Totais na folha ${ultima}`)] : totaisDo(c, q, circuitos, abaixo.length > 0, [primeira, ultima]),
+        totais: n < ultima ? [totalCom(`Totais na folha ${ultima}`)] : totaisDo(c, q, partes.flatMap((x) => x.linhas), [primeira, ultima]),
       });
     });
   }

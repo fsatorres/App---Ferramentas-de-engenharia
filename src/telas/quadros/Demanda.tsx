@@ -2,9 +2,13 @@
 import { useId, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { QUEDA_TOTAL } from '../../modulos/quadros/calculo';
-import type { Projeto, Quadro } from '../../modulos/quadros/projeto';
+import type { Circuito, Projeto, Quadro } from '../../modulos/quadros/projeto';
 import { DO_PROJETO, ESPECIFICO, type ResultadoNaTela } from '../../modulos/quadros/rascunhos';
-import { cargasPorTerminar, estruturaDasParcelas, relacaoDeCarga, subarvore, textoDoRendimento } from '../../modulos/quadros/resumo';
+import {
+  cargasPorTerminar, cargasQueImpedem, estruturaDasParcelas, instaladaNoQuadro, quadrosPorNivel, relacaoDeCarga, SEM_CARGA,
+  semCargaNoQuadro,
+  subarvore, textoDoRendimento,
+} from '../../modulos/quadros/resumo';
 import type { Atividade, Carga } from '../../modulos/quadros/tiposDeCarga';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import { Selecao } from '../Campo';
@@ -118,14 +122,86 @@ export function RelacaoDeCarga({ estudo, resultado }: { estudo: EstudoQuadros; r
   );
 }
 
-export function ResumoDaDemanda({ resultado }: { resultado: ResultadoNaTela }) {
+// Ao lado da demanda “–”: que circuitos têm a carga a corrigir, cada um com o caminho até ele.
+export function OQueImpede({ estudo, circuitos, aoIr }: {
+  estudo: EstudoQuadros; circuitos: Circuito[]; aoIr: (alvoId: string) => void;
+}) {
+  const quais = cargasQueImpedem(estudo.projeto, estudo.rascunhos, circuitos);
+  if (!quais.length) return null;
+  return (
+    <div className="erro">
+      Demanda “–”: corrija a carga de
+      <ul className="pendencias">
+        {quais.map((x) => (
+          <li key={x.alvoId}><button type="button" onClick={() => aoIr(x.alvoId)}>{x.nome}</button></li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function ResumoDaDemanda({ estudo, resultado, aoIr }: {
+  estudo: EstudoQuadros; resultado: ResultadoNaTela; aoIr: (alvoId: string) => void;
+}) {
   const d = resultado.demanda;
   return (
+    <>
     <dl className="numeros">
       <div><dt>Carga instalada</dt><dd>{d ? `${kw(d.instaladaKw)} kW` : '–'}</dd></div>
       <div><dt>Demanda</dt><dd>{d ? `${kw(d.demandaKw)} kW` : '–'}</dd></div>
       <div><dt>Demanda (FP 0,92)</dt><dd>{d ? `${kw(d.demandaKva)} kVA` : '–'}</dd></div>
     </dl>
+    {!d && <OQueImpede estudo={estudo} circuitos={estudo.projeto.circuitos} aoIr={aoIr} />}
+    </>
+  );
+}
+
+// Como a demanda do projeto se forma, quadro a quadro.
+export function DemandaPorQuadro({ estudo, resultado, aoAbrir }: {
+  estudo: EstudoQuadros; resultado: ResultadoNaTela; aoAbrir: (quadroId: string) => void;
+}) {
+  const { projeto: p, rascunhos } = estudo;
+  if (p.quadros.length < 2) return null;
+  const semValor = cargasPorTerminar(rascunhos);
+  return (
+    <>
+      <h3>Demanda por quadro</h3>
+      <div className="rolagem">
+        <table aria-label="Demanda por quadro">
+          <thead>
+            <tr>
+              <th scope="col">Quadro</th><th scope="col">Instalada, circuitos dele (kW)</th>
+              <th scope="col">Instalada com os quadros abaixo (kW)</th><th scope="col">Demanda (kVA)</th>
+              <th scope="col">Corrente do alimentador</th>
+            </tr>
+          </thead>
+          <tbody>
+            {quadrosPorNivel(p).map(({ quadro: q, nivel }) => {
+              const { demanda, ib } = resultado.quadros[q.id];
+              const { propria, total } = instaladaNoQuadro(p, q.id, semValor);
+              return (
+                <tr key={q.id}>
+                  <th scope="row" style={{ paddingLeft: 8 + nivel * 18 }}>
+                    <span className="nome-na-arvore">
+                      {nivel ? '└ ' : ''}
+                      <button type="button" className="elo" onClick={() => aoAbrir(q.id)}>{nomeDoQuadro(q)}</button>
+                    </span>
+                    {semCargaNoQuadro(p, q.id) && <span className="aviso">{SEM_CARGA}</span>}
+                  </th>
+                  <td>{kw(propria)}</td>
+                  <td>{kw(total)}</td>
+                  <td>{demanda ? kw(demanda.demandaKva) : '–'}</td>
+                  <td>{ib > 0 ? `${formatar(ib, 2)} A` : '–'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="ajuda">
+        As demandas dos quadros não somam a da instalação: os fatores da NDU 001 diminuem conforme o número de cargas cresce.
+      </p>
+    </>
   );
 }
 
@@ -288,12 +364,17 @@ function ADistribuir({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar
   );
 }
 
-export function Demanda({ estudo, resultado, editar }: { estudo: EstudoQuadros; resultado: ResultadoNaTela; editar: Editar }) {
+export function Demanda({ estudo, resultado, editar, aoIr, aoAbrir }: {
+  estudo: EstudoQuadros; resultado: ResultadoNaTela; editar: Editar; aoIr: (alvoId: string) => void;
+  aoAbrir: (quadroId: string) => void;
+}) {
   return (
     <>
       <Instalacao estudo={estudo} editar={editar} />
-      <h3>Demanda</h3>
-      <ResumoDaDemanda resultado={resultado} />
+      <h3>Demanda da instalação, com todos os quadros</h3>
+      <ResumoDaDemanda estudo={estudo} resultado={resultado} aoIr={aoIr} />
+      <DemandaPorQuadro estudo={estudo} resultado={resultado} aoAbrir={aoAbrir} />
+      {estudo.projeto.quadros.length > 1 && <h3>Parcelas da demanda da instalação</h3>}
       <p className="ajuda">
         Os fatores alterados aqui valem só para a demanda total da instalação; cada quadro tem os seus, na aba Quadros. O de uma carga
         específica vale onde ela é contada.

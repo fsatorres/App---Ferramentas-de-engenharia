@@ -1,17 +1,22 @@
 // No celular o projeto é só para consulta: demanda, quadros, circuitos e pendências.
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
-import { cargasPorTerminar, potenciaDoCircuito, situacaoDoTrecho } from '../../modulos/quadros/resumo';
+import {
+  cargasPorTerminar, linhasDosQuadrosAbaixo, potenciaDoCircuito, SEM_CARGA, situacaoDoTrecho,
+} from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
-import { Parcelas, RelacaoDeCarga, ResumoDaDemanda } from './Demanda';
+import { DemandaPorQuadro, Parcelas, RelacaoDeCarga, ResumoDaDemanda } from './Demanda';
 import { ArvoreDeQuadros, FatoresDoQuadro, NumerosDoQuadro } from './Quadros';
 import { nomeDoCircuito, nomeDoQuadro, textoDasFases } from './rotulos';
 
-export function ConsultaDaDemanda({ estudo, resultado }: { estudo: EstudoQuadros; resultado: ResultadoNaTela }) {
+export function ConsultaDaDemanda({ estudo, resultado, aoIr, aoAbrir }: {
+  estudo: EstudoQuadros; resultado: ResultadoNaTela; aoIr: (alvoId: string) => void; aoAbrir: (quadroId: string) => void;
+}) {
   return (
     <>
-      <h3>Demanda</h3>
-      <ResumoDaDemanda resultado={resultado} />
+      <h3>Demanda da instalação, com todos os quadros</h3>
+      <ResumoDaDemanda estudo={estudo} resultado={resultado} aoIr={aoIr} />
+      <DemandaPorQuadro estudo={estudo} resultado={resultado} aoAbrir={aoAbrir} />
       <Parcelas estudo={estudo} resultado={resultado} />
       <h3>Relação de carga</h3>
       <RelacaoDeCarga estudo={estudo} resultado={resultado} />
@@ -19,20 +24,22 @@ export function ConsultaDaDemanda({ estudo, resultado }: { estudo: EstudoQuadros
   );
 }
 
-export function ConsultaDosQuadros({ estudo, resultado, quadroId, aoEscolher }: {
+export function ConsultaDosQuadros({ estudo, resultado, quadroId, aoEscolher, aoAbrir, aoIr }: {
   estudo: EstudoQuadros; resultado: ResultadoNaTela; quadroId: string; aoEscolher: (id: string) => void;
+  aoAbrir: (id: string) => void; aoIr: (alvoId: string) => void;
 }) {
   const { projeto } = estudo;
   const quadro = projeto.quadros.find((q) => q.id === quadroId)!;
   const circuitos = projeto.circuitos.filter((c) => c.quadroId === quadroId);
+  const abaixo = linhasDosQuadrosAbaixo(projeto, resultado, quadroId, estudo.rascunhos);
   return (
     <>
       <ArvoreDeQuadros projeto={projeto} resultado={resultado} escolhido={quadroId} aoEscolher={aoEscolher} />
-      <h3>Quadro {nomeDoQuadro(quadro)}</h3>
-      <NumerosDoQuadro resultado={resultado} quadroId={quadroId} />
+      <h3 data-titulo-do-quadro="">Quadro {nomeDoQuadro(quadro)}</h3>
+      <NumerosDoQuadro estudo={estudo} resultado={resultado} quadroId={quadroId} aoIr={aoIr} />
       <FatoresDoQuadro key={quadroId} quadro={quadro} estudo={estudo} resultado={resultado} />
       <h3>Circuitos</h3>
-      {circuitos.length === 0 && <p className="ajuda">Nenhum circuito neste quadro.</p>}
+      {circuitos.length === 0 && abaixo.length === 0 && <p className="ajuda">Nenhum circuito neste quadro.</p>}
       <ul className="consulta">
         {circuitos.map((c) => {
           const r = resultado.circuitos[c.id];
@@ -66,6 +73,28 @@ export function ConsultaDosQuadros({ estudo, resultado, quadroId, aoEscolher }: 
             </li>
           );
         })}
+        {abaixo.map((q) => (
+          <li key={q.id} className="cartao">
+            <div className="cabecalho">
+              <strong>Quadro {q.nome}</strong>
+              <span className={`situacao-trecho ${q.classe}`}>{q.situacao}</span>
+            </div>
+            {q.semCarga && <span className="aviso">{SEM_CARGA}</span>}
+            <span>
+              {q.potencia ? `${formatar(q.potencia.w, 0)} W, FP ${formatar(q.potencia.fp, 2)}` : 'potência –'} · fases ABC
+              {q.ib !== '–' && ` · Ib ${q.ib}`}
+            </span>
+            <span>comprimento {q.comprimento} m · eletroduto {q.eletroduto || '–'}</span>
+            {q.disjuntor !== undefined && (
+              <span>
+                {q.secao} mm² · disjuntor {paraCampo(q.disjuntor)} A · neutro {q.neutro === '–' ? '–' : `${q.neutro} mm²`} · terra{' '}
+                {q.terra} mm² · queda{q.faseNeutro && ' (fase-neutro)'} {q.queda}{q.acumulada !== '–' && `, acumulada ${q.acumulada}`}
+              </span>
+            )}
+            {q.pendencias.map((m) => <span key={m} className="erro">{m}</span>)}
+            <button type="button" className="ao-inicio" onClick={() => aoAbrir(q.id)}>Abrir o quadro {q.nome}</button>
+          </li>
+        ))}
       </ul>
     </>
   );

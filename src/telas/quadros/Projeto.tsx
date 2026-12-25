@@ -1,5 +1,5 @@
 // Um projeto de quadros na tela: cabeçalho, situação e as três partes.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { fatoresSairamDosQuadros, situacaoDoProjeto } from '../../modulos/quadros/resumo';
 import type { Cabo } from '../../nucleo/tipos';
@@ -10,7 +10,7 @@ import { ConsultaDaDemanda, ConsultaDosQuadros } from './Consulta';
 import { Demanda } from './Demanda';
 import { noProjeto } from './edicao';
 import { Verificacoes } from './Pendencias';
-import { Quadros } from './Quadros';
+import { BarraDoQuadro, Quadros } from './Quadros';
 import { useProjeto } from './useProjeto';
 
 const ABAS = { demanda: 'Cargas e demanda', quadros: 'Quadros', unifilar: 'Unifilar', verificacoes: 'Verificações', relatorio: 'Relatório' };
@@ -43,6 +43,16 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
   function escolherQuadro(id: string, naAba: Aba = 'quadros') {
     ver(naAba, id);
     definirDetalhado(null);
+  }
+
+  // Depois de um quadro novo ou de uma escolha longe da árvore, o título dele vem para baixo da barra.
+  const [pedido, pedirTitulo] = useState(0);
+  useEffect(() => {
+    if (pedido) document.querySelector('[data-titulo-do-quadro]')?.scrollIntoView?.({ block: 'start' });
+  }, [pedido]);
+  function abrirQuadro(id: string) {
+    escolherQuadro(id, aba === 'unifilar' ? 'unifilar' : 'quadros');
+    pedirTitulo((n) => n + 1);
   }
 
   function irPara(alvoId: string | null) {
@@ -101,13 +111,15 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
         ))}
       </div>
 
+      {(aba === 'quadros' || aba === 'unifilar') && <BarraDoQuadro projeto={projeto} quadroId={quadroId} aoAbrir={abrirQuadro} />}
+
       {aba === 'demanda' && (edita
-        ? <Demanda estudo={estudo} resultado={resultado} editar={editar} />
-        : <ConsultaDaDemanda estudo={estudo} resultado={resultado} />)}
+        ? <Demanda estudo={estudo} resultado={resultado} editar={editar} aoIr={irPara} aoAbrir={abrirQuadro} />
+        : <ConsultaDaDemanda estudo={estudo} resultado={resultado} aoIr={irPara} aoAbrir={abrirQuadro} />)}
       {aba === 'quadros' && (edita ? (
         <Quadros estudo={estudo} resultado={resultado} catalogo={catalogo} editar={editar} quadroId={quadroId}
-          aoEscolher={escolherQuadro} detalhado={detalhado} aoDetalhar={definirDetalhado} />
-      ) : <ConsultaDosQuadros estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} />)}
+          aoEscolher={escolherQuadro} aoAbrir={abrirQuadro} detalhado={detalhado} aoDetalhar={definirDetalhado} aoIr={irPara} />
+      ) : <ConsultaDosQuadros estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} aoAbrir={abrirQuadro} aoIr={irPara} />)}
       {aba === 'unifilar' && (
         <AbaUnifilar salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={(id) => escolherQuadro(id, 'unifilar')}
           editar={edita ? editar : undefined} aoAbrir={edita ? irPara : undefined} aoVerificar={() => ver('verificacoes')}

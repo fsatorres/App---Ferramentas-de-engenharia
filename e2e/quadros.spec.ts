@@ -59,7 +59,7 @@ test('quadros: cria, dimensiona, fixa a seção, aceita a sugestão e reabre igu
   await expect(campo(page, 'Seção, circuito 1')).toHaveValue('10');
   await expect(campo(page, 'Fases, circuito 1')).toHaveValue('AB');
   await expect(situacao(page, 1)).toHaveText('ATENDE');
-  await page.getByRole('button', { name: /QD1/ }).click();
+  await page.getByRole('button', { name: /^└ QD1/ }).click();
   await expect(campo(page, 'Nome, circuito 2')).toHaveValue('Copa');
   await expect(campo(page, 'Potência, circuito 2')).toHaveValue('1200');
   await expect(campo(page, 'Eletroduto, circuito 2')).toHaveValue('E1');
@@ -221,3 +221,79 @@ test('no celular o unifilar é só consulta e não rola a página de lado', asyn
   await expect(page.getByRole('button', { name: /^Abrir o / })).toHaveCount(0);
   await contexto.close();
 });
+
+// Um quadro abaixo do QDG: os circuitos colados, a linha dele no quadro de cima e a demanda que muda.
+test('quadros: o quadro de baixo entra nos circuitos e na demanda do de cima, e abre pela linha', async ({ page }) => {
+  await page.setViewportSize(NOTEBOOK);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Novo estudo' }).click();
+  await page.getByRole('button', { name: 'Quadros e demanda' }).click();
+  await page.getByRole('button', { name: 'Quadros', exact: true }).click();
+  await preencherAlimentador(page);
+  await lancar(page, 1, 'Tomadas', '600');
+  const demanda = page.getByText('Demanda do quadro').locator('..').locator('dd');
+  const antes = await demanda.textContent();
+
+  await page.getByRole('button', { name: 'Adicionar quadro abaixo' }).click();
+  await campo(page, 'Nome do quadro').fill('QD1');
+  await colar(page);
+  await campo(page, 'Quadro').selectOption({ label: 'QDG' });
+  const circuitos = page.getByRole('region', { name: 'Circuitos do quadro' });
+  const doQuadro = circuitos.getByRole('row').filter({ has: page.getByRole('button', { name: 'Quadro QD1' }) });
+  await expect(doQuadro).toContainText('ABC');
+  await expect(demanda).not.toHaveText(antes!);
+  await circuitos.getByRole('button', { name: 'Quadro QD1' }).click();
+  await expect(page.getByRole('group', { name: 'Quadro QD1' })).toBeInViewport();
+  await expect(campo(page, 'Nome, circuito 2')).toBeVisible();
+});
+
+// Depois de adicionar um quadro com a página rolada, o caminho de volta ao de cima tem de estar à vista.
+for (const janela of [NOTEBOOK, { width: 846, height: 700 }]) {
+  test(`quadros a ${janela.width} px: do quadro novo se volta ao QDG só com o que está à vista`, async ({ page }) => {
+    await page.setViewportSize(janela);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Cabos' }).waitFor();
+    if (janela.width < 900) await page.getByRole('button', { name: 'Estudos', exact: true }).click();
+    await page.getByRole('button', { name: 'Novo estudo' }).click();
+    await page.getByRole('button', { name: 'Quadros e demanda' }).click();
+    await page.getByRole('button', { name: 'Quadros', exact: true }).click();
+    await lancar(page, 1, 'Tomadas', '600');
+
+    await page.getByRole('button', { name: 'Adicionar quadro abaixo' }).scrollIntoViewIfNeeded();
+    await page.getByRole('button', { name: 'Adicionar quadro abaixo' }).click();
+    await campo(page, 'Nome do quadro').fill('QD2');
+    const escolha = campo(page, 'Quadro');
+    const voltar = page.getByRole('button', { name: 'Voltar para QDG' });
+    const titulo = page.getByRole('group', { name: 'Quadro QD2' }).locator('legend');
+    await expect(escolha).toBeInViewport({ ratio: 1 });
+    await expect(voltar).toBeInViewport({ ratio: 1 });
+    // O título do quadro novo fica à vista, abaixo da barra.
+    await expect(titulo).toBeInViewport({ ratio: 1 });
+    const pe = async () => (await escolha.boundingBox())!.y + (await escolha.boundingBox())!.height;
+    expect((await titulo.boundingBox())!.y).toBeGreaterThanOrEqual(await pe());
+    // A árvore ficou acima: o que resta dela, se resta, está sob a barra.
+    const arvore = (await page.getByRole('list', { name: 'Quadros' }).boundingBox())!;
+    const barra = (await page.locator('.barra-do-quadro').boundingBox())!;
+    expect(arvore.y + arvore.height).toBeLessThanOrEqual(barra.y + barra.height);
+    await voltar.click();
+    await expect(page.getByRole('group', { name: 'Quadro QDG' }).locator('legend')).toBeInViewport();
+
+    // Um campo que recebe o foco, vindo de cima ou de baixo, não fica sob a barra; nem o cabeçalho da tabela.
+    for (const alvo of [campo(page, 'Nome do quadro'), campo(page, 'Nome, circuito 1'), campo(page, 'Nome do quadro')]) {
+      await alvo.focus();
+      expect((await alvo.boundingBox())!.y).toBeGreaterThanOrEqual(await pe());
+    }
+    await page.getByRole('columnheader', { name: 'Nome', exact: true }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    expect((await page.getByRole('columnheader', { name: 'Nome', exact: true }).boundingBox())!.y).toBeGreaterThanOrEqual(await pe() - 1);
+
+    await escolha.selectOption({ label: '\u00a0\u00a0└ QD2' });
+    await page.getByRole('button', { name: 'Unifilar' }).click();
+    await page.getByRole('region', { name: 'Folhas do unifilar' }).evaluate((e) => e.scrollIntoView({ block: 'end' }));
+    await page.mouse.wheel(0, 2000);
+    await expect(escolha).toBeInViewport({ ratio: 1 });
+    await expect(voltar).toBeInViewport({ ratio: 1 });
+    await voltar.click();
+    await expect(page.getByRole('img', { name: /^Unifilar do quadro QDG/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Unifilar do quadro QDG' })).toBeInViewport({ ratio: 1 });
+  });
+}

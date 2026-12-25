@@ -303,10 +303,24 @@ td.acoes button + button { margin-left: 6px; }
 .verificacoes li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; font-size: 0.86rem; background: var(--cartao); border: 1px solid var(--borda); border-radius: 6px; }
 .verificacoes li > span { min-width: 0; overflow-wrap: anywhere; }
 
+.nome-na-arvore { white-space: nowrap; }
+th .aviso { display: block; font-weight: 400; }
 .parcelas th[scope="row"] .aviso { display: block; font-weight: 400; }
 .parcelas td .erro, .parcelas td button.elo { display: block; }
 .parcelas td.curta input { width: 80px; }
 .parcelas td.motivo input { min-width: 160px; }
+
+/* A barra do quadro fica no alto da rolagem, na da página (abaixo de 900 px) ou na do projeto; o foco para abaixo dela. */
+.barra-do-quadro {
+  position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 8px; padding: 6px 0;
+  background: var(--fundo); border-bottom: 1px solid var(--borda);
+}
+.barra-do-quadro label { font-weight: 700; }
+.barra-do-quadro select { flex: 1; min-width: 0; max-width: 320px; }
+.barra-do-quadro button { max-width: 50%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+/* Pouco mais que a altura dela: a de toque abaixo de 900 px (a janela rola), a menor acima (o projeto rola). */
+html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
+.projeto:has(.barra-do-quadro) { scroll-padding-top: 56px; }
 
 /* A tabela dos circuitos rola por dentro, com o número, o nome e o cabeçalho parados. */
 .circuitos { overflow: auto; max-height: 70vh; border: 1px solid var(--borda); border-radius: 6px; }
