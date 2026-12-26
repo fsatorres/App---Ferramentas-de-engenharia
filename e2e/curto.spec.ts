@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { APARELHO_CELULAR, campo, NOTEBOOK, semRolagemHorizontal } from './apoio';
 
 const PASTA = process.env.CAPTURAS;
@@ -7,7 +8,10 @@ const capturar = async (page: Page, nome: string) => {
   if (PASTA) await page.screenshot({ path: `${PASTA}/${nome}.png` });
 };
 const exato = { exact: true };
-const cartao = (page: Page, nome: RegExp) => page.getByRole('article', { name: nome });
+// A linha do resultado, pelo botão que a abre, e o que se abre embaixo dela.
+const linha = (page: Page, nome: RegExp) => page.getByRole('row').filter({ has: page.getByRole('button', { name: nome }) });
+const aberta = (page: Page, nome: RegExp) => linha(page, nome).locator('xpath=following-sibling::tr[1]');
+const noAlto = (x: ReturnType<typeof linha>) => x.evaluate((e) => e.scrollIntoView({ block: 'start' }));
 
 // O exemplo do projeto da entrega 5, montado pela tela: transformador de 150 kVA, 15 m de 70 mm² até o QDG e um circuito
 // fase-neutro de 25 m em 2,5 mm² com C16. Dados fictícios.
@@ -51,9 +55,10 @@ async function conferir(page: Page) {
   const tabela = page.getByRole('table', { name: 'Curto-circuito nos quadros' });
   await expect(tabela.getByRole('row', { name: /^Origem/ })).toContainText('6,84 kA');
   await expect(tabela.getByRole('row', { name: /^QDG/ })).toContainText('6,42 kA');
-  const c = cartao(page, /^Circuito 1/);
+  const c = linha(page, /^Circuito 1/);
   await expect(c).toContainText('325 A');
   await expect(c).toContainText('NÃO ATENDE'); // o Easy9 de 6 kA não interrompe 6,42 kA
+  await expect(page.getByRole('checkbox', { name: 'Só o que não atende ou está pendente' })).toBeChecked();
 }
 
 test('curto-circuito no notebook: o exemplo do projeto, a conferência e o detalhe', async ({ page }) => {
@@ -68,7 +73,8 @@ test('curto-circuito no notebook: o exemplo do projeto, a conferência e o detal
   await capturar(page, '1366-3-resultado');
 
   // Com a curva C do Easy9, o circuito vale até 51,7 m.
-  await cartao(page, /^Circuito 1/).getByRole('button', { name: /^Circuito 1/ }).click();
+  await linha(page, /^Circuito 1/).getByRole('button').click();
+  await page.getByRole('button', { name: /^Abrir Circuito 1.* em Quadros$/ }).click();
   const primeiro = page.getByRole('region', { name: 'Curto-circuito', exact: true });
   await primeiro.getByText('Memória do curto-circuito').click();
   await expect(primeiro).toContainText('51,7');
@@ -78,24 +84,59 @@ test('curto-circuito no notebook: o exemplo do projeto, a conferência e o detal
 
   // Com o NSXm na frente, a interrupção passa e o cabo pede o I²t ou a conferência.
   await page.getByRole('button', { name: 'Subir ComPacT NSXm E' }).click();
-  const c = cartao(page, /^Circuito 1/);
-  await expect(c).toContainText('I²t do disjuntor');
-  await c.getByRole('button', { name: /^Ajustar o disjuntor|^Resolver/ }).click();
-  await c.evaluate((x) => x.scrollIntoView({ block: 'start' }));
+  const c = linha(page, /^Circuito 1/);
+  await c.getByRole('button').click();
+  await expect(aberta(page, /^Circuito 1/)).toContainText('I²t do disjuntor de 110.000 A²s (ComPacT NSXm E)');
+  await noAlto(c);
   await capturar(page, '1366-4-linha-aberta');
 
   await page.getByRole('button', { name: 'Editar ComPacT NSXm E' }).click();
-  await page.getByRole('button', { name: 'Editar ComPacT NSXm E' }).or(page.getByRole('button', { name: 'Fechar ComPacT NSXm E' }))
-    .evaluate((x) => x.scrollIntoView({ block: 'start' }));
+  await page.getByRole('group', { name: 'Disjuntores do projeto' }).evaluate((x) => x.scrollIntoView({ block: 'start' }));
   await capturar(page, '1366-5-editor');
   await page.getByRole('button', { name: 'Fechar ComPacT NSXm E' }).click();
 
-  await c.getByRole('button', { name: /^Circuito 1/ }).click();
+  await page.getByRole('button', { name: /^Abrir Circuito 1.* em Quadros$/ }).click();
   const detalhe = page.getByRole('region', { name: 'Curto-circuito', exact: true });
   await detalhe.evaluate((x) => x.scrollIntoView({ block: 'start' }));
   await capturar(page, '1366-6-detalhe');
   await page.getByRole('button', { name: 'Verificações', exact: true }).click();
   await capturar(page, '1366-8-verificacoes');
+});
+
+// O estudo do exemplo, enviado, com mais dois quadros iguais ao QDG e 30 circuitos de comprimentos variados nos três.
+async function comTrintaCircuitos(page: Page): Promise<Buffer> {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Enviar' }).click()]);
+  const arquivo = JSON.parse(readFileSync(await download.path(), 'utf8'));
+  const { projeto } = (arquivo.estudo ?? arquivo.estudos[0]);
+  const [qdg] = projeto.quadros;
+  const [modelo] = projeto.circuitos;
+  projeto.quadros.push(...['QD1', 'QD2'].map((nome) => ({ ...structuredClone(qdg), id: nome, nome, paiId: qdg.id })));
+  projeto.circuitos = Array.from({ length: 30 }, (_, i) => ({
+    ...structuredClone(modelo), id: `c${i}`, numero: String(i + 1), nome: `Tomadas ${i + 1}`, quadroId: projeto.quadros[i % 3].id,
+    cargas: modelo.cargas.map((x: object, k: number) => ({ ...x, id: `k${i}-${k}` })),
+    trecho: { ...modelo.trecho, comprimento: 10 + (i % 6) * 9 },
+  }));
+  return Buffer.from(JSON.stringify(arquivo));
+}
+
+test('30 circuitos em 3 quadros: a tabela do resultado', async ({ page, browser }) => {
+  test.slow();
+  await page.setViewportSize(NOTEBOOK);
+  await montar(page);
+  const buffer = await comTrintaCircuitos(page);
+  for (const [nome, viewport] of [['1366-9-trinta', NOTEBOOK], ['390-8-trinta', { width: 390, height: 844 }]] as const) {
+    const contexto = await browser.newContext({ viewport: NOTEBOOK });
+    const outra = await contexto.newPage();
+    await outra.goto('/');
+    await outra.getByLabel('Importar arquivo').setInputFiles({ name: 'trinta.fengs.json', mimeType: 'application/json', buffer });
+    await outra.getByRole('button', { name: 'Curto-circuito', exact: true }).click();
+    await outra.setViewportSize(viewport);
+    await expect(outra.getByRole('table', { name: /^Curto-circuito do quadro/ })).toHaveCount(3);
+    const tabela = outra.getByRole('table', { name: 'Curto-circuito do quadro QDG' });
+    await tabela.evaluate((x) => x.scrollIntoView({ block: 'start' }));
+    await capturar(outra, nome);
+    await contexto.close();
+  }
 });
 
 test('a 390 px, janela estreita que edita e, depois, a consulta do celular', async ({ page, browser }) => {
@@ -109,9 +150,9 @@ test('a 390 px, janela estreita que edita e, depois, a consulta do celular', asy
   await capturar(page, '390-2-disjuntores');
   await page.getByRole('table', { name: 'Curto-circuito nos quadros' }).evaluate((x) => x.scrollIntoView({ block: 'start' }));
   await capturar(page, '390-3-resultado');
-  const c = cartao(page, /^Circuito 1/);
-  await c.getByRole('button', { name: /^Ajustar o disjuntor|^Resolver/ }).click();
-  await c.evaluate((x) => x.scrollIntoView({ block: 'start' }));
+  const c = linha(page, /^Circuito 1/);
+  await c.getByRole('button').click();
+  await noAlto(c);
   await capturar(page, '390-4-linha-aberta');
   await page.getByRole('button', { name: 'Editar ComPacT NSXm E' }).click();
   await page.getByRole('button', { name: 'Fechar ComPacT NSXm E' }).evaluate((x) => x.scrollIntoView({ block: 'start' }));
@@ -125,8 +166,10 @@ test('a 390 px, janela estreita que edita e, depois, a consulta do celular', asy
   await celular.getByRole('button', { name: 'Estudos', exact: true }).click();
   await celular.getByRole('button', { name: /Edificação de teste/ }).first().click();
   await celular.getByRole('button', { name: 'Curto-circuito', exact: true }).click();
-  await expect(celular.getByRole('checkbox')).toHaveCount(0);
-  await expect(cartao(celular, /^Circuito 1/)).toContainText('Ik mínima no fim');
+  await expect(celular.getByRole('checkbox')).toHaveCount(1); // só o filtro
+  await linha(celular, /^Circuito 1/).getByRole('button').click();
+  await expect(aberta(celular, /^Circuito 1/)).toContainText('Ik mínima no fim');
+  await noAlto(linha(celular, /^Circuito 1/));
   await capturar(celular, '390-6-consulta');
   await celular.getByRole('button', { name: 'Quadros', exact: true }).click();
   await celular.getByRole('region', { name: 'Curto-circuito no quadro' }).evaluate((x) => x.scrollIntoView({ block: 'start' }));

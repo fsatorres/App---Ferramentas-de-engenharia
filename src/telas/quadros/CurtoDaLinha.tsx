@@ -14,7 +14,7 @@ import type { Editar } from './useProjeto';
 
 export const textoDaCorrente = (a: number | null): string => {
   if (a === null) return '–';
-  return a >= 1000 ? `${formatar(a / 1000, 2)} kA` : `${formatar(a, 0)} A`;
+  return a >= 1000 ? `${formatar(a / 1000, 2)} kA` : `${formatar(a, a >= 100 ? 0 : 2)} A`;
 };
 
 const VEREDITOS = { atende: 'ATENDE', 'nao-atende': 'NÃO ATENDE', pendente: 'PENDENTE' };

@@ -425,11 +425,36 @@ html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
 /* Curto-circuito: a aba, o bloco no detalhe do trecho e a consulta */
 .curto, .curto-do-trecho, .ajustes-do-disjuntor, .conferencia, .editor-da-linha, .faixa-da-linha { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .curto > *, .curto-do-trecho > * { flex-shrink: 0; }
-.curto h4, .curto-do-trecho h4, .linha-do-curto { overflow-wrap: anywhere; }
+.curto h4, .curto-do-trecho h4 { overflow-wrap: anywhere; }
 .curto h4 { margin: 0; }
-.curto th { overflow-wrap: anywhere; }
+.curto th, .curto td { overflow-wrap: anywhere; }
+.curto .situacao-trecho { overflow-wrap: normal; }
+.curto .rolagem { border: 1px solid var(--borda); border-radius: 6px; }
+.curto .aviso ul { margin: 0; padding-left: 18px; }
+/* O que se abre embaixo de uma linha não alarga as colunas. */
+.detalhe-do-curto > td > div { contain: inline-size; display: flex; flex-direction: column; gap: 8px; }
+.detalhe-do-curto button { align-self: flex-start; }
+.linhas-de-disjuntores td.acoes button { padding: 4px 8px; }
+.linhas-de-disjuntores td.acoes button + button { margin-left: 4px; }
+/* No celular cada linha da tabela vira um bloco curto: nada fica fora da tela. */
+@media (max-width: 599px) {
+  table.linhas-curtas, table.linhas-curtas tbody, table.linhas-curtas th, table.linhas-curtas td { display: block; }
+  table.linhas-curtas thead { display: none; }
+  table.linhas-curtas tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-bottom: 1px solid var(--borda); }
+  table.linhas-curtas th, table.linhas-curtas td { grid-column: 1 / -1; min-width: 0; border: 0; padding: 2px 8px; }
+  table.linhas-curtas td[data-rotulo]::before { content: attr(data-rotulo) ": "; color: var(--suave); }
+  table.curto-do-quadro td[data-rotulo^="Ik"] { grid-column: span 3; }
+  table.curto-do-quadro td[data-rotulo="Interrupção"], table.curto-do-quadro td[data-rotulo="Disparo"],
+  table.curto-do-quadro td[data-rotulo="Cabo"] { grid-column: span 2; }
+  table.curto-do-quadro td[data-rotulo="Interrupção"]::before, table.curto-do-quadro td[data-rotulo="Disparo"]::before,
+  table.curto-do-quadro td[data-rotulo="Cabo"]::before { display: block; font-size: 0.76rem; content: attr(data-rotulo); }
+  table.linhas-de-disjuntores td[data-rotulo="Ordem"], table.linhas-de-disjuntores td[data-rotulo="Curvas"],
+  table.linhas-de-disjuntores td[data-rotulo="I²t"] { grid-column: span 2; }
+  table.linhas-de-disjuntores th { order: -1; }
+  table.linhas-de-disjuntores td.acoes { white-space: normal; padding-bottom: 6px; }
+}
 .numeros small { font-weight: 400; color: var(--suave); }
-.verificacoes-do-curto, .linhas-de-disjuntores { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.verificacoes-do-curto { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .verificacoes-do-curto li { display: flex; flex-direction: column; gap: 2px; font-size: 0.86rem; overflow-wrap: anywhere; }
 .sugestoes { margin: 0; padding-left: 18px; font-size: 0.86rem; overflow-wrap: anywhere; }
 .conferencia > button, .ajustes-do-disjuntor > button, .editor-da-linha button, .faixa-da-linha button { align-self: flex-start; }

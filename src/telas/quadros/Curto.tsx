@@ -1,8 +1,9 @@
 // A aba do curto-circuito: ligar o cálculo, a fonte, as linhas de disjuntores e o resultado. Sem `editar`, é a consulta
 // do celular. As linhas prontas dos catálogos só entram no app por aqui.
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto } from '../../modulos/quadros/calculo';
+import type { CurtoNaLinha, Verificacao } from '../../modulos/quadros/curto';
 import { familiaDoTrecho, indexarCabos } from '../../modulos/quadros/familias';
 import { LINHAS_PRONTAS } from '../../modulos/quadros/linhasProntas';
 import {
@@ -13,7 +14,7 @@ import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
 import { SeletorFamilia } from '../SeletorCabo';
-import { classeDoCurto, faltaOI2t, LinhaAberta, ResumoDoCurto, textoDaCorrente, Veredito } from './CurtoDaLinha';
+import { classeDoCurto, LinhaAberta, ResumoDoCurto, textoDaCorrente, Veredito } from './CurtoDaLinha';
 import {
   acrescentarLinha, acrescentarNaLinha, escolherCaboDaFonte, escreverNaFonte, escreverNaLinha, escreverNoCaboDaFonte, excluirLinha, ligarCurto,
   marcarCaboDaFonte, moverLinha, mudarCaboDaFonte, mudarLinha, retirarDaLinha, temAutomatico, trocarFonte, type CampoDaFonte,
@@ -118,23 +119,21 @@ const lista = <T,>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : []);
 const nomeDaLinha = (l: LinhaDeDisjuntor) => l.nome.trim() || 'Linha sem nome';
 const dito = (v: number) => (v > 0 ? paraCampo(v) : '–');
 
-function resumoDaLinha({ curvas, capacidades, correntes }: LinhaDeDisjuntor): string[] {
+// Os valores da linha como saem na tabela.
+function celulasDaLinha({ curvas, capacidades, correntes }: LinhaDeDisjuntor) {
   const faixas = lista(correntes);
-  const doIn = !faixas.length ? 'correntes por informar'
-    : faixas.every((x) => x.de === x.ate) ? `In de ${faixas.map((x) => dito(x.de)).join(', ')} A`
-      : `In ${faixas.map((x) => `${dito(x.de)} a ${dito(x.ate)} A`).join(', ')}`;
-  return [
-    curvas === null ? 'Sem curva B, C ou D' : curvas.length ? `Curva ${curvas.join(' e ')}` : 'Curvas por informar',
-    lista(capacidades).map((x) => `${x.ka > 0 ? formatar(x.ka, x.ka % 1 ? 1 : 0) : '–'} kA até ${dito(x.ate)} V`).join('; ') || 'Capacidade por informar',
-    doIn,
-  ];
-}
-
-function i2tDaLinha({ correntes }: LinhaDeDisjuntor): string {
-  const faixas = lista(correntes);
-  const com = faixas.filter((x) => x.energia);
-  if (!com.length) return 'Sem I²t: o I²t precisa vir do fabricante';
-  return com.length === faixas.length ? 'Tem I²t' : 'Tem I²t só em parte das correntes';
+  const fixas = faixas.every((x) => x.de === x.ate);
+  const doIn = !faixas.length ? '–'
+    : !fixas ? faixas.map((x) => `${dito(x.de)} a ${dito(x.ate)} A`).join(', ')
+      : faixas.length > 4 ? `${dito(faixas[0].de)} a ${dito(faixas.at(-1)!.de)} A (${faixas.length} valores)`
+        : `${faixas.map((x) => dito(x.de)).join(', ')} A`;
+  const com = faixas.filter((x) => x.energia).length;
+  return {
+    Curvas: curvas === null ? 'sem' : curvas.join(', ') || '–',
+    Capacidade: lista(capacidades).map((x) => `${x.ka > 0 ? formatar(x.ka, x.ka % 1 ? 1 : 0) : '–'} kA até ${dito(x.ate)} V`).join('; ') || '–',
+    In: doIn,
+    'I²t': !com ? 'não' : com === faixas.length ? 'sim' : 'em parte',
+  };
 }
 
 function EditorDaLinha({ linha, estudo, editar }: Edicao & { linha: LinhaDeDisjuntor }) {
@@ -234,28 +233,44 @@ function Linhas({ estudo, editar }: Edicao) {
       <legend>Disjuntores do projeto</legend>
       <p className="ajuda">Vale a primeira linha da lista que serve a cada disjuntor. Sem linha que sirva, ele fica pendente.</p>
       {linhas.length > 0 && (
-        <ul className="linhas-de-disjuntores" aria-label="Linhas de disjuntores">
-          {linhas.map((l, i) => {
-            const nome = nomeDaLinha(l);
-            const botao = (texto: string, aoClicar: () => void, resto: object = {}) => (
-              <button type="button" aria-label={`${texto} ${nome}`} onClick={aoClicar} {...resto}>{texto}</button>
-            );
-            return (
-              <li key={l.id} className="cartao">
-                <h4>{nome}</h4>
-                {resumoDaLinha(l).map((t, k) => <p className="ajuda" key={k}>{t}</p>)}
-                <p className="ajuda">{i2tDaLinha(l)}</p>
-                <div className="botoes">
-                  {botao('Subir', () => editar(moverLinha(l.id, -1)), { disabled: i === 0 })}
-                  {botao('Descer', () => editar(moverLinha(l.id, 1)), { disabled: i === linhas.length - 1 })}
-                  {botao(editando === l.id ? 'Fechar' : 'Editar', () => definirEditando(editando === l.id ? null : l.id), { 'aria-expanded': editando === l.id })}
-                  {botao('Excluir', () => editar(excluirLinha(l.id)), { className: 'perigo' })}
-                </div>
-                {editando === l.id && <EditorDaLinha linha={l} estudo={estudo} editar={editar} />}
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <div className="rolagem">
+            <table aria-label="Linhas de disjuntores" className="linhas-curtas linhas-de-disjuntores">
+              <thead><tr>{['Ordem', 'Nome', 'Curvas', 'Capacidade', 'In', 'I²t', 'Ações'].map((c) => <th key={c}>{c}</th>)}</tr></thead>
+              <tbody>
+                {linhas.map((l, i) => {
+                  const nome = nomeDaLinha(l);
+                  const esta = editando === l.id;
+                  const botao = (texto: string, visto: string, aoClicar: () => void, resto: object = {}) => (
+                    <button type="button" aria-label={`${texto} ${nome}`} title={texto} onClick={aoClicar} {...resto}>{visto}</button>
+                  );
+                  return (
+                    <Fragment key={l.id}>
+                      <tr>
+                        <td data-rotulo="Ordem">{i + 1}</td>
+                        <th scope="row">{nome}</th>
+                        {Object.entries(celulasDaLinha(l)).map(([rotulo, valor]) => <td key={rotulo} data-rotulo={rotulo}>{valor}</td>)}
+                        <td className="acoes">
+                          {botao('Subir', '↑', () => editar(moverLinha(l.id, -1)), { disabled: i === 0 })}
+                          {botao('Descer', '↓', () => editar(moverLinha(l.id, 1)), { disabled: i === linhas.length - 1 })}
+                          {botao(esta ? 'Fechar' : 'Editar', esta ? 'Fechar' : 'Editar', () => definirEditando(esta ? null : l.id), { 'aria-expanded': esta })}
+                          {botao('Excluir', 'Excluir', () => editar(excluirLinha(l.id)), { className: 'perigo' })}
+                        </td>
+                      </tr>
+                      {esta && (
+                        <tr className="detalhe-do-curto">
+                          <td colSpan={7}><div><EditorDaLinha linha={l} estudo={estudo} editar={editar} /></div></td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {linhas.some((l) => celulasDaLinha(l)['I²t'] !== 'sim') && <p className="ajuda">I²t “não”: precisa vir do fabricante.</p>}
+          {linhas.filter((l) => l.fonte.trim()).map((l) => <p className="ajuda" key={l.id}>{nomeDaLinha(l)}: {l.fonte.trim()}</p>)}
+        </>
       )}
       <div className="acrescentar-linha">
         <Selecao rotulo="Linha pronta" valor={escolhida ? pronta : ''} aoMudar={definirPronta}
@@ -282,12 +297,52 @@ function Linhas({ estudo, editar }: Edicao) {
 
 // ---- Resultado ----
 
+const COLUNAS = ['Linha', 'Disjuntor', 'Ik máx.', 'Ik mín.', 'Interrupção', 'Disparo', 'Cabo'];
+
+// Uma linha da tabela; aberta, o que há nela vem logo abaixo.
+function LinhaDoResultado({ alvo, titulo, linha, aberta, abrir, estudo, editar, aoIr }: {
+  alvo: string; titulo: string; linha: CurtoNaLinha; aberta: boolean; abrir: (alvo: string | null) => void;
+  estudo: EstudoQuadros; editar?: Editar; aoIr: (alvoId: string) => void;
+}) {
+  const { disjuntor } = linha;
+  const nomeDela = linha.linha && (linha.linha.nome.trim() || 'linha sem nome');
+  const veredito = (rotulo: string, v: Verificacao | undefined) => <td data-rotulo={rotulo}>{v ? <Veredito classe={v.classe} /> : '–'}</td>;
+  return (
+    <>
+      <tr className={aberta ? 'atual' : undefined}>
+        <th scope="row">
+          <button type="button" className="elo" aria-expanded={aberta} onClick={() => abrir(aberta ? null : alvo)}>{titulo}</button>
+        </th>
+        <td data-rotulo="Disjuntor">
+          {disjuntor ? [`${paraCampo(disjuntor.in)} A ${disjuntor.curva}`, nomeDela].filter(Boolean).join(' · ') : '–'}
+        </td>
+        <td data-rotulo="Ik máx.">{textoDaCorrente(linha.noInicio.maxima)}</td>
+        <td data-rotulo="Ik mín.">{textoDaCorrente(linha.disparo ? linha.minimaNoFim : null)}</td>
+        {veredito('Interrupção', linha.interrupcao)}
+        {veredito('Disparo', linha.disparo)}
+        {veredito('Cabo', linha.cabo)}
+      </tr>
+      {aberta && (
+        <tr className="detalhe-do-curto">
+          <td colSpan={COLUNAS.length}>
+            <div>
+              <button type="button" aria-label={`Abrir ${titulo} em Quadros`} onClick={() => aoIr(alvo)}>Abrir em Quadros</button>
+              {editar ? <LinhaAberta alvo={alvo} linha={linha} estudo={estudo} editar={editar} /> : <ResumoDoCurto linha={linha} />}
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
 function Resultado({ estudo, resultado, editar, aoIr }: {
   estudo: EstudoQuadros; resultado: ResultadoProjeto; editar?: Editar; aoIr: (alvoId: string) => void;
 }) {
   const { projeto } = estudo;
   const curto = resultado.curto!;
   const [aberta, abrir] = useState<string | null>(null);
+  const [filtro, filtrar] = useState<boolean | null>(null); // null: ninguém mexeu
   const ordem = ordemDosQuadros(projeto) ?? projeto.quadros;
   const daFonte = curto.pendencias.filter((x) => x.alvoId === null);
   // As linhas que se veem em cada quadro: o que chega a ele e os circuitos dele.
@@ -299,6 +354,12 @@ function Resultado({ estudo, resultado, editar, aoIr }: {
       [c.id, nomeDoCircuito(c)], [alvoDoSecundario(c.id), `${nomeDoCircuito(c)}, depois do transformador`],
     ]),
   ] as [string, string][]).filter(([alvo]) => curto.linhas[alvo]);
+  const grupos = ordem.map((q) => ({ id: q.id, nome: nomeDoQuadro(q), linhas: linhasDo(q.id, nomeDoQuadro(q)) }));
+  const falha = (alvo: string) => classeDoCurto(curto.linhas[alvo]) !== 'atende';
+  const soFalhas = filtro ?? grupos.some((g) => g.linhas.some(([alvo]) => falha(alvo)));
+  // A linha aberta não some quando passa a atender.
+  const vistos = grupos.map((g) => ({ ...g, linhas: g.linhas.filter(([alvo]) => !soFalhas || alvo === aberta || falha(alvo)) }))
+    .filter((g) => g.linhas.length);
   const pontos = [{ id: '', nome: 'Origem', ik: curto.origem }, ...ordem.map((q) => ({ id: q.id, nome: nomeDoQuadro(q), ik: curto.quadros[q.id] }))];
 
   return (
@@ -319,31 +380,29 @@ function Resultado({ estudo, resultado, editar, aoIr }: {
           </tbody>
         </table>
       </div>
-      {curto.avisos.map((m) => <p className="aviso" key={m}>{m}</p>)}
-      {ordem.map((q) => linhasDo(q.id, nomeDoQuadro(q)).map(([alvo, titulo]) => {
-        const linha = curto.linhas[alvo];
-        const esta = aberta === alvo;
-        const rotulo = faltaOI2t(linha) ? 'Resolver: outra linha, valor próprio ou conferência' : 'Ajustar o disjuntor';
-        const idDoTitulo = `curto-${alvo}`;
-        return (
-          <article key={alvo} className="cartao linha-do-curto" aria-labelledby={idDoTitulo}>
-            <div className="cabecalho">
-              <h4 id={idDoTitulo}>
-                <button type="button" className="elo" onClick={() => aoIr(alvo)}>{titulo}</button>
-              </h4>
-              <Veredito classe={classeDoCurto(linha)} />
-            </div>
-            <span className="ajuda">Quadro {nomeDoQuadro(q)}</span>
-            {esta && editar ? <LinhaAberta alvo={alvo} linha={linha} estudo={estudo} editar={editar} /> : <ResumoDoCurto linha={linha} />}
-            {editar && (
-              <button type="button" className="ao-inicio" aria-expanded={esta} aria-label={`${esta ? 'Fechar os ajustes' : rotulo}: ${titulo}`}
-                onClick={() => abrir(esta ? null : alvo)}>
-                {esta ? 'Fechar os ajustes' : rotulo}
-              </button>
-            )}
-          </article>
-        );
-      }))}
+      <Marca rotulo="Só o que não atende ou está pendente" marcada={soFalhas} aoMudar={filtrar} />
+      {!vistos.length && soFalhas && <p className="ajuda">Nada reprovado nem pendente.</p>}
+      {vistos.map((g) => (
+        <Fragment key={g.id}>
+          <h4>Quadro {g.nome}</h4>
+          <div className="rolagem">
+            <table aria-label={`Curto-circuito do quadro ${g.nome}`} className="linhas-curtas curto-do-quadro">
+              <thead><tr>{COLUNAS.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+              <tbody>
+                {g.linhas.map(([alvo, titulo]) => (
+                  <LinhaDoResultado key={alvo} alvo={alvo} titulo={titulo} linha={curto.linhas[alvo]} aberta={aberta === alvo} abrir={abrir}
+                    estudo={estudo} editar={editar} aoIr={aoIr} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Fragment>
+      ))}
+      {curto.avisos.length > 0 && (
+        <div className="aviso">
+          <ul aria-label="Avisos do curto-circuito">{curto.avisos.map((m) => <li key={m}>{m}</li>)}</ul>
+        </div>
+      )}
     </>
   );
 }

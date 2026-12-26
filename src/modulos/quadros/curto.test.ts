@@ -1,5 +1,6 @@
 // Curto-circuito básico. Os valores de referência são os do projeto da etapa, conferidos fora do app.
 import { ORIGEM_PADRAO } from '../../catalogo/fabrica';
+import { numeroDoPasso } from '../../nucleo/numeros';
 import { equacao } from '../../relatorio/equacao';
 import { carga, circuito, HEPR, projeto, projetoComCurto, quadro, trafoDaCarga, transformador, monofasico } from '../../testes/quadros';
 import { calcularProjeto } from './calculo';
@@ -320,7 +321,7 @@ describe('disparo', () => {
     expect(c.disparo!.classe).toBe('atende');
     emA(c.comprimentoMaximo, 51.7, 0.05);
     const longe = dados(caso({ comprimento: 60 }));
-    expect(longe.c.disparo).toMatchObject({ classe: 'nao-atende', texto: expect.stringContaining('160,00 A') });
+    expect(longe.c.disparo).toMatchObject({ classe: 'nao-atende', texto: expect.stringContaining('160 A') });
     expect(longe.c.sugestoes.join(' ')).toMatch(/curva B.*51,7 m/);
     expect(sugerirSecoes(caso({ comprimento: 60 }), {}, 'c')).toEqual(['Aumente a seção para 4 mm²: a Ik mínima passa a garantir o disparo.']);
     expect(longe.r.circuitos.c.pendencias).toContain(longe.c.disparo!.texto);
@@ -989,4 +990,41 @@ test('acha a seção que só resolve porque o alimentador, no mesmo eletroduto, 
   };
   expect(com(false)).toBe('atende');
   expect(com(true)).toBe('nao-atende');
+});
+
+describe('textos curtos: a fonte uma vez e sem casas a mais', () => {
+  const c16 = (meu: DisjuntorParticular = {}) => dados(caso({}, { disjuntores: [linha('Easy9 6 kA')], particulares: { c: meu } })).c;
+  const textos = (c: ReturnType<typeof c16>) => [c.interrupcao, c.disparo!, c.cabo!].map((v) => v.texto).join(' ');
+
+  test('nos motivos, só o nome da linha; a fonte completa fica na memória e na linha usada', () => {
+    const c = dados(caso({}, { disjuntores: [linha('ComPacT NSXm E')] })).c;
+    expect(textos(c)).toContain('(ComPacT NSXm E)');
+    expect(textos(c)).not.toContain('catálogo');
+    expect(c.linha!.fonte).toContain('Schneider, catálogo ComPacT');
+    for (const v of [c.interrupcao, c.disparo!, c.cabo!]) {
+      expect(v.passos.map((x) => x.referencia).join(' ')).toContain('ComPacT NSXm E, Schneider, catálogo ComPacT');
+    }
+  });
+
+  test('correntes em A sem casas a partir de 100 A; I²t e k²S² inteiros', () => {
+    expect(c16().disparo!.texto).toContain('Ik mínima de 325 A no fim da linha, maior ou igual aos 160 A');
+    expect(c16().cabo!.texto).toContain('O cabo suporta 82.656 A²s');
+    const comNsxm = dados(caso({}, { disjuntores: [linha('ComPacT NSXm E')] })).c.cabo!;
+    expect(comNsxm.texto).toContain('I²t do disjuntor de 110.000 A²s');
+    expect(comNsxm.texto).toContain('acima dos 82.656 A²s');
+    expect(comNsxm.passos.map((x) => numeroDoPasso(x))).toEqual(['82.656', '110.000']);
+    expect(numeroDoPasso(c16().disparo!.passos[0])).toBe('325');
+    expect(c16().interrupcao.texto).toContain('6,00 kA (Easy9 6 kA)');
+  });
+
+  test('quando o arredondamento igualaria os lados do que não atende, saem as casas que os separam', () => {
+    const disparo = c16({ disparo: 325.2 }).disparo!;
+    expect(disparo.classe).toBe('nao-atende');
+    expect(disparo.texto).toContain('Ik mínima de 324,9 A no fim da linha, menor que os 325,2 A');
+    expect(numeroDoPasso(disparo.passos[0])).toBe('324,9');
+    const cabo = c16({ energia: { ik: 20, i2t: 82656.4, tensao: 440 } }).cabo!;
+    expect(cabo.classe).toBe('nao-atende');
+    expect(cabo.texto).toContain('de 82.656,4 A²s');
+    expect(cabo.texto).toContain('acima dos 82.656,3 A²s');
+  });
 });

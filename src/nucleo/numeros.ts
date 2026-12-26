@@ -55,10 +55,19 @@ export function formatarContraLimite(valor: number, limite: number): string {
   return texto;
 }
 
+const impresso = (v: number, casas: number) => Number(formatar(v, casas).replaceAll('.', '').replace(',', '.'));
+
+// As casas de dois números comparados que se arredondam só para o texto: as de cada um. Quando isso igualaria os lados
+// do que não atende, saem as que os separam.
+export function casasDoVeredito(a: number, b: number, atende: boolean, casas: (v: number) => number): [number, number] {
+  let mais = 0;
+  while (!atende && mais < 12 && impresso(a, casas(a) + mais) === impresso(b, casas(b) + mais)) mais++;
+  return [casas(a) + mais, casas(b) + mais];
+}
+
 // Casas com que dois números comparados se imprimem sem contradizer a comparação entre eles: no mínimo duas.
 // Não vale para os iguais dentro da folga, que se imprimem como um só.
 export function casasDoPar(a: number, b: number): number {
-  const impresso = (v: number, casas: number) => Number(formatar(v, casas).replaceAll('.', '').replace(',', '.'));
   let casas = 2;
   while (casas < 12 && Math.sign(impresso(a, casas) - impresso(b, casas)) !== Math.sign(a - b)) casas++;
   return casas;

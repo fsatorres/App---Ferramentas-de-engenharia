@@ -37,7 +37,15 @@ async function abrir(e: EstudoQuadros, aba: string | null = 'Curto-circuito') {
 const gravado = async (conferir: (e: EstudoQuadros) => void) =>
   waitFor(async () => conferir(await banco.estudos.get('curto') as EstudoQuadros), { timeout: 3000 });
 const campo = (rotulo: string) => screen.getByLabelText<HTMLInputElement>(rotulo, { exact: true });
-const linha = (nome: RegExp | string) => screen.getByRole('article', { name: nome });
+// A linha do resultado, pelo botão que a abre; aberta, o que interessa está na linha de baixo.
+const botaoDaLinha = (nome: RegExp) => screen.getByRole('button', { name: nome, expanded: false });
+const linha = (nome: RegExp) => screen.getByRole('button', { name: nome }).closest('tr')!;
+const aberta = (nome: RegExp) => linha(nome).nextElementSibling as HTMLElement;
+const abrirLinha = async (usuario: ReturnType<typeof userEvent.setup>, nome: RegExp) => {
+  await usuario.click(botaoDaLinha(nome));
+  return () => aberta(nome);
+};
+const TOMADAS = /^Circuito 1 “Tomadas”$/;
 const fonte = () => screen.getByRole('group', { name: 'Fonte, na origem da instalação' });
 const disjuntores = () => screen.getByRole('group', { name: 'Disjuntores do projeto' });
 const marca = () => screen.getByRole('checkbox', { name: 'Verificar curto-circuito' });
@@ -88,7 +96,7 @@ test('a fonte nos dois modos, com a potência de curto em branco explicada e o c
   expect(campo('Potência')).toHaveValue('150');
 });
 
-test('linhas de disjuntores: a pronta entra uma vez, na ordem escolhida, e diz se tem I²t', async () => {
+test('linhas de disjuntores em tabela compacta: a pronta entra uma vez, na ordem escolhida', async () => {
   const usuario = await abrir(estudo((_, k) => { k.disjuntores = []; k.particulares = {}; }));
   await screen.findByRole('checkbox', { name: 'Verificar curto-circuito' });
   expect(disjuntores()).toHaveTextContent('Vale a primeira linha da lista que serve a cada disjuntor.');
@@ -101,13 +109,18 @@ test('linhas de disjuntores: a pronta entra uma vez, na ordem escolhida, e diz s
   await acrescentar('Easy9 6 kA');
   await acrescentar('ComPacT NSXm E');
   expect(prontas()).not.toContain('Easy9 6 kA');
-  const nomes = () => within(screen.getByRole('list', { name: 'Linhas de disjuntores' })).getAllByRole('heading').map((h) => h.textContent);
-  expect(nomes()).toEqual(['Easy9 6 kA', 'ComPacT NSXm E']);
-  const itens = () => within(screen.getByRole('list', { name: 'Linhas de disjuntores' })).getAllByRole('listitem');
-  expect(itens()[0]).toHaveTextContent('Sem I²t: o I²t precisa vir do fabricante');
-  expect(itens()[1]).toHaveTextContent('Tem I²t');
+  const tabela = () => screen.getByRole('table', { name: 'Linhas de disjuntores' });
+  const colunas = within(tabela()).getAllByRole('columnheader').map((c) => c.textContent);
+  expect(colunas).toEqual(['Ordem', 'Nome', 'Curvas', 'Capacidade', 'In', 'I²t', 'Ações']);
+  const celulas = () => within(tabela()).getAllByRole('row').slice(1).map((r) => [...r.children].slice(0, 6).map((c) => c.textContent));
+  expect(celulas()).toEqual([
+    ['1', 'Easy9 6 kA', 'C', '10 kA até 230 V; 6 kA até 400 V', '6 a 63 A', 'não'],
+    ['2', 'ComPacT NSXm E', 'sem', '25 kA até 240 V; 16 kA até 415 V; 10 kA até 440 V', '16 a 160 A (10 valores)', 'sim'],
+  ]);
+  expect(disjuntores()).toHaveTextContent('I²t “não”: precisa vir do fabricante.');
+  expect(disjuntores().textContent!.match(/Schneider, catálogo Easy9, p. 8 a 10/g)).toHaveLength(1);
   await usuario.click(screen.getByRole('button', { name: 'Subir ComPacT NSXm E' }));
-  expect(nomes()).toEqual(['ComPacT NSXm E', 'Easy9 6 kA']);
+  expect(celulas().map((c) => c[1])).toEqual(['ComPacT NSXm E', 'Easy9 6 kA']);
   await usuario.click(screen.getByRole('button', { name: 'Excluir Easy9 6 kA' }));
   await gravado((e) => expect(e.projeto.curto!.disjuntores.map((x) => x.nome)).toEqual(['ComPacT NSXm E']));
 });
@@ -140,27 +153,56 @@ test('linha própria: digitada, com o campo por terminar prendendo, e excluída 
   await gravado((e) => expect([e.rascunhos.curto, e.projeto.curto!.disjuntores]).toEqual([undefined, []]));
 });
 
-test('resultado por quadro e por linha; o nome abre o circuito', async () => {
+test('resultado em tabela, um grupo por quadro, fechada; a linha abre os motivos e o atalho abre o circuito', async () => {
   const usuario = await abrir(estudo());
   const tabela = await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
   expect(within(tabela).getAllByRole('row').map((r) => r.firstElementChild!.textContent)).toEqual(['Ponto', 'Origem', 'QDG', 'QD1']);
-  expect(within(tabela).getAllByRole('row')[2]).toHaveTextContent(/kA.*(trifásica|fase-neutro|duas fases)/);
-  const c1 = linha(/Tomadas/);
-  for (const nome of ['Interrupção', 'Disparo', 'Cabo']) expect(within(c1).getByText(nome)).toBeInTheDocument();
-  expect(c1).toHaveTextContent('Ik máxima no disjuntor');
-  expect(c1).toHaveTextContent('Ik mínima no fim');
-  expect(c1).toHaveTextContent('Conferido no catálogo do fabricante: Catálogo fictício, p. 3.');
-  await usuario.click(within(c1).getByRole('button', { name: /^Circuito 1/ }));
+  const doQdg = screen.getByRole('table', { name: 'Curto-circuito do quadro QDG' });
+  expect(screen.getByRole('table', { name: 'Curto-circuito do quadro QD1' })).toBeInTheDocument();
+  expect(within(doQdg).getAllByRole('columnheader').map((c) => c.textContent))
+    .toEqual(['Linha', 'Disjuntor', 'Ik máx.', 'Ik mín.', 'Interrupção', 'Disparo', 'Cabo']);
+  const celulas = [...linha(TOMADAS).children].map((c) => c.textContent);
+  expect(celulas.slice(1, 2)).toEqual(['16 A C · Linha A']);
+  expect(celulas.slice(2, 4)).toEqual([expect.stringMatching(/kA$/), expect.stringMatching(/ A$/)]);
+  expect(celulas.slice(4)).toEqual(['ATENDE', 'ATENDE', 'ATENDE']);
+  // Tudo atende: o filtro vem desligado, e nada vem aberto.
+  expect(screen.getByRole('checkbox', { name: 'Só o que não atende ou está pendente' })).not.toBeChecked();
+  expect(screen.queryByText(/Conferido no catálogo/)).not.toBeInTheDocument();
+  const abaixo = await abrirLinha(usuario, TOMADAS);
+  expect(abaixo()).toHaveTextContent('Conferido no catálogo do fabricante: Catálogo fictício, p. 3.');
+  expect(abaixo()).toHaveTextContent('Linha de disjuntores: Linha A (Catálogo fictício, p. 1)');
+  await usuario.click(screen.getByRole('button', { name: TOMADAS, expanded: true }));
+  expect(screen.queryByText(/Conferido no catálogo/)).not.toBeInTheDocument();
+  await abrirLinha(usuario, TOMADAS);
+  await usuario.click(screen.getByRole('button', { name: 'Abrir Circuito 1 “Tomadas” em Quadros' }));
   const detalhe = await screen.findByRole('region', { name: /^Detalhe: Circuito 1/ });
   expect(within(detalhe).getByRole('region', { name: 'Curto-circuito' })).toHaveTextContent('Conferido no catálogo');
   expect(within(detalhe).getByRole('region', { name: 'Curto-circuito' })).toHaveTextContent('Memória do curto-circuito');
 });
 
-test('pendente pelo I²t: só confere com a referência; a conferência vencida diz por quê', async () => {
+test('com algo reprovado ou pendente, o filtro vem ligado e mostra só isso; desligado, mostra tudo', async () => {
   const usuario = await abrir(estudo((_, k) => { delete k.particulares.c1.conferido; }));
   await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  const c1 = () => linha(/Tomadas/);
-  await usuario.click(within(c1()).getByRole('button', { name: /^Resolver/ }));
+  const filtro = screen.getByRole('checkbox', { name: 'Só o que não atende ou está pendente' });
+  expect(filtro).toBeChecked();
+  expect(screen.getByRole('button', { name: TOMADAS })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Alimentador de QDG' })).not.toBeInTheDocument();
+  await usuario.click(filtro);
+  expect(screen.getByRole('button', { name: 'Alimentador de QDG' })).toBeInTheDocument();
+});
+
+test('os avisos do projeto ficam numa caixa só, depois das tabelas dos quadros', async () => {
+  await abrir(estudo());
+  const caixa = await screen.findByRole('list', { name: 'Avisos do curto-circuito' });
+  expect(within(caixa).getAllByRole('listitem').length).toBeGreaterThan(1);
+  const ultima = screen.getByRole('table', { name: 'Curto-circuito do quadro QD1' });
+  expect(ultima.compareDocumentPosition(caixa) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('pendente pelo I²t: só confere com a referência; a linha aberta não some ao passar a atender', async () => {
+  const usuario = await abrir(estudo((_, k) => { delete k.particulares.c1.conferido; }));
+  await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
+  const c1 = await abrirLinha(usuario, TOMADAS);
   const conferir = () => within(c1()).getByRole('button', { name: 'Conferido no catálogo' });
   expect(conferir()).toBeDisabled();
   await usuario.type(within(c1()).getByLabelText('Referência do catálogo'), '   ');
@@ -181,16 +223,16 @@ test('pendente pelo I²t: só confere com a referência; a conferência vencida 
 });
 
 test('a conferência vencida diz por quê', async () => {
-  await abrir(estudo((_, k) => { k.particulares.c1.conferido!.ik = 10; }));
+  const usuario = await abrir(estudo((_, k) => { k.particulares.c1.conferido!.ik = 10; }));
   await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  expect(linha(/Tomadas/)).toHaveTextContent(/A conferência do cabo no catálogo não vale mais: a corrente de curto no cabo passou de/);
+  const c1 = await abrirLinha(usuario, TOMADAS);
+  expect(c1()).toHaveTextContent(/A conferência do cabo no catálogo não vale mais: a corrente de curto no cabo passou de/);
 });
 
 test('valores próprios: a capacidade e o I²t levam a tensão do quadro, e apagar os tira', async () => {
   const usuario = await abrir(estudo((_, k) => { delete k.particulares.c1.conferido; }));
   await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  const c1 = () => linha(/Tomadas/);
-  await usuario.click(within(c1()).getByRole('button', { name: /^Resolver/ }));
+  const c1 = await abrirLinha(usuario, TOMADAS);
   const nele = (rotulo: string) => within(c1()).getByLabelText(rotulo, { exact: true });
   await usuario.type(nele('Capacidade de interrupção própria'), '25');
   await usuario.type(nele('I²t próprio'), '1000');
@@ -200,7 +242,7 @@ test('valores próprios: a capacidade e o I²t levam a tensão do quadro, e apag
   await gravado((e) => expect(e.projeto.curto!.particulares.c1).toEqual({
     capacidade: { ka: 25, tensao: 380 }, energia: { ik: 30, i2t: 1000, tensao: 380 },
   }));
-  expect(c1()).toHaveTextContent('I²t do disjuntor de 1.000,00 A²s');
+  expect(c1()).toHaveTextContent('I²t do disjuntor de 1.000 A²s');
   for (const rotulo of ['Capacidade de interrupção própria', 'I²t próprio', 'Ik até onde vale o I²t']) await usuario.clear(nele(rotulo));
   await gravado((e) => expect(e.projeto.curto!.particulares.c1).toBeUndefined());
 });
@@ -208,12 +250,10 @@ test('valores próprios: a capacidade e o I²t levam a tensão do quadro, e apag
 test('reprovada por uma seção: a linha aberta mostra as duas listas de sugestões', async () => {
   const usuario = await abrir(estudo((p) => { p.circuitos[0].trecho.comprimento = 300; }));
   await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  const c1 = linha(/Tomadas/);
-  expect(c1).toHaveTextContent('o comprimento máximo é de');
-  expect(c1).not.toHaveTextContent('Aumente a seção');
-  await usuario.click(within(c1).getByRole('button', { name: /^Ajustar o disjuntor|^Resolver/ }));
-  expect(c1).toHaveTextContent(/Aumente a seção|Nenhuma seção maior/);
-  expect(c1).toHaveTextContent('o comprimento máximo é de');
+  expect(screen.queryByText(/o comprimento máximo é de|Aumente a seção/)).not.toBeInTheDocument();
+  const c1 = await abrirLinha(usuario, TOMADAS);
+  expect(c1()).toHaveTextContent(/Aumente a seção|Nenhuma seção maior/);
+  expect(c1()).toHaveTextContent('o comprimento máximo é de');
 });
 
 test('Verificações leva à aba certa: a fonte à do curto, o circuito ao detalhe, o geral ao quadro', async () => {
@@ -263,10 +303,11 @@ test('no celular, a consulta mostra as Ik e as verificações, sem editar', asyn
   simularCelular();
   const usuario = await abrir(estudo());
   await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.getAllByRole('checkbox').map((c) => c.parentElement!.textContent)).toEqual(['Só o que não atende ou está pendente']);
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /^Resolver|^Ajustar o disjuntor/ })).not.toBeInTheDocument();
-  expect(linha(/Tomadas/)).toHaveTextContent('Ik mínima no fim');
+  const c1 = await abrirLinha(usuario, TOMADAS);
+  expect(c1()).toHaveTextContent('Ik mínima no fim');
+  expect(within(c1()).queryByRole('combobox')).not.toBeInTheDocument();
   await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
   const cartao = screen.getByText(/Tomadas/, { selector: 'strong' }).closest('li')!;
   expect(cartao).toHaveTextContent('Ik mínima no fim');
