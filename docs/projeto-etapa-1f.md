@@ -2,6 +2,8 @@
 
 Situação: **aprovado em 26/12/2026**. Itens com (P) eram propostas e foram aprovados com o projeto. Decisão do usuário: sem o I²t do catálogo ou a marca de "conferido no catálogo", o circuito fica **pendente**, nunca "ATENDE".
 
+> **Simplificado na 0.7.1, a pedido do usuário (26/12/2026):** só os disjuntores principais e as cargas marcadas são analisados, e o "ATENDE" não depende mais do I²t. Vale o que diz o [plano da etapa 1g](plano-etapa-1g.md).
+
 ## Objetivo
 Calcular a corrente de curto-circuito em cada quadro e no fim de cada circuito, e responder a três perguntas:
 
