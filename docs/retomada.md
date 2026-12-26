@@ -1,12 +1,32 @@
 # Ponto de retomada
 
-Atualizado em 25/12/2026. Ramo atual: `etapa-1c`, que contém a `etapa-1b`, a `etapa-1a` e a `etapa-0`. O `main` vai até a 0.4.1 (junção autorizada em 25/12/2026).
+Atualizado em 26/12/2026. Ramo atual: `etapa-1d`, que contém os anteriores. O `main` vai até a 0.4.1; juntar versões novas depois que o usuário testar e aprovar.
 
-**Site publicado (autorizado em 25/12/2026):** https://fsatorres.github.io/App---Ferramentas-de-engenharia/, versão 0.4.2, ramo `gh-pages` (só o `dist` e `.nojekyll`). O repositório é público: conferir o conteúdo antes de cada envio. No computador, a 0.4.2 está em `app-nova-versao`, esperando o usuário fechar as janelas.
+**Site publicado:** https://fsatorres.github.io/App---Ferramentas-de-engenharia/, versão 0.4.3, ramo `gh-pages` (só o `dist` e `.nojekyll`). O repositório é público: conferir o conteúdo antes de cada envio. Publicar versão nova só com a confirmação do usuário. Em http://localhost:4173 ainda está a 0.4.1.
 
-**Versão 0.4.2 (fae2fec), revisada:** disjuntor geral nos quadros a jusante, cargas em tabela, dica de ampacidade, Corfitox como cabo padrão, ajustes para iPhone. 1.845 testes e 41 no Chrome. Não testada em iPhone real nem no Word.
+**Versão 0.4.3 (82d1ea8), publicada em 25/12/2026:** corrige a queda dos alimentadores com cargas entre duas fases e na terceira, que saía menor que a real até a 0.4.2.
 
-**Próximo:** projeto do transformador entre quadros; depois curto-circuito básico, queda em média tensão e, por último, o diagrama de blocos.
+**Versão 0.5.0 (1f4ee73), aprovada na revisão final, à espera da confirmação do usuário para publicar.** Transformador entre quadros. 2.180 testes e 43 no Chrome. Compilada em `app-nova-versao-0.5.0`, ao lado do repositório.
+
+**Próximo:** transformador para carga específica (parte B, com plano próprio); depois curto-circuito básico, queda em média tensão e, por último, o diagrama de blocos com a geração solar e o quadro CC.
+
+## Etapa 1, entrega 4: transformador entre quadros
+Plano: [plano-etapa-1d.md](plano-etapa-1d.md). Projeto: [projeto-etapa-1d.md](projeto-etapa-1d.md).
+
+### Decisões tomadas na construção
+- Queda somada desde a origem por padrão; recomeçar no secundário é escolha do projeto, com motivo, e sai na folha, na conclusão do Word e nas telas. A conclusão escrita pelo usuário recebe a frase depois do texto dele.
+- O disjuntor do trecho depois do transformador é o geral do quadro, obrigatório.
+- Queda interna e correntes do primário circuito a circuito, com ângulos, pelo pior caso das duas sequências de fase.
+- Projeto com transformador usa a versão 7 do arquivo. A 0.4.3 e as anteriores se recusam a abrir, sem alterar nada.
+- Símbolos conferidos na base da IEC: S00841 (dois enrolamentos) e S00846 (autotransformador).
+
+### Pendências menores
+- Neutro reduzido: a queda do alimentador pode sair até 0,03 ponto percentual abaixo da exata (já existia; nenhum ATENDE errado em 12 mil projetos).
+- A mesma queda pode aparecer como 0,335 no trecho e 0,33 na acumulada.
+- "Verificações" poderia lembrar a opção de recomeçar quando a queda reprova.
+- Teste automático na 0.4.3: digitar o nome logo depois de "Novo estudo" renomeou o estudo anterior, uma vez. **Investigar.**
+- Motivo de recomeçar com mais de 10 linhas sai cortado na folha e inteiro no Word.
+- Não testados: iPhone, Firefox, impressão real e as páginas no Word.
 
 ## Etapa 1, entrega 1: ampacidade, cabos carregados e botão do Word
 Plano: [plano-etapa-1a.md](plano-etapa-1a.md). Projeto: [projeto-etapa-1a.md](projeto-etapa-1a.md).
