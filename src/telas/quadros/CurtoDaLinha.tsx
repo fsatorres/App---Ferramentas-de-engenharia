@@ -12,8 +12,10 @@ import { conferir, desconferir, escolherLinha, escreverProprio, type CampoPropri
 import { CampoNumero } from './Entradas';
 import type { Editar } from './useProjeto';
 
-export const textoDaCorrente = (a: number | null): string => {
+// `casas`: em kA, quando um motivo precisou de mais para os dois lados não saírem iguais; em A, três a menos.
+export const textoDaCorrente = (a: number | null, casas?: number): string => {
   if (a === null) return '–';
+  if (casas !== undefined) return a >= 1000 ? `${formatar(a / 1000, casas)} kA` : `${formatar(a, Math.max(0, casas - 3))} A`;
   return a >= 1000 ? `${formatar(a / 1000, 2)} kA` : `${formatar(a, a >= 100 ? 0 : 2)} A`;
 };
 
@@ -33,8 +35,15 @@ function tensaoDoAlvo(p: Projeto, alvo: string): number | undefined {
   return (lado ? tensoesDoQuadro(p, id) : tensoesDaEntrada(p, id))?.linha;
 }
 
-function Numero({ rotulo, valor, tipo }: { rotulo: string; valor: number | null; tipo?: string | null }) {
-  return <div><dt>{rotulo}</dt><dd>{textoDaCorrente(valor)}{tipo && <small> {tipo}</small>}</dd></div>;
+function Numero({ rotulo, valor, tipo, casas }: { rotulo: string; valor: number | null; tipo?: string | null; casas?: number }) {
+  return <div><dt>{rotulo}</dt><dd>{textoDaCorrente(valor, casas)}{tipo && <small> {tipo}</small>}</dd></div>;
+}
+
+// O catálogo da linha e, quando é outro, o do I²t dela.
+function citacao({ nome, fonte, fonteDoI2t }: NonNullable<CurtoNaLinha['linha']>): string {
+  const doCatalogo = `${nome.trim() || 'sem nome'}${fonte.trim() && ` (${fonte.trim()})`}`;
+  if (fonteDoI2t === undefined || (fonteDoI2t && fonteDoI2t === fonte.trim())) return doCatalogo;
+  return `${doCatalogo}; ${fonteDoI2t ? `Fonte do I²t: ${fonteDoI2t}` : 'fonte do I²t não informada'}`;
 }
 
 // Só o que o cálculo diz; `secoes`: as sugestões de seção, que só a linha aberta calcula.
@@ -45,8 +54,8 @@ export function ResumoDoCurto({ linha, secoes = [] }: { linha: CurtoNaLinha; sec
   return (
     <>
       <dl className="numeros">
-        <Numero rotulo="Ik máxima no disjuntor" valor={linha.noInicio.maxima} tipo={linha.noInicio.tipo} />
-        {linha.disparo && <Numero rotulo="Ik mínima no fim" valor={linha.minimaNoFim} tipo={linha.tipoDaMinima} />}
+        <Numero rotulo="Ik máxima no disjuntor" valor={linha.noInicio.maxima} tipo={linha.noInicio.tipo} casas={linha.casas?.maxima} />
+        {linha.disparo && <Numero rotulo="Ik mínima no fim" valor={linha.minimaNoFim} tipo={linha.tipoDaMinima} casas={linha.casas?.minima} />}
       </dl>
       <ul className="verificacoes-do-curto">
         {verificacoes.map((v) => (
@@ -57,7 +66,7 @@ export function ResumoDoCurto({ linha, secoes = [] }: { linha: CurtoNaLinha; sec
         ))}
       </ul>
       {sugestoes.length > 0 && <ul className="sugestoes" aria-label="O que resolve">{sugestoes.map((s) => <li key={s}>{s}</li>)}</ul>}
-      {linha.linha && <p className="ajuda">Linha de disjuntores: {linha.linha.nome.trim() || 'sem nome'}{linha.linha.fonte.trim() && ` (${linha.linha.fonte.trim()})`}</p>}
+      {linha.linha && <p className="ajuda">Linha de disjuntores: {citacao(linha.linha)}</p>}
       {linha.avisos.map((m) => <p className="aviso" key={m}>{m}</p>)}
     </>
   );

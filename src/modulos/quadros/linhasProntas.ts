@@ -31,7 +31,7 @@ const ENERGIA = {
 
 function energia(qual: keyof typeof ENERGIA, tensao: number): FaixaDeCorrente['energia'] {
   const pontos = ENERGIA[qual].flatMap((mil, i): PontoDeEnergia[] => (mil === null ? [] : [{ ik: IK[i], i2t: mil * 1000 }]));
-  return { desde: pontos[0].ik, pontos, tensao };
+  return { desde: pontos[0].ik, pontos, tensao, fonte: COMPACT };
 }
 // Cada In do catálogo é uma faixa: os do meio não existem. Disparo em A, já com os 20% de tolerância.
 const faixa = (corrente: number, disparo: number, qual: keyof typeof ENERGIA, tensao: number): FaixaDeCorrente =>

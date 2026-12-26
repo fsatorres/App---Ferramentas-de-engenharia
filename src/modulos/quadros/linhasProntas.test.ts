@@ -60,6 +60,6 @@ test.each<[string, 'NSXm' | 'NSX', number[][], number[]]>([
   for (const { de: a, ate, energia } of linha.correntes) {
     expect(ate).toBe(a);
     const esperados = ENERGIA[linhaDaEnergia(serie, a)].flatMap((x, i) => (x === null ? [] : [{ ik: IK[i], i2t: x * 1000 }]));
-    expect(energia).toEqual({ desde: esperados[0].ik, pontos: esperados, tensao: serie === 'NSXm' ? 440 : 415 });
+    expect(energia).toEqual({ desde: esperados[0].ik, pontos: esperados, tensao: serie === 'NSXm' ? 440 : 415, fonte: linha.fonte });
   }
 });

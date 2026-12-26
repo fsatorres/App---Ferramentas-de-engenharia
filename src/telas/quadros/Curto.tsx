@@ -1,6 +1,6 @@
 // A aba do curto-circuito: ligar o cálculo, a fonte, as linhas de disjuntores e o resultado. Sem `editar`, é a consulta
 // do celular. As linhas prontas dos catálogos só entram no app por aqui.
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto } from '../../modulos/quadros/calculo';
 import type { CurtoNaLinha, Verificacao } from '../../modulos/quadros/curto';
@@ -13,11 +13,12 @@ import { DO_CURTO } from '../../modulos/quadros/rascunhos';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
+import { Dialogo } from '../Dialogo';
 import { SeletorFamilia } from '../SeletorCabo';
 import { classeDoCurto, LinhaAberta, ResumoDoCurto, textoDaCorrente, Veredito } from './CurtoDaLinha';
 import {
-  acrescentarLinha, acrescentarNaLinha, escolherCaboDaFonte, escreverNaFonte, escreverNaLinha, escreverNoCaboDaFonte, excluirLinha, ligarCurto,
-  marcarCaboDaFonte, moverLinha, mudarCaboDaFonte, mudarLinha, retirarDaLinha, temAutomatico, trocarFonte, type CampoDaFonte,
+  acrescentarLinha, acrescentarNaLinha, cortesDaFaixa, dividirPorIn, escolherCaboDaFonte, escreverNaFonte, escreverNaLinha, escreverNoCaboDaFonte, excluirLinha, ligarCurto,
+  marcarCaboDaFonte, marcarEnergia, moverLinha, mudarCaboDaFonte, mudarLinha, retirarDaLinha, temAutomatico, trocarFonte, type CampoDaFonte,
 } from './edicao';
 import { CampoNumero, Marca } from './Entradas';
 import { nomeDoCircuito, nomeDoQuadro } from './rotulos';
@@ -29,14 +30,40 @@ const MEDIA_TENSAO = 'Dada pela concessionária. Em branco, o app supõe uma red
 
 // ---- Fonte ----
 
+// A pergunta antes de apagar o que foi digitado.
+function Confirmar({ titulo, acao, aoConfirmar, aoCancelar, children }: {
+  titulo: string; acao: string; aoConfirmar: () => void; aoCancelar: () => void; children: string;
+}) {
+  return (
+    <Dialogo titulo={titulo} aoCancelar={aoCancelar}
+      acoes={[{ texto: acao, perigo: true, aoEscolher: () => { aoCancelar(); aoConfirmar(); } }]}>
+      <p>{children} Não há como desfazer.</p>
+    </Dialogo>
+  );
+}
+
+// Há texto por terminar em algum campo do curto que comece assim.
+const porTerminar = (estudo: EstudoQuadros, prefixo: string) => Object.keys(estudo.rascunhos[DO_CURTO] ?? {}).some((c) => c.startsWith(prefixo));
+
 function CaboDaFonte({ estudo, editar, catalogo }: Edicao & { catalogo: Cabo[] }) {
   const { projeto } = estudo;
   const fonte = projeto.curto!.fonte as Extract<FonteDeCurto, { modo: 'transformador' }>;
   const { cabo } = fonte;
   const rascunhos = estudo.rascunhos[DO_CURTO];
+  const [perguntando, perguntar] = useState(false);
+  const preenchido = () => cabo !== null && (cabo.secao !== null || cabo.neutro !== null || cabo.comprimento !== null || cabo.condutoresPorFase !== 1
+    || porTerminar(estudo, 'fonte.cabo.'));
   const marca = (
-    <Marca rotulo="Há um cabo do transformador até a origem" marcada={cabo !== null} aoMudar={(tem) => editar(marcarCaboDaFonte(tem))}
-      ajuda="Sem ele, a origem é nos bornes do transformador." />
+    <>
+      <Marca rotulo="Há um cabo do transformador até a origem" marcada={cabo !== null}
+        aoMudar={(tem) => (!tem && preenchido() ? perguntar(true) : editar(marcarCaboDaFonte(tem)))}
+        ajuda="Sem ele, a origem é nos bornes do transformador." />
+      {perguntando && (
+        <Confirmar titulo="Retirar o cabo da fonte" acao="Retirar" aoCancelar={() => perguntar(false)} aoConfirmar={() => editar(marcarCaboDaFonte(false))}>
+          Os dados do cabo até a origem serão apagados.
+        </Confirmar>
+      )}
+    </>
   );
   if (!cabo) return marca;
   const daOrigem = [...projeto.cabos, ...catalogo].filter((c) => chaveDeTexto(c.origem) === chaveDeTexto(cabo.origemCabo));
@@ -77,8 +104,8 @@ function CaboDaFonte({ estudo, editar, catalogo }: Edicao & { catalogo: Cabo[] }
 function Fonte({ estudo, editar, catalogo }: Edicao & { catalogo: Cabo[] }) {
   const { fonte } = estudo.projeto.curto!;
   const rascunhos = estudo.rascunhos[DO_CURTO];
-  // O que se digitou no outro modo volta, se a pessoa voltar a ele.
-  const [guardadas] = useState<Partial<Record<FonteDeCurto['modo'], FonteDeCurto>>>({});
+  const [novoModo, pedirModo] = useState<FonteDeCurto['modo'] | null>(null);
+  const preenchida = () => Object.entries(fonte).some(([campo, v]) => campo !== 'modo' && v !== null) || porTerminar(estudo, 'fonte.');
   const numero = (campo: CampoDaFonte, rotulo: string, unidade: string, ajuda: string) => (
     <CampoNumero rotulo={rotulo} unidade={unidade} ajuda={ajuda} valor={(fonte as unknown as Record<string, number | null>)[campo]}
       rascunho={rascunhos?.[`fonte.${campo}`]} aoEscrever={(t) => editar(escreverNaFonte(campo, t))} />
@@ -89,9 +116,14 @@ function Fonte({ estudo, editar, catalogo }: Edicao & { catalogo: Cabo[] }) {
       <Selecao rotulo="Fonte informada por" valor={fonte.modo} opcoes={[['transformador', 'Transformador'], ['corrente', 'Corrente de curto conhecida']]}
         aoMudar={(v) => {
           const modo = v as FonteDeCurto['modo'];
-          guardadas[fonte.modo] = fonte;
-          editar(trocarFonte(modo, guardadas[modo]));
+          if (preenchida()) pedirModo(modo);
+          else editar(trocarFonte(modo));
         }} />
+      {novoModo && (
+        <Confirmar titulo="Trocar o modo da fonte" acao="Trocar" aoCancelar={() => pedirModo(null)} aoConfirmar={() => editar(trocarFonte(novoModo))}>
+          Os dados digitados neste modo serão apagados.
+        </Confirmar>
+      )}
       {fonte.modo === 'corrente' ? (
         <div className="grade larga">
           {numero('maxima', 'Ik máxima na origem', 'kA', 'O maior curto no ponto de origem: confere a interrupção e o cabo.')}
@@ -123,8 +155,15 @@ const dito = (v: number) => (v > 0 ? paraCampo(v) : '–');
 function celulasDaLinha({ curvas, capacidades, correntes }: LinhaDeDisjuntor) {
   const faixas = lista(correntes);
   const fixas = faixas.every((x) => x.de === x.ate);
+  // Faixas que se emendam saem como uma só.
+  const juntas = faixas.reduce<{ de: number; ate: number }[]>((r, { de, ate }) => {
+    const antes = r.at(-1);
+    if (antes && de >= antes.de && de <= antes.ate) antes.ate = Math.max(antes.ate, ate);
+    else r.push({ de, ate });
+    return r;
+  }, []);
   const doIn = !faixas.length ? '–'
-    : !fixas ? faixas.map((x) => `${dito(x.de)} a ${dito(x.ate)} A`).join(', ')
+    : !fixas ? juntas.map((x) => `${dito(x.de)} a ${dito(x.ate)} A`).join(', ')
       : faixas.length > 4 ? `${dito(faixas[0].de)} a ${dito(faixas.at(-1)!.de)} A (${faixas.length} valores)`
         : `${faixas.map((x) => dito(x.de)).join(', ')} A`;
   const com = faixas.filter((x) => x.energia).length;
@@ -144,6 +183,7 @@ function EditorDaLinha({ linha, estudo, editar }: Edicao & { linha: LinhaDeDisju
       aoEscrever={(t) => editar(escreverNaLinha(id, caminho, t))} />
   );
   const mudar = (parte: Partial<LinhaDeDisjuntor>) => editar(mudarLinha(id, (l) => ({ ...l, ...parte })));
+  const [perguntando, perguntar] = useState<{ titulo: string; acao: string; texto: string; fazer: () => void } | null>(null);
   const retirar = (caminho: string, i: number, rotulo: string) => (
     <button type="button" onClick={() => editar(retirarDaLinha(id, caminho, i))}>{rotulo}</button>
   );
@@ -187,12 +227,34 @@ function EditorDaLinha({ linha, estudo, editar }: Edicao & { linha: LinhaDeDisju
               {retirar('correntes', i, `Excluir faixa ${n}`)}
             </div>
             <Marca rotulo={`Tem I²t, faixa ${n}`} marcada={energia !== null}
-              aoMudar={(tem) => editar(mudarLinha(id, (l) => ({
-                ...l, correntes: l.correntes.map((f, j) => (j === i ? { ...f, energia: tem ? { desde: 0, tensao: 0, pontos: [] } : null } : f)),
-              })))} />
+              aoMudar={(tem) => {
+                const fazer = () => editar(marcarEnergia(id, i, tem));
+                if (tem || !energia!.pontos.length) fazer();
+                else perguntar({ titulo: 'Retirar o I²t', acao: 'Retirar', texto: `Os pontos do I²t da faixa ${n} serão apagados.`, fazer });
+              }} />
+            {x.de > 0 && x.ate > x.de && (energia || cortesDaFaixa(x, estudo.projeto.disjuntores).length > 0) && <p className="ajuda">Digite os valores do maior In desta faixa.</p>}
+            {cortesDaFaixa(x, estudo.projeto.disjuntores).length > 0 && (() => {
+              const emAberto = ['de', 'ate', 'disparo'].some((c) => rascunhos?.[`disjuntores.${id}.${caminho}.${c}`] !== undefined);
+              const fazer = () => editar(dividirPorIn(id, i));
+              return (
+                <>
+                  <button type="button" aria-label={`Dividir por In, faixa ${n}`} disabled={emAberto}
+                    onClick={() => (energia?.pontos.length
+                      ? perguntar({ titulo: 'Dividir por In', acao: 'Dividir', texto: `Os pontos do I²t da faixa ${n} serão apagados.`, fazer })
+                      : fazer())}>
+                    Dividir por In
+                  </button>
+                  {emAberto && <p className="ajuda">Termine os campos da faixa antes de dividir.</p>}
+                </>
+              );
+            })()}
             {energia && (
-              <details open={!energia.pontos.length || undefined}>
-                <summary>I²t da faixa {n}: {energia.pontos.length} {energia.pontos.length === 1 ? 'ponto' : 'pontos'}</summary>
+              <Recolhivel abertaNoComeco={!energia.pontos.length}
+                resumo={`I²t da faixa ${n}: ${energia.pontos.length} ${energia.pontos.length === 1 ? 'ponto' : 'pontos'}`}>
+                <Campo rotulo={`Fonte do I²t, faixa ${n}`} valor={energia.fonte ?? ''} ajuda="Catálogo e página de onde saíram os pontos."
+                  aoMudar={(fonte) => editar(mudarLinha(id, (l) => ({
+                    ...l, correntes: l.correntes.map((f, j) => (j === i ? { ...f, energia: { ...f.energia!, fonte } } : f)),
+                  })))} />
                 <div className="item-da-linha">
                   {numero(`${caminho}.energia.desde`, `Vale a partir de (kA), faixa ${n}`, energia.desde)}
                   {numero(`${caminho}.energia.tensao`, `I²t até (V), faixa ${n}`, energia.tensao)}
@@ -207,7 +269,7 @@ function EditorDaLinha({ linha, estudo, editar }: Edicao & { linha: LinhaDeDisju
                 <button type="button" onClick={() => editar(acrescentarNaLinha(id, `${caminho}.energia.pontos`, { ik: 0, i2t: 0 }))}>
                   Acrescentar ponto, faixa {n}
                 </button>
-              </details>
+              </Recolhivel>
             )}
           </div>
         );
@@ -217,7 +279,23 @@ function EditorDaLinha({ linha, estudo, editar }: Edicao & { linha: LinhaDeDisju
         Acrescentar faixa
       </button>
       <p className="ajuda">Disparo em branco: vale o múltiplo da curva (B 5, C 10, D 20 × In), só até 125 A.</p>
+      {perguntando && (
+        <Confirmar titulo={perguntando.titulo} acao={perguntando.acao} aoCancelar={() => perguntar(null)} aoConfirmar={perguntando.fazer}>
+          {perguntando.texto}
+        </Confirmar>
+      )}
     </div>
+  );
+}
+
+// Começa aberta quando não há o que ver fechada, e depois é a pessoa quem abre e fecha.
+function Recolhivel({ abertaNoComeco, resumo, children }: { abertaNoComeco: boolean; resumo: string; children: ReactNode }) {
+  const [aberta, abrir] = useState(abertaNoComeco);
+  return (
+    <details open={aberta} onToggle={(e) => abrir(e.currentTarget.open)}>
+      <summary>{resumo}</summary>
+      {children}
+    </details>
   );
 }
 
@@ -225,6 +303,7 @@ function Linhas({ estudo, editar }: Edicao) {
   const linhas = lista(estudo.projeto.curto!.disjuntores);
   const [editando, definirEditando] = useState<string | null>(null);
   const [pronta, definirPronta] = useState('');
+  const [excluindo, excluir] = useState<LinhaDeDisjuntor | null>(null);
   const jaTem = (p: (typeof LINHAS_PRONTAS)[number]) => linhas.some((x) => x.nome === p.nome && x.fonte === p.fonte);
   const prontas = LINHAS_PRONTAS.filter((p) => !jaTem(p));
   const escolhida = prontas.find((p) => p.nome === pronta);
@@ -248,13 +327,13 @@ function Linhas({ estudo, editar }: Edicao) {
                     <Fragment key={l.id}>
                       <tr>
                         <td data-rotulo="Ordem">{i + 1}</td>
-                        <th scope="row">{nome}</th>
+                        <th scope="row">{nome}{porTerminar(estudo, `disjuntores.${l.id}.`) && <small className="erro"> Campo por terminar</small>}</th>
                         {Object.entries(celulasDaLinha(l)).map(([rotulo, valor]) => <td key={rotulo} data-rotulo={rotulo}>{valor}</td>)}
                         <td className="acoes">
                           {botao('Subir', '↑', () => editar(moverLinha(l.id, -1)), { disabled: i === 0 })}
                           {botao('Descer', '↓', () => editar(moverLinha(l.id, 1)), { disabled: i === linhas.length - 1 })}
                           {botao(esta ? 'Fechar' : 'Editar', esta ? 'Fechar' : 'Editar', () => definirEditando(esta ? null : l.id), { 'aria-expanded': esta })}
-                          {botao('Excluir', 'Excluir', () => editar(excluirLinha(l.id)), { className: 'perigo' })}
+                          {botao('Excluir', 'Excluir', () => excluir(l), { className: 'perigo' })}
                         </td>
                       </tr>
                       {esta && (
@@ -271,6 +350,11 @@ function Linhas({ estudo, editar }: Edicao) {
           {linhas.some((l) => celulasDaLinha(l)['I²t'] !== 'sim') && <p className="ajuda">I²t “não”: precisa vir do fabricante.</p>}
           {linhas.filter((l) => l.fonte.trim()).map((l) => <p className="ajuda" key={l.id}>{nomeDaLinha(l)}: {l.fonte.trim()}</p>)}
         </>
+      )}
+      {excluindo && (
+        <Confirmar titulo="Excluir a linha de disjuntores" acao="Excluir" aoCancelar={() => excluir(null)} aoConfirmar={() => editar(excluirLinha(excluindo.id))}>
+          {`Excluir a linha ${nomeDaLinha(excluindo)}? Os valores dela serão apagados.`}
+        </Confirmar>
       )}
       <div className="acrescentar-linha">
         <Selecao rotulo="Linha pronta" valor={escolhida ? pronta : ''} aoMudar={definirPronta}
@@ -314,10 +398,10 @@ function LinhaDoResultado({ alvo, titulo, linha, aberta, abrir, estudo, editar, 
           <button type="button" className="elo" aria-expanded={aberta} onClick={() => abrir(aberta ? null : alvo)}>{titulo}</button>
         </th>
         <td data-rotulo="Disjuntor">
-          {disjuntor ? [`${paraCampo(disjuntor.in)} A ${disjuntor.curva}`, nomeDela].filter(Boolean).join(' · ') : '–'}
+          {disjuntor ? [[`${paraCampo(disjuntor.in)} A`, disjuntor.curva].filter(Boolean).join(' '), nomeDela].filter(Boolean).join(' · ') : '–'}
         </td>
-        <td data-rotulo="Ik máx.">{textoDaCorrente(linha.noInicio.maxima)}</td>
-        <td data-rotulo="Ik mín.">{textoDaCorrente(linha.disparo ? linha.minimaNoFim : null)}</td>
+        <td data-rotulo="Ik máx.">{textoDaCorrente(linha.noInicio.maxima, linha.casas?.maxima)}</td>
+        <td data-rotulo="Ik mín.">{textoDaCorrente(linha.disparo ? linha.minimaNoFim : null, linha.casas?.minima)}</td>
         {veredito('Interrupção', linha.interrupcao)}
         {veredito('Disparo', linha.disparo)}
         {veredito('Cabo', linha.cabo)}
@@ -325,7 +409,7 @@ function LinhaDoResultado({ alvo, titulo, linha, aberta, abrir, estudo, editar, 
       {aberta && (
         <tr className="detalhe-do-curto">
           <td colSpan={COLUNAS.length}>
-            <div>
+            <div role="group" aria-label={`Detalhe de ${titulo}`}>
               <button type="button" aria-label={`Abrir ${titulo} em Quadros`} onClick={() => aoIr(alvo)}>Abrir em Quadros</button>
               {editar ? <LinhaAberta alvo={alvo} linha={linha} estudo={estudo} editar={editar} /> : <ResumoDoCurto linha={linha} />}
             </div>
@@ -362,6 +446,12 @@ function Resultado({ estudo, resultado, editar, aoIr }: {
     .filter((g) => g.linhas.length);
   const pontos = [{ id: '', nome: 'Origem', ik: curto.origem }, ...ordem.map((q) => ({ id: q.id, nome: nomeDoQuadro(q), ik: curto.quadros[q.id] }))];
 
+  // No quadro de cima, a Ik sai com as casas que um motivo de baixo precisou.
+  const casasNoPonto = (maxima: number | null) => {
+    const pedidas = Object.values(curto.linhas).flatMap((x) => (x.noInicio.maxima === maxima && x.casas?.maxima !== undefined ? [x.casas.maxima] : []));
+    return pedidas.length ? Math.max(...pedidas) : undefined;
+  };
+
   return (
     <>
       <h3>Resultado</h3>
@@ -373,7 +463,7 @@ function Resultado({ estudo, resultado, editar, aoIr }: {
             {pontos.map(({ id, nome, ik }) => (
               <tr key={id}>
                 <th scope="row">{nome}</th>
-                <td>{textoDaCorrente(ik?.maxima ?? null)}</td>
+                <td>{textoDaCorrente(ik?.maxima ?? null, casasNoPonto(ik?.maxima ?? null))}</td>
                 <td>{ik?.tipo ?? '–'}</td>
               </tr>
             ))}

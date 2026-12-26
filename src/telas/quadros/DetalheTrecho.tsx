@@ -55,10 +55,10 @@ function camposDaInstalacao(t: Trecho, carregados: number, isolacao: string): Ca
   };
 }
 
-function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar, secoes, secao, disjuntor, dica, ajudaDoDisjuntor, semNeutro }: {
+function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar, secoes, secao, disjuntor, dica, ajudaDoDisjuntor, semNeutro, semCurva }: {
   alvoId: string; trecho: Trecho; carregados: number; estudo: EstudoQuadros; catalogo: Cabo[]; editar: Editar;
   secoes: number[]; secao: number | undefined; disjuntor: number | undefined; dica: string | undefined;
-  ajudaDoDisjuntor?: string; semNeutro?: boolean;
+  ajudaDoDisjuntor?: string; semNeutro?: boolean; semCurva?: boolean;
 }) {
   const { projeto } = estudo;
   const curvaVerificada = projeto.curto?.ligado === true;
@@ -128,7 +128,8 @@ function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar
             opcoes={[['', trecho.disjuntor === null && disjuntor ? `Automático (${paraCampo(disjuntor)} A)` : 'Automático'],
               ...disjuntores.map((d): [string, string] => [String(d), `${paraCampo(d)} A`])]} />
           <Selecao rotulo="Curva do disjuntor" valor={trecho.curva} opcoes={[['B', 'B'], ['C', 'C'], ['D', 'D']]}
-            ajuda={curvaVerificada ? 'Entra no disparo do curto-circuito.' : 'Só registrada: não é verificada.'} aoMudar={(v) => mudar({ curva: v as Trecho['curva'] })} />
+            ajuda={semCurva ? 'Não entra na conta: a linha de disjuntores usada não tem curva.'
+              : curvaVerificada ? 'Entra no disparo do curto-circuito.' : 'Só registrada: não é verificada.'} aoMudar={(v) => mudar({ curva: v as Trecho['curva'] })} />
           <Campo rotulo="Tipo do disjuntor" valor={trecho.tipoDisjuntor} aoMudar={(tipoDisjuntor) => mudar({ tipoDisjuntor })} />
         </div>
       </fieldset>
@@ -291,7 +292,7 @@ function DoTrecho({ alvoId, trecho, r, carregados, fases, circuito, motores = ci
 
       <CabosEInstalacao key={alvoId} alvoId={alvoId} trecho={trecho} carregados={carregados} estudo={estudo} catalogo={catalogo}
         editar={editar} secoes={secoesDoTrecho(trecho, projeto.cabos)} secao={d?.secao} disjuntor={d?.in}
-        dica={dicasDeSecao(projeto)(trecho, r, carregados)} ajudaDoDisjuntor={ajudaDoDisjuntor} semNeutro={semNeutro} />
+        dica={dicasDeSecao(projeto)(trecho, r, carregados)} ajudaDoDisjuntor={ajudaDoDisjuntor} semNeutro={semNeutro} semCurva={r.curto?.disjuntor?.curva === null} />
       {depois}
       {reduzivel && (
         <NeutroReduzido key={`neutro ${alvoId}`} marcado={trecho.neutroReduzido}

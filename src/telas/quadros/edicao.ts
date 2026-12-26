@@ -6,7 +6,7 @@ import { METODOS } from '../../modulos/ampacidade/metodos';
 import {
   motivoDoRecomeco,
   alvoDoGeral, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, copiarParticulares, semParticularesSoltos, novoCircuito, tensoesDaEntrada, trechosDoProjeto,
-  type Circuito, type Conferencia, type Curto, type DadosDoUnifilar, type DisjuntorParticular, type Dps, type FonteDeCurto, type LinhaDeDisjuntor, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga, type Transformador,
+  type Circuito, type Conferencia, type Curto, type DadosDoUnifilar, type DisjuntorParticular, type Dps, type FaixaDeCorrente, type FonteDeCurto, type LinhaDeDisjuntor, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga, type Transformador,
   type Trecho, alvosDoTrafo, donoDoTrafo,
 } from '../../modulos/quadros/projeto';
 import { comFases } from '../../modulos/quadros/fases';
@@ -724,9 +724,9 @@ const semCampos = (e: EstudoQuadros, alvoId: string, prefixo: string): EstudoQua
   Object.keys(e.rascunhos[alvoId] ?? {}).filter((campo) => campo.startsWith(prefixo))
     .reduce((x, campo) => comRascunho(x, alvoId, campo, null), e);
 
-// `guardada`: o que já se tinha digitado neste modo, para quem vai e volta não perder.
-export const trocarFonte = (modo: FonteDeCurto['modo'], guardada?: FonteDeCurto): Mudanca => (e) =>
-  semCampos(mudarCurto((c) => ({ ...c, fonte: guardada ?? FONTE_VAZIA[modo] }))(e), DO_CURTO, 'fonte.');
+// Trocar o modo apaga os dados do outro: a tela pergunta antes, quando há o que perder.
+export const trocarFonte = (modo: FonteDeCurto['modo']): Mudanca => (e) =>
+  semCampos(mudarCurto((c) => ({ ...c, fonte: FONTE_VAZIA[modo] }))(e), DO_CURTO, 'fonte.');
 
 const mudarFonte = (parte: Record<string, unknown>): Mudanca => mudarCurto((c) => ({ ...c, fonte: { ...c.fonte, ...parte } as FonteDeCurto }));
 
@@ -802,6 +802,35 @@ export const retirarDaLinha = (id: string, caminho: string, indice: number): Mud
     const [i, ...resto] = campo.slice(prefixo.length).split('.');
     return Number(i) > indice ? comRascunho(x, DO_CURTO, `${prefixo}${[Number(i) - 1, ...resto].join('.')}`, texto) : x;
   }, semCampos(novo, DO_CURTO, prefixo));
+};
+
+// Sem o I²t, o texto por terminar dos campos dele vai junto.
+export const marcarEnergia = (id: string, faixa: number, tem: boolean): Mudanca => (e) =>
+  semCampos(mudarLinha(id, (l) => noCaminho(l, ['correntes', String(faixa), 'energia'], () => (tem ? { desde: 0, tensao: 0, pontos: [] } : null)))(e),
+    DO_CURTO, `${DA_LINHA(id)}correntes.${faixa}.energia.`);
+
+// Os In da série que ficam dentro da faixa: onde ela se parte.
+export const cortesDaFaixa = ({ de, ate }: FaixaDeCorrente, serie: number[]): number[] =>
+  (de > 0 && ate > de ? [...new Set(serie.filter((x) => x > de && x < ate))].sort((a, b) => a - b) : []);
+
+// Uma faixa por In da série, com o mesmo disparo e sem o I²t, que é o de cada corrente. Os limites se repetem de uma para a
+// outra, para nenhum In deixar de ser coberto: no limite vale a primeira, a do menor.
+export const dividirPorIn = (id: string, faixa: number): Mudanca => (e) => {
+  const linha = e.projeto.curto?.disjuntores.find((x) => x.id === id);
+  const antes = linha?.correntes[faixa];
+  if (!antes) return e;
+  const limites = [antes.de, ...cortesDaFaixa(antes, e.projeto.disjuntores), antes.ate];
+  if (limites.length < 3) return e;
+  const novas = limites.slice(1).map((ate, i) => ({ de: limites[i], ate, disparo: antes.disparo, energia: null }));
+  const novo = mudarLinha(id, (l) => ({ ...l, correntes: l.correntes.flatMap((x, i) => (i === faixa ? novas : [x])) }))(e);
+  const prefixo = `${DA_LINHA(id)}correntes.`;
+  const depois = Object.entries(e.rascunhos[DO_CURTO] ?? {}).filter(([campo]) => campo.startsWith(prefixo))
+    .flatMap(([campo, texto]) => {
+      const [i, ...resto] = campo.slice(prefixo.length).split('.');
+      const n = Number(i) > faixa ? Number(i) + novas.length - 1 : Number(i);
+      return Number(i) === faixa ? [] : [[`${prefixo}${[n, ...resto].join('.')}`, texto]];
+    });
+  return depois.reduce((x, [campo, texto]) => comRascunho(x, DO_CURTO, campo, texto), semCampos(novo, DO_CURTO, prefixo));
 };
 
 // ---- De um disjuntor ----

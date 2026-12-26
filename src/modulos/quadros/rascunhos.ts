@@ -96,6 +96,26 @@ function mensagemDe(campo: string, texto: string): string {
   return `${NOMES[campo] ?? campo}: ${dito}. O resultado espera a correção.`;
 }
 
+// O campo de uma linha de disjuntores, dito pela linha, pela faixa ou tensão e pelo rótulo do editor.
+const DA_LINHA: Record<string, string> = {
+  'capacidades.ate': 'Até (V)', 'capacidades.ka': 'Capacidade (kA)', 'correntes.de': 'In de (A)', 'correntes.ate': 'In até (A)',
+  'correntes.disparo': 'Disparo (A)', 'energia.desde': 'Vale a partir de (kA)', 'energia.tensao': 'I²t até (V)',
+  'pontos.ik': 'Ik (kA)', 'pontos.i2t': 'I²t (A²s)',
+};
+function campoDoCurto(p: Projeto, campo: string): string {
+  const partes = campo.split(/[.:]/);
+  const [de, id, lista, i] = partes;
+  const linha = de === 'disjuntores' ? p.curto?.disjuntores.find((x) => x.id === id) : undefined;
+  const ultimo = partes.at(-1)!;
+  if (!linha) return ultimo;
+  const noPonto = partes.at(-3) === 'pontos';
+  const grupo = noPonto ? 'pontos' : partes.at(-2) === 'energia' ? 'energia' : lista;
+  const rotulo = DA_LINHA[`${grupo}.${ultimo}`];
+  if (!rotulo) return ultimo;
+  const item = `${lista === 'capacidades' ? 'tensão' : 'faixa'} ${Number(i) + 1}${noPonto ? `, ponto ${Number(partes.at(-2)) + 1}` : ''}`;
+  return `linha “${linha.nome.trim() || 'sem nome'}”, ${item}, ${rotulo}`;
+}
+
 // `guardado`: o resultado do projeto como está gravado, para a tela ter onde o usuário terminar o que começou. Sem o curto-circuito:
 // dele só se usa a demanda.
 export type ResultadoNaTela = ResultadoProjeto & { guardado: ResultadoProjeto };
@@ -220,7 +240,7 @@ function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem
   return Object.entries(r).flatMap(([alvo, campos]) => Object.entries(campos).map(([campo, texto]): Origem => {
     const mensagem = mensagemDe(campo, texto);
     if (doCurto(alvo, campo)) {
-      return { chave: `${alvo}.${campo}`, alvoId: alvo === DO_CURTO ? null : alvo, origem: 'Curto-circuito', mensagem: `Curto-circuito: ${mensagemDe(campo.split(/[.:]/).at(-1)!, texto)}`, esperam: [] };
+      return { chave: `${alvo}.${campo}`, alvoId: alvo === DO_CURTO ? null : alvo, origem: 'Curto-circuito', mensagem: `Curto-circuito: ${mensagemDe(campoDoCurto(p, campo), texto)}`, esperam: [] };
     }
     const [, , parcela] = /^(fator|motivo):(.+)$/.exec(campo) ?? [];
     if (alvo === DO_PROJETO) {

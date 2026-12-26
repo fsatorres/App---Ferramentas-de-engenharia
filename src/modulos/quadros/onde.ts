@@ -97,6 +97,7 @@ export function ondeNoEstudo(estudo: unknown, caminho: string): string {
       if (BLOCOS.includes(anterior) && nome !== 'secundario') partes.push(CAMPOS[anterior]);
       const doTrafo = anterior === 'transformador' || partes.at(-1)?.startsWith('transformador ');
       campo = (doTrafo && DO_TRAFO[nome]) || (noCurto && DO_CURTO[nome]) || CAMPOS[nome];
+      if (anterior === 'energia' && nome === 'fonte') campo = 'fonte do I²t';
     } // Chaves dos ajustes e dos rascunhos não dizem nada a quem lê: fica o nome da lista.
     anterior = nome ?? '';
   }

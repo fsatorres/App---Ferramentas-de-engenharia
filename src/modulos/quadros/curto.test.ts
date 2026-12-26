@@ -1028,3 +1028,75 @@ describe('textos curtos: a fonte uma vez e sem casas a mais', () => {
     expect(cabo.texto).toContain('acima dos 82.656,3 A²s');
   });
 });
+
+describe('I²t por corrente nominal e a fonte dele', () => {
+  const PONTOS = { desde: 0.1, tensao: 440, pontos: [{ ik: 20, i2t: 20000 }] };
+  const dividida = (energia: LinhaDeDisjuntor['correntes'][0]['energia']): LinhaDeDisjuntor => {
+    const x = linha('Easy9 6 kA');
+    const cortes = [6, 10, 16, 20, 25, 32, 40, 50, 63];
+    x.correntes = cortes.slice(1).map((ate, i) => ({ de: cortes[i], ate, disparo: null, energia: ate === 16 ? energia : null }));
+    return x;
+  };
+  const com = (disjuntor: number, energia = PONTOS as LinhaDeDisjuntor['correntes'][0]['energia']) =>
+    dados(caso({ disjuntor, secao: 4 }, { disjuntores: [dividida(energia)] })).c;
+
+  test('Easy9 dividida, I²t só no de 16 A: o circuito de 16 A usa, o de 20 A continua pendente', () => {
+    expect(com(16).cabo).toMatchObject({ classe: 'atende', texto: expect.stringContaining('I²t do disjuntor de 20.000 A²s') });
+    expect(com(20).cabo).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('não o traz') });
+  });
+
+  test('a fonte do I²t vai na memória quando é outra; em branco, diz que não foi informada, sem mudar o veredito', () => {
+    const referencias = (energia: NonNullable<typeof PONTOS & { fonte?: string }>) => com(16, energia).cabo!.passos.map((x) => x.referencia).join(' ');
+    expect(referencias(PONTOS)).toContain('Easy9 6 kA, Schneider, catálogo Easy9, p. 8 a 10; fonte do I²t não informada');
+    expect(referencias({ ...PONTOS, fonte: 'Curva X' })).toContain('; fonte do I²t: Curva X');
+    expect(referencias({ ...PONTOS, fonte: 'Schneider, catálogo Easy9, p. 8 a 10' })).not.toContain('fonte do I²t');
+    expect(com(16).linha).toMatchObject({ fonteDoI2t: '' });
+    expect(com(16, { ...PONTOS, fonte: ' Curva X ' } as never).linha).toMatchObject({ fonteDoI2t: 'Curva X' });
+    expect(com(16).cabo!.texto).not.toContain('fonte');
+    expect(com(20).linha).not.toHaveProperty('fonteDoI2t');
+    for (const nome of ['ComPacT NSXm E', 'ComPacT NSX N, 400 e 630 A']) {
+      const x = linha(nome);
+      expect(x.correntes.map((f) => f.energia!.fonte)).toEqual(x.correntes.map(() => x.fonte));
+    }
+  });
+
+  test('mudar a fonte do I²t derruba a conferência', () => {
+    const semValor = (fonte?: string) => ({ ...TUDO, correntes: [{ de: 1, ate: 1000, disparo: null, energia: { desde: 50, tensao: 440, pontos: [{ ik: 60, i2t: 1 }], ...(fonte && { fonte }) } }] });
+    const { aConferir } = dados(caso({}, { disjuntores: [semValor()] })).c;
+    const cabo = (fonte?: string) => dados(caso({}, { disjuntores: [semValor(fonte)], ...particular({ conferido: { referencia: 'x', ...aConferir! } }) })).c.cabo!;
+    expect(cabo().classe).toBe('atende');
+    expect(cabo('outra').texto).toContain('os dados da linha do disjuntor mudaram');
+  });
+
+  test('linha sem curva: nem o que foi conferido, nem os motivos, nem a memória trazem a letra', () => {
+    const semCurva = linha('ComPacT NSXm E');
+    semCurva.correntes[0].energia = null;
+    const c = dados(caso({}, { disjuntores: [semCurva] })).c;
+    expect(c.disjuntor).toEqual({ in: 16, curva: null });
+    const tudo = [c.interrupcao, c.disparo!, c.cabo!].flatMap((v) => [v.texto, ...v.passos.map((x) => `${x.titulo} ${x.referencia ?? ''}`)]).join(' ');
+    expect(tudo).toContain('disjuntor de 16 A, para');
+    expect(tudo).not.toMatch(/curva/i);
+    // Trocar a letra, que não entra, não derruba a conferência.
+    const outra = dados(caso({ curva: 'B' }, { disjuntores: [semCurva], ...particular({ conferido: { referencia: 'x', ...c.aConferir! } }) })).c;
+    expect(outra.cabo!.classe).toBe('atende');
+  });
+
+  test('num não atende que pede mais casas, a linha diz quantas, em kA', () => {
+    const c16 = (meu: DisjuntorParticular) => dados(caso({}, { disjuntores: [linha('Easy9 6 kA')], particulares: { c: meu } })).c;
+    expect(c16({ disparo: 325.2 }).casas).toEqual({ minima: 4 });
+    const max = c16({}).noInicio.maxima!;
+    expect(c16({ capacidade: { ka: (max - 1) / 1000, tensao: 380 } }).casas).toEqual({ maxima: 3 });
+    expect(c16({})).not.toHaveProperty('casas');
+  });
+
+  test('campo por terminar na linha: diz a linha, a faixa, o ponto e o rótulo do editor', () => {
+    const p = caso({ secao: 4 }, { disjuntores: [{ ...TUDO, id: 'l' }] });
+    const dito = (campo: string) => calcularComRascunhos(p, { curto: { [`disjuntores.l.${campo}`]: 'x' } }).pendencias.map((x) => x.mensagem).join(' ');
+    for (const [campo, rotulo] of [
+      ['capacidades.0.ate', 'tensão 1, Até (V)'], ['capacidades.0.ka', 'tensão 1, Capacidade (kA)'], ['correntes.0.de', 'faixa 1, In de (A)'],
+      ['correntes.0.ate', 'faixa 1, In até (A)'], ['correntes.0.disparo', 'faixa 1, Disparo (A)'], ['correntes.0.energia.desde', 'faixa 1, Vale a partir de (kA)'],
+      ['correntes.0.energia.tensao', 'faixa 1, I²t até (V)'], ['correntes.0.energia.pontos.0.ik', 'faixa 1, ponto 1, Ik (kA)'],
+      ['correntes.0.energia.pontos.0.i2t', 'faixa 1, ponto 1, I²t (A²s)'],
+    ]) expect(dito(campo)).toContain(`Curto-circuito: linha “Folgada”, ${rotulo}: “x” não é um número claro.`);
+  });
+});

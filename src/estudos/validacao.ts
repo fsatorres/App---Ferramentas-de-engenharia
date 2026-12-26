@@ -207,7 +207,7 @@ const linhaDeDisjuntor = objeto<LinhaDeDisjuntor>({
   id, nome: texto, fonte: texto, curvas: ouNulo(lista(curva)), capacidades: lista(objeto({ ate: numero, ka: numero })),
   correntes: lista(objeto<FaixaDeCorrente>({
     de: numero, ate: numero, disparo: ouNulo(numero),
-    energia: ouNulo(objeto({ desde: numero, pontos: lista(objeto({ ik: numero, i2t: numero })), tensao: numero })),
+    energia: ouNulo(objeto({ desde: numero, pontos: lista(objeto({ ik: numero, i2t: numero })), tensao: numero, fonte: opcional(texto) })),
   })),
 });
 const disjuntorParticular = objeto<DisjuntorParticular>({

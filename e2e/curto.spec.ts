@@ -10,7 +10,7 @@ const capturar = async (page: Page, nome: string) => {
 const exato = { exact: true };
 // A linha do resultado, pelo botão que a abre, e o que se abre embaixo dela.
 const linha = (page: Page, nome: RegExp) => page.getByRole('row').filter({ has: page.getByRole('button', { name: nome }) });
-const aberta = (page: Page, nome: RegExp) => linha(page, nome).locator('xpath=following-sibling::tr[1]');
+const aberta = (page: Page, nome: RegExp) => page.getByRole('group', { name: new RegExp(`^Detalhe de ${nome.source.replace('^', '')}`) });
 const noAlto = (x: ReturnType<typeof linha>) => x.evaluate((e) => e.scrollIntoView({ block: 'start' }));
 
 // O exemplo do projeto da entrega 5, montado pela tela: transformador de 150 kVA, 15 m de 70 mm² até o QDG e um circuito
@@ -61,6 +61,28 @@ async function conferir(page: Page) {
   await expect(page.getByRole('checkbox', { name: 'Só o que não atende ou está pendente' })).toBeChecked();
 }
 
+// O I²t digitado numa faixa que cobre vários In: os campos continuam à vista, e a faixa se divide por In.
+async function editorDoIt(page: Page, largura: string) {
+  const botao = (nome: string) => page.getByRole('button', { name: nome, exact: true });
+  await botao('Editar Easy9 6 kA').click();
+  await page.getByRole('checkbox', { name: 'Tem I²t, faixa 1' }).check();
+  await botao('Acrescentar ponto, faixa 1').click();
+  await expect(campo(page, 'Ik (kA), faixa 1, ponto 1')).toBeVisible();
+  await expect(campo(page, 'I²t (A²s), faixa 1, ponto 1')).toBeVisible();
+  await campo(page, 'Ik (kA), faixa 1, ponto 1').fill('3x');
+  await page.getByRole('checkbox', { name: 'Tem I²t, faixa 1' }).evaluate((x) => x.scrollIntoView({ block: 'start' }));
+  await capturar(page, `${largura}-10-i2t`);
+  await botao('Dividir por In, faixa 1').click();
+  await capturar(page, `${largura}-11-confirmacao`);
+  await page.getByRole('dialog').getByRole('button', { name: 'Dividir', exact: true }).click();
+  await expect(campo(page, 'In até (A), faixa 8')).toHaveValue('63');
+  await page.getByRole('checkbox', { name: 'Tem I²t, faixa 1' }).evaluate((x) => x.scrollIntoView({ block: 'start' }));
+  await capturar(page, `${largura}-12-dividida`);
+  await botao('Fechar Easy9 6 kA').click();
+  await page.getByRole('table', { name: 'Linhas de disjuntores' }).evaluate((x) => x.scrollIntoView({ block: 'start' }));
+  await capturar(page, `${largura}-13-tabela`);
+}
+
 test('curto-circuito no notebook: o exemplo do projeto, a conferência e o detalhe', async ({ page }) => {
   await page.setViewportSize(NOTEBOOK);
   await montar(page);
@@ -94,6 +116,7 @@ test('curto-circuito no notebook: o exemplo do projeto, a conferência e o detal
   await page.getByRole('group', { name: 'Disjuntores do projeto' }).evaluate((x) => x.scrollIntoView({ block: 'start' }));
   await capturar(page, '1366-5-editor');
   await page.getByRole('button', { name: 'Fechar ComPacT NSXm E' }).click();
+  await editorDoIt(page, '1366');
 
   await page.getByRole('button', { name: /^Abrir Circuito 1.* em Quadros$/ }).click();
   const detalhe = page.getByRole('region', { name: 'Curto-circuito', exact: true });
@@ -157,6 +180,8 @@ test('a 390 px, janela estreita que edita e, depois, a consulta do celular', asy
   await page.getByRole('button', { name: 'Editar ComPacT NSXm E' }).click();
   await page.getByRole('button', { name: 'Fechar ComPacT NSXm E' }).evaluate((x) => x.scrollIntoView({ block: 'start' }));
   await capturar(page, '390-5-editor');
+  await page.getByRole('button', { name: 'Fechar ComPacT NSXm E' }).click();
+  await editorDoIt(page, '390');
 
   // O mesmo estudo num aparelho: os dados passam pelo armazenamento.
   await page.waitForTimeout(1500);

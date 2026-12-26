@@ -105,7 +105,8 @@ export type PontoDeEnergia = { ik: number; i2t: number }; // kA e A²s, em ordem
 export type FaixaDeCorrente = {
   de: number; ate: number; // In, em A
   disparo: number | null; // A, já com a tolerância; null: o múltiplo da curva
-  energia: { desde: number; pontos: PontoDeEnergia[]; tensao: number } | null; // vale de `desde` kA ao último ponto, até `tensao` V entre fases
+  // Vale de `desde` kA ao último ponto, até `tensao` V entre fases; `fonte`: de onde saiu, quando informada.
+  energia: { desde: number; pontos: PontoDeEnergia[]; tensao: number; fonte?: string } | null;
 };
 export type LinhaDeDisjuntor = {
   id: string; nome: string;
