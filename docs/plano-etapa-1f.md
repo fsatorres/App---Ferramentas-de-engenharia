@@ -170,8 +170,8 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar?: Por
 | O mesmo com 60 m | | 138,3 A |
 | TR1, 75 kVA, 4%, 1.400 W em carga, trecho 1 de 25 mm² e 30 m sem neutro | | 2.821,3 A, fase-fase, no fim do trecho 1 |
 | QD2 a 220/127 V, trecho 2 de 70 mm² e 5 m | 3.375,7 A, fase-neutro (trifásica: 3.019,5) | |
-| Fonte de 10 kA e 6 kA, QDG | 9.323,4 A | 314,3 A no fim do circuito de 25 m |
-| Origem com 100 MVA na média tensão | 6.538,7 A | |
+| Fonte de 10 kA e 6 kA, QDG | 9.827,9 A, duas fases ao neutro | 314,3 A no fim do circuito de 25 m |
+| Origem com 100 MVA na média tensão | 6.635,3 A, fase-neutro (trifásica: 6.538,7) | |
 
   C16, 2,5 mm²: disparo atende com 25 m e não com 60 m; comprimento máximo 51,7 m; B16, 104,3 m ± 0,2; 4 mm² com C16, 83,3 m ± 0,2; k²S² = 82.656 A²s. Linha Easy9 6 kA no QDG: não atende. NSXm F de 16 A no mesmo circuito: interrupção atende; disparo não (600 A); cabo de 2,5 mm² não (I²t de 110.000 A²s a 6,30 kA, no ponto de 7 kA), e de 4 mm² atende (k²S² = 211.600). NSX 200 A sem ajuste: 2.400 A. As tabelas de linhas prontas conferidas valor a valor. E cada regra de 7 a 13, com os cinco pontos de atenção.
 - [ ] **Passo 2:** rodar e ver falhar. **Passo 3:** implementar.
