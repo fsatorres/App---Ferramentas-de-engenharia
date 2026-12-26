@@ -114,11 +114,10 @@ test('desmarcar com a placa preenchida pede confirmação e diz o que se apaga',
 test('mudar as fases na tabela acerta a ligação e avisa', async () => {
   const usuario = await abrir();
   await usuario.selectOptions(fases()[0], 'AB');
-  expect(screen.getByText(/a ligação do transformador passou a monofásico/)).toBeInTheDocument();
-  expect(linha()).toHaveTextContent('380 V para – V');
-  expect(linha()).toHaveTextContent('–');
+  expect(screen.getByText(/a ligação do transformador passou a monofásico; a tensão depois dele ficou em 220 V/)).toBeInTheDocument();
+  expect(linha()).toHaveTextContent('380 V para 220 V');
   await usuario.click(screen.getByRole('button', { name: 'Detalhar circuito 1' }));
-  expect(await screen.findByRole('textbox', { name: 'Tensão depois do transformador' })).toHaveValue('');
+  expect(await screen.findByRole('textbox', { name: 'Tensão depois do transformador' })).toHaveValue('220');
   expect(screen.getByRole('combobox', { name: 'Ligação' })).toHaveValue('monofasico');
   expect(screen.getByRole('region', { name: 'Do quadro ao transformador (380 V)' })).toBeInTheDocument();
 });
@@ -204,4 +203,83 @@ test('no celular, o campo por terminar não mostra o valor antigo', async () => 
   await cartao.findByText('Do transformador à carga (– V)');
   expect(cartao.queryByText(/15 kVA|comprimento 3 m|para 220 V|220\/127/)).not.toBeInTheDocument();
   expect(cartao.queryByText('ATENDE', { exact: true })).not.toBeInTheDocument();
+});
+
+const dois = () => pronto((e) => {
+  const [c] = e.projeto.circuitos;
+  e.projeto.circuitos.push({ ...structuredClone(c), id: 'c2', numero: '2', nome: 'Forno', cargas: [{ ...c.cargas[0], id: 'k2' }] });
+});
+const avisos = () => [...document.querySelectorAll('.aviso-do-circuito')];
+const faseDe = (n: number) => screen.getByRole('combobox', { name: `Fases, circuito ${n}` });
+
+test('um aviso por circuito, na linha dele, que outro circuito, outra aba e outro quadro não apagam', async () => {
+  const usuario = await abrir(dois());
+  await usuario.selectOptions(faseDe(1), 'AB');
+  await usuario.selectOptions(faseDe(2), 'A');
+  expect(avisos()).toHaveLength(2);
+  expect(linha().nextElementSibling).toHaveTextContent('As fases do circuito 1 mudaram');
+  await usuario.click(screen.getByRole('button', { name: 'Verificações' }));
+  await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
+  expect(avisos()).toHaveLength(2);
+  await usuario.click(screen.getByRole('button', { name: 'Adicionar quadro abaixo' }));
+  expect(avisos()).toHaveLength(0);
+  await usuario.selectOptions(screen.getByRole('combobox', { name: 'Quadro' }), 'QDG');
+  expect(avisos()).toHaveLength(2);
+  await usuario.click(within(linha().nextElementSibling as HTMLElement).getByRole('button', { name: 'Entendi' }));
+  expect(faseDe(1)).toHaveFocus();
+  expect(avisos()).toHaveLength(1);
+  await usuario.click(screen.getByRole('button', { name: 'Excluir circuito 2' }));
+  await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Excluir' }));
+  expect(avisos()).toHaveLength(0);
+});
+
+test('o aviso velho sai quando deixa de ser verdade, e voltar as fases devolve o circuito como era', async () => {
+  const usuario = await abrir();
+  const antes = structuredClone((await gravado()).projeto.circuitos[0]);
+  await usuario.selectOptions(faseDe(1), 'AC');
+  await usuario.selectOptions(faseDe(1), 'ABC');
+  expect(avisos()).toHaveLength(1);
+  expect(avisos()[0]).toHaveTextContent('220/127 V');
+  await salvar(usuario);
+  await waitFor(async () => expect((await gravado()).alteradoEm).not.toBe('2026-01-11T12:00:00.000Z'));
+  expect((await gravado()).projeto.circuitos[0]).toEqual(antes);
+  await usuario.click(screen.getByRole('button', { name: 'Detalhar circuito 1' }));
+  await usuario.click(await screen.findByRole('checkbox', { name: 'Com neutro' }));
+  expect(avisos()).toHaveLength(0);
+});
+
+test('no detalhe, o aviso fica junto do controle usado, também na tabela, e “Entendi” devolve o foco', async () => {
+  const usuario = await detalhar();
+  const detalhe = () => within(screen.getByRole('region', { name: /^Detalhe: Circuito 1/ }));
+  await usuario.selectOptions(detalhe().getByRole('combobox', { name: 'Ligação' }), 'monofasico');
+  expect(avisos()).toHaveLength(1);
+  const daLigacao = detalhe().getByText(/^A ligação do circuito 1 mudou: a tensão depois dele ficou em 220 V/);
+  expect(daLigacao.closest('fieldset')).not.toBeNull();
+  await usuario.click(within(daLigacao.parentElement!).getByRole('button', { name: 'Entendi' }));
+  expect(detalhe().getByRole('combobox', { name: 'Ligação' })).toHaveFocus();
+  expect(avisos()).toHaveLength(0);
+  await usuario.selectOptions(detalhe().getByRole('combobox', { name: 'Fases' }), 'ABC');
+  await usuario.selectOptions(detalhe().getByRole('combobox', { name: 'Fases' }), 'A');
+  const dasFases = detalhe().getByText(/^As fases do circuito 1 mudaram/);
+  await usuario.click(within(dasFases.parentElement!).getByRole('button', { name: 'Entendi' }));
+  expect(detalhe().getByRole('combobox', { name: 'Fases' })).toHaveFocus();
+  // Na tabela, com o detalhe aberto, o aviso aparece nos dois lugares.
+  await usuario.selectOptions(faseDe(1), 'ABC');
+  expect(avisos()).toHaveLength(2);
+});
+
+test('com o trecho 2 preenchido e a placa vazia, desmarcar pede confirmação', async () => {
+  await (await detalhar(pronto((e) => {
+    Object.assign(e.projeto.circuitos[0].transformador!, {
+      tensaoLinha: null, tensaoFase: null, potencia: null, impedancia: null, perdasVazio: null, perdasTotais: null,
+    });
+  }))).click(marca());
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+});
+
+test('a coluna Queda da tabela é a do circuito inteiro', async () => {
+  await detalhar();
+  const total = valor(bloco('Queda de tensão do circuito'), /^Total do circuito/).textContent!;
+  expect([...linha().querySelectorAll('td')].map((td) => td.textContent)).toContain(total);
+  expect(bloco('Do quadro ao transformador (380 V)').getByText('Tensão na chegada ao transformador', { exact: false })).toBeInTheDocument();
 });

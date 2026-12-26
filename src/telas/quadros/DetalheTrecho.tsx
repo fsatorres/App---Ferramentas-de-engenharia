@@ -27,10 +27,11 @@ import { useConsulta } from '../useConsulta';
 import { TabelaDeCargas } from './Cargas';
 import { DadosDoTransformador } from './DadosDoTransformador';
 import {
-  acertarFases, atualizarFamilia, avisoDaMarcacao, caboDesatualizado, escolherFamilia, escolherGeral, escreverNoTrecho, escreverObservacao,
+  atualizarFamilia, caboDesatualizado, escolherFamilia, escolherGeral, escreverNoTrecho, escreverObservacao,
   marcarTrafo, mudarCircuito,
   AVISO_DO_MOTIVO, levaOMotivo, mudarInstalacao, mudarTrafo, mudarTrecho, retirarTrafo, temAutomatico, trafoAlterado,
 } from './edicao';
+import { AvisoDoCircuito, useAvisos } from './avisos';
 import { CampoNumero, Marca } from './Entradas';
 import { FASES_POSSIVEIS, nomeDoCircuito, nomeDoQuadro, textoDasFases } from './rotulos';
 import type { Editar } from './useProjeto';
@@ -248,15 +249,16 @@ function Alertas({ alvoId, r, editar, nota, motivo = [] }: {
 
 // `motores`: o circuito cuja potência elétrica dos motores abre a memória. `deCircuito`: a memória é de circuito, e não
 // de alimentador. `semAlertas`: quem chama já os mostrou.
-function DoTrecho({ alvoId, trecho, r, carregados, fases, circuito, motores = circuito, deCircuito = Boolean(circuito), estudo, catalogo, editar, nota, motivo, antes, depois, ajudaDoDisjuntor, semNeutro, recolhida, semAlertas }: {
+function DoTrecho({ alvoId, trecho, r, carregados, fases, circuito, motores = circuito, deCircuito = Boolean(circuito), estudo, catalogo, editar, nota, motivo, antes, depois, ajudaDoDisjuntor, semNeutro, recolhida, semAlertas, parte }: {
   alvoId: string; trecho: Trecho; r: ResultadoTrecho; carregados: 2 | 3 | 4; fases: number; circuito?: Circuito;
+  parte?: 'antes' | 'depois'; // com transformador antes da carga
   motores?: Circuito; deCircuito?: boolean; motivo?: string[]; semAlertas?: boolean;
   estudo: EstudoQuadros; catalogo: Cabo[]; editar: Editar;
   nota?: string | null; antes?: ReactNode; depois?: ReactNode; ajudaDoDisjuntor?: string; semNeutro?: boolean; recolhida?: boolean;
 }) {
   const { projeto } = estudo;
   const d = r.dimensionado;
-  const memoria = () => <Memoria passos={[...(motores ? passosDosMotores(motores) : []), ...passosDaMemoria(d!, !deCircuito || Boolean(recolhida))]} />;
+  const memoria = () => <Memoria passos={[...(motores ? passosDosMotores(motores) : []), ...passosDaMemoria(d!, !deCircuito || Boolean(recolhida), parte)]} />;
   const reduzivel = fases === 3 && !semNeutro && (trecho.neutroReduzido || (d !== null && d.secao > 25));
 
   return (
@@ -298,10 +300,11 @@ function DoTrecho({ alvoId, trecho, r, carregados, fases, circuito, motores = ci
 type NeutroAntes = { fases: string; comNeutro: boolean };
 
 // A caixa que põe ou tira o transformador antes do quadro ou antes da carga; tirar um já preenchido pede confirmação.
-function TemTransformador({ dono, estudo, editar, neutroAntes, aoAvisar }: {
-  dono: Quadro | Circuito; estudo: EstudoQuadros; editar: Editar;
-  neutroAntes?: MutableRefObject<NeutroAntes | undefined>; aoAvisar?: (texto: string | null) => void;
+function TemTransformador({ dono, estudo, editar, neutroAntes }: {
+  dono: Quadro | Circuito; estudo: EstudoQuadros; editar: Editar; neutroAntes?: MutableRefObject<NeutroAntes | undefined>;
 }) {
+  const avisos = useAvisos();
+  const caixa = useRef<HTMLElement | null>(null);
   const [perguntando, definir] = useState(false);
   const { id, transformador: trafo } = dono;
   const circuito = 'cargas' in dono ? dono : null;
@@ -311,19 +314,17 @@ function TemTransformador({ dono, estudo, editar, neutroAntes, aoAvisar }: {
     if (!circuito) return editar(retirarTrafo(id));
     // Só vale o de antes com as mesmas fases: trocadas, o neutro é o que está à vista.
     const antes = neutroAntes?.current?.fases === textoDasFases(circuito.fases) ? neutroAntes.current.comNeutro : undefined;
-    editar(retirarTrafo(id, antes));
-    // Sem saber como era antes, o neutro que o transformador não admitia não volta sozinho.
-    aoAvisar?.(antes === undefined && !circuito.comNeutro ? 'O circuito está sem neutro: confira a marca “Com neutro”.' : null);
+    avisos.retirar(id, antes, caixa.current);
   };
   return (
     <>
       <Marca rotulo={circuito ? 'Transformador antes da carga' : 'Transformador antes deste quadro'} marcada={Boolean(trafo)} aoMudar={(marcado) => {
+        caixa.current = document.activeElement as HTMLElement | null;
         if (marcado) {
           if (circuito) {
             neutroAntes!.current = { fases: textoDasFases(circuito.fases), comNeutro: circuito.comNeutro };
-            aoAvisar?.(avisoDaMarcacao(circuito));
-          }
-          editar(marcarTrafo(id));
+            avisos.marcar(id);
+          } else editar(marcarTrafo(id));
         } else if (trafoAlterado(estudo, id) || comOMotivo) definir(true);
         else retirar();
       }} />
@@ -344,12 +345,12 @@ function TemTransformador({ dono, estudo, editar, neutroAntes, aoAvisar }: {
 }
 
 // `focar`: false quando a pessoa já passou para outra coisa enquanto o detalhe carregava.
-export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoFechar, focar = true, aviso, aoAvisar }: {
+export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoFechar, focar = true }: {
   alvoId: string; estudo: EstudoQuadros; resultado: ResultadoProjeto; catalogo: Cabo[]; editar: Editar; aoFechar: () => void; focar?: boolean;
-  aviso?: ReactNode; aoAvisar?: (texto: string | null) => void; // o que mudou sozinho no circuito, ao marcar ou trocar as fases
 }) {
   // Como era o neutro antes de marcar o transformador, para desmarcar devolver o circuito ao que era.
   const neutroAntes = useRef<NeutroAntes>(undefined);
+  const avisos = useAvisos();
   const { projeto } = estudo;
   const circuito: Circuito | undefined = projeto.circuitos.find((c) => c.id === alvoId);
   const quadro = projeto.quadros.find((q) => q.id === alvoId);
@@ -424,27 +425,27 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
               opcoes={FASES_POSSIVEIS.map((f) => [f, f])}
               aoMudar={(f) => {
                 const novas = [...f] as Fase[];
-                aoAvisar?.(acertarFases(circuito, novas).aviso);
-                editar(mudarCircuito(alvoId, { fases: novas }));
+                avisos.trocarFases(alvoId, novas);
               }} />
           </div>
+          <AvisoDoCircuito id={alvoId} lugar="fases" />
           <Marca rotulo="Com neutro" marcada={circuito.comNeutro}
             aoMudar={(comNeutro) => editar(mudarCircuito(alvoId, { comNeutro }))} />
           <Campo rotulo="Observação no unifilar" maxLength={60} valor={circuito.observacao ?? ''}
             aoMudar={(t) => editar(escreverObservacao(alvoId, t))} />
           <TabelaDeCargas key={alvoId} nome="Cargas do circuito" alvo={alvoId} cargas={circuito.cargas} rascunhos={estudo.rascunhos}
             editar={editar} adicionar="Adicionar carga" />
-          <TemTransformador key={`marca ${alvoId}`} dono={circuito} estudo={estudo} editar={editar} neutroAntes={neutroAntes} aoAvisar={aoAvisar} />
-          {aviso}
+          <TemTransformador key={`marca ${alvoId}`} dono={circuito} estudo={estudo} editar={editar} neutroAntes={neutroAntes} />
+          <AvisoDoCircuito id={alvoId} lugar="marca" />
           {daCarga ? (
             <>
               <DadosDoTransformador key={`trafo ${alvoId}`} dono={circuito} estudo={estudo} resultado={resultado} editar={editar} />
               {lado(`Do quadro ao transformador (${tensoesDoCircuito(projeto, circuito, estudo.rascunhos).antes})`, r, (
-                <DoTrecho {...comum} recolhida deCircuito alvoId={alvoId} trecho={trecho} r={r} carregados={carregados} fases={fases}
+                <DoTrecho {...comum} recolhida deCircuito parte="antes" alvoId={alvoId} trecho={trecho} r={r} carregados={carregados} fases={fases}
                   semNeutro={semNeutro} motivo={motivoDoConjunto(doCircuito, r)} />
               ))}
               {lado(`Do transformador à carga (${tensoesDoCircuito(projeto, circuito, estudo.rascunhos).depois})`, doCircuito.secundario!, (
-                <DoTrecho {...comum} recolhida deCircuito motores={circuito} alvoId={alvoDoSecundario(alvoId)} trecho={daCarga.secundario}
+                <DoTrecho {...comum} recolhida deCircuito parte="depois" motores={circuito} alvoId={alvoDoSecundario(alvoId)} trecho={daCarga.secundario}
                   r={doCircuito.secundario!} motivo={motivoDoConjunto(doCircuito, doCircuito.secundario!)}
                   fases={daCarga.ligacao === 'monofasico' ? 2 : 3} semNeutro={!daCarga.comNeutro}
                   carregados={daCarga.ligacao === 'monofasico' ? 2 : carregadosDe(3, daCarga.comNeutro, daCarga.secundario.neutroCarregado)}

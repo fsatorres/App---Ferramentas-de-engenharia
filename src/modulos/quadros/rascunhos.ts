@@ -1,6 +1,6 @@
 // Texto por terminar nos campos numéricos. O projeto guarda o último valor válido; aqui o resultado nunca se apoia
 // nele: o campo entra no cálculo como o que falta, e o alvo ganha uma pendência que diz o texto.
-import { calcularProjeto, resultadoDoAlvo, type ResultadoProjeto } from './calculo';
+import { calcularProjeto, resultadoDoAlvo, type ResultadoProjeto, type ResultadoTrecho } from './calculo';
 import { dependencias } from './dependencias';
 import {
   alvoDoSecundario, alvoDoTrafo, donoDoTrafo, nomeDaChegada, nomeDoAlvo, nomeDoQuadro, type Projeto, type TrafoDaCarga, type Transformador, type Trecho,
@@ -143,6 +143,11 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
     const chegadas = p.quadros.filter((q) => q.transformador && esperam.includes(alvoDoSecundario(q.id)));
     // Os dois trechos de um circuito são um só; do que tem o campo por terminar já se falou.
     const comCampo = new Set(origens.filter((o) => o.origem === origem).map((o) => o.alvoId));
+    for (const id of esperam) {
+      const dono = id.replace(/:secundario$/, '');
+      const doTrecho = dono !== id && comCampo.has(dono) && resultadoDoAlvo(p, saida, id) as ResultadoTrecho | undefined | false;
+      if (doTrecho) doTrecho.repetida = `${ESPERA_O_CAMPO}${origem}.`;
+    }
     const circuitos = p.circuitos.filter(({ id }) => esperam.includes(id) || (esperam.includes(alvoDoSecundario(id)) && !comCampo.has(id))).length;
     const quem = [
       ...quadros.map((q) => `Alimentador de ${nomeDoQuadro(q)}`),

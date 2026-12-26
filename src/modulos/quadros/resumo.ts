@@ -185,7 +185,9 @@ function situacaoDe(p: ComOrigem, trechos: (ResultadoTrecho | ResultadoTrafo)[],
     return { classe: 'nao-atende', texto: incompleto ? 'NÃO ATENDE, COM PENDÊNCIAS' : 'NÃO ATENDE' };
   }
   // A mesma espera em vários trechos conta uma vez, como na lista do projeto.
-  const todas = trechos.flatMap((t) => t.pendencias);
+  // Num circuito, a espera por um campo dele mesmo não conta além do próprio campo.
+  const todas = trechos.flatMap((t) => (trechos.length > 1 && 'repetida' in t && t.repetida
+    ? t.pendencias.filter((m) => m !== t.repetida) : t.pendencias));
   const esperas = todas.filter((m) => m.startsWith(ESPERA_O_CAMPO));
   const pendencias = [...todas.filter((m) => !m.startsWith(ESPERA_O_CAMPO)), ...new Set(esperas)];
   if (pendencias.length) {
@@ -509,10 +511,15 @@ export const premissasDoCalculo = (p: Projeto): string[] => (motivoDoRecomeco(p)
 
 // A memória como a tela e o relatório a mostram: a queda entre fase e neutro é dita no nome do passo.
 // No alimentador, o comprimento máximo sairia da meta de queda, que não reprova: não se mostra.
-export function passosDaMemoria({ calculo }: Dimensionado, alimentador = false): Passo[] {
+// `parte`: com transformador antes da carga, o trecho 1 chega a ele e não à carga; o trecho 2 não repete a tensão.
+export function passosDaMemoria({ calculo }: Dimensionado, alimentador = false, parte?: 'antes' | 'depois'): Passo[] {
   const daQueda = ['Queda de tensão', 'Queda percentual', 'Tensão na carga'];
-  return calculo.passos.filter((p) => !alimentador || p.titulo !== 'Comprimento máximo')
-    .map((p) => (calculo.faseNeutro && daQueda.includes(p.titulo) ? { ...p, titulo: `${p.titulo} (fase-neutro)` } : p));
+  return calculo.passos.filter((p) => (!alimentador || p.titulo !== 'Comprimento máximo') && !(parte === 'depois' && p.titulo === 'Tensão na carga'))
+    .map((p) => {
+      const titulo = parte === 'antes' && p.titulo === 'Tensão na carga' ? 'Tensão na chegada ao transformador' : p.titulo;
+      return calculo.faseNeutro && daQueda.includes(p.titulo) ? { ...p, titulo: `${titulo} (fase-neutro)` }
+        : titulo === p.titulo ? p : { ...p, titulo };
+    });
 }
 
 // A potência elétrica dos motores que não vêm da tabela, antes dos passos do dimensionamento.

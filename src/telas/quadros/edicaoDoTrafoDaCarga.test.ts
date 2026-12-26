@@ -1,8 +1,8 @@
 import { salvarEstudo } from '../../estudos/estudos';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { carga, circuito, corfio, estudoQuadros, projeto, quadro, trafoDaCarga, transformador } from '../../testes/quadros';
+import { carga, circuito, corfio, estudoQuadros, HEPR, projeto, quadro, trafoDaCarga, transformador } from '../../testes/quadros';
 import {
-  acertarFases, duplicarCircuito, escolherLigacao, escolherTipoDoTrafo, excluirCircuito, excluirQuadro, marcarTrafo, mudarCircuito,
+  acertarFases, avisoDaMudanca, duplicarCircuito, escolherLigacao, escolherTipoDoTrafo, excluirCircuito, excluirQuadro, marcarTrafo, mudarCircuito,
   mudarTrecho, retirarTrafo, trafoAlterado, escreverNoTrafo, escreverNoTrecho, trechoDe,
 } from './edicao';
 
@@ -50,8 +50,8 @@ test('o trecho 2 do circuito se edita pelo alvo dele', () => {
   expect(de(e).trecho.comprimento).toBe(20);
 });
 
-test('só há o que perder com dado da placa, gravado ou por terminar', () => {
-  const e = mudarTrecho('c1:secundario', (t) => ({ ...t, comprimento: 3 }))(marcado());
+test('há o que perder com dado da placa, gravado ou por terminar', () => {
+  const e = marcado();
   expect(trafoAlterado(e, 'c1')).toBe(false);
   expect(trafoAlterado(escreverNoTrafo('c1', 'potencia', '15')(e), 'c1')).toBe(true);
   expect(trafoAlterado(escreverNoTrafo('c1', 'impedancia', '4x')(e), 'c1')).toBe(true);
@@ -79,20 +79,17 @@ test('copiar leva o transformador e o que está por terminar, com outro nome; ex
 test('mudar as fases acerta a ligação e o neutro, e diz o que mudou', () => {
   let e = escreverNoTrafo('c1', 'tensaoLinha', '220')(marcado());
   e = escreverNoTrafo('c1', 'tensaoFase', '12x')(e);
-  const acerto = acertarFases(de(e), ['A']);
-  expect(acerto.aviso).toBe('As fases do circuito 1 mudaram: a ligação do transformador passou a monofásico; informe de novo a tensão '
-    + 'depois dele e confira a placa. O circuito ganhou neutro.');
   e = mudarCircuito('c1', { fases: ['A'] })(e);
-  expect(de(e)).toMatchObject({ fases: ['A'], comNeutro: true, transformador: { ligacao: 'monofasico', tensaoLinha: null, tensaoFase: null } });
+  expect(de(e)).toMatchObject({ fases: ['A'], comNeutro: true, transformador: { ligacao: 'monofasico', tensaoLinha: 220, tensaoFase: null } });
   expect(e.rascunhos['c1:trafo']).toBeUndefined();
   e = mudarCircuito('c1', { fases: ['A', 'B'] })(e);
   expect(de(e)).toMatchObject({ comNeutro: false, transformador: { ligacao: 'monofasico' } });
   e = mudarCircuito('c1', { fases: ['A', 'B', 'C'] })(e);
   expect(de(e)).toMatchObject({ comNeutro: false, transformador: { ligacao: 'triangulo-estrela', comNeutro: true } });
   // Trocar só a fase não muda nada nem avisa.
-  expect(acertarFases(de(marcado('A')), ['B']).aviso).toBeNull();
+  expect(acertarFases(de(marcado('A')), ['B']).circuito.transformador).toEqual(de(marcado('A')).transformador);
   // Sem transformador, só as fases.
-  expect(acertarFases(de(estudo()), ['A'])).toEqual({ circuito: { ...de(estudo()), fases: ['A'] }, aviso: null, semTensao: false });
+  expect(acertarFases(de(estudo()), ['A'])).toEqual({ circuito: { ...de(estudo()), fases: ['A'] }, semTensao: false });
 });
 
 test('o autotransformador monofásico: a carga só tem neutro com uma fase', () => {
@@ -105,6 +102,61 @@ test('tipo e ligação escolhidos à mão', () => {
   let e = escreverNoTrafo('c1', 'tensaoLinha', '220')(marcado('AB'));
   expect(de(escolherTipoDoTrafo('c1', 'auto')(e)).transformador).toMatchObject({ tipo: 'auto', ligacao: 'monofasico', tensaoLinha: 220 });
   e = escolherLigacao('c1', 'estrela-estrela')(e);
-  expect(de(e).transformador).toMatchObject({ ligacao: 'estrela-estrela', tensaoLinha: null }); // outro sentido: se informa de novo
+  expect(de(e).transformador).toMatchObject({ ligacao: 'estrela-estrela', tensaoLinha: 220, tensaoFase: 127 });
   expect(de(escolherTipoDoTrafo('c1', 'auto')(e)).transformador!.ligacao).toBe('estrela-estrela');
+});
+
+const emTensao = (fases: string, linha: number | null, fase: number | null) => {
+  const e = marcado(fases);
+  Object.assign(de(e).transformador!, { tensaoLinha: linha, tensaoFase: fase });
+  return e;
+};
+const tensoes = (e: EstudoQuadros) => [de(e).transformador!.tensaoLinha, de(e).transformador!.tensaoFase];
+
+test('a tensão depois do transformador não se perde ao trocar a ligação à mão', () => {
+  const mono = escolherLigacao('c1', 'monofasico')(emTensao('ABC', 220, 127));
+  expect(tensoes(mono)).toEqual([220, null]);
+  expect(tensoes(escolherLigacao('c1', 'estrela-estrela')(mono))).toEqual([220, 127]);
+  expect(tensoes(escolherLigacao('c1', 'triangulo-estrela')(escolherLigacao('c1', 'monofasico')(emTensao('ABC', 380, 220))))).toEqual([380, 220]);
+  expect(tensoes(escolherLigacao('c1', 'triangulo-estrela')(emTensao('AB', 24, null)))).toEqual([null, null]);
+  // Meio digitada, não se sabe qual era: fica por informar.
+  const meio = escreverNoTrafo('c1', 'tensaoLinha', '2x')(emTensao('ABC', 220, 127));
+  const depois = escolherLigacao('c1', 'monofasico')(meio);
+  expect(tensoes(depois)).toEqual([null, null]);
+  expect(depois.rascunhos['c1:trafo']).toBeUndefined();
+});
+
+test('o aviso diz a tensão que ficou ou que foi apagada', () => {
+  const dizer = (antes: EstudoQuadros, depois: EstudoQuadros, motivo: 'fases' | 'ligacao') => avisoDaMudanca(de(antes), de(depois), motivo);
+  const tri = emTensao('ABC', 220, 127);
+  const duas = mudarCircuito('c1', { fases: ['A', 'C'] })(tri);
+  expect(dizer(tri, duas, 'fases')).toBe('As fases do circuito 1 mudaram: a ligação do transformador passou a monofásico; '
+    + 'a tensão depois dele ficou em 220 V, entre os dois condutores; confira a placa. A carga ficou sem neutro.');
+  expect(dizer(duas, mudarCircuito('c1', { fases: ['A', 'B', 'C'] })(duas), 'fases')).toContain('a tensão depois dele ficou em 220/127 V');
+  const vinte = emTensao('AB', 24, null);
+  expect(dizer(vinte, escolherLigacao('c1', 'estrela-estrela')(vinte), 'ligacao'))
+    .toBe('A ligação do circuito 1 mudou: a tensão depois dele, de 24 V, foi apagada: informe de novo; confira a placa.');
+  expect(dizer(tri, escolherLigacao('c1', 'estrela-estrela')(tri), 'ligacao')).toBeNull();
+});
+
+test('voltar às fases de antes devolve tudo como era, o neutro da carga inclusive', () => {
+  const inicio = emTensao('ABC', 220, 127);
+  Object.assign(de(inicio).transformador!, { ligacao: 'estrela-estrela', comNeutro: false });
+  const antes = de(inicio);
+  const ab = mudarCircuito('c1', { fases: ['A', 'C'] })(inicio);
+  const a = mudarCircuito('c1', { fases: ['A'] }, antes)(ab);
+  expect(de(mudarCircuito('c1', { fases: ['A', 'B', 'C'] }, antes)(a))).toEqual(antes);
+});
+
+test.each([
+  ['comprimento', { comprimento: 3 }], ['eletroduto', { eletroduto: 'E9' }], ['circuitos agrupados', { circuitosInformados: 2 }],
+  ['seção', { secao: 10 }], ['disjuntor', { disjuntor: 25 }], ['cabo', { origemCabo: HEPR }],
+])('com %s do trecho 2 digitado, há o que perder', (_, parte) => {
+  expect(trafoAlterado(mudarTrecho('c1:secundario', (t) => ({ ...t, ...parte }))(marcado()), 'c1')).toBe(true);
+});
+
+test('a instalação do trecho 2 alterada, ou um campo dele por terminar, também; o que só foi copiado, não', () => {
+  expect(trafoAlterado(mudarTrecho('c1:secundario', (t) => ({ ...t, instalacao: { ...t.instalacao, temperatura: 40 } }))(marcado()), 'c1')).toBe(true);
+  expect(trafoAlterado(escreverNoTrecho('c1:secundario', 'comprimento', '3x')(marcado()), 'c1')).toBe(true);
+  expect(trafoAlterado(marcarTrafo('c1')(escreverNoTrecho('c1', 'temperatura', '4x')(estudo())), 'c1')).toBe(false);
 });

@@ -99,7 +99,7 @@ test('transformador antes da carga: o exemplo trifásico pela tela e a consulta 
   await expect(linha).toContainText('17,06 A');
   await expect(linha.getByRole('button', { name: /^ATENDE/ })).toBeVisible();
   const daCarga = await queda.locator('dd').last().innerText();
-  await expect(linha.getByRole('cell', { name: daCarga, exact: true })).toBeVisible();
+  await expect(linha.getByRole('cell', { name: daCarga, exact: true }).first()).toBeVisible();
   await semRolagemHorizontal(page);
   if (process.env.E2E_CAPTURAS) {
     await linha.evaluate((x) => x.scrollIntoView({ block: 'center' }));
@@ -108,6 +108,37 @@ test('transformador antes da carga: o exemplo trifásico pela tela e a consulta 
     await page.getByRole('region', { name: /^Detalhe: Circuito 1/ }).screenshot({ path: `${process.env.E2E_CAPTURAS}/2-detalhe-1366.png` });
     await page.setViewportSize(NOTEBOOK);
   }
+  // Os avisos das mudanças automáticas saem à vista, mesmo com o controle no pé da janela.
+  const total = await queda.locator('dd').nth(3).innerText();
+  await expect(linha.getByRole('cell', { name: total, exact: true }).first()).toBeVisible();
+  const aviso = page.locator('.aviso-do-circuito');
+  const janela = async (nome: string) => {
+    if (process.env.E2E_CAPTURAS) await page.screenshot({ path: `${process.env.E2E_CAPTURAS}/${nome}.png` });
+  };
+  await page.getByRole('button', { name: 'Fechar o detalhe' }).click();
+  await linha.evaluate((x) => x.scrollIntoView({ block: 'end' }));
+  await campo(page, 'Fases, circuito 1').selectOption('AC');
+  await expect(aviso).toContainText('a tensão depois dele ficou em 220 V');
+  await expect(aviso).toBeInViewport({ ratio: 0.99 });
+  await semRolagemHorizontal(page);
+  await janela('5-aviso-tabela-1366');
+  await aviso.getByRole('button', { name: 'Entendi' }).click();
+  await expect(campo(page, 'Fases, circuito 1')).toBeFocused();
+  await campo(page, 'Fases, circuito 1').selectOption('ABC');
+  await page.getByRole('button', { name: 'Detalhar circuito 1', exact: true }).click();
+  const detalhe = page.getByRole('region', { name: /^Detalhe: Circuito 1/ });
+  await detalhe.getByLabel('Fases', { exact: true }).focus();
+  await detalhe.getByLabel('Fases', { exact: true }).selectOption('AC');
+  await expect(detalhe.locator('.aviso-do-circuito')).toBeInViewport({ ratio: 0.99 });
+  await janela('6-aviso-fases-1366');
+  await detalhe.getByLabel('Ligação', { exact: true }).focus();
+  await detalhe.getByLabel('Ligação', { exact: true }).selectOption('estrela-estrela');
+  await expect(detalhe.locator('.aviso-do-circuito')).toContainText('A ligação do circuito 1 mudou');
+  await expect(detalhe.locator('.aviso-do-circuito')).toBeInViewport({ ratio: 0.99 });
+  await janela('7-aviso-ligacao-1366');
+  await detalhe.locator('.aviso-do-circuito').getByRole('button', { name: 'Entendi' }).click();
+  await expect(detalhe.getByLabel('Ligação', { exact: true })).toBeFocused();
+  await detalhe.getByLabel('Ligação', { exact: true }).selectOption('triangulo-estrela');
   await page.getByRole('button', { name: 'Salvar' }).click();
 
   const contexto = await browser.newContext({ ...APARELHO_CELULAR, viewport: { width: 390, height: 844 }, storageState: await page.context().storageState({ indexedDB: true }) });

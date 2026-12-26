@@ -15,11 +15,11 @@ import {
 import { entradaDoTrafo } from '../../modulos/quadros/trafoDoCircuito';
 import { formatar, formatarContraLimite, paraCampo } from '../../nucleo/numeros';
 import { Campo, Selecao } from '../Campo';
-import { escolherLigacao, escolherTipoDoTrafo, escreverNoTrafo, mudarTrafo, type CampoDoTrafo } from './edicao';
+import { AvisoDoCircuito, useAvisos } from './avisos';
+import { escolherTipoDoTrafo, escreverNoTrafo, mudarTrafo, PRONTAS, type CampoDoTrafo } from './edicao';
 import { CampoNumero } from './Entradas';
 import type { Editar } from './useProjeto';
 
-const PRONTAS = ['220/127', '380/220', '440/254'];
 const TIPOS: Record<Transformador['tipo'], string> = { isolador: 'Isolador', auto: 'Autotransformador' };
 const LIGACOES: Record<LigacaoDaCarga, string> = {
   'triangulo-estrela': 'Triângulo-estrela', 'estrela-estrela': 'Estrela-estrela', monofasico: 'Monofásico',
@@ -57,6 +57,7 @@ function Placa({ dono, estudo, editar }: { dono: Quadro | Circuito; estudo: Estu
   const monofasico = t.ligacao === 'monofasico';
   const rascunhos = estudo.rascunhos[alvoDoTrafo(id)];
   const [outra, definirOutra] = useState(false);
+  const { trocarLigacao } = useAvisos();
   const atual = `${t.tensaoLinha}/${t.tensaoFase}`;
   const digitando = rascunhos?.tensaoLinha !== undefined || rascunhos?.tensaoFase !== undefined;
   // No circuito, a tensão começa por escolher.
@@ -89,7 +90,8 @@ function Placa({ dono, estudo, editar }: { dono: Quadro | Circuito; estudo: Estu
         )}
         <Selecao rotulo="Ligação" valor={t.ligacao} disabled={!deCircuito && t.tipo === 'auto' && t.ligacao === 'estrela-estrela'}
           opcoes={ligacoes.map((l): [string, string] => [l, LIGACOES[l]])}
-          aoMudar={(ligacao) => editar(escolherLigacao(id, ligacao as LigacaoDaCarga))} />
+          aoMudar={(ligacao) => trocarLigacao(id, ligacao as LigacaoDaCarga)} />
+        {deCircuito && <div className="linha-inteira"><AvisoDoCircuito id={id} lugar="ligacao" /></div>}
         {monofasico && numero('tensaoLinha', 'Tensão depois do transformador', 'V')}
         {!monofasico && livre && numero('tensaoLinha', 'Tensão de linha do secundário', 'V')}
         {!monofasico && livre && numero('tensaoFase', 'Tensão de fase do secundário', 'V')}

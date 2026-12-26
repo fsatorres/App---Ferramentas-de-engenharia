@@ -30,6 +30,7 @@ export { correnteDoCircuito, type CausaDoIb } from './rede';
 export { fasesValidas } from './transformador';
 
 export type ResultadoTrecho = {
+  repetida?: string; // a espera que, no circuito, é do campo por terminar já contado
   ib: number; // 0 quando não calculada
   circuitosNoEletroduto: number;
   quedaPct: number;

@@ -7,6 +7,7 @@ import type { Cabo } from '../../nucleo/tipos';
 import { Campo } from '../Campo';
 import type { EstudoAberto, Meta } from '../useEstudoAberto';
 import { AbaRelatorio, AbaUnifilar } from './AbasSobDemanda';
+import { AvisosDosCircuitos, useAvisosDosCircuitos } from './avisos';
 import { ConsultaDaDemanda, ConsultaDosQuadros } from './Consulta';
 import { Demanda } from './Demanda';
 import { noProjeto } from './edicao';
@@ -26,6 +27,7 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
 }) {
   const { resultado, editar } = useProjeto(aberto, estudo);
   const { projeto } = estudo;
+  const avisos = useAvisosDosCircuitos(estudo, editar);
   // O relatório é do notebook, como o Word.
   const abas = (Object.keys(ABAS) as Aba[]).filter((a) => edita || a !== 'relatorio');
   const aba = visao && abas.includes(visao.aba) ? visao.aba : 'demanda';
@@ -145,8 +147,10 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
         ? <Demanda estudo={estudo} resultado={resultado} editar={editar} aoIr={irPara} aoAbrir={abrirQuadro} />
         : <ConsultaDaDemanda estudo={estudo} resultado={resultado} aoIr={irPara} aoAbrir={abrirQuadro} />)}
       {aba === 'quadros' && (edita ? (
-        <Quadros salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} catalogo={catalogo} editar={editar} quadroId={quadroId}
-          aoEscolher={escolherQuadro} aoAbrir={abrirQuadro} detalhado={detalhado} aoDetalhar={definirDetalhado} aoIr={irPara} />
+        <AvisosDosCircuitos.Provider value={avisos}>
+          <Quadros salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} catalogo={catalogo} editar={editar} quadroId={quadroId}
+            aoEscolher={escolherQuadro} aoAbrir={abrirQuadro} detalhado={detalhado} aoDetalhar={definirDetalhado} aoIr={irPara} />
+        </AvisosDosCircuitos.Provider>
       ) : <ConsultaDosQuadros salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} aoAbrir={abrirQuadro} aoIr={irPara} />)}
       {aba === 'unifilar' && (
         <AbaUnifilar salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={(id) => escolherQuadro(id, 'unifilar')}

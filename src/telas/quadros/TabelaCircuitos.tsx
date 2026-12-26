@@ -1,6 +1,6 @@
 // A tabela dos circuitos de um quadro, feita para o teclado: Tab segue a linha, Enter vai ao mesmo campo da linha
 // seguinte (Shift+Enter, da anterior). Cada linha só se redesenha quando o que ela mostra muda.
-import { memo, useCallback, useMemo, useState, type FocusEvent } from 'react';
+import { Fragment, memo, useCallback, useMemo, useState, type FocusEvent } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { carregadosDe, type ResultadoCircuito, type ResultadoProjeto } from '../../modulos/quadros/calculo';
 import { alimentadorComNeutro, type Circuito, type Fase, type Projeto } from '../../modulos/quadros/projeto';
@@ -12,9 +12,10 @@ import { formatar, paraCampo } from '../../nucleo/numeros';
 import { Dialogo } from '../Dialogo';
 import { opcoesDeTipo, tabelaDoMotor } from './Cargas';
 import {
-  acertarFases, adicionarCircuito, duplicarCircuito, escreverCarga, escreverNoTrecho, excluirCircuito, moverCircuito, mudarCircuito,
+  adicionarCircuito, duplicarCircuito, escreverCarga, escreverNoTrecho, excluirCircuito, moverCircuito, mudarCircuito,
   mudarTrecho, tipoDaCarga,
 } from './edicao';
+import { AvisoDoCircuito, useAvisos } from './avisos';
 import { CelulaNumero, teclar } from './Entradas';
 import { FASES_POSSIVEIS, nomeDoCircuito, textoDasFases } from './rotulos';
 import type { Editar } from './useProjeto';
@@ -34,7 +35,7 @@ type Linha = {
   editar: Editar;
   aoDetalhar: (id: string) => void;
   aoExcluir: (id: string) => void;
-  aoAvisar: (id: string, texto: string | null) => void;
+  trocarFases: (id: string, fases: Fase[], origem: HTMLElement) => void;
 };
 
 const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
@@ -95,9 +96,7 @@ const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
       <td className="fases">
         <select {...rotulo('Fases')} value={textoDasFases(c.fases)}
           onChange={(e) => {
-            const fases = [...e.target.value] as Fase[];
-            p.aoAvisar(id, acertarFases(c, fases).aviso);
-            editar(mudarCircuito(id, { fases }));
+            p.trocarFases(id, [...e.target.value] as Fase[], e.target);
           }}>
           {!FASES_POSSIVEIS.includes(textoDasFases(c.fases)) && <option value={textoDasFases(c.fases)}>Escolha…</option>}
           {FASES_POSSIVEIS.map((f) => <option key={f}>{f}</option>)}
@@ -207,7 +206,9 @@ function textos(p: Projeto, c: Circuito, r: ResultadoCircuito, rascunhos: Estudo
     secao: d?.secao, disjuntor: d?.in,
     neutro: d?.neutro == null ? '–' : paraCampo(d.neutro),
     terra: d ? paraCampo(d.terra) : '–',
-    queda: d ? `${formatar(r.quedaPct, 2)}%` : '–',
+    // Com transformador antes da carga, a do circuito inteiro; no detalhe, por trecho.
+    queda: c.transformador ? (r.quedaTotalPct === undefined ? '–' : `${formatar(r.quedaTotalPct, 2)}%`)
+      : d ? `${formatar(r.quedaPct, 2)}%` : '–',
     acumulada: chegada.dimensionado && chegada.quedaAcumuladaPct ? `${formatar(chegada.quedaAcumuladaPct, 2)}%` : '–',
     classe, situacao: texto,
     dica: [
@@ -231,12 +232,12 @@ function mostrarCampo({ target }: { target: EventTarget }) {
   }
 }
 
-export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado, aoDetalhar, aoAbrir, aoAvisar }: {
+export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado, aoDetalhar, aoAbrir }: {
   estudo: EstudoQuadros; resultado: ResultadoProjeto; quadroId: string; editar: Editar;
   detalhado: string | null; aoDetalhar: (id: string) => void; aoAbrir: (quadroId: string) => void;
-  aoAvisar: (id: string, texto: string | null) => void;
 }) {
   const { projeto, rascunhos } = estudo;
+  const { ver, trocarFases } = useAvisos();
   const circuitos = projeto.circuitos.filter((c) => c.quadroId === quadroId);
   const abaixo = linhasDosQuadrosAbaixo(projeto, resultado, quadroId, rascunhos);
   const [excluindo, definirExcluindo] = useState<Circuito>();
@@ -288,10 +289,15 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
           </thead>
           <tbody onKeyDown={teclar}>
             {circuitos.map((c, i) => (
-              <LinhaDoCircuito key={c.id} circuito={c} doCircuito={rascunhos[c.id]} daCarga={rascunhos[c.cargas[0]?.id ?? '']}
+              <Fragment key={c.id}>
+                <LinhaDoCircuito circuito={c} doCircuito={rascunhos[c.id]} daCarga={rascunhos[c.cargas[0]?.id ?? '']}
                 semValor={semValor} secoes={secoes(c)} disjuntores={projeto.disjuntores} {...textos(projeto, c, resultado.circuitos[c.id], rascunhos)} ampacidade={ampacidades.get(c.id)}
                 primeiro={i === 0} ultimo={i === circuitos.length - 1} detalhado={detalhado === c.id}
-                editar={editar} aoDetalhar={aoDetalhar} aoExcluir={excluir} aoAvisar={aoAvisar} />
+                editar={editar} aoDetalhar={aoDetalhar} aoExcluir={excluir} trocarFases={trocarFases} />
+                {ver(c.id) && (ver(c.id)!.naTabela || detalhado !== c.id) && (
+                  <tr className="linha-do-aviso"><td colSpan={COLUNAS.length}><AvisoDoCircuito id={c.id} lugar="tabela" /></td></tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
           {abaixo.length > 0 && (

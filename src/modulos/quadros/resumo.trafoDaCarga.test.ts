@@ -1,8 +1,9 @@
 // A situação de quem tem transformador dentro de um circuito: a mesma em todo lugar, e nunca ATENDE pela metade.
 import { carga, circuito, projeto, trafoDaCarga } from '../../testes/quadros';
 import { calcularProjeto } from './calculo';
+import { calcularComRascunhos } from './rascunhos';
 import { alvoDoSecundario, type Circuito, type Projeto, type TrafoDaCarga, type Trecho } from './projeto';
-import { avisosDo, situacaoDoCircuito, situacaoDoProjeto, situacaoDoQuadro, tensoesDoCircuito, viaDoTrafo } from './resumo';
+import { avisosDo, situacaoDoCircuito, situacaoDoProjeto, situacaoDoQuadro, passosDaMemoria, tensoesDoCircuito, viaDoTrafo } from './resumo';
 
 const tri = (trafo: Parameters<typeof trafoDaCarga>[0] = {}, trecho: Partial<Trecho> = { comprimento: 20 }, w = 10000): Circuito =>
   circuito('c1', 'QDG', 'ABC', [carga({ id: 'k1', potencia: w, fp: 0.92 })], {
@@ -59,4 +60,24 @@ test('tensões e linha “via”, com “–” no que está por terminar', () =
     transformador: trafoDaCarga({ nome: ' ', ligacao: 'monofasico', tensaoLinha: 24, tensaoFase: null, potencia: null }) as TrafoDaCarga,
   });
   expect(viaDoTrafo(de(mono), mono, {})).toBe('via transformador, – kVA, 220 V para 24 V');
+});
+
+test('a pendência que espera um campo do próprio circuito não conta outra vez', () => {
+  const contar = (rascunhos: Record<string, Record<string, string>>) => {
+    const p = de(tri());
+    const r = calcularComRascunhos(p, rascunhos);
+    return [situacaoDoCircuito(p, r.circuitos.c1).texto, r.pendencias.length];
+  };
+  expect(contar({ c1: { comprimento: '1x' } })).toEqual(['1 pendência', 1]);
+  expect(contar({ 'c1:secundario': { comprimento: '1x' } })).toEqual(['2 pendências', 2]);
+  expect(contar({ 'c1:trafo': { potencia: '1x' } })).toEqual(['2 pendências', 2]);
+});
+
+test('na memória, a tensão na carga do trecho 1 é a da chegada ao transformador, e o trecho 2 não a repete', () => {
+  const { c1 } = calcularProjeto(de(tri())).circuitos;
+  const titulos = (parte?: 'antes' | 'depois') => passosDaMemoria(c1.dimensionado!, true, parte).map((x) => x.titulo);
+  expect(titulos('antes')).toContain('Tensão na chegada ao transformador');
+  expect(titulos('antes')).not.toContain('Tensão na carga');
+  expect(titulos('depois').join()).not.toContain('Tensão na');
+  expect(titulos()).toContain('Tensão na carga');
 });

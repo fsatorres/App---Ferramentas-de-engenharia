@@ -1,5 +1,5 @@
 // A árvore dos quadros, os dados do escolhido, os circuitos dele e o detalhe.
-import { useCallback, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { fatorDaTabela } from '../../modulos/quadros/calculo';
 import { desdeOSecundario, type Projeto, type Quadro } from '../../modulos/quadros/projeto';
@@ -238,16 +238,6 @@ export function Quadros({ salvamento, estudo, resultado, catalogo, editar, quadr
 }) {
   const { projeto } = estudo;
   const quadro = projeto.quadros.find((q) => q.id === quadroId)!;
-  // O que mudou sozinho num circuito (transformador marcado ou fases trocadas), dito até a pessoa dispensar.
-  const [acerto, definirAcerto] = useState<{ id: string; texto: string } | null>(null);
-  const aoAvisar = useCallback((id: string, texto: string | null) => definirAcerto(texto ? { id, texto } : null), []);
-  const aviso = acerto && projeto.circuitos.some((c) => c.id === acerto.id && c.quadroId === quadroId) && (
-    <p className="aviso" role="status">
-      {acerto.texto}
-      <button type="button" onClick={() => definirAcerto(null)}>Entendi</button>
-    </p>
-  );
-  const noDetalhe = acerto?.id === detalhado;
   // Só o detalhe de um trecho à vista aqui: o alimentador, um circuito ou o alimentador de um quadro ligado neste.
   const aqui = detalhado === quadroId || projeto.circuitos.some((c) => c.id === detalhado && c.quadroId === quadroId)
     || projeto.quadros.some((q) => q.id === detalhado && q.paiId === quadroId);
@@ -261,12 +251,11 @@ export function Quadros({ salvamento, estudo, resultado, catalogo, editar, quadr
         Tab segue a linha; Enter vai ao mesmo campo do circuito de baixo. O nome do eletroduto vale para o projeto inteiro.
       </p>
       <TabelaCircuitos key={`tabela ${quadroId}`} estudo={estudo} resultado={resultado} quadroId={quadroId} editar={editar}
-        detalhado={detalhado} aoDetalhar={aoDetalhar} aoAbrir={aoAbrir} aoAvisar={aoAvisar} />
-      {!(aqui && noDetalhe) && aviso}
+        detalhado={detalhado} aoDetalhar={aoDetalhar} aoAbrir={aoAbrir} />
       <Colar key={`colar ${quadroId}`} estudo={estudo} quadroId={quadroId} editar={editar} salvamento={salvamento} />
       {aqui && (
         <DetalheTrecho key={detalhado} salvamento={salvamento} alvoId={detalhado!} estudo={estudo} resultado={resultado} catalogo={catalogo} editar={editar}
-          aoFechar={() => aoDetalhar(null)} aviso={noDetalhe && aviso} aoAvisar={(texto) => aoAvisar(detalhado!, texto)} />
+          aoFechar={() => aoDetalhar(null)} />
       )}
     </>
   );
