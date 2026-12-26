@@ -49,6 +49,7 @@ test('premissas: a tensão mais prejudicada, o que a queda não cobre e as duas 
   expect(texto).toContain('A queda no alimentador é a da tensão mais prejudicada, entre fases ou entre fase e neutro');
   expect(texto).toMatch(/vários circuitos de uma mesma fase, todos ou só parte deles, ligados com as outras fases desligadas.*dobro da mostrada, ou do triplo com o neutro reduzido/);
   expect(texto).toContain('a queda do próprio circuito supõe as cargas ligadas entre fase e neutro, metade em cada fase');
+  expect(texto).toContain('com fatores de potência diferentes, vale a pior das duas somas');
   expect(texto).toContain('No alimentador, a queda usa a pior das duas ligações: entre as fases ou metade entre cada fase e o neutro.');
 });
 

@@ -516,8 +516,9 @@ export const PREMISSAS_DO_CALCULO = [
     + 'limite do circuito terminal e o total.',
   'Circuito de três fases: carga equilibrada entre as três fases.',
   'Circuito de duas fases com neutro: a queda do próprio circuito supõe as cargas ligadas entre fase e neutro, metade em cada '
-    + 'fase; a corrente de projeto, a carga ligada entre as duas fases, que é a maior. No alimentador, a queda usa a pior das '
-    + 'duas ligações: entre as fases ou metade entre cada fase e o neutro.',
+    + 'fase; com fatores de potência diferentes, vale a pior das duas somas: a das potências aparentes, com o fator de potência '
+    + 'médio, ou a feita com os ângulos. A corrente de projeto supõe a carga ligada entre as duas fases, que é a maior. No '
+    + 'alimentador, a queda usa a pior das duas ligações: entre as fases ou metade entre cada fase e o neutro.',
   'Motor sem a potência em cv: a potência informada é a do eixo, e a elétrica é ela dividida pelo rendimento.',
 ];
 

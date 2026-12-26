@@ -15,8 +15,8 @@ import {
 } from './projeto';
 import {
   acrescentar, ativas, avisosDoTrafo, cargasDoQuadro, correnteDe, correnteDoCircuito, errosDoTrafo, fpComPerdas, linhasComPerdas, maiorCorrente, nasDuas,
-  causaDe, parcelaDoCircuito, passarPeloTrafo, perdasComAsCargas, perdasComoCarga, SEM_PERDAS, SOBRECARGA, somaDasCargas, somarPerdas, type Candidato, type Cargas, type CausaDoIb, type Ligado,
-  type NoTrafo, type Potencia,
+  causaDe, formasDoCircuito, kvaDe, parcelaDoCircuito, passarPeloTrafo, perdasComAsCargas, perdasComoCarga, SEM_PERDAS, SOBRECARGA, somaDasCargas, somarPerdas,
+  type Candidato, type Cargas, type CausaDoIb, type Forma, type Ligado, type NoTrafo, type Potencia,
 } from './rede';
 import { faltasDaCarga, sanear } from './sanear';
 import { ROTULOS_DE_CARGA, type Ajuste, type Carga, type TipoCarga } from './tiposDeCarga';
@@ -297,10 +297,12 @@ function avisosDeDesequilibrio(t: Tensoes, n: number, comNeutro: boolean, cargas
 }
 
 // Metade da carga entre cada fase e o neutro: dá sempre queda maior que a mesma carga ligada entre as duas fases.
-function casoDeDuasFases(t: Tensoes, { fases }: Circuito, kva: number, fp: number): CasoDeCarga {
+// Com FP diferentes, um caso por forma de somar: a queda da pior fase não cresce sempre com o ângulo, e a soma com os
+// ângulos pode dar a maior, mesmo com corrente menor.
+function casoDeDuasFases(t: Tensoes, { fases }: Circuito, { corrente, atraso }: Forma, comAngulos: boolean): CasoDeCarga {
   return {
-    nome: 'com as cargas entre fase e neutro, metade em cada fase', fp,
-    correntes: somarPorFase([{ fases, corrente: correnteDe(t, kva / 2, 1) }]),
+    nome: `com as cargas entre fase e neutro, metade em cada fase${comAngulos ? ', somadas com os ângulos' : ''}`, fp: Math.cos(atraso),
+    correntes: somarPorFase([{ fases, corrente: correnteDe(t, kvaDe(t, corrente, 2) / 2, 1) }]),
   };
 }
 
@@ -427,7 +429,8 @@ function casoDoCircuito(
       const fp = Math.min(1, soma(potencias.map((x) => x.kw)) / kva);
       eletrico = {
         uso, sistema: n === 1 ? 'mono' : n === 2 ? 'bi' : 'tri', tensao: n === 1 ? tensoes.fase : tensoes.linha, ib,
-        fp, comNeutro: c.comNeutro, limiteRigido: true, ...(n === 2 && c.comNeutro && { casosDeCarga: [casoDeDuasFases(tensoes, c, kva, fp)] }),
+        fp, comNeutro: c.comNeutro, limiteRigido: true,
+        ...(n === 2 && c.comNeutro && { casosDeCarga: formasDoCircuito(p, c).map((x, i) => casoDeDuasFases(tensoes, c, x, i > 0)) }),
       };
       avisos.push(...avisosDeDesequilibrio(tensoes, n, c.comNeutro, cargas));
     } else pendencias.push(FORA_DA_CONTA);

@@ -126,6 +126,27 @@ describe('projeto de quadros', () => {
     expect(marcados('0.4.2', (e) => { e.projeto.circuitos[0].trecho.comprimento = null; })).toEqual([]);
   });
 
+  test('emitido na 0.5.0 com duas fases, neutro e FP diferentes: diverge a queda desse circuito; os outros e o alimentador, nada', () => {
+    const e = base();
+    const va = (id: string, potencia: number, fp: number) => carga({ id, potencia, unidade: 'VA', fp });
+    const trecho = { comprimento: 100, secao: 70 };
+    e.projeto.quadros = [quadro('QDG')];
+    e.projeto.circuitos = [
+      circuito('misto', 'QDG', 'AB', [va('k1', 22930, 1), va('k2', 677, 0.5)], { comNeutro: true, trecho }),
+      circuito('igual', 'QDG', 'AB', [va('k3', 9000, 0.9), va('k4', 677, 0.9)], { comNeutro: true, trecho }),
+      circuito('semNeutro', 'QDG', 'CA', [va('k5', 9000, 1), va('k6', 677, 0.5)], { trecho }),
+    ];
+    const emitido = emitir(e);
+    emitido.emissoes[0].versaoApp = '0.5.0';
+    const doMisto = emitido.emissoes[0].resultados.find((x) => x.alvoId === 'misto')!;
+    expect(doMisto.atende).toBe(false);
+    // O que a 0.5.0 dava ao circuito: 3,9048%, dentro dos 4%.
+    Object.assign(doMisto, { quedaAcumuladaPct: calcularProjeto(e.projeto).quadros.QDG.quedaAcumuladaPct + 3.904808540148056, atende: true });
+    expect(detalharDivergenciasQuadros(emitido)).toEqual([
+      { alvoId: 'misto', nome: 'misto', presenca: 'mantido', campos: ['quedaAcumuladaPct'], situacao: { emitida: true, atual: false } },
+    ]);
+  });
+
   test('sem emissão, ou sem mudança, nada diverge', () => {
     expect(detalharDivergenciasQuadros(base())).toEqual([]);
     expect(depois(() => {})).toEqual([]);

@@ -371,6 +371,19 @@ test('duas fases com neutro: a queda sai como fase-neutro na tabela e na memóri
   for (const premissa of PREMISSAS_DO_CALCULO) expect(doc.corrido.split(premissa)).toHaveLength(2);
 });
 
+test('duas fases com neutro e FP diferentes: o Word diz a soma usada, com a corrente e o FP dela', async () => {
+  const e = estudoDeExemplo();
+  Object.assign(e.projeto.circuitos[2], { comNeutro: true, cargas: [
+    carga({ potencia: 22930, unidade: 'VA', fp: 1 }), carga({ potencia: 677, unidade: 'VA', fp: 0.5 }),
+  ], trecho: { ...e.projeto.circuitos[2].trecho, comprimento: 100, secao: 70 } });
+  const doc = await gerar(e, { memoriaCompleta: true });
+  expect(doc.corrido).toContain('com as cargas entre fase e neutro, metade em cada fase, somadas com os ângulos; retorno pelo neutro');
+  const kva = Math.hypot(22930 + 677 / 2, 677 * Math.sqrt(0.75));
+  const doCircuito = doc.equacoes.filter((x) => x.includes(computado(kva / 2 / 127)));
+  expect(doCircuito).toHaveLength(1);
+  expect(doCircuito[0]).toContain(computado((22930 + 677 / 2) / kva));
+});
+
 test('a premissa diz que a meta só avisa, e o aviso traz a seção que a cumpriria', async () => {
   const e = estudoDeExemplo();
   const { premissas } = montarConteudo(e);
