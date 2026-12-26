@@ -2,15 +2,13 @@
 
 Atualizado em 26/12/2026. Ramo atual: `etapa-1e`, que contém os anteriores. O `main` vai até a 0.4.1; juntar versões novas depois que o usuário testar e aprovar.
 
-**Site publicado:** https://fsatorres.github.io/App---Ferramentas-de-engenharia/, versão 0.5.0, ramo `gh-pages` (só o `dist` e `.nojekyll`). O repositório é público: conferir o conteúdo antes de cada envio. Publicar versão nova só com a confirmação do usuário. Em http://localhost:4173 ainda está a 0.4.1.
+**Site publicado:** https://fsatorres.github.io/App---Ferramentas-de-engenharia/, versão 0.6.0, ramo `gh-pages` (só o `dist` e `.nojekyll`). O repositório é público: conferir o conteúdo antes de cada envio. Publicar versão nova só com a confirmação do usuário. Em http://localhost:4173 ainda está a 0.4.1.
 
 **Versão 0.4.3 (82d1ea8), publicada em 25/12/2026:** corrige a queda dos alimentadores com cargas entre duas fases e na terceira, que saía menor que a real até a 0.4.2.
 
-**Versão 0.5.0 (1f4ee73), publicada em 26/12/2026 (gh-pages b5f990c), em teste pelo usuário.** Transformador entre quadros. 2.180 testes e 43 no Chrome. Compilada em `app-nova-versao-0.5.0`, ao lado do repositório.
+**Versão 0.5.0 (1f4ee73), publicada em 26/12/2026 (gh-pages b5f990c), substituída pela 0.6.0 no mesmo dia.** Transformador entre quadros. 2.180 testes e 43 no Chrome. Compilada em `app-nova-versao-0.5.0`, ao lado do repositório.
 
-**Versão 0.6.0 (9e657f9), pronta em 26/12/2026, NÃO publicada: espera a confirmação do usuário.** Transformador para carga específica, dentro de um circuito ([plano](plano-etapa-1e.md)). 2.471 testes e 44 no Chrome; revisão final sem achado crítico ou importante. Compilada em `app-nova-versao-0.6.0`, ao lado do repositório.
-
-**Espera decisão do usuário, erro que já está na 0.5.0 e continua na 0.6.0:** queda do próprio circuito de duas fases com neutro, com cargas de fatores de potência diferentes, até 5,7% (relativo) abaixo da real. Exemplo: 220/127 V, AB com neutro, 100 m, 70 mm², 22.930 VA com FP 1 e 677 VA com FP 0,5: o app dá 3,905%, o real é 4,056%. Correção: uma entrada em `casosDeCarga` por forma de `formasDoCircuito` (`calculo.ts`). Muda resultados de projetos sem transformador.
+**Versão 0.6.0 (48201a9), publicada em 26/12/2026 com autorização do usuário (gh-pages 89078f9), em teste por ele.** Transformador para carga específica, dentro de um circuito ([plano](plano-etapa-1e.md)), e correção da queda própria dos circuitos de duas fases com neutro e cargas de fatores de potência diferentes, que até a 0.5.0 podia sair até uns 6% (relativo) menor que a real. 2.478 testes e 44 no Chrome; revisões finais sem achado crítico ou importante. Compilada em `app-nova-versao-0.6.0`, ao lado do repositório.
 
 **Depois:** curto-circuito básico, queda em média tensão e, por último, o diagrama de blocos com a geração solar e o quadro CC.
 
@@ -30,6 +28,8 @@ Plano: [plano-etapa-1e.md](plano-etapa-1e.md). Projeto: [projeto-etapa-1d.md](pr
 
 ### Pendências menores
 - "Novo estudo" e nome digitado em até uns 60 ms: renomeia o estudo anterior. Reproduzido por automação, igual na 0.5.0. **Corrigir na próxima versão.**
+- Revisão emitida antes da 0.6.0 cuja queda mudou só pela correção das duas fases: a aba do relatório mostra a diferença sem dizer o motivo ou, se emitida até a 0.4.2, com o motivo errado (cita a correção dos alimentadores da 0.4.3). `emissaoQuadros.ts:86` e `:153`. **Corrigir na próxima versão.**
+- Fórmula aproximada da queda, a do guia da Prysmian: com o fator de potência medido na carga, pode ficar abaixo da exata, até uns 0,35 ponto percentual (0,47 com cabos em plano) no pior caso teórico, com FP de 0,8 a 1 e cabos grandes; até 0,04 em circuitos sorteados. Já existia. Dizer nas premissas.
 - Pacote principal em 645 de 650 kB: dividir o código antes do próximo módulo. `calculo.ts` está grande.
 - Teste "colar do Excel" depende do tempo e pode falhar com a máquina carregada; no app nada foi achado.
 - Só parte das cargas ligada: a queda real pode passar da mostrada em até uns 0,43 ponto percentual (já existia).
