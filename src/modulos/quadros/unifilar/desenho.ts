@@ -58,6 +58,9 @@ function desenharEntrada(f: Folha, e: Entrada, x: Leiaute): string {
       texto(depois + 1, y - 1.1, e.disjuntor),
     ]),
     disjuntor(doDisjuntor, y),
+    // A capacidade fica sob o disjuntor do alimentador; no do quadro de cima, sobre ele, onde há largura.
+    e.interrupcao ? (fora ? texto(ESQUERDA, y - 6.7, e.interrupcao) : texto(doDisjuntor, y + 3.6, e.interrupcao)) : '',
+    e.geralInterrupcao ? doGeral(e.geralInterrupcao, y, x) : '',
     condutores(x.cabo + 5, y, e.condutores),
     texto(x.cabo, y - 3.4, caber(e.cabo, largura)),
     linhas(x.cabo, y + 5, e.detalhes.map((t) => caber(t, largura)), 3.6),
@@ -69,6 +72,7 @@ function desenharEntrada(f: Folha, e: Entrada, x: Leiaute): string {
 // O que fica no barramento, junto da linha de entrada: a corrente dele, o DPS e a barra de terra.
 const noBarramento = (f: Folha, y: number, x: Leiaute) => [
   f.barramento ? texto(x.derivacao + 2.5, y - 1.1, caber(f.barramento, x.barra - x.derivacao - 4)) : '',
+  f.ik ? texto(x.derivacao + 2.5, y + 3.6, caber(f.ik, x.barra - x.derivacao - 4)) : '',
   f.dps ? derivacao(x.derivacao, y) + linha(x.derivacao, y, x.derivacao, y + 6) + dps(x.derivacao, y + 6)
     + linha(x.derivacao, y + 6 + ALTURA_DO_DPS, x.derivacao, y + 19)
     + linhas(x.derivacao + 4, y + 9, f.dps.map((t) => caber(t, x.barra - x.derivacao - 5)), 3.6) : '',
@@ -130,10 +134,12 @@ function entradaComTrafo(f: Folha, e: Entrada, x: Leiaute, aposAsNotas: number):
       // No primeiro quadro, o medidor ocupa o alto da linha.
       fora ? texto(ESQUERDA, y1 - 3.4, e.disjuntor) + texto(ESQUERDA, y1 + 4.4, caber(e.disjuntorEm!, coluna - ESQUERDA - 1.5))
         : texto(doDisjuntor, y1 + 8, e.disjuntor),
+      e.interrupcao ? texto(ESQUERDA, y1 + (fora ? 7.6 : 11.4), e.interrupcao) : '',
       um.svg,
       linha(coluna, y1, coluna, meio - meiaAltura), auto ? autotransformador(coluna, meio) : transformador(coluna, meio),
       linha(coluna, meio + meiaAltura, coluna, y), dados.svg,
       condutores(coluna + 4.5, y, trafo.depois.condutores), linha(coluna, y, x.geral, y), comGeral(trafo.depois.disjuntor, y, x),
+      trafo.depois.interrupcao ? texto(x.geral, y + 7.2, trafo.depois.interrupcao) : '',
       dois.svg, linhas(ESQUERDA, yDaObs, observacao, 3.2),
       noBarramento(f, y, x),
     ].join(''),
@@ -145,6 +151,9 @@ function comGeral(dele: string, y: number, x: Leiaute): string {
   return disjuntor(x.geral, y) + linha(fim, y, x.barra, y) + texto(fim + 1, y - 1.1, caber(dele, x.derivacao - fim - 2))
     + texto(x.geral, y + 3.6, 'Geral');
 }
+// Sob o “Geral”.
+const doGeral = ({ texto: dito, marca }: NonNullable<Entrada['geralInterrupcao']>, y: number, x: Leiaute) =>
+  texto(x.geral, y + 7.2, dito) + (marca ? texto(x.geral, y + 10.6, marca, alerta) : '');
 // Não vai para a tabela: sai inteira aqui, com até 20 linhas.
 const observacaoDa = (e: Entrada, x: Leiaute) => quebrar(e.observacao, x.quadro - x.cabo - 2, 20);
 const yDaObservacao = (e: Entrada, x: Leiaute) => x.entrada + (e.marca ? 15.8 : 12.2);
@@ -166,7 +175,7 @@ function desenharSaida(s: Saida, y: number, x: Leiaute, doNumero: number, comTra
     : doDestino(s, x, x.direita - destino, daMarca);
   return `<g data-alvo="${escapar(s.alvoId ?? '')}">${[
     linha(x.barra, y, doDisjuntor, y), disjuntor(doDisjuntor, y),
-    texto(fases, y0, s.fases, { negrito: true }), texto(fim + 1.5, y0, caber(s.disjuntor, 18.5)),
+    texto(fases, y0, s.fases, { negrito: true }), texto(fim + 1.5, y0, caber(s.disjuntor, 18.5)), interrupcaoDa(s, y, x),
     s.condutores ? condutores(x.numero - 11, y, s.condutores) : '',
     texto(x.numero, y0, numeroCurto(s.numero), { negrito: true }),
     texto(cabo, y0, caber([s.cabo, s.eletroduto].filter(Boolean).join(' · '), x.numero + 11 + DO_CABO - cabo)),
@@ -176,6 +185,9 @@ function desenharSaida(s: Saida, y: number, x: Leiaute, doNumero: number, comTra
     linhas(destino, y0, nomes, (x.compacto ? y + 2.9 : y + 2.45) - y0),
   ].join('')}</g>`;
 }
+
+// Sob a linha da saída, a partir do disjuntor.
+const interrupcaoDa = (s: Saida, y: number, x: Leiaute) => (s.interrupcao ? texto(x.barra + 13.5, y + 2.5, s.interrupcao) : '');
 
 const NO_QUADRO = ' NO QUADRO';
 // A marca que não deixa lugar nenhum ao nome, ao lado dela: só no Word, onde o destino é estreito. Sem transformador,
@@ -217,7 +229,7 @@ function comObservacao(s: Saida, y: number, fim: number, x: Leiaute): string {
 function medir(f: Folha, x: Leiaute) {
   const doResumo = x.quadro + 3;
   const largura = x.barra - doResumo - 3;
-  const resumo = f.resumo.flatMap((t) => quebrar(t, largura, x.linhasDoResumo));
+  const resumo = [...f.resumo, ...(!f.entrada && f.ik ? [f.ik] : [])].flatMap((t) => quebrar(t, largura, x.linhasDoResumo));
   const situacao = quebrar(`Situação do quadro: ${f.situacao.texto}`, largura, 2, LETRA, true);
   const { situacao: doProjeto } = f.carimbo;
   const avisos = [...(x.compacto && doProjeto.alerta ? [{ ...doProjeto, texto: `Situação do projeto: ${doProjeto.texto}` }] : []), ...f.notas]
@@ -276,7 +288,7 @@ function comTrafoNaSaida(s: Saida & { trafo: TrafoNaSaida }, y: number, x: Leiau
     altura: baixo - y + 1.2 + ENTRE_DA_SAIDA + x.passo / 2,
     svg: [
       linha(x.barra, y, x.barra + 12, y), disjuntor(x.barra + 12, y),
-      texto(x.barra + 2, y - 1.1, s.fases, { negrito: true }), texto(fim + 1.5, y - 1.1, caber(s.disjuntor, 18.5)),
+      texto(x.barra + 2, y - 1.1, s.fases, { negrito: true }), texto(fim + 1.5, y - 1.1, caber(s.disjuntor, 18.5)), interrupcaoDa(s, y, x),
       s.condutores ? condutores(x.numero - 11, y, s.condutores) : '',
       texto(x.numero, y - 1.1, numeroCurto(s.numero), { negrito: true }),
       linha(fim, y, noSimbolo, y), simbolo(noSimbolo, y),
@@ -356,7 +368,8 @@ function diagrama(f: Folha, leiaute: Leiaute): { svg: string; altura: number } {
       linha(x.barra, inicioDaBarra, x.barra, fimDaBarra, 1),
       f.saidas.length ? '' : texto(fases + 2, daEntrada - 1.1, 'Sem saídas'),
       f.continuacaoDa ? texto(fases, TOPO + 5, f.continuacaoDa) : '',
-      f.continuaNa ? texto(fases, ultima + 5, f.continuaNa) : '',
+      // Com o curto, desce um pouco: há a capacidade sob a última saída.
+      f.continuaNa ? texto(fases, ultima + (f.ik ? 5.8 : 5), f.continuaNa) : '',
       ...f.saidas.map((s, i) => desenharSaida(s, primeira + topos[i], x, doNumero, f.comTrafo === true)),
     ].join(''),
   };

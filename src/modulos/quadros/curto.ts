@@ -14,7 +14,7 @@ import {
   type Condutor, type Condutores, type Extremo, type Falta, type FaltaDupla, type Rede, type TipoDeCurto,
 } from './impedancia';
 import {
-  alimentadorComNeutro, alvoDoGeral, alvoDoSecundario, alvoDoTrafo, chaveDeTexto, circuitosAbaixo, geralDoQuadro, nomeDoAlvo, nomeDoQuadro, nomeDoTrafo, ordemDosQuadros,
+  alimentadorComNeutro, alvoDoGeral, alvoDoSecundario, alvoDoTrafo, chaveDeTexto, circuitosAbaixo, geralDoQuadro, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, nomeDoTrafo, ordemDosQuadros,
   tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Circuito, type Conferencia, type Curto, type DisjuntorParticular, type FaixaDeCorrente, type FonteDeCurto,
   type LinhaDeDisjuntor, type PontoDeEnergia, type Projeto, type Quadro, type Trecho,
 } from './projeto';
@@ -30,7 +30,8 @@ export type CurtoNaLinha = {
   interrupcao: Verificacao; disparo?: Verificacao; cabo?: Verificacao; // ausentes quando não se aplicam
   comprimentoMaximo?: number; // m, pelo disparo
   sugestoes: string[]; avisos: string[];
-  disjuntor?: { in: number; curva: Trecho['curva'] | null }; // o que foi conferido; curva null: a linha usada não tem
+  disjuntor?: { in: number; curva: Trecho['curva'] | null; tensao: number }; // o que foi conferido; curva null: a linha usada não tem
+  conferido?: true; // o cabo atende pela conferência no catálogo
   casas?: { maxima?: number; minima?: number }; // em kA: as casas que um motivo precisou a mais, para a corrente sair igual ao lado
   secaoASugerir?: true; // há reprovação que uma seção maior pode resolver: `sugerirSecoes` diz qual
   linha: { id: string; nome: string; fonte: string; fonteDoI2t?: string } | null; // a de disjuntores usada
@@ -46,6 +47,41 @@ export type ResultadoCurto = {
 
 export const verificacoesDe = (x: CurtoNaLinha | undefined): Verificacao[] => (x ? [x.interrupcao, x.disparo ?? [], x.cabo ?? []].flat() : []);
 export const reprovacoesDe = (x: CurtoNaLinha | undefined): string[] => verificacoesDe(x).filter((v) => v.classe === 'nao-atende').map((v) => v.texto);
+
+// ---- Como a tela, a folha e o Word escrevem ----
+
+// `casas`: em kA, quando um motivo precisou de mais para os dois lados não saírem iguais; em A, três a menos.
+export const textoDaCorrente = (a: number | null, casas?: number): string => {
+  if (a === null) return '–';
+  if (casas !== undefined) return a >= 1000 ? `${formatar(a / 1000, casas)} kA` : `${formatar(a, Math.max(0, casas - 3))} A`;
+  return a >= 1000 ? `${formatar(a / 1000, 2)} kA` : `${formatar(a, a >= 100 ? 0 : 2)} A`;
+};
+
+// No quadro de cima, a Ik sai com as casas que um motivo de baixo precisou.
+export function casasNoPonto(curto: ResultadoCurto, maxima: number | null): number | undefined {
+  const pedidas = Object.values(curto.linhas).flatMap((x) => (x.noInicio.maxima === maxima && x.casas?.maxima !== undefined ? [x.casas.maxima] : []));
+  return pedidas.length ? Math.max(...pedidas) : undefined;
+}
+
+// As linhas que se veem em cada quadro, na ordem: o que chega a ele e os circuitos dele, com o nome de cada uma.
+export function alvosDoQuadro(p: Projeto, q: Quadro): [alvo: string, titulo: string][] {
+  const nome = nomeDoQuadro(q);
+  return [
+    [q.id, `Alimentador de ${nome}`],
+    [alvoDoSecundario(q.id), `${nome}, depois do transformador`],
+    [alvoDoGeral(q.id), `${nome}, disjuntor geral`],
+    ...p.circuitos.filter((c) => c.quadroId === q.id).flatMap((c): [string, string][] => [
+      [c.id, nomeDoCircuito(c)], [alvoDoSecundario(c.id), `${nomeDoCircuito(c)}, depois do transformador`],
+    ]),
+  ];
+}
+
+// “16 A C · Linha A”; sem curva B, C ou D, sem a letra.
+export function textoDoConferido({ disjuntor, linha }: CurtoNaLinha): string {
+  if (!disjuntor) return '–';
+  return [[`${paraCampo(disjuntor.in)} A`, disjuntor.curva].filter(Boolean).join(' '), linha && (linha.nome.trim() || 'linha sem nome')]
+    .filter(Boolean).join(' · ');
+}
 
 // Os campos do curto por terminar: `curto.fonte...`, `curto.disjuntores...` e, de um disjuntor, `<alvo>.curto:...`.
 export const estaDigitando = ({ campos }: PorTerminar, alvo: string) => campos.size > 0 && [...campos].some((c) => c.startsWith(`${alvo}.`));
@@ -133,11 +169,11 @@ type Achada = { linha: LinhaDeDisjuntor; faixa: FaixaDeCorrente };
 // Quem não tem curva B, C ou D não a leva no nome.
 const nomeDoDisjuntor = ({ in: corrente, curva }: Disjuntor, semCurva = false) => `disjuntor de ${paraCampo(corrente)} A${semCurva ? '' : `, curva ${curva}`}`;
 
-const capacidadeEm = ({ capacidades }: LinhaDeDisjuntor, tensao: number) => daLista(capacidades)
+export const capacidadeEm = ({ capacidades }: LinhaDeDisjuntor, tensao: number) => daLista(capacidades)
   .filter((x) => positivo(x?.ate) && cabe(tensao, x.ate)).reduce<{ ate: number; ka: number } | null>((a, b) => (a && a.ate <= b.ate ? a : b), null);
 
 // A curva é uma das dela, ou ela não tem curva; a tensão está coberta; e o In está numa das faixas.
-function serve(linha: LinhaDeDisjuntor, { in: corrente, curva, tensao }: Disjuntor): FaixaDeCorrente | undefined {
+export function serve(linha: LinhaDeDisjuntor, { in: corrente, curva, tensao }: Pick<Disjuntor, 'in' | 'curva' | 'tensao'>): FaixaDeCorrente | undefined {
   if (linha.curvas !== null && !(Array.isArray(linha.curvas) && linha.curvas.includes(curva))) return undefined;
   if (!capacidadeEm(linha, tensao)) return undefined;
   return daLista(linha.correntes).find((x) => positivo(x?.de) && positivo(x.ate) && cabe(x.de, corrente) && cabe(corrente, x.ate));
@@ -478,7 +514,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
     ...(alvo !== undefined && achada.faixa.energia && !curto.particulares?.[alvo]?.energia && { fonteDoI2t: escrito(achada.faixa.energia.fonte) }),
   });
   const semCurva = (achada: SeHouver<Achada>) => !falta(achada) && achada.linha.curvas === null;
-  const conferido = (d: Disjuntor, achada: SeHouver<Achada>) => ({ in: d.in, curva: semCurva(achada) ? null : d.curva });
+  const conferido = (d: Disjuntor, achada: SeHouver<Achada>) => ({ in: d.in, curva: semCurva(achada) ? null : d.curva, tensao: d.tensao });
   const travado = (alvo: string) => (semDisjuntores || digitando(alvo) ? POR_TERMINAR : null);
 
   // O disjuntor que fica no barramento: o geral e o do trecho 2 de um quadro. Só a interrupção.
@@ -631,7 +667,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
   }
 
   // Com a Ik máxima no início da linha.
-  function aquece(f: Feita, disparou: boolean): { v: Verificacao; aConferir?: CurtoNaLinha['aConferir']; secao?: () => string } {
+  function aquece(f: Feita, disparou: boolean): { v: Verificacao; aConferir?: CurtoNaLinha['aConferir']; conferido?: true; secao?: () => string } {
     const { alvo, trecho, condutor, dimensionado, d, achada, ik, limites, inicio, noPonto: doPonto } = f;
     if (falta(ik)) {
       const v = pendente(limites ? ik.falta : foraDaTabela(f));
@@ -688,7 +724,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
     const feita = curto.particulares?.[alvo]?.conferido;
     const vencida = feita && conferenciaVencida(feita, aConferir, semCurva(achada));
     if (feita && !vencida) {
-      return { aConferir, v: { classe: 'atende', texto: `Conferido no catálogo do fabricante: ${feita.referencia.trim()}.`, passos } };
+      return { aConferir, conferido: true, v: { classe: 'atende', texto: `Conferido no catálogo do fabricante: ${feita.referencia.trim()}.`, passos } };
     }
     return { aConferir, v: pendente(`${vencida ? `A conferência do cabo no catálogo não vale mais: ${vencida}. ` : ''}Informe o I²t do ${nomeDoDisjuntor(d, semCurva(achada))}, para ${emKa(correnteNoCabo)} kA${doNeutro ? ', a corrente do neutro' : ''}: `
       + `${energia.falta}. O cabo suporta ${formatar(suporta, 0)} A²s. Ou confira no catálogo e escreva a referência.`, passos) };
@@ -718,7 +754,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
       noInicio: noPonto(ik), minimaNoFim: falta(minima) ? null : minima.ik, tipoDaMinima: falta(minima) ? null : minima.pior.tipo,
       interrupcao: interrupcao.v, disparo, cabo: cabo.v, ...(comprimentoMaximo !== undefined && { comprimentoMaximo }),
       sugestoes: [...interrupcao.sugestoes, ...sugestoes], ...(secoes.length > 0 && { secaoASugerir: true as const }), avisos, linha: usada(achada, alvo), capacidade: interrupcao.capacidade,
-      ...(cabo.aConferir && { aConferir: cabo.aConferir }), disjuntor: conferido(d, achada),
+      ...(cabo.aConferir && { aConferir: cabo.aConferir }), ...(cabo.conferido && { conferido: true as const }), disjuntor: conferido(d, achada),
       ...((interrupcao.casas ?? daMinima) !== undefined && {
         casas: { ...(interrupcao.casas !== undefined && { maxima: interrupcao.casas }), ...(daMinima !== undefined && { minima: daMinima }) },
       }),

@@ -1072,7 +1072,7 @@ describe('I²t por corrente nominal e a fonte dele', () => {
     const semCurva = linha('ComPacT NSXm E');
     semCurva.correntes[0].energia = null;
     const c = dados(caso({}, { disjuntores: [semCurva] })).c;
-    expect(c.disjuntor).toEqual({ in: 16, curva: null });
+    expect(c.disjuntor).toEqual({ in: 16, curva: null, tensao: 380 });
     const tudo = [c.interrupcao, c.disparo!, c.cabo!].flatMap((v) => [v.texto, ...v.passos.map((x) => `${x.titulo} ${x.referencia ?? ''}`)]).join(' ');
     expect(tudo).toContain('disjuntor de 16 A, para');
     expect(tudo).not.toMatch(/curva/i);

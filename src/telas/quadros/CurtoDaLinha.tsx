@@ -2,22 +2,15 @@
 // catálogo. Servem à aba do curto, ao detalhe do trecho e à consulta. Nenhuma conta aqui: tudo vem de `curto.ts`.
 import { useMemo, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { verificacoesDe, type CurtoNaLinha, type Verificacao } from '../../modulos/quadros/curto';
+import { textoDaCorrente, verificacoesDe, type CurtoNaLinha, type Verificacao } from '../../modulos/quadros/curto';
 import { tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Projeto } from '../../modulos/quadros/projeto';
 import { sugerirSecoes, type Rascunhos } from '../../modulos/quadros/rascunhos';
-import { formatar, paraCampo } from '../../nucleo/numeros';
+import { paraCampo } from '../../nucleo/numeros';
 import { Campo, Selecao } from '../Campo';
 import { Memoria } from '../ResultadoQueda';
 import { conferir, desconferir, escolherLinha, escreverProprio, type CampoProprio } from './edicao';
 import { CampoNumero } from './Entradas';
 import type { Editar } from './useProjeto';
-
-// `casas`: em kA, quando um motivo precisou de mais para os dois lados não saírem iguais; em A, três a menos.
-export const textoDaCorrente = (a: number | null, casas?: number): string => {
-  if (a === null) return '–';
-  if (casas !== undefined) return a >= 1000 ? `${formatar(a / 1000, casas)} kA` : `${formatar(a, Math.max(0, casas - 3))} A`;
-  return a >= 1000 ? `${formatar(a / 1000, 2)} kA` : `${formatar(a, a >= 100 ? 0 : 2)} A`;
-};
 
 const VEREDITOS = { atende: 'ATENDE', 'nao-atende': 'NÃO ATENDE', pendente: 'PENDENTE' };
 export const Veredito = ({ classe }: { classe: Verificacao['classe'] }) => <span className={`situacao-trecho ${classe}`}>{VEREDITOS[classe]}</span>;

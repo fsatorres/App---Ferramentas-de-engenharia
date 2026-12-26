@@ -5,9 +5,10 @@ import { computado, formatar, paraCampo } from '../../../nucleo/numeros';
 import { classeDaIsolacao } from '../../ampacidade/calculo';
 import { TOLERANCIA } from '../../queda-tensao/calculo';
 import { METODOS } from '../../ampacidade/metodos';
+import { casasNoPonto, textoDaCorrente } from '../curto';
 import { fasesValidas, type CausaDoIb, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrecho } from '../calculo';
 import {
-  alimentadorComNeutro, contaDesde, motivoDoRecomeco, alvoDoSecundario, alvoDoTrafo, donoDaTensao, tensaoDaCarga, nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto,
+  alimentadorComNeutro, contaDesde, motivoDoRecomeco, alvoDoSecundario, alvoDoTrafo, alvoDoGeral, donoDaTensao, tensaoDaCarga, nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto,
   type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from '../projeto';
 import { DO_PROJETO, DO_UNIFILAR } from '../rascunhos';
@@ -39,6 +40,7 @@ export type Saida = {
   marca: string | null; // o que há de errado com o trecho
   via?: string; // o quadro de baixo chega por um transformador
   trafo?: TrafoNaSaida; // o circuito tem um antes da carga
+  interrupcao?: string; // só com o curto: a capacidade do disjuntor, com a tensão
 };
 export type TextoDaSaida = { texto: string; alerta?: boolean };
 // O circuito com transformador: os campos da saída são os do trecho antes dele. Tudo já em texto.
@@ -53,7 +55,7 @@ export type TrafoNaSaida = {
 // O transformador e o trecho 2, entre o alimentador e o barramento. O disjuntor do trecho 2 é o geral do quadro.
 export type TrafoNaFolha = {
   tipo: Transformador['tipo']; linhas: string[]; marca: string | null;
-  depois: { tensoes: string; cabo: string; detalhes: string[]; disjuntor: string; condutores: Condutores; marca: string | null };
+  depois: { tensoes: string; cabo: string; detalhes: string[]; disjuntor: string; condutores: Condutores; marca: string | null; interrupcao?: string };
 };
 export type Entrada = {
   origem: string; tensoes: string; medidor: boolean; cabo: string; detalhes: string[]; observacao: string; disjuntor: string;
@@ -61,6 +63,8 @@ export type Entrada = {
   geral: string | null; // o disjuntor geral na entrada de um quadro ligado a outro
   condutores: Condutores; marca: string | null;
   trafo?: TrafoNaFolha; // com ele, o que está acima é o do primário
+  interrupcao?: string; // do disjuntor do alimentador
+  geralInterrupcao?: Destaque & { marca?: string }; // o geral não é trecho: a marca dele vem com a capacidade
 };
 // `extra`: a observação e o eletroduto que não cabem no desenho.
 export type LinhaDaTabela = { alvoId: string; celulas: string[]; marca: string | null; extra: string };
@@ -84,6 +88,7 @@ export type Folha = {
   situacao: Destaque;
   entrada: Entrada | null; // só na primeira folha do quadro
   barramento: string | null;
+  ik?: string; // só com o curto: a máxima no barramento
   dps: string[] | null;
   saidas: Saida[];
   notas: Nota[];
@@ -101,6 +106,8 @@ const DA_LINHA_DAS_PERDAS = 9;
 const FASES: Fase[] = ['A', 'B', 'C'];
 const NADA = '–';
 const NAO_VERIFICA = 'Não verifica curto-circuito, capacidade de interrupção, seletividade nem proteção contra choques.';
+const COM_CURTO = 'Int.: capacidade de interrupção. Não verifica seletividade, coordenação de retaguarda nem proteção contra choques.';
+const DO_BARRAMENTO = 'Barramento e DPS precisam suportar a Ik do quadro: o app não verifica.';
 const escrito = (texto: string | undefined) => texto?.trim() || NADA;
 const numero = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? paraCampo(v) : NADA);
 // Inteiros a partir de 100 W; abaixo disso, sem perder o que faz diferença.
@@ -210,10 +217,21 @@ function textoDoCabo({ t, r: { dimensionado: d }, condutores }: NoTrecho): strin
   return t.condutoresPorFase > 1 ? `${t.condutoresPorFase}×[${conjunto}] mm²` : `${conjunto} mm²`;
 }
 
-function textoDoDisjuntor({ t, r: { dimensionado: d }, condutores }: NoTrecho): string {
+function textoDoDisjuntor({ t, r, condutores }: NoTrecho): string {
+  const { dimensionado: d } = r;
   if (!condutores) return NADA;
-  return d ? `${condutores.fases}P ${paraCampo(d.in)} A ${t.curva}` : `${condutores.fases}P ${NADA}`;
+  if (!d) return `${condutores.fases}P ${NADA}`;
+  // A linha de disjuntores sem curva B, C ou D não a leva.
+  return `${condutores.fases}P ${paraCampo(d.in)} A${r.curto?.disjuntor?.curva === null ? '' : ` ${t.curva}`}`;
 }
+
+// A capacidade de interrupção do disjuntor de um alvo, como o cálculo do curto a usou. Sem o curto, nada.
+function interrupcaoDe({ r }: Contexto, alvo: string | null): string | undefined {
+  if (!r.curto) return undefined;
+  const linha = alvo === null ? undefined : r.curto.linhas[alvo];
+  return linha?.disjuntor && linha.capacidade !== null ? `Int. ${paraCampo(linha.capacidade)} kA/${paraCampo(linha.disjuntor.tensao)} V` : `Int. ${NADA}`;
+}
+const comInterrupcao = (c: Contexto, alvo: string) => (c.r.curto ? { interrupcao: interrupcaoDe(c, alvo)! } : {});
 
 const comprimentoDo = ({ porTerminar }: Contexto, id: string, t: Trecho) => (porTerminar(id, 'comprimento') ? NADA : numero(t.comprimento));
 
@@ -260,7 +278,7 @@ function trafoDo(c: Contexto, q: Quadro): TrafoNaFolha {
     marca: marcaComMotivo(c, q),
     depois: {
       tensoes: condutoresEm(c, q.id, true), cabo: textoDoCabo(depois), detalhes: detalhesDo(c, alvoDoSecundario(q.id), depois),
-      disjuntor: textoDoDisjuntor(depois), condutores: { fases: 3, neutro: true }, marca: depois.marca,
+      disjuntor: textoDoDisjuntor(depois), condutores: { fases: 3, neutro: true }, marca: depois.marca, ...comInterrupcao(c, alvoDoSecundario(q.id)),
     },
   };
 }
@@ -281,6 +299,17 @@ function entradaDo(c: Contexto, q: Quadro): Entrada {
     disjuntorEm: q.paiId === null ? null : `no ${pai?.nome.trim() || 'quadro de cima'}`, condutores: { fases: 3, neutro }, marca: x.marca,
     geral: geral && `3P ${geral.corrente === null ? NADA : `${paraCampo(geral.corrente)} A`}`,
     ...(q.transformador && { trafo: trafoDo(c, q) }),
+    ...comInterrupcao(c, q.id),
+    ...(geral && c.r.curto && { geralInterrupcao: doGeral(c, q) }),
+  };
+}
+
+function doGeral(c: Contexto, q: Quadro): NonNullable<Entrada['geralInterrupcao']> {
+  const alvo = alvoDoGeral(q.id);
+  const classe = c.r.curto!.linhas[alvo]?.interrupcao.classe;
+  return {
+    texto: interrupcaoDe(c, alvo)!, alerta: classe !== 'atende',
+    ...(classe !== 'atende' && { marca: MARCAS[classe ?? 'pendente']! }),
   };
 }
 
@@ -367,7 +396,11 @@ function notasDo(c: Contexto, q: Quadro): Nota[] {
   const nomes = nomesDasCorrentes(c, q);
   const doIb = [[nomes.antes, q.transformador ? doIbNoPrimario(c, q) : null], [nomes.noBarramento, doIbDoBarramento(c, q)]] as const;
   const inteiras = doIb.flatMap(([nome, porque]) => (porque?.inteira ? [{ texto: `${nome}: ${porque.inteira}`, alerta: false, linhas: 8 }] : []));
-  return [...alertas, ...inteiras, ...recomeco, { texto: `${NAO_VERIFICA} “${NADA}”: não calculado ou não informado.`, alerta: false }];
+  const semDizer = `“${NADA}”: não calculado ou não informado.`;
+  const doFim = r.curto
+    ? [{ texto: DO_BARRAMENTO, alerta: false }, { texto: `${COM_CURTO} ${semDizer}`, alerta: false, linhas: 6 }]
+    : [{ texto: `${NAO_VERIFICA} ${semDizer}`, alerta: false }];
+  return [...alertas, ...inteiras, ...recomeco, ...doFim];
 }
 
 function dpsDo({ porTerminar }: Contexto, q: Quadro): string[] | null {
@@ -381,6 +414,13 @@ function barramentoDo({ porTerminar }: Contexto, q: Quadro): string | null {
   const porEscrever = porTerminar(q.id, `${DO_UNIFILAR}barramento`);
   const valor = q.unifilar?.barramento ?? null;
   return valor === null && !porEscrever ? null : `Barramento ${porEscrever ? NADA : numero(valor)} A`;
+}
+
+// Em todas as folhas do quadro: cada uma pode ser lida sozinha.
+function ikDo({ r }: Contexto, q: Quadro): { ik?: string } {
+  if (!r.curto) return {};
+  const maxima = r.curto.quadros[q.id]?.maxima ?? null;
+  return { ik: `Ik máx. ${textoDaCorrente(maxima, casasNoPonto(r.curto, maxima))}` };
 }
 
 // ---- Saídas e tabela ----
@@ -447,9 +487,9 @@ function itemDoCircuito(c: Contexto, x: Circuito): Item {
   const nome = nomeOuFalta(x.nome);
   const fases = FASES.filter((f) => x.fases.includes(f));
   return itemDe(
-    saidaDe(trecho, {
+    { ...saidaDe(trecho, {
       tipo: 'circuito', alvoId: x.id, fases: trecho.condutores ? fases.join('') : NADA, numero: numeroDele, observacao: x.observacao?.trim() ?? '', destino: nome,
-    }),
+    }), ...comInterrupcao(c, x.id) },
     linhaDe(c, x.id, x.quadroId, trecho, {
       inicio: [numeroDele, nome], potencia: potenciaDoCircuito(x, c.semValor), fases, porFaseLigada: () => correnteDe(trecho.r),
     }),
@@ -505,7 +545,7 @@ function itemComTrafo(c: Contexto, x: Circuito): Item {
   const trafo: TrafoNaSaida = {
     tipo: t.tipo, condutores: depois.condutores!,
     antes: alertados(doTrecho(x.id, antes, tensoes.antes)),
-    depois: alertados([textoDoDisjuntor(depois), ...doTrecho(idDepois, depois, tensoes.depois)]),
+    depois: alertados([textoDoDisjuntor(depois), interrupcaoDe(c, idDepois) ?? null, ...doTrecho(idDepois, depois, tensoes.depois)]),
     dados: alertados([
       `${t.nome.trim() || 'Transformador'} · ${NOMES_DO_TIPO[t.tipo]} · ${kva} kVA · Z ${placaDe(c, x.id, t, 'impedancia')}%`,
       `${tensoes.antes} para ${depoisEmTexto(c, x)} · ${LIGACOES[t.ligacao]}`,
@@ -520,7 +560,7 @@ function itemComTrafo(c: Contexto, x: Circuito): Item {
     ...saidaDe({ ...antes, marca }, {
       tipo: 'circuito', alvoId: x.id, fases: antes.condutores ? fases.join('') : NADA, numero: numeroDele, observacao, destino: nome,
     }),
-    trafo,
+    trafo, ...comInterrupcao(c, x.id),
   };
   const linha = linhaDe(c, x.id, x.quadroId, { ...antes, marca }, {
     inicio: [numeroDele, nome], potencia, fases, porFaseLigada: () => correnteDe(antes.r),
@@ -563,6 +603,7 @@ function itemDoQuadro(c: Contexto, q: Quadro): Item {
         tipo: 'quadro', alvoId: q.id, fases: 'ABC', numero: '', observacao: q.unifilar?.entrada.trim() ?? '', destino: nomeDoQuadro(q),
       }),
       ...(via && { via }),
+      ...comInterrupcao(c, q.id),
     },
     linhaDe(c, q.id, q.paiId!, trecho, {
       inicio: [NADA, `Quadro ${nomeDoQuadro(q)}`], potencia: instalada && { w: instalada.kw * 1000, fp: instalada.fp },
@@ -684,7 +725,7 @@ export function montarFolhas(e: EstudoQuadros, resultado: ResultadoProjeto, quan
       folhas.push({
         ...comum, ...(comTrafo && { comTrafo: true as const }), numero: n, continua: n < ultima,
         continuaNa: n < ultima ? `continua na folha ${n + 1}` : null, continuacaoDa: i ? `continuação da folha ${n - 1}` : null,
-        entrada: i ? null : entradaDo(c, q), barramento: i ? null : barramentoDo(c, q), dps: i ? null : dpsDo(c, q),
+        entrada: i ? null : entradaDo(c, q), barramento: i ? null : barramentoDo(c, q), dps: i ? null : dpsDo(c, q), ...ikDo(c, q),
         ...parte,
         totais: n < ultima ? [totalCom(`Totais na folha ${ultima}`)] : totaisDo(c, q, partes.flatMap((x) => x.linhas), [primeira, ultima]),
       });

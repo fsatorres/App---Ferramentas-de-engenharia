@@ -2,7 +2,7 @@
 import type { Projeto } from '../../modulos/quadros/projeto';
 import { avisosDo, ladoNaLista, NAO_VERIFICA, premissasDoCalculo } from '../../modulos/quadros/resumo';
 import type { Rascunhos, ResultadoNaTela } from '../../modulos/quadros/rascunhos';
-import { AVISO_DIMENSIONAMENTO } from '../../modulos/quadros/dimensionamento';
+import { avisoDoDimensionamento } from '../../modulos/quadros/dimensionamento';
 import { nomeDoAlvo } from './rotulos';
 
 const PREMISSAS = [
@@ -34,7 +34,11 @@ export function Verificacoes({ projeto, rascunhos, resultado, aoIr }: {
   projeto: Projeto; rascunhos: Rascunhos; resultado: ResultadoNaTela; aoIr?: (alvoId: string | null, mensagem: string) => void;
 }) {
   // Com o curto ligado, ele passa a ser verificado.
-  const naoVerifica = projeto.curto?.ligado ? NAO_VERIFICA.filter((t) => !t.startsWith('Curto-circuito')).map((t) => t.replace(' (a curva é só registrada)', '')) : NAO_VERIFICA;
+  const comCurto = projeto.curto?.ligado === true;
+  const naoVerifica = comCurto ? [
+    ...NAO_VERIFICA.filter((t) => !t.startsWith('Curto-circuito')).map((t) => t.replace(' (a curva é só registrada)', '')),
+    'Coordenação de retaguarda entre disjuntores', 'Barramento e DPS na Ik do quadro: precisam suportá-la',
+  ] : NAO_VERIFICA;
   const avisos = avisosDo(projeto, resultado, rascunhos);
   return (
     <>
@@ -48,7 +52,7 @@ export function Verificacoes({ projeto, rascunhos, resultado, aoIr }: {
       <ul className="pendencias">{[...premissasDoCalculo(projeto), ...PREMISSAS].map((t) => <li key={t}>{t}</li>)}</ul>
       <h3>O que o app não verifica</h3>
       <ul className="pendencias">{naoVerifica.map((t) => <li key={t}>{t}</li>)}</ul>
-      <p className="aviso">{AVISO_DIMENSIONAMENTO}</p>
+      <p className="aviso">{avisoDoDimensionamento(comCurto)}</p>
     </>
   );
 }

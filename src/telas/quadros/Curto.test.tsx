@@ -276,6 +276,8 @@ test('Verificações leva à aba certa: a fonte à do curto, o circuito ao detal
     k.particulares['QD1:geral'] = { capacidade: { ka: 1, tensao: 380 } };
   }), 'Verificações');
   expect(screen.queryByText(/^Curto-circuito e capacidade de interrupção/)).not.toBeInTheDocument();
+  expect(screen.getByText(/^Barramento e DPS na Ik do quadro/)).toBeInTheDocument();
+  expect(screen.getByText(/^Não verifica seletividade, coordenação de retaguarda/)).toBeInTheDocument();
   const ir = async (nome: RegExp) => {
     await usuario.click(screen.getByRole('button', { name: 'Verificações' }));
     await usuario.click(within(screen.getByRole('list', { name: 'Pendências' })).getAllByRole('button', { name: nome })[0]);

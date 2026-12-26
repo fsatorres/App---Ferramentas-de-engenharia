@@ -3,11 +3,11 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto } from '../../modulos/quadros/calculo';
-import type { CurtoNaLinha, Verificacao } from '../../modulos/quadros/curto';
+import { alvosDoQuadro, casasNoPonto, textoDaCorrente, textoDoConferido, type CurtoNaLinha, type Verificacao } from '../../modulos/quadros/curto';
 import { familiaDoTrecho, indexarCabos } from '../../modulos/quadros/familias';
 import { LINHAS_PRONTAS } from '../../modulos/quadros/linhasProntas';
 import {
-  alvoDoGeral, alvoDoSecundario, chaveDeTexto, ordemDosQuadros, type FonteDeCurto, type LinhaDeDisjuntor,
+  chaveDeTexto, ordemDosQuadros, type FonteDeCurto, type LinhaDeDisjuntor,
 } from '../../modulos/quadros/projeto';
 import { DO_CURTO } from '../../modulos/quadros/rascunhos';
 import { formatar, paraCampo } from '../../nucleo/numeros';
@@ -15,13 +15,13 @@ import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
 import { Dialogo } from '../Dialogo';
 import { SeletorFamilia } from '../SeletorCabo';
-import { classeDoCurto, LinhaAberta, ResumoDoCurto, textoDaCorrente, Veredito } from './CurtoDaLinha';
+import { classeDoCurto, LinhaAberta, ResumoDoCurto, Veredito } from './CurtoDaLinha';
 import {
   acrescentarLinha, acrescentarNaLinha, cortesDaFaixa, dividirPorIn, escolherCaboDaFonte, escreverNaFonte, escreverNaLinha, escreverNoCaboDaFonte, excluirLinha, ligarCurto,
   marcarCaboDaFonte, marcarEnergia, moverLinha, mudarCaboDaFonte, mudarLinha, retirarDaLinha, temAutomatico, trocarFonte, type CampoDaFonte,
 } from './edicao';
 import { CampoNumero, Marca } from './Entradas';
-import { nomeDoCircuito, nomeDoQuadro } from './rotulos';
+import { nomeDoQuadro } from './rotulos';
 import type { Editar } from './useProjeto';
 
 type Edicao = { estudo: EstudoQuadros; editar: Editar };
@@ -388,8 +388,6 @@ function LinhaDoResultado({ alvo, titulo, linha, aberta, abrir, estudo, editar, 
   alvo: string; titulo: string; linha: CurtoNaLinha; aberta: boolean; abrir: (alvo: string | null) => void;
   estudo: EstudoQuadros; editar?: Editar; aoIr: (alvoId: string) => void;
 }) {
-  const { disjuntor } = linha;
-  const nomeDela = linha.linha && (linha.linha.nome.trim() || 'linha sem nome');
   const veredito = (rotulo: string, v: Verificacao | undefined) => <td data-rotulo={rotulo}>{v ? <Veredito classe={v.classe} /> : '–'}</td>;
   return (
     <>
@@ -397,9 +395,7 @@ function LinhaDoResultado({ alvo, titulo, linha, aberta, abrir, estudo, editar, 
         <th scope="row">
           <button type="button" className="elo" aria-expanded={aberta} onClick={() => abrir(aberta ? null : alvo)}>{titulo}</button>
         </th>
-        <td data-rotulo="Disjuntor">
-          {disjuntor ? [[`${paraCampo(disjuntor.in)} A`, disjuntor.curva].filter(Boolean).join(' '), nomeDela].filter(Boolean).join(' · ') : '–'}
-        </td>
+        <td data-rotulo="Disjuntor">{textoDoConferido(linha)}</td>
         <td data-rotulo="Ik máx.">{textoDaCorrente(linha.noInicio.maxima, linha.casas?.maxima)}</td>
         <td data-rotulo="Ik mín.">{textoDaCorrente(linha.disparo ? linha.minimaNoFim : null, linha.casas?.minima)}</td>
         {veredito('Interrupção', linha.interrupcao)}
@@ -429,28 +425,13 @@ function Resultado({ estudo, resultado, editar, aoIr }: {
   const [filtro, filtrar] = useState<boolean | null>(null); // null: ninguém mexeu
   const ordem = ordemDosQuadros(projeto) ?? projeto.quadros;
   const daFonte = curto.pendencias.filter((x) => x.alvoId === null);
-  // As linhas que se veem em cada quadro: o que chega a ele e os circuitos dele.
-  const linhasDo = (quadroId: string, nome: string): [string, string][] => ([
-    [quadroId, `Alimentador de ${nome}`],
-    [alvoDoSecundario(quadroId), `${nome}, depois do transformador`],
-    [alvoDoGeral(quadroId), `${nome}, disjuntor geral`],
-    ...projeto.circuitos.filter((c) => c.quadroId === quadroId).flatMap((c): [string, string][] => [
-      [c.id, nomeDoCircuito(c)], [alvoDoSecundario(c.id), `${nomeDoCircuito(c)}, depois do transformador`],
-    ]),
-  ] as [string, string][]).filter(([alvo]) => curto.linhas[alvo]);
-  const grupos = ordem.map((q) => ({ id: q.id, nome: nomeDoQuadro(q), linhas: linhasDo(q.id, nomeDoQuadro(q)) }));
+  const grupos = ordem.map((q) => ({ id: q.id, nome: nomeDoQuadro(q), linhas: alvosDoQuadro(projeto, q).filter(([alvo]) => curto.linhas[alvo]) }));
   const falha = (alvo: string) => classeDoCurto(curto.linhas[alvo]) !== 'atende';
   const soFalhas = filtro ?? grupos.some((g) => g.linhas.some(([alvo]) => falha(alvo)));
   // A linha aberta não some quando passa a atender.
   const vistos = grupos.map((g) => ({ ...g, linhas: g.linhas.filter(([alvo]) => !soFalhas || alvo === aberta || falha(alvo)) }))
     .filter((g) => g.linhas.length);
   const pontos = [{ id: '', nome: 'Origem', ik: curto.origem }, ...ordem.map((q) => ({ id: q.id, nome: nomeDoQuadro(q), ik: curto.quadros[q.id] }))];
-
-  // No quadro de cima, a Ik sai com as casas que um motivo de baixo precisou.
-  const casasNoPonto = (maxima: number | null) => {
-    const pedidas = Object.values(curto.linhas).flatMap((x) => (x.noInicio.maxima === maxima && x.casas?.maxima !== undefined ? [x.casas.maxima] : []));
-    return pedidas.length ? Math.max(...pedidas) : undefined;
-  };
 
   return (
     <>
@@ -463,7 +444,7 @@ function Resultado({ estudo, resultado, editar, aoIr }: {
             {pontos.map(({ id, nome, ik }) => (
               <tr key={id}>
                 <th scope="row">{nome}</th>
-                <td>{textoDaCorrente(ik?.maxima ?? null, casasNoPonto(ik?.maxima ?? null))}</td>
+                <td>{textoDaCorrente(ik?.maxima ?? null, casasNoPonto(curto, ik?.maxima ?? null))}</td>
                 <td>{ik?.tipo ?? '–'}</td>
               </tr>
             ))}

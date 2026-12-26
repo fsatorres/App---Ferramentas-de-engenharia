@@ -6,19 +6,21 @@ import type { Passo } from '../../nucleo/tipos';
 import type { Bloco, ConteudoEmSecoes, Memoria, Tabela } from '../../relatorio/modelo';
 import { doGuia, NORMA } from '../ampacidade/calculo';
 import { carregadosDe, demandaNoTrafo, fatorDaTabela, QUEDA_TERMINAL, QUEDA_TOTAL, type ResultadoCircuito, type ResultadoTrecho } from './calculo';
-import { AVISO_DIMENSIONAMENTO, type Criterio } from './dimensionamento';
+import { avisoDoDimensionamento, type Criterio } from './dimensionamento';
+import { memoriaDaLinha, normasDoCurto, premissasDoCurto, secaoDoCurto } from './relatorioCurto';
 import {
   alimentadorComNeutro, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, chaveDeTexto, motivoDoRecomeco, nomeDoTrafo, ordemDosQuadros, tensaoDaCarga, tensoesDaEntrada,
   tensoesDoQuadro, type Circuito, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from './projeto';
 import type { ParcelaDemanda } from './demanda';
-import { calcularComRascunhos, DO_PROJETO, doUnifilar, ESPECIFICO, unifilarPorTerminar, type ResultadoNaTela } from './rascunhos';
+import { calcularComRascunhos, DO_PROJETO, doUnifilar, ESPECIFICO, unifilarPorTerminar, type ResultadoNaTela, doCurto } from './rascunhos';
 import {
   acumulada, ATIVIDADES, avisosDo, cargasPorTerminar, casas, correnteDe, limiteDoTrecho, nomeDoAlvo, nomeDoQuadro, notaADistribuir,
   geralDoQuadro, ORIGENS, passosDaMemoria, passosDosMotores, porFase, potenciaDoCircuito, motivoForaDaDemanda, potenciaDoQuadro, premissasDoCalculo, quedaDoTrecho, relacaoDeCarga,
   situacaoDoProjeto, situacaoDoQuadro, situacaoDoTransformador, situacaoDoTrecho, situacaoNoAlimentador, tensaoDaEntrada, tensaoDoBarramento,
   tensoesAoLado, textoDoRendimento, ladoNaLista, situacaoDoCircuito, tensoesDoCircuito, trechoPorAcabar, limiteDoConjunto,
 } from './resumo';
+import { verificacoesDe, type CurtoNaLinha } from './curto';
 import { perdasDoSozinho, textoDasPerdas } from './sozinho';
 import { ROTULOS_DE_CARGA } from './tiposDeCarga';
 
@@ -165,6 +167,16 @@ function recomecoDaQueda(c: Contexto): string {
     + `a queda até o transformador é suposta compensada pelo tap. ${dentro ? `${NAO_NO_CIRCUITO} ` : ''}Motivo: ${motivo}`;
 }
 
+// Quantas linhas o curto verificou, pela pior verificação de cada uma.
+function resumoDoCurto({ r }: Contexto): string {
+  const classes = Object.values(r.curto!.linhas).map((x) => verificacoesDe(x).map((v) => v.classe));
+  const naoAtendem = classes.filter((x) => x.includes('nao-atende')).length;
+  const pendentes = classes.filter((x) => !x.includes('nao-atende') && x.includes('pendente')).length;
+  const atendem = classes.length - naoAtendem - pendentes;
+  return `Curto-circuito (interrupção, disparo instantâneo e aquecimento do cabo), em ${contar(classes.length, 'linha', 'linhas')}: `
+    + `${contar(atendem, 'atende', 'atendem')}, ${contar(naoAtendem, 'não atende', 'não atendem')} e ${contar(pendentes, 'está pendente', 'estão pendentes')}.`;
+}
+
 function rascunho(c: Contexto): string {
   const { p, r } = c;
   const { texto, naoAtendem } = situacaoDoProjeto(p, r);
@@ -180,7 +192,7 @@ function rascunho(c: Contexto): string {
         'circuito', 'circuitos')}.`,
     texto === 'ATENDE' && 'Todos os trechos dimensionados atendem aos critérios verificados: seção mínima, capacidade de condução, '
       + 'coordenação entre corrente de projeto, disjuntor e capacidade do cabo, e queda de tensão'
-      + `${temAlgumTrafo(c) ? ', além da capacidade de cada transformador' : ''}. Não cumprir a meta de queda `
+      + `${temAlgumTrafo(c) ? ', além da capacidade de cada transformador' : ''}${r.curto ? ', e às verificações de curto-circuito' : ''}. Não cumprir a meta de queda `
       + 'dos alimentadores só gera aviso; o que se exige é o limite de cada circuito e o total.',
     naoAtendem.length > 0 && `Não atendem aos critérios: ${enumerar(naoAtendem.map((id) => nomeDoAlvo(p, id)))}.`,
     r.pendencias.length > 0 && `Há ${contar(r.pendencias.length, 'pendência', 'pendências')}, listadas em Pendências e avisos.`
@@ -189,7 +201,8 @@ function rascunho(c: Contexto): string {
     soReserva.length > 0 && `Só com cargas de reserva, sem dimensionamento: ${enumerar(soReserva.map((x) => nomeDoAlvo(p, x.id)))}.`,
     avisos > 0 && `Há ${contar(avisos, 'aviso', 'avisos')} a conferir, em Pendências e avisos.`,
     recomecoDaQueda(c),
-    AVISO_DIMENSIONAMENTO,
+    r.curto && resumoDoCurto(c),
+    avisoDoDimensionamento(r.curto !== undefined),
     NAO_VERIFICADO,
   ].filter(Boolean).join('\n');
 }
@@ -203,7 +216,7 @@ function conclusaoDe(c: Contexto): string {
   return [
     `Situação calculada: ${situacaoDoProjeto(c.p, c.r).texto}.`,
     escrita,
-    ...[recomecoDaQueda(c), AVISO_DIMENSIONAMENTO, NAO_VERIFICADO].filter((t) => t && !escrita.includes(t)),
+    ...[recomecoDaQueda(c), c.r.curto ? resumoDoCurto(c) : '', avisoDoDimensionamento(c.r.curto !== undefined), NAO_VERIFICADO].filter((t) => t && !escrita.includes(t)),
   ].join('\n');
 }
 
@@ -228,6 +241,8 @@ export function resumoDosResultados(e: EstudoQuadros): string {
     // Do transformador e do trecho depois dele, também os dados: o texto pode citar a placa.
     ...(trafos.length ? [p.recomecarNoTransformador?.motivo.trim(), trafos.map((x) => comTrecho2(x, r.quadros[x.quadroId]))] : []),
     ...(dosCircuitos.length ? [dosCircuitos.map((x) => comTrecho2(x, r.circuitos[x.circuitoId]))] : []),
+    ...(r.curto ? [[r.curto.origem, r.curto.quadros, Object.entries(r.curto.linhas).map(([alvo, x]) =>
+      [alvo, x.noInicio.maxima, x.minimaNoFim, x.linha?.nome, verificacoesDe(x).map((v) => v.texto)])]] : []),
   ]);
 }
 
@@ -252,7 +267,7 @@ function protecao(p: Projeto, t: Trecho, polos: number, r: ResultadoTrecho, situ
   const eletroduto = t.eletroduto.trim();
   const circuitos = r.circuitosNoEletroduto ? `${r.circuitosNoEletroduto} circ.` : '';
   return [
-    corrente === undefined ? '–' : `${paraCampo(corrente)}, ${t.curva}, ${polos}P${t.disjuntor === null ? '' : ' (fixado)'}`,
+    corrente === undefined ? '–' : `${paraCampo(corrente)}${r.curto?.disjuntor?.curva === null ? '' : `, ${t.curva}`}, ${polos}P${t.disjuntor === null ? '' : ' (fixado)'}`,
     d ? formatarContraLimite(d.iz, d.in) : '–',
     eletroduto ? `${eletroduto}${circuitos && ` (${circuitos})`}` : circuitos || '–',
     quedaDoTrecho(r), acumulada(p, r), situacao,
@@ -364,7 +379,10 @@ function dados(c: Contexto, comDesenho: boolean): Bloco[] {
   const { p, r } = c;
   const d = r.demanda;
   const geral = (campo: string, valor: string) => (c.porTerminar(DO_PROJETO, campo) ? '–' : valor);
-  const porTerminar = Object.values(c.e.rascunhos).reduce((n, campos) => n + Object.keys(campos).filter((x) => comDesenho || !doUnifilar(x)).length, 0);
+  // Os do curto desligado ficam de fora: o relatório não fala dele.
+  const comCurto = c.p.curto?.ligado === true;
+  const porTerminar = Object.entries(c.e.rascunhos).reduce((n, [alvo, campos]) => n + Object.keys(campos)
+    .filter((x) => (comDesenho || !doUnifilar(x)) && (comCurto || !doCurto(alvo, x))).length, 0);
   return [
     { tabela: { titulo: 'Resumo', colunas: ['Item', 'Resultado'], proporcoes: [1, 1], linhas: [
       ['Situação do projeto', situacaoDoProjeto(p, r).texto],
@@ -844,6 +862,12 @@ function memoriaDoTrafoNoCircuito(c: Contexto, x: Circuito): Memoria[number] {
   };
 }
 
+// O disjuntor geral não é um trecho: só o curto o verifica.
+function memoriaDoGeral(q: Quadro, curto: CurtoNaLinha | undefined): Memoria[number] | null {
+  const { passos, textos } = memoriaDaLinha(curto);
+  return passos.length ? { titulo: `Quadro ${nomeDoQuadro(q)}, disjuntor geral`, passos, verificacao: textos.join('\n') } : null;
+}
+
 // Um circuito de cada tipo (uso, número de fases e método), o de maior Ib; a completa traz todos. Os com transformador
 // saem sempre, como os transformadores entre quadros, mesmo sem dimensionamento.
 function circuitosDaMemoria(c: Contexto, completa: boolean): Circuito[] {
@@ -868,17 +892,19 @@ function memoria(c: Contexto, completa: boolean): Bloco[] {
     const situacao = 'quadro' in dono ? dono.quadro.situacao
       : parte ? situacaoNoAlimentador(p, r.circuitos[dono.circuito.id], t).texto : situacaoDoTrecho(p, t).texto;
     const acumulado = 'circuito' in dono && parte === 'depois' ? acumuladaNaCarga(c, dono.circuito) : t.quedaAcumuladaPct ? acumulada(p, t) : '–';
+    const curto = memoriaDaLinha(t.curto);
     return {
       titulo,
-      passos: 'quadro' in dono ? [passoDoIb(c, dono.quadro), ...passosDaMemoria(d, true)]
+      passos: [...('quadro' in dono ? [passoDoIb(c, dono.quadro), ...passosDaMemoria(d, true)]
         // Os motores são a carga: no circuito com transformador, abrem o trecho depois dele.
-        : [...(parte === 'antes' ? [] : passosDosMotores(dono.circuito)), ...passosDaMemoria(d, parte !== undefined, parte)],
+        : [...(parte === 'antes' ? [] : passosDosMotores(dono.circuito)), ...passosDaMemoria(d, parte !== undefined, parte)]), ...curto.passos],
       verificacao: [
         `Seção de ${paraCampo(d.secao)} mm². Critério: ${criterio}.`,
         `Corrente de projeto de ${correnteDe(t)} A, disjuntor de ${paraCampo(d.in)} A e capacidade do cabo de `
           + `${formatarContraLimite(d.iz, d.in)} A.`,
         `Queda do trecho de ${quedaDoTrecho(t)}%; acumulada ${acumulado === '–' ? 'não calculada' : `de ${acumulado}%`}.`,
         ...(parte === 'antes' ? ['A corrente antes do transformador leva as perdas dele.'] : []),
+        ...curto.textos,
         `Situação: ${situacao}${t.pendencias.length ? ` (${t.pendencias.join(' ').replace(/\.$/, '')})` : ''}.`,
       ].join('\n'),
     };
@@ -887,7 +913,8 @@ function memoria(c: Contexto, completa: boolean): Bloco[] {
     // Antes do transformador, ele e depois dele, nessa ordem; o transformador sai mesmo sem a conta, com o que falta.
     ...c.quadros.flatMap((q) => {
       const [primeiro, depois] = ladosDe(c, q).map((x) => (x.r.dimensionado ? item(`Alimentador de ${x.nome}`, x.r, { quadro: x }) : null));
-      return (q.transformador ? [primeiro, memoriaDoTrafo(c, q), depois] : [primeiro]).filter((x) => x !== null && x !== undefined);
+      const doTrafo = q.transformador ? [primeiro, memoriaDoTrafo(c, q), depois] : [primeiro];
+      return [...doTrafo, memoriaDoGeral(q, r.quadros[q.id].curtoDoGeral)].filter((x) => x !== null && x !== undefined);
     }),
     ...circuitosDaMemoria(c, completa).flatMap((x) => {
       if (!x.transformador) return [item(nomeDoAlvo(p, x.id), r.circuitos[x.id], { circuito: x })];
@@ -921,11 +948,19 @@ function dimensionados(c: Contexto) {
 
 // Os cabos usados, como estão na cópia que o projeto guarda.
 function cabosUsados(c: Contexto) {
-  return dimensionados(c).flatMap(({ trecho, carregados, r }) => {
-    const arranjo = trecho.arranjo ?? (carregados === 2 ? ARRANJO_AUTOMATICO.dois : ARRANJO_AUTOMATICO.tres);
-    return c.p.cabos.filter((x) => chaveDeTexto(x.origem) === chaveDeTexto(trecho.origemCabo)
-      && chaveDeTexto(x.arranjo) === chaveDeTexto(arranjo) && x.secao === r.dimensionado!.secao);
-  }).filter((x, i, todos) => todos.indexOf(x) === i);
+  const doTrecho = (origem: string, arranjo: string | null, carregados: number, secoes: (number | null)[]) => {
+    const dele = arranjo ?? (carregados === 2 ? ARRANJO_AUTOMATICO.dois : ARRANJO_AUTOMATICO.tres);
+    return c.p.cabos.filter((x) => chaveDeTexto(x.origem) === chaveDeTexto(origem)
+      && chaveDeTexto(x.arranjo) === chaveDeTexto(dele) && secoes.includes(x.secao));
+  };
+  // Com o curto, também o neutro, que entra na falta fase-neutro, e o cabo até a origem.
+  const comCurto = c.r.curto !== undefined;
+  const fonte = comCurto && c.p.curto!.fonte.modo === 'transformador' ? c.p.curto!.fonte.cabo : null;
+  return [
+    ...(fonte ? doTrecho(fonte.origemCabo, fonte.arranjo, 3, [fonte.secao, fonte.neutro]) : []),
+    ...dimensionados(c).flatMap(({ trecho, carregados, r }) =>
+      doTrecho(trecho.origemCabo, trecho.arranjo, carregados, [r.dimensionado!.secao, ...(comCurto ? [r.dimensionado!.neutro] : [])])),
+  ].filter((x, i, todos) => todos.indexOf(x) === i);
 }
 
 function anexos(c: Contexto): Tabela[] {
@@ -954,6 +989,7 @@ function normas(c: Contexto): string[] {
     'NDU 001, versão 7.0 (novembro de 2024): fatores de demanda',
     ...[...new Set(usados.filter((f) => doGuia(f.tabela)).map((f) => f.tabela))].map((t) =>
       `${t}, que cita a IEC 60364-5-52:2009: usado em ${enumerar(usados.filter((f) => f.tabela === t).map((f) => nomeDoAlvo(c.p, f.id)))}`),
+    ...(c.r.curto ? normasDoCurto : []),
   ];
 }
 
@@ -964,8 +1000,9 @@ const PREMISSAS_DO_TRAFO = [
     + 'o grupo de ligação não é pedido.',
   'A queda interna sai da resistência (das perdas) e da reatância (da impedância) da placa, com o ângulo de cada carga. Cada trecho '
     + 'tem a queda em % sobre a própria tensão nominal.',
-  'Não se verificam a energização do transformador, o aterramento do neutro do secundário nem o curto-circuito.',
 ];
+const FORA_DO_TRAFO = (comCurto: boolean) => (comCurto ? 'Não se verificam a energização do transformador nem o aterramento do neutro do secundário.'
+  : 'Não se verificam a energização do transformador, o aterramento do neutro do secundário nem o curto-circuito.');
 
 const PREMISSAS_DO_TRAFO_NO_CIRCUITO = [
   'Transformador dentro de um circuito: a soma dos kVA das cargas ativas, sem fator de demanda, não passa da potência da placa. O '
@@ -996,13 +1033,15 @@ function premissas(c: Contexto): string[] {
       + '(NBR 5410, 6.2.5.5.5).',
     'Cabos de 70 °C e de 90 °C no mesmo eletroduto são calculados a 70 °C.',
     'Condutor de proteção pela Tabela 58, na seção comercial igual ou maior que a calculada.',
-    'O disjuntor tem um polo por fase do trecho; a curva é registrada, não verificada.',
+    r.curto ? 'O disjuntor tem um polo por fase do trecho; a curva só entra no disparo do curto-circuito.'
+      : 'O disjuntor tem um polo por fase do trecho; a curva é registrada, não verificada.',
     'Queda de tensão pela fórmula aproximada com R e X do cabo, a resistência corrigida para a temperatura do condutor.',
     ...(p.desprezarLeves ? ['Circuitos com corrente de até 30% da própria capacidade não contam no agrupamento dos demais '
       + `(NBR 5410, 6.2.5.5.2). Desconsiderados: ${desprezados.length ? enumerar(desprezados) : 'nenhum'}.`] : []),
-    ...(temTrafo(c) ? PREMISSAS_DO_TRAFO : []),
+    ...(temTrafo(c) ? [...PREMISSAS_DO_TRAFO, FORA_DO_TRAFO(r.curto !== undefined)] : []),
     // Sem transformador entre quadros, vão também as duas que servem aos de circuito.
-    ...(comTrafoNoCircuito(c).length ? [...PREMISSAS_DO_TRAFO_NO_CIRCUITO, ...(temTrafo(c) ? [] : PREMISSAS_DO_TRAFO.slice(2))] : []),
+    ...(comTrafoNoCircuito(c).length ? [...PREMISSAS_DO_TRAFO_NO_CIRCUITO, ...(temTrafo(c) ? [] : [...PREMISSAS_DO_TRAFO.slice(2), FORA_DO_TRAFO(r.curto !== undefined)])] : []),
+    ...(r.curto ? premissasDoCurto(p) : []),
   ];
 }
 
@@ -1027,6 +1066,7 @@ export function montarConteudo(
       { titulo: 'Quadros e circuitos', deitada: true, blocos: quadrosECircuitos(c) },
       { titulo: 'Correntes por fase', blocos: fases(c) },
       { titulo: 'Quedas acumuladas', blocos: quedas(c) },
+      ...(c.r.curto ? [{ titulo: 'Curto-circuito', blocos: secaoDoCurto(c) }] : []),
       { titulo: 'Pendências e avisos', blocos: pendenciasEAvisos(c) },
       { titulo: 'Memória de cálculo', blocos: memoria(c, memoriaCompleta) },
     ],

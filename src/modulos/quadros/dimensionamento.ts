@@ -54,10 +54,12 @@ export type Dimensionado = {
 };
 
 // Vale para todo resultado: a tela e o relatório o dizem uma vez, fora de `avisos`.
-export const AVISO_DIMENSIONAMENTO =
-  'Não verifica curto-circuito, capacidade de interrupção, seletividade nem proteção contra choques. '
-  + 'Supõe o condutor de proteção no mesmo cabo ou eletroduto das fases; fora dele, a NBR 5410 (6.4.3.1.4) pede no mínimo, '
+const DA_PROTECAO = 'Supõe o condutor de proteção no mesmo cabo ou eletroduto das fases; fora dele, a NBR 5410 (6.4.3.1.4) pede no mínimo, '
   + 'em cobre, 2,5 mm² com proteção mecânica ou 4 mm² sem ela, e 16 mm² em alumínio.';
+export const AVISO_DIMENSIONAMENTO =
+  `Não verifica curto-circuito, capacidade de interrupção, seletividade nem proteção contra choques. ${DA_PROTECAO}`;
+export const avisoDoDimensionamento = (comCurto: boolean) => (comCurto ? 'Não verifica seletividade, coordenação de retaguarda nem proteção '
+  + `contra choques. Barramento e DPS precisam suportar a Ik do quadro: o app não verifica. ${DA_PROTECAO}` : AVISO_DIMENSIONAMENTO);
 
 export const SERIE = [
   0.5, 0.75, 1, 1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185, 240, 300, 400, 500, 630, 800, 1000,
