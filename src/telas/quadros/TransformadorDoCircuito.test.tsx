@@ -454,3 +454,16 @@ test('com a queda até o quadro comendo o total, o limite do circuito é o que s
   const queda = bloco('Queda de tensão do circuito');
   expect(queda.getByText(/^Total do circuito \(limite 2,\d\d%: o que sobra dos 5% do total\)$/, { selector: 'dt' })).toBeInTheDocument();
 });
+
+const NA_SAIDA = /^NÃO ATENDE: queda acumulada de [\d,]+% na saída, acima do total de 5%$/;
+
+test('a reprovação do próprio transformador sai no bloco dele, no detalhe', async () => {
+  await detalhar(pronto((e) => { e.projeto.quedaInicialPct = 4; }));
+  expect(screen.getByText(NA_SAIDA)).toBeInTheDocument();
+});
+
+test('a reprovação do próprio transformador sai no bloco dele, no celular', async () => {
+  simularCelular();
+  await abrir(pronto((e) => { e.projeto.quedaInicialPct = 4; }));
+  expect(await screen.findByText(NA_SAIDA)).toBeInTheDocument();
+});

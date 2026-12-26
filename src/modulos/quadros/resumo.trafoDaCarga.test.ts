@@ -1,9 +1,9 @@
 // A situação de quem tem transformador dentro de um circuito: a mesma em todo lugar, e nunca ATENDE pela metade.
-import { carga, circuito, projeto, trafoDaCarga } from '../../testes/quadros';
+import { carga, circuito, projeto, projetoComTrafo, trafoDaCarga } from '../../testes/quadros';
 import { calcularProjeto } from './calculo';
 import { calcularComRascunhos } from './rascunhos';
 import { alvoDoSecundario, type Circuito, type Projeto, type TrafoDaCarga, type Trecho } from './projeto';
-import { avisosDo, situacaoDoCircuito, situacaoDoProjeto, situacaoDoQuadro, passosDaMemoria, tensoesDoCircuito, viaDoTrafo } from './resumo';
+import { avisosDo, situacaoDoAlimentador, situacaoDoCircuito, situacaoDoProjeto, situacaoDoQuadro, passosDaMemoria, tensoesDoCircuito, viaDoTrafo } from './resumo';
 
 const tri = (trafo: Parameters<typeof trafoDaCarga>[0] = {}, trecho: Partial<Trecho> = { comprimento: 20 }, w = 10000): Circuito =>
   circuito('c1', 'QDG', 'ABC', [carga({ id: 'k1', potencia: w, fp: 0.92 })], {
@@ -80,4 +80,10 @@ test('na memória, a tensão na carga do trecho 1 é a da chegada ao transformad
   expect(titulos('antes')).not.toContain('Tensão na carga');
   expect(titulos('depois').join()).not.toContain('Tensão na');
   expect(titulos()).toContain('Tensão na carga');
+});
+
+test('no alimentador de um quadro com transformador, a espera conta como na 0.5.0', () => {
+  const p = projetoComTrafo();
+  const r = calcularComRascunhos(p, { QD2: { comprimento: '1x' } });
+  expect(situacaoDoAlimentador(p, r.quadros.QD2).texto).toBe('2 pendências');
 });

@@ -19,7 +19,7 @@ import {
   situacaoDoProjeto, situacaoDoQuadro, situacaoDoTransformador, situacaoDoTrecho, situacaoNoAlimentador, tensaoDaEntrada, tensaoDoBarramento,
   tensoesAoLado, textoDoRendimento, ladoNaLista, situacaoDoCircuito, tensoesDoCircuito, trechoPorAcabar, limiteDoConjunto,
 } from './resumo';
-import { perdasDoSozinho } from './sozinho';
+import { perdasDoSozinho, textoDasPerdas } from './sozinho';
 import { ROTULOS_DE_CARGA } from './tiposDeCarga';
 
 export { situacaoDoProjeto };
@@ -762,13 +762,7 @@ function passoDoIb(c: Contexto, { quadro: q, lado, r: t }: Lado): Passo {
   // Com transformadores dentro de circuitos, o que entra num caso ligado sozinho não são as perdas escritas acima.
   const doSozinho = (alvo: { tipo: 'circuito' | 'quadro'; id: string }) => {
     const quais = perdasDoSozinho(p, q.id, alvo, lado === 'antes');
-    const final = alvo.tipo === 'circuito' ? 'o' : 'a';
-    if (!quais) return mais(final);
-    return [
-      quais.proprias && (alvo.tipo === 'circuito' ? ', com as perdas do transformador dele' : ', com as perdas dos transformadores dos circuitos dela'),
-      quais.paradas && `, somad${final} às perdas em vazio dos transformadores dos outros circuitos, que seguem energizados`,
-      quais.entreQuadros && ', e às perdas dos transformadores entre quadros',
-    ].filter(Boolean).join('');
+    return quais ? textoDasPerdas(quais, alvo.tipo, 'word') : mais(alvo.tipo === 'circuito' ? 'o' : 'a');
   };
   const [termo, motivo] = piso
     ? ['Ipiso', `Vale o piso: a corrente de ${piso.nome}, o maior circuito ou quadro ligado diretamente a este.`]

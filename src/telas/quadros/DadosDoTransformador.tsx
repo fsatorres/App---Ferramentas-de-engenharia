@@ -10,7 +10,7 @@ import {
   type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from '../../modulos/quadros/projeto';
 import {
-  casas, limiteDoConjunto, motivoDoConjunto, porFase, situacaoNoAlimentador, tensaoDaEntrada, tensaoDoBarramento, tensoesDoCircuito,
+  casas, limiteDoConjunto, motivoDoConjunto, porFase, situacaoDoTransformador, situacaoNoAlimentador, tensaoDaEntrada, tensaoDoBarramento, tensoesDoCircuito,
 } from '../../modulos/quadros/resumo';
 import { entradaDoTrafo } from '../../modulos/quadros/trafoDoCircuito';
 import { formatar, formatarContraLimite, paraCampo } from '../../nucleo/numeros';
@@ -29,7 +29,7 @@ const DO_QUADRO: LigacaoDaCarga[] = ['triangulo-estrela', 'estrela-estrela'];
 const escrito = (v: number | null, unidade: string) => (v === null ? '–' : `${paraCampo(v)} ${unidade}`);
 const par = (linha: number | null, fase: number | null) => (linha === null || fase === null ? '–' : `${paraCampo(linha)}/${paraCampo(fase)} V`);
 
-function Resultado({ trafo, entrada, saida }: { trafo: ResultadoTrafo; entrada: string; saida: string }) {
+function Resultado({ trafo, entrada, saida, reprovacao }: { trafo: ResultadoTrafo; entrada: string; saida: string; reprovacao?: string }) {
   // Zero é o que não foi calculado; as perdas em vazio existem mesmo sem carga.
   const calculado = trafo.carregamentoPct > 0;
   const { kw, kvar } = trafo.perdas;
@@ -42,6 +42,7 @@ function Resultado({ trafo, entrada, saida }: { trafo: ResultadoTrafo; entrada: 
         <div><dt>Perdas</dt><dd>{calculado || kw > 0 ? `${formatar(kw, 2)} kW e ${formatar(kvar, 2)} kvar` : '–'}</dd></div>
         <div><dt>Queda interna</dt><dd>{calculado ? `${formatar(trafo.quedaPct, 2)}%` : '–'}</dd></div>
       </dl>
+      {reprovacao && <p className="alerta">{reprovacao}</p>}
       {trafo.pendencias.length > 0 && (
         <div className="alerta" role="status"><ul>{trafo.pendencias.map((m) => <li key={m}>{m}</li>)}</ul></div>
       )}
@@ -187,7 +188,11 @@ export function DadosDoTransformador({ dono, estudo, resultado, editar }: {
     return circuito && tensaoDaCarga(projeto, circuito) && v !== null ? `${paraCampo(v)} V` : '–';
   };
   const semComprimento = (alvo: string) => rascunhos[alvo]?.comprimento !== undefined;
-  const calculo = <Resultado trafo={r.trafo!} entrada={antes} saida={depois} />;
+  // A queda acumulada na saída acima do total não está nas pendências dele: a situação a diz. O do quadro fica como era.
+  const situacao = circuito && situacaoDoTransformador(projeto, resultado, id, rascunhos).texto;
+  const calculo = (
+    <Resultado trafo={r.trafo!} entrada={antes} saida={depois} reprovacao={situacao?.startsWith('NÃO ATENDE:') ? situacao : undefined} />
+  );
   const queda = circuito && <QuedaDoCircuito circuito={circuito} projeto={projeto} r={r as ResultadoCircuito} />;
   const resumo = (titulo: string, alvo: string, trecho: Trecho, rt: ResultadoTrecho, desde: string) => (
     <ResumoDoTrecho titulo={titulo} trecho={trecho} r={rt} alimentador={r} porTerminar={semComprimento(alvo)} projeto={projeto} desde={desde}

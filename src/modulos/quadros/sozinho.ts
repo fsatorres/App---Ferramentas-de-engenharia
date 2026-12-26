@@ -23,3 +23,22 @@ export function perdasDoSozinho(
     entreQuadros: antes || p.quadros.some((x) => x.id !== quadroId && x.transformador && abaixo.quadros.includes(x.id)),
   };
 }
+
+// A continuação da frase “… ligado sozinho” (ou “ligada sozinha”, o quadro). No Word, “somado”; na folha, “mais”.
+export function textoDasPerdas(
+  { proprias, paradas, entreQuadros }: PerdasDoSozinho, tipo: 'circuito' | 'quadro', onde: 'word' | 'folha',
+): string {
+  const dele = !proprias ? ''
+    : tipo === 'circuito' ? ', com as perdas do transformador dele' : ', com as perdas dos transformadores dos circuitos dela';
+  const a = onde === 'word' ? 'às' : 'as';
+  const vazio = `${a} perdas em vazio dos transformadores dos outros circuitos`;
+  const somadas = [
+    paradas && (onde === 'word' ? `${vazio}, que seguem energizados` : vazio),
+    entreQuadros && `${a} perdas dos transformadores entre quadros`,
+  ].filter(Boolean);
+  if (!somadas.length) return dele;
+  // A vírgula fecha o “que seguem energizados”.
+  const e = onde === 'word' && paradas ? ', e ' : ' e ';
+  const verbo = onde === 'folha' ? 'mais' : tipo === 'circuito' ? 'somado' : 'somada';
+  return `${dele}, ${verbo} ${somadas.join(e)}`;
+}

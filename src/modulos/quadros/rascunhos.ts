@@ -145,7 +145,9 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
     const comCampo = new Set(origens.filter((o) => o.origem === origem).map((o) => o.alvoId));
     for (const id of esperam) {
       const dono = id.replace(/:secundario$/, '');
-      const doTrecho = dono !== id && comCampo.has(dono) && resultadoDoAlvo(p, saida, id) as ResultadoTrecho | undefined | false;
+      // Só no circuito: o alimentador de um quadro conta como antes.
+      const doTrecho = dono !== id && comCampo.has(dono) && p.circuitos.some((c) => c.id === dono)
+        && resultadoDoAlvo(p, saida, id) as ResultadoTrecho | undefined | false;
       if (doTrecho) doTrecho.repetida = `${ESPERA_O_CAMPO}${origem}.`;
     }
     const circuitos = p.circuitos.filter(({ id }) => esperam.includes(id) || (esperam.includes(alvoDoSecundario(id)) && !comCampo.has(id))).length;

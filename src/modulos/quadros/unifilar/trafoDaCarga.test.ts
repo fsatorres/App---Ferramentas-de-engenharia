@@ -241,3 +241,20 @@ test('o circuito ligado sozinho: a folha diz quais perdas entram', () => {
     expect(sobreposicoes(svg)).toEqual([]);
   }
 });
+
+test('por terminar, o Ib depois do transformador continua o que o cálculo tem', () => {
+  const e = porTerminar(true);
+  const [f] = folhasDe(e);
+  const ib = calcularComRascunhos(e.projeto, e.rascunhos).circuitos.t.secundario!.ib;
+  expect(ib).toBeGreaterThan(0);
+  expect(f.linhas[0].extra).toContain(`Ib ${ib.toFixed(2).replace('.', ',')} A,`);
+});
+
+test.each([[300, 'NÃO ATENDE, PENDENTE'], [2, 'PENDENTE']])('entrada de quadro por terminar, com %d m: %s', (comprimento, marca) => {
+  const p = projeto({
+    quadros: [quadro('QDG'), quadro('QD1', { paiId: 'QDG', alimentador: { comprimento, secao: 2.5 } })],
+    circuitos: [circuito('c', 'QD1', 'ABC', [carga({ potencia: 3000 })], { comNeutro: false, trecho: { comprimento: 1 } })],
+  });
+  const f = folhasDe(estudoDe(p, { QD1: { disjuntor: '7,' } })).find((x) => x.quadroId === 'QD1')!;
+  expect(f.entrada!.marca).toBe(marca);
+});

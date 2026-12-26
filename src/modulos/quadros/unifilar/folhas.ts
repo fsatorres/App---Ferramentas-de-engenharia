@@ -13,10 +13,10 @@ import {
 import { DO_PROJETO, DO_UNIFILAR } from '../rascunhos';
 import {
   acumulada, avisoDasReservas, avisoDoBarramento, avisoDoGeral, geralDoQuadro, cargasPorTerminar, casas, correnteDe, espacosDeReserva, isolacaoDoCabo, notaADistribuir,
-  motivoForaDaDemanda, situacaoDoCircuito, tensoesDoCircuito, trechoPorAcabar, viaDoTrafo, limiteDoConjunto, nadaASomar, porFase, potenciaDoCircuito, potenciaDoQuadro, quedaDoTrecho, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTransformador, situacaoDoTrecho,
+  motivoForaDaDemanda, situacaoDoAlimentador, situacaoDoCircuito, tensoesDoCircuito, trechoPorAcabar, viaDoTrafo, limiteDoConjunto, nadaASomar, porFase, potenciaDoCircuito, potenciaDoQuadro, quedaDoTrecho, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTransformador, situacaoDoTrecho,
   subarvore, type Situacao,
 } from '../resumo';
-import { perdasDoSozinho } from '../sozinho';
+import { perdasDoSozinho, textoDasPerdas } from '../sozinho';
 import { linhasOcupadas } from './desenho';
 import { caber, DA_OBSERVACAO, DO_CABO, larguraDoTexto, LETRA, quebrar, SEM_NUMERO, sobraDoNumero } from './simbolos';
 import { alturaDaLinha, COLUNAS } from './tabela';
@@ -133,12 +133,7 @@ function porqueDoIb(
   // Sem transformador em circuito, são as do barramento.
   if (!quais) return { nota: `${oQue}${comPerdas ? ', mais as perdas dos transformadores' : ''}`, noTotal };
   // A frase não cabe na linha do resumo: vai inteira numa nota da folha.
-  const mais = [
-    quais.proprias && (causa.tipo === 'circuito' ? ', com as perdas do transformador dele' : ', com as perdas dos transformadores dos circuitos dela'),
-    quais.paradas && ', mais as perdas em vazio dos transformadores dos outros circuitos',
-    quais.entreQuadros && ', mais as dos transformadores entre quadros',
-  ].filter(Boolean).join('');
-  return { nota: 'ver a nota abaixo', noTotal, inteira: `${oQue}${mais}.` };
+  return { nota: 'ver a nota abaixo', noTotal, inteira: `${oQue}${textoDasPerdas(quais, causa.tipo, 'folha')}.` };
 }
 // Perdas que entram nas correntes, além das cargas.
 const temPerdas = (x: { kw: number; kvar: number } | undefined) => Boolean(x && (x.kw > 0 || x.kvar > 0));
@@ -177,10 +172,17 @@ const marcaDe = ({ classe, texto }: Situacao) => (texto.includes('PENDÊNCIAS') 
 function doCircuito(c: Contexto, x: Circuito): NoTrecho {
   return noTrecho(c, x.id, x.trecho, c.r.circuitos[x.id], fasesValidas(x.fases) ? { fases: x.fases.length, neutro: x.comNeutro } : null);
 }
-const doAlimentador = (c: Contexto, q: Quadro): NoTrecho =>
-  noTrecho(c, q.id, q.alimentador, c.r.quadros[q.id], { fases: 3, neutro: alimentadorComNeutro(q) });
-const depoisDoTrafo = (c: Contexto, q: Quadro): NoTrecho =>
-  noTrecho(c, alvoDoSecundario(q.id), q.transformador!.secundario, c.r.quadros[q.id].secundario!, { fases: 3, neutro: true });
+// Como no circuito: com seção ou disjuntor por terminar, a reprovação que já se sabe não some atrás da pendência.
+function doQuadroAteOBarramento(c: Contexto, q: Quadro, id: string, x: NoTrecho): NoTrecho {
+  if (!c.porTerminar(id, 'secao') && !c.porTerminar(id, 'disjuntor')) return x;
+  const reprova = situacaoDoAlimentador(c.p, c.r.quadros[q.id]).classe === 'nao-atende'
+    || (q.transformador !== undefined && situacaoDoTransformador(c.p, c.r, q.id, c.e.rascunhos).classe === 'nao-atende');
+  return reprova ? { ...x, marca: 'NÃO ATENDE, PENDENTE' } : x;
+}
+const doAlimentador = (c: Contexto, q: Quadro): NoTrecho => doQuadroAteOBarramento(c, q, q.id,
+  noTrecho(c, q.id, q.alimentador, c.r.quadros[q.id], { fases: 3, neutro: alimentadorComNeutro(q) }));
+const depoisDoTrafo = (c: Contexto, q: Quadro): NoTrecho => doQuadroAteOBarramento(c, q, alvoDoSecundario(q.id),
+  noTrecho(c, alvoDoSecundario(q.id), q.transformador!.secundario, c.r.quadros[q.id].secundario!, { fases: 3, neutro: true }));
 
 function marcaDoTrafo({ p, r, e }: Contexto, q: { id: string }): string | null {
   const s = situacaoDoTransformador(p, r, q.id, e.rascunhos);
@@ -524,10 +526,11 @@ function itemComTrafo(c: Contexto, x: Circuito): Item {
     inicio: [numeroDele, nome], potencia, fases, porFaseLigada: () => correnteDe(antes.r),
   });
   linha.celulas[COLUNAS.indexOf('ΔV acum. (%)')] = porAcabar || !depois.r.dimensionado ? NADA : acumulada(c.p, depois.r);
-  const d = depois.r.dimensionado;
+  // Como no Word: a corrente se sabe mesmo com a seção ou o disjuntor por terminar.
+  const ibDepois = correnteDe(r.secundario!);
   // Na tabela, o que não está nas colunas: elas são as do trecho antes dele.
   const extra = `${viaDoTrafo(c.p, x, c.e.rascunhos)}. Nas colunas, o trecho antes dele (${tensoes.antes}), com a ΔV acum. até a carga. `
-    + `Depois dele (${tensoes.depois}): ${textoDoCabo(depois)}, ${textoDoDisjuntor(depois)}, Ib ${d ? `${correnteDe(depois.r)} A` : NADA}, `
+    + `Depois dele (${tensoes.depois}): ${textoDoCabo(depois)}, ${textoDoDisjuntor(depois)}, Ib ${ibDepois === NADA ? NADA : `${ibDepois} A`}, `
     + `${comprimento(idDepois, depois.t)}. Queda do circuito: ${totalEmTexto} (${limite.texto}).`;
   return { saida, linha: { ...linha, extra } };
 }
