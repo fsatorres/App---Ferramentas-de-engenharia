@@ -85,8 +85,8 @@ export type Transformador = {
   potencia: number | null; impedancia: number | null; perdasVazio: number | null; perdasTotais: number | null;
   secundario: Trecho;                                          // trecho 2; `alimentador` é o trecho 1
 };
-Quadro.trafo?: Transformador;
-Projeto.recomecarNoTrafo?: { motivo: string }; // ausente: soma tudo
+Quadro.transformador?: Transformador;
+Projeto.recomecarNoTransformador?: { motivo: string }; // ausente: soma tudo
 export const alvoDoSecundario = (quadroId: string) => `${quadroId}:secundario`; // em pendências, rascunhos e textos
 export const alvoDoTrafo = (quadroId: string) => `${quadroId}:trafo`;
 export function tensoesDoQuadro(p: Projeto, quadroId: string): Tensoes | null;   // do barramento dele
@@ -126,7 +126,7 @@ O alvo do transformador e o do secundário entram na verificação de identifica
 
 **Arquivos:** modificar `src/estudos/{tipos,validacao,modulos,arquivo,emissao,unifilarEmitido}.ts`; testes ao lado.
 
-- Versão de formato **7** quando houver `trafo` em algum quadro ou `recomecarNoTrafo`; caso contrário, a de hoje.
+- Versão de formato **7** quando houver `transformador` em algum quadro ou `recomecarNoTransformador`; caso contrário, a de hoje.
 - Validação estrita dos campos novos: `tipo`, `ligacao` (auto só com estrela-estrela), números ou nulos, trecho 2 com o mesmo leitor do alimentador. Mensagens dizem o quadro e o campo.
 - Revisão emitida guarda e compara os dados e resultados do transformador e do trecho 2; mudar a placa, a ligação ou a opção de recomeço acusa divergência. Revisões emitidas antes continuam sem falsa divergência.
 
