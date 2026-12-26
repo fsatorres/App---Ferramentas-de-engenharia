@@ -24,6 +24,8 @@ O app não supõe valores. A NDU 001 pede disjuntor de entrada com pelo menos 5 
 
 **2. Disjuntores do projeto:** uma tabela curta, por faixa de corrente e curva, com a capacidade de interrupção (kA) e o I²t do catálogo (A²s). Você preenche uma vez e ela vale para todos; dá para mudar em um disjuntor específico.
 
+O app já traz, para preencher com um clique, as capacidades de interrupção da linha Easy9 da Schneider, do catálogo enviado em 26/12/2026: 3 kA (5 kA em 220 V), 6 kA (10 kA em 220 V) e, de 70 a 125 A, 4,5 kA. O catálogo não traz o I²t.
+
 **3. Resultado:** uma linha por quadro e por circuito, com Ik máxima, Ik mínima e as três verificações.
 
 ## Cálculo
