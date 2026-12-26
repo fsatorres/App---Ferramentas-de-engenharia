@@ -1,6 +1,6 @@
 // Verificações: tudo o que está pendente ou pede atenção, e o que o app não confere.
 import type { Projeto } from '../../modulos/quadros/projeto';
-import { avisosDo, NAO_VERIFICA, PREMISSAS_DO_CALCULO } from '../../modulos/quadros/resumo';
+import { avisosDo, ladoNaLista, NAO_VERIFICA, PREMISSAS_DO_CALCULO } from '../../modulos/quadros/resumo';
 import type { Rascunhos, ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import { AVISO_DIMENSIONAMENTO } from '../../modulos/quadros/dimensionamento';
 import { nomeDoAlvo } from './rotulos';
@@ -17,12 +17,8 @@ function Lista({ itens, projeto, resultado, aoIr, rotulo }: {
   itens: { alvoId: string | null; mensagem: string }[]; projeto: Projeto; resultado: ResultadoNaTela;
   aoIr?: (alvoId: string | null) => void; rotulo: string;
 }) {
-  // Com transformador, o que é do alimentador do quadro é do trecho 1; o do barramento e o do unifilar são do quadro.
-  const nome = (alvoId: string | null, mensagem: string) => {
-    const r = alvoId !== null && projeto.quadros.some((q) => q.id === alvoId && q.transformador) ? resultado.quadros[alvoId] : undefined;
-    const doTrecho = r && (r.pendencias.includes(mensagem) || r.avisos.includes(mensagem));
-    return `${nomeDoAlvo(projeto, alvoId)}${doTrecho ? ', antes do transformador' : ''}`;
-  };
+  const nome = (alvoId: string | null, mensagem: string) =>
+    `${nomeDoAlvo(projeto, alvoId)}${ladoNaLista(projeto, resultado, alvoId, mensagem)}`;
   return (
     <ul className="verificacoes" aria-label={rotulo}>
       {itens.map(({ alvoId, mensagem }, i) => (

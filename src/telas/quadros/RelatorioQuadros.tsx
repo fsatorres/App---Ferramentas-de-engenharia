@@ -20,6 +20,7 @@ const CAMPOS: Record<DivergenciaQuadros['campos'][number], string> = {
   comprimento: 'comprimento', isolacao: 'isolação', reservaPct: 'reserva para crescimento', instalada: 'potência instalada', demanda: 'demanda',
   medidor: 'medidor no unifilar', tensaoLinha: 'tensão de linha', tensaoFase: 'tensão de fase', aDistribuir: 'cargas a distribuir',
   raizes: 'ordem dos quadros',
+  neutroDepois: 'neutro depois do transformador', isolacaoDepois: 'isolação depois do transformador',
   // Do transformador e do trecho depois dele.
   recomecarNoTransformador: 'contagem da queda depois do transformador', tipo: 'tipo', ligacao: 'ligação', potencia: 'potência', impedancia: 'impedância',
   perdasVazio: 'perdas em vazio', perdasTotais: 'perdas totais', carregamentoPct: 'carregamento', quedaPct: 'queda interna', perdas: 'perdas calculadas',

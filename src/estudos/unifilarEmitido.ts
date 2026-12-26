@@ -24,6 +24,8 @@ type PartesDoQuadro = DoTrecho & {
   geral: number | null; // o disjuntor geral na entrada, 0 sem a corrente; null: não há
   entrada: string; comprimento: number | null; isolacao: string; reservaPct: number;
   instalada: Potencia | null; demanda: Potencia | null;
+  // Só com transformador: o cabo depois dele, que o desenho também mostra.
+  neutroDepois?: number; isolacaoDepois?: string;
 };
 type PartesDoProjeto = {
   medidor: boolean; tensaoLinha: number | null; tensaoFase: number | null; aDistribuir: number;
@@ -76,6 +78,9 @@ export function unifilarDe({ projeto: p, rascunhos }: Pick<EstudoQuadros, 'proje
       isolacao: isolacaoDoCabo(p, q.alimentador), reservaPct: q.reservaPct,
       instalada: instalada && potencia(instalada.kw, instalada.kva),
       demanda: demanda && demanda.instaladaKw > 0 ? potencia(demanda.demandaKw, demanda.demandaKva) : null,
+      ...(q.transformador && {
+        neutroDepois: r.quadros[q.id].secundario!.dimensionado?.neutro ?? 0, isolacaoDepois: isolacaoDoCabo(p, q.transformador.secundario),
+      }),
     };
   };
   const tensao = (campo: 'tensaoLinha' | 'tensaoFase') => (porTerminar(DO_PROJETO, campo) ? null : p[campo]);

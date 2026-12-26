@@ -47,12 +47,14 @@ function FolhaNaTela({ folha, desenho, quadros, aoAbrir }: {
 }
 
 const textoDaSaida = (s: Saida) => (s.tipo === 'reserva' ? s.destino : [
-  [s.numero, s.destino].filter(Boolean).join(', '), s.fases && `fases ${s.fases}`, s.disjuntor, s.cabo, s.eletroduto, s.observacao, s.marca,
+  [s.numero, s.destino].filter(Boolean).join(', '), s.fases && `fases ${s.fases}`, s.disjuntor, s.cabo, s.eletroduto, s.via, s.observacao, s.marca,
 ].filter(Boolean).join(' · '));
 
 // O que o desenho diz, em texto: para o leitor de tela e para quem não consegue ler a folha reduzida.
 function Descricao({ folha: f }: { folha: Folha }) {
   const e = f.entrada;
+  // Depois da entrada vêm o transformador e o trecho depois dele.
+  const t = e?.trafo;
   return (
     <section>
       <h4>Folha {f.numero}: {f.quadro}</h4>
@@ -60,7 +62,8 @@ function Descricao({ folha: f }: { folha: Folha }) {
       {e && (
         <p>
           Entrada: {[e.origem, e.tensoes, e.medidor && 'com medidor', e.disjuntor, e.disjuntorEm, e.cabo, ...e.detalhes, e.observacao,
-            e.marca, f.barramento, ...(f.dps ?? [])].filter(Boolean).join(' · ')}
+            e.marca, ...(t ? [...t.linhas, t.marca, t.depois.tensoes, t.depois.cabo, ...t.depois.detalhes,
+            t.depois.disjuntor && `disjuntor geral ${t.depois.disjuntor}`, t.depois.marca] : []), f.barramento, ...(f.dps ?? [])].filter(Boolean).join(' · ')}
         </p>
       )}
       <ul aria-label={`Saídas da folha ${f.numero}`}>{f.saidas.map((s, i) => <li key={i}>{textoDaSaida(s)}</li>)}</ul>

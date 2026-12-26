@@ -14,10 +14,16 @@ export type TrafoEmitido = Omit<Transformador, 'secundario'>
   & Pick<ResultadoTrafo, 'carregamentoPct' | 'quedaPct' | 'quedaAcumuladaPct' | 'perdas'> // 0 no que não foi calculado
   & { quadroId: string; atende: boolean; secundario: SecundarioEmitido };
 
+// Os números que a emissão aceita em branco; a classe da isolação, por exemplo, não é um deles.
+const PODEM_FICAR_EM_BRANCO = new Set([
+  'tensaoLinha', 'tensaoFase', 'potencia', 'impedancia', 'perdasVazio', 'perdasTotais', 'comprimento', 'circuitosInformados', 'temperatura',
+  'resistividadeSolo', 'distancia', 'condutoresPorFase', 'tempCondutor',
+]);
+
 // Aparado, em ordem fixa, e em branco o número por terminar: o último valor válido não é o que a tela mostrava.
 const escritos = <T extends object>(dados: T, porTerminar: Record<string, string> = {}) => Object.fromEntries(Object.entries(dados).sort()
   .map(([campo, v]: [string, unknown]) =>
-    [campo, typeof v === 'number' && Object.hasOwn(porTerminar, campo) ? null : typeof v === 'string' ? v.trim() : v ?? null])) as T;
+    [campo, typeof v === 'number' && PODEM_FICAR_EM_BRANCO.has(campo) && Object.hasOwn(porTerminar, campo) ? null : typeof v === 'string' ? v.trim() : v ?? null])) as T;
 
 function doSecundario({ instalacao, secao, disjuntor, ...resto }: Trecho, porTerminar?: Record<string, string>): SecundarioEmitido {
   const { resistividadeSolo = null, disposicao = null, distancia = null, ...daInstalacao } = instalacao;

@@ -610,9 +610,13 @@ function semFatoresAlterados(p: Projeto, q: Quadro, circuitos: Circuito[], carga
   return saida.ok ? cargasCom(saida.fatorPorCarga) : null;
 }
 
+// A potência que se compara com a placa: a demanda do quadro, com a reserva, mais as perdas abaixo dele.
+export const demandaNoTrafo = ({ reservaPct }: Quadro, { demandaKva }: Demanda, abaixo: Potencia = SEM_PERDAS) =>
+  demandaKva * (1 + reservaPct / 100) + Math.hypot(abaixo.kw, abaixo.kvar);
+
 // Em kVA, a demanda da NDU, que é a mostrada; em corrente, a fase mais carregada, com o piso.
-function sobrecargas(q: Quadro, { demandaKva }: Demanda, abaixo: Potencia, { carregamento, nominal }: NoTrafo, ib: number): string[] {
-  const kva = demandaKva * (1 + q.reservaPct / 100) + Math.hypot(abaixo.kw, abaixo.kvar);
+function sobrecargas(q: Quadro, demanda: Demanda, abaixo: Potencia, { carregamento, nominal }: NoTrafo, ib: number): string[] {
+  const kva = demandaNoTrafo(q, demanda, abaixo);
   const potencia = q.transformador!.potencia!;
   const [emKva, emA] = [parComparado(kva, potencia, TOLERANCIA), parComparado(ib, nominal.secundario, TOLERANCIA)];
   return [

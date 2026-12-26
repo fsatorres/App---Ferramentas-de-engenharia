@@ -3,6 +3,7 @@ import { chaveCabo } from '../catalogo/csv';
 import type { Cabo } from '../nucleo/tipos';
 import { exportarBackup, exportarEstudo, importar, lerArquivo } from './arquivo';
 import { banco } from './banco';
+import type { EstudoQuadros } from './tipos';
 import { lerPerfil, registrarBackup, salvarPerfil } from './estudos';
 import type { Conteudo, Estudo, EstudoQueda, Perfil } from './tipos';
 import { textoDoBackup } from '../testes/backup';
@@ -744,4 +745,10 @@ describe('Substituir não passa por cima do que este app não lê', () => {
     await importar(ler(exportarEstudo(estudoQuadros({ nome: 'Do arquivo', emissoes: [] }))), 'substituir');
     expect(await banco.estudos.toArray()).toEqual([estudoQuadros({ nome: 'Do arquivo', emissoes: local.emissoes })]);
   });
+});
+
+test('backup: texto por terminar de um transformador que o quadro já não tem fica de fora, como ao gravar', async () => {
+  await banco.estudos.put(estudoQuadros({ rascunhos: { 'QDG:trafo': { potencia: '7,' }, c1: { comprimento: '2,' } } }));
+  const lido = ler(await textoDoBackup());
+  expect(lido.tipo === 'backup' && (lido.estudos[0] as EstudoQuadros).rascunhos).toEqual({ c1: { comprimento: '2,' } });
 });

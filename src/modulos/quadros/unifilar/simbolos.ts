@@ -135,3 +135,14 @@ export const dps = (x: number, y: number) => grupo('dps',
 export const barraDeTerra = (x: number, y: number) => grupo('terra',
   fundo(x, y, 18, 1.4, '#2e9e44') + retangulo(x, y, 18, 1.4) + linha(x + 4, y + 1.4, x + 4, y + 6)
   + [2.2, 1.4, 0.6].map((meia, i) => linha(x + 4 - meia, y + 6 + i, x + 4 + meia, y + 6 + i)).join(''));
+
+// Transformador de dois enrolamentos (IEC 60617, forma de círculos que se cruzam), na vertical, centrado em y: ocupa
+// de y - 6,5 a y + 6,5. O número da ficha na base da IEC não foi conferido.
+const circulo = (x: number, y: number, raio: number) =>
+  `<circle cx="${mm(x)}" cy="${mm(y)}" r="${raio}" fill="none" stroke="${PRETO}" stroke-width="0.35"/>`;
+export const transformador = (x: number, y: number) => grupo('transformador', circulo(x, y - 2.5, 4) + circulo(x, y + 2.5, 4));
+
+// Autotransformador (IEC 60617): um círculo e o arco até o outro terminal. De y - 4 a y + 4, com o arco até
+// y + 8, junto da linha que sai. O número da ficha na base da IEC não foi conferido.
+export const autotransformador = (x: number, y: number) => grupo('autotransformador', circulo(x, y, 4)
+  + `<path d="M${mm(x + 4)} ${mm(y)}Q${mm(x + 7.5)} ${mm(y + 6)} ${mm(x)} ${mm(y + 8)}" fill="none" stroke="${PRETO}" stroke-width="0.35"/>`);

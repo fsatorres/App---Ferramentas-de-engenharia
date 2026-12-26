@@ -241,6 +241,7 @@ const unifilarEmitido = comOutrasPartes(objeto<UnifilarEmitido>({
     id, nome: opcional(texto), local: opcional(texto), paiId: opcional(ouNulo(id)), saidas: ids, ...trechoEmitido,
     geral: opcional(ouNulo(numero)), barramento: opcional(ouPorTerminar(ouNulo(numero))), reservas: opcional(ouPorTerminar(numero)), dps: opcional(dps), entrada: opcional(texto),
     comprimento: opcional(ouNulo(numero)), isolacao: opcional(texto), reservaPct: opcional(numero), instalada: potencia, demanda: potencia,
+    neutroDepois: opcional(numero), isolacaoDepois: opcional(texto),
   }))))),
   circuitos: opcional(comIdsUnicos(lista(comOutrasPartes(objeto<CircuitoEmitido>({
     id, quadroId: opcional(id), numero: opcional(texto), nome: opcional(texto), fases: opcional(texto), observacao: opcional(texto), ...trechoEmitido,

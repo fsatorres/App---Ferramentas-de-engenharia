@@ -194,6 +194,14 @@ function situacaoDe(p: ComOrigem, trechos: (ResultadoTrecho | ResultadoTrafo)[],
 
 export const situacaoDoTrecho = (p: ComOrigem, r: ResultadoTrecho): Situacao => situacaoDe(p, [r], r.dimensionado);
 
+// O transformador sozinho, no desenho e no relatório. Sem a conta, ou com um campo por terminar, nunca ATENDE.
+export function situacaoDoTransformador(p: ComOrigem, quadroId: string, r: ResultadoTrafo, rascunhos: Rascunhos): Situacao {
+  const s = situacaoDe(p, [r], null);
+  if (s.classe !== 'sem') return s;
+  if (rascunhos[alvoDoTrafo(quadroId)]) return { classe: 'pendente', texto: 'PENDENTE' };
+  return r.carregamentoPct > 0 ? { classe: 'atende', texto: 'ATENDE' } : s;
+}
+
 // O alimentador inteiro de um quadro: com transformador, os dois trechos e ele. Nunca ATENDE só pelo primeiro.
 export const situacaoDoAlimentador = (p: ComOrigem, r: ResultadoQuadro): Situacao =>
   situacaoDe(p, [r, r.trafo ?? [], r.secundario ?? []].flat(), r.dimensionado);
@@ -385,6 +393,13 @@ export function linhasDosQuadrosAbaixo(p: Projeto, r: ResultadoProjeto, quadroId
       ...(({ classe, texto, onde }) => ({ classe, situacao: texto, onde }))(situacaoDoQuadro(p, r, q.id)),
     };
   });
+}
+
+// Nas listas de pendências e avisos: com transformador, o que é do resultado do alimentador do quadro é do trecho 1; o
+// que é do barramento e do unifilar é do quadro.
+export function ladoNaLista(p: Projeto, r: ResultadoProjeto, alvoId: string | null, mensagem: string): string {
+  const t = p.quadros.some((q) => q.id === alvoId && q.transformador) ? r.quadros[alvoId!] : undefined;
+  return t && (t.pendencias.includes(mensagem) || t.avisos.includes(mensagem)) ? ', antes do transformador' : '';
 }
 
 // Os avisos do projeto, dos quadros e dos circuitos; sem `alvoId`, é do projeto.

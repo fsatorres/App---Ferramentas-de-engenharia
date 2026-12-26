@@ -1,0 +1,88 @@
+import { comEmissao } from '../../estudos/emissao';
+import { novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
+import { gerarWord } from '../../relatorio/modelo';
+import { estudoQuadros, projetoComTrafo } from '../../testes/quadros';
+import { abrirDocx } from '../../testes/word';
+import { montarConteudo } from './relatorio';
+import type { EstudoQuadros } from '../../estudos/tipos';
+import type { Projeto } from './projeto';
+
+const PERFIL = { responsavel: 'Responsável fictício', registro: 'CREA 0', logotipo: null };
+const gerar = async (e: EstudoQuadros) => {
+  const emissao = novaEmissaoQuadros(e, 'Emissão inicial', new Date(2026, 0, 5));
+  return abrirDocx(await gerarWord(montarConteudo(e, {}), comEmissao(e, emissao), PERFIL));
+};
+// O exemplo do projeto: o primeiro alimentador quase sem comprimento, para as quedas baterem com o documento.
+function exemplo(mudar: (p: Projeto) => void = () => {}): EstudoQuadros {
+  const p = projetoComTrafo();
+  p.quadros[0].alimentador.comprimento = 0.01;
+  mudar(p);
+  return estudoQuadros({ nome: 'Obra fictícia', rascunhos: {}, emissoes: [], projeto: p });
+}
+type Doc = Awaited<ReturnType<typeof gerar>>;
+const linhas = (doc: Doc) => doc.tabelas.flat().map((l) => l.join(' | '));
+const linhasCom = (doc: Doc, inicio: string) => linhas(doc).filter((l) => l.startsWith(inicio));
+
+test('o exemplo: tabela de transformadores, os dois trechos com a tensão de cada um e a memória', async () => {
+  const doc = await gerar(exemplo());
+  const titulos = doc.paragrafos.filter((p) => p.estilo === 'Heading1').map((p) => p.texto);
+  expect(titulos.slice(4, 7)).toEqual(['5 Demanda', '6 Transformadores', '7 Árvore de quadros']);
+  expect(linhas(doc)).toContain('QD2 | TR1 | Isolador | Triângulo-estrela | 75 | 380/220 | 220/127 | 4 | 400 | 1800');
+  expect(linhasCom(doc, 'QD2 | 50,00 | ')[0]).toMatch(/^QD2 \| 50,00 \| 66,\d+ \| 113,95 \| 196,82 \| [\d,]+ \| [\d,]+ \| 2,07 \| [\d,]+ \| ATENDE$/);
+  expect(doc.corrido).toContain('somada desde a origem');
+  // Cada trecho com o seu lado; a corrente de um não aparece na linha do outro.
+  const antes = linhasCom(doc, 'QD2, antes do transformador TR1 (380 V) | ');
+  const depois = linhasCom(doc, 'QD2, depois do transformador TR1 (220 V) | ');
+  expect(antes[0]).toContain('| QDG |  | 78,11 |');
+  expect(depois[0]).toContain('| transformador TR1 | 50,00 | 131,22 |');
+  expect(antes.join()).not.toContain('131,22');
+  expect(depois.join()).not.toContain('78,11');
+  expect(linhas(doc)).toContain('Queda interna do transformador TR1 de QD2 |  |  |  | 2,07 |  | 3,02');
+  const memorias = doc.paragrafos.filter((p) => /^Heading[23]$/.test(p.estilo)).map((p) => p.texto.replace(/^[\d.]+ /, ''));
+  expect(memorias).toEqual(expect.arrayContaining([
+    'Alimentador de QD2, antes do transformador TR1 (380 V)', 'Transformador TR1 de QD2', 'Alimentador de QD2, depois do transformador TR1 (220 V)',
+  ]));
+  expect(doc.corrido).toContain('Corrente do primário (380 V): 78,11 A; do secundário (220 V): 131,22 A.');
+  expect(doc.corrido).toContain('QD2: disjuntor geral na entrada de 160 A, 3 polos');
+  expect(doc.corrido).not.toContain('sem disjuntor geral na entrada');
+});
+
+test('a queda recomeçando no secundário diz o motivo', async () => {
+  const doc = await gerar(exemplo((p) => { p.recomecarNoTransformador = { motivo: 'Exigência fictícia do cliente' }; }));
+  expect(doc.corrido).toContain('a contagem recomeça no secundário de cada transformador. Motivo: Exigência fictícia do cliente');
+  expect(linhas(doc)).toContain('Queda interna do transformador TR1 de QD2 |  |  |  | 2,07 |  | recomeça');
+  const sem = await gerar(exemplo((p) => { p.recomecarNoTransformador = { motivo: ' ' }; }));
+  expect(sem.corrido).toContain('marcado sem o motivo, e não vale');
+});
+
+test('sobrecarregado: nunca ATENDE sem ressalva', async () => {
+  const doc = await gerar(exemplo((p) => { p.quadros[1].transformador!.potencia = 45; }));
+  expect(linhasCom(doc, 'QD2 | 50,00 | ')[0]).toMatch(/\| NÃO ATENDE[^|]*$/);
+  expect(doc.corrido).toContain('Transformador sobrecarregado: demanda de');
+  expect(doc.corrido).toContain('Situação: NÃO ATENDE');
+  expect(linhas(doc).filter((l) => l.startsWith('QD2') && /\| ATENDE$/.test(l))).toEqual([]);
+});
+
+test('sem a placa: traço e pendência, nunca zero nem o valor de antes', async () => {
+  const doc = await gerar(exemplo((p) => { p.quadros[1].transformador!.impedancia = null; }));
+  expect(linhas(doc)).toContain('QD2 | TR1 | Isolador | Triângulo-estrela | 75 | 380/220 | 220/127 | – | 400 | 1800');
+  expect(linhas(doc)).toContain('QD2 | – | – | – | – | – | – | – | – | 1 pendência');
+  expect(linhas(doc)).toContain('Queda interna do transformador TR1 de QD2 |  |  |  | – |  | –');
+  expect(doc.corrido).toContain('Situação: 1 pendência (Informe a impedância');
+});
+
+test('campo por terminar no secundário aparece como pendente, com o mesmo texto da tela', async () => {
+  const e = exemplo();
+  e.rascunhos = { 'QD2:secundario': { comprimento: '5,' } };
+  const doc = await gerar(e);
+  const depois = linhasCom(doc, 'QD2, depois do transformador TR1 (220 V) | ');
+  expect(depois.some((l) => l.endsWith('| 1 pendência'))).toBe(true);
+  expect(depois.every((l) => !/\bATENDE\b/.test(l))).toBe(true);
+});
+
+test('com o grupo de ligação pior que as três fases, a fórmula do Ib mostra o termo', async () => {
+  const { circuito, carga } = await import('../../testes/quadros');
+  const va = (potencia: number) => [carga({ id: `k${potencia}`, potencia, unidade: 'VA' })];
+  const doc = await gerar(exemplo((p) => { p.circuitos = [circuito('c1', 'QD2', 'A', va(12700)), circuito('g', 'QDG', 'C', va(11000))]; }));
+  expect(doc.corrido).toContain('Ipior: a pior combinação');
+});

@@ -409,3 +409,20 @@ test('dois transformadores: cada um com o seu registro', () => {
   // No outro, só a queda até ele, pela corrente do quadro de cima.
   expect(doAlvo(emitido, 'QD2:trafo')!.campos).toEqual(['quedaAcumuladaPct']);
 });
+
+test('campo por terminar que a emissão não aceita vazio fica com o valor, e a emissão se grava', async () => {
+  const e = emitir(semEmissao((x) => { x.rascunhos = { 'QD2:secundario': { classe: '', comprimento: '1,' }, 'QD2:trafo': { potencia: '7,' } }; }));
+  const [{ potencia, secundario }] = e.emissoes[0].trafos!;
+  expect([potencia, secundario.comprimento, secundario.classe]).toEqual([null, null, 70]);
+  await expect(salvarEstudo(e)).resolves.toBeTruthy();
+});
+
+test('o desenho guarda o neutro e a isolação do trecho depois do transformador, e diz quando mudam', () => {
+  const e = emitir(semEmissao(), true);
+  const [qdg, qd2] = e.emissoes[0].unifilar!.quadros!;
+  expect(qdg).not.toHaveProperty('neutroDepois');
+  expect(qd2).toMatchObject({ neutroDepois: 70, isolacaoDepois: 'LSHF/A' });
+  qd2.neutroDepois = 50;
+  qd2.isolacaoDepois = 'PVC';
+  expect(doAlvo(e, 'QD2')!.campos).toEqual(['neutroDepois', 'isolacaoDepois']);
+});

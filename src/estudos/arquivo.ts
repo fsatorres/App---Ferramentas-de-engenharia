@@ -124,11 +124,11 @@ export async function exportarBackup(): Promise<{ texto: string; deFora: string[
     ultimoLimite: await lerLimiteGravado(),
     descricoesMetodos: await lerDescricoes(),
   }));
-  const estudos = dados.estudos.filter(legivel);
+  const estudos = dados.estudos.filter(legivel).map(semRascunhosSoltos);
   const versao = versaoDe(estudos, dados.descricoesMetodos);
   return {
     texto: gerar({ formato: FORMATO, versao, tipo: 'backup', criadoEm: new Date().toISOString(), ...dados, estudos }),
-    deFora: dados.estudos.filter((e) => !estudos.includes(e)).map(nomeGravado),
+    deFora: dados.estudos.filter((e) => !legivel(e)).map(nomeGravado),
   };
 }
 

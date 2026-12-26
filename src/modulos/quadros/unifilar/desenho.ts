@@ -1,9 +1,9 @@
 // Cada folha do unifilar em texto SVG, sem DOM: serve à tela, à impressão, ao arquivo e ao Word. Medidas em mm, numa A3 deitada.
 import type { Entrada, Folha, Saida } from './folhas';
 import {
-  alerta, ALTURA_DO_DPS, barraDeTerra, caber, condutores, DA_OBSERVACAO, derivacao, DIREITA, disjuntor, DO_CABO, dps, escapar, ESQUERDA, fundo,
+  alerta, ALTURA_DO_DPS, autotransformador, barraDeTerra, caber, condutores, DA_OBSERVACAO, derivacao, DIREITA, disjuntor, DO_CABO, dps, escapar, ESQUERDA, fundo,
   LARGURA_DO_DISJUNTOR, LARGURA_DO_MEDIDOR, larguraDoNumero, larguraDoTexto, LETRA, linha, linhas, medidor, numeroCurto, PRETO, quebrar,
-  retangulo, SEM_NUMERO, setaADireita, texto, VERMELHO,
+  retangulo, SEM_NUMERO, setaADireita, texto, transformador, VERMELHO,
 } from './simbolos';
 import { desenharTabela } from './tabela';
 
@@ -11,7 +11,10 @@ export const FOLHA = { largura: 420, altura: 297 };
 const TOPO = 8;
 const PRIMEIRA_SAIDA = TOPO + 13;
 const ENTRELINHA = 2.95;
+// No Word, o transformador pede mais largura à esquerda; a imagem não cresce, para a letra não diminuir.
+const DO_TRAFO_NO_WORD = { quadro: 80, geral: 82, derivacao: 108 };
 const TRACEJADO = ' stroke-dasharray="4 2"';
+const BASE_DAS_SAIDAS = 130;
 const CARIMBO = { y: 267, altura: 22 };
 
 // As colunas do diagrama, da entrada ao destino, e o que muda entre a folha e o Word.
@@ -59,12 +62,81 @@ function desenharEntrada(f: Folha, e: Entrada, x: Leiaute): string {
     linhas(x.cabo, y + 5, e.detalhes.map((t) => caber(t, largura)), 3.6),
     e.marca ? texto(x.cabo, y + 12.2, e.marca, alerta) : '',
     linhas(x.cabo, yDaObservacao(e, x), observacaoDa(e, x), 3.2),
-    f.barramento ? texto(x.derivacao + 2.5, y - 1.1, caber(f.barramento, x.barra - x.derivacao - 4)) : '',
-    f.dps ? derivacao(x.derivacao, y) + linha(x.derivacao, y, x.derivacao, y + 6) + dps(x.derivacao, y + 6)
-      + linha(x.derivacao, y + 6 + ALTURA_DO_DPS, x.derivacao, y + 19)
-      + linhas(x.derivacao + 4, y + 9, f.dps.map((t) => caber(t, x.barra - x.derivacao - 5)), 3.6) : '',
-    barraDeTerra(x.derivacao - 9, y + 19), texto(x.derivacao + 11, y + 20.8, 'Barra de terra'),
+    noBarramento(f, y, x),
   ].join('');
+}
+// O que fica no barramento, junto da linha de entrada: a corrente dele, o DPS e a barra de terra.
+const noBarramento = (f: Folha, y: number, x: Leiaute) => [
+  f.barramento ? texto(x.derivacao + 2.5, y - 1.1, caber(f.barramento, x.barra - x.derivacao - 4)) : '',
+  f.dps ? derivacao(x.derivacao, y) + linha(x.derivacao, y, x.derivacao, y + 6) + dps(x.derivacao, y + 6)
+    + linha(x.derivacao, y + 6 + ALTURA_DO_DPS, x.derivacao, y + 19)
+    + linhas(x.derivacao + 4, y + 9, f.dps.map((t) => caber(t, x.barra - x.derivacao - 5)), 3.6) : '',
+  barraDeTerra(x.derivacao - 9, y + 19), texto(x.derivacao + 11, y + 20.8, 'Barra de terra'),
+].join('');
+
+// ---- Entrada com transformador ----
+// O trecho 1 vem na linha de cima, o transformador desce por uma coluna à esquerda e o trecho 2 segue na linha de
+// entrada do barramento, até o disjuntor geral.
+
+const ENTRE_TEXTOS = 3.4;
+// Um texto corrido, sem cortar: em quantas linhas precisar. Devolve onde acaba.
+function bloco(x: number, y: number, partes: { texto: string; marca?: boolean }[], largura: number): { svg: string; fim: number } {
+  let svg = '';
+  let fim = y;
+  for (const { texto: t, marca } of partes) {
+    const emLinhas = quebrar(t, largura, 3, LETRA, marca);
+    svg += linhas(x, fim, emLinhas, ENTRE_TEXTOS, marca ? alerta : {});
+    fim += emLinhas.length * ENTRE_TEXTOS;
+  }
+  return { svg, fim };
+}
+const comMarca = (textos: string[], marca: string | null) => [...textos.map((t) => ({ texto: t })), ...(marca ? [{ texto: marca, marca: true }] : [])];
+
+// `aposAsNotas`: as notas do quadro vão no vão acima da linha de entrada.
+function entradaComTrafo(f: Folha, e: Entrada, x: Leiaute, aposAsNotas: number): { svg: string; y: number; fim: number } {
+  const trafo = e.trafo!;
+  const y1 = TOPO + 20;
+  const coluna = ESQUERDA + (e.medidor ? 31 : 24);
+  const xDoTrecho = coluna + 3;
+  const doTrecho = x.quadro - xDoTrecho - 2;
+  const xDoTrafo = coluna + 7.5;
+
+  const um = bloco(xDoTrecho, y1 + 3.6, comMarca([e.cabo, ...e.detalhes], e.marca), doTrecho);
+  const dados = bloco(xDoTrafo, um.fim + 3, comMarca(trafo.linhas, trafo.marca), x.quadro - xDoTrafo - 2);
+  const meio = Math.max((um.fim + dados.fim) / 2, y1 + 14);
+  const y = Math.max(x.entrada, dados.fim + 5, meio + 14, aposAsNotas + 4);
+  const dois = bloco(xDoTrecho, y + 5, comMarca([trafo.depois.tensoes, trafo.depois.cabo, ...trafo.depois.detalhes], trafo.depois.marca), doTrecho);
+  // É a observação do alimentador: o trecho antes do transformador.
+  const observacao = quebrar(e.observacao && `Obs. antes do transformador: ${e.observacao}`, x.quadro - ESQUERDA - 2, 20);
+  const yDaObs = dois.fim + 1;
+
+  const fora = e.disjuntorEm !== null;
+  const doDisjuntor = ESQUERDA + (e.medidor ? 13 : 4);
+  const depoisDele = doDisjuntor + LARGURA_DO_DISJUNTOR;
+  const auto = trafo.tipo === 'auto';
+  const meiaAltura = auto ? 4 : 6.5;
+  return {
+    y,
+    fim: Math.max(yDaObs + observacao.length * 3.2, y + 28),
+    svg: [
+      texto(ESQUERDA, y1 - 12, caber(e.origem, x.quadro - ESQUERDA - 2, 3, true), { tamanho: 3, negrito: true }),
+      texto(ESQUERDA, y1 - 8, e.tensoes),
+      e.medidor
+        ? linha(ESQUERDA, y1, ESQUERDA + 2.5, y1) + setaADireita(ESQUERDA + 2.5, y1) + medidor(ESQUERDA + 2.5, y1)
+          + linha(ESQUERDA + 2.5 + LARGURA_DO_MEDIDOR, y1, doDisjuntor, y1)
+        : linha(ESQUERDA, y1, doDisjuntor, y1),
+      disjuntor(doDisjuntor, y1), linha(depoisDele, y1, coluna, y1), condutores(depoisDele + 2, y1, e.condutores),
+      // No primeiro quadro, o medidor ocupa o alto da linha.
+      fora ? texto(ESQUERDA, y1 - 3.4, e.disjuntor) + texto(ESQUERDA, y1 + 4.4, caber(e.disjuntorEm!, coluna - ESQUERDA - 1.5))
+        : texto(doDisjuntor, y1 + 8, e.disjuntor),
+      um.svg,
+      linha(coluna, y1, coluna, meio - meiaAltura), auto ? autotransformador(coluna, meio) : transformador(coluna, meio),
+      linha(coluna, meio + meiaAltura, coluna, y), dados.svg,
+      condutores(coluna + 4.5, y, trafo.depois.condutores), linha(coluna, y, x.geral, y), comGeral(trafo.depois.disjuntor, y, x),
+      dois.svg, linhas(ESQUERDA, yDaObs, observacao, 3.2),
+      noBarramento(f, y, x),
+    ].join(''),
+  };
 }
 // O disjuntor geral, dentro do tracejado, entre a entrada e o barramento.
 function comGeral(dele: string, y: number, x: Leiaute): string {
@@ -93,7 +165,8 @@ function desenharSaida(s: Saida, y: number, x: Leiaute, doNumero: number): strin
     texto(cabo, y0, caber([s.cabo, s.eletroduto].filter(Boolean).join(' · '), x.numero + 11 + DO_CABO - cabo)),
     x.compacto ? linha(fim, y, x.direita, y) + texto(x.observacao, y + 2.9, caber(comDono(s), x.borda - x.observacao - 2)) : comObservacao(s, y, fim, x),
     s.marca ? texto(x.direita, y0, s.marca, { ...alerta, ancora: 'end' }) : '',
-    linhas(destino, y0, doDestino(s, x, x.direita - destino, daMarca), y + 2.9 - y0),
+    // Na folha as saídas são mais juntas: a segunda linha do destino sobe um pouco, para não tocar a de baixo.
+    linhas(destino, y0, doDestino(s, x, x.direita - destino, daMarca), (x.compacto ? y + 2.9 : y + 2.45) - y0),
   ].join('')}</g>`;
 }
 
@@ -101,14 +174,20 @@ function desenharSaida(s: Saida, y: number, x: Leiaute, doNumero: number): strin
 // nela couber, continua nela.
 function doDestino(s: Saida, x: Leiaute, largura: number, daMarca: number): string[] {
   const emCima = caber(s.destino, largura - daMarca);
-  if (!x.compacto || emCima === s.destino) return [emCima];
+  // Na folha, o “via” vai sob o nome; no Word, sob a linha, com a observação.
+  if (!x.compacto) return s.via ? [emCima, caber(s.via, largura)] : [emCima];
+  if (emCima === s.destino) return [emCima];
   if (larguraDoTexto(s.destino, LETRA) <= largura) return [emCima, s.destino];
   const [comeco] = quebrar(s.destino, largura - daMarca, 2);
   return [comeco, caber(s.destino.slice(comeco.length).trim(), largura)];
 }
 
 // Embaixo da linha, perto da saída seguinte, a observação diz de quem é: o número ou, sem ele, o destino.
-const comDono = (s: Saida) => (s.observacao ? `${caber(s.numero && s.numero !== SEM_NUMERO ? s.numero : s.destino, 30)}: ${s.observacao}` : '');
+function comDono(s: Saida): string {
+  // O “via” já diz de quem é, e sem o nome antes dele sobra lugar para a potência e as tensões.
+  if (s.via) return [s.via, s.observacao].filter(Boolean).join(' · ');
+  return s.observacao ? `${caber(s.numero && s.numero !== SEM_NUMERO ? s.numero : s.destino, 30)}: ${s.observacao}` : '';
+}
 
 // A observação num retângulo sobre a linha, que para e continua nele.
 function comObservacao(s: Saida, y: number, fim: number, x: Leiaute): string {
@@ -122,42 +201,57 @@ function comObservacao(s: Saida, y: number, fim: number, x: Leiaute): string {
 
 // Da primeira saída à última.
 const vaoDasSaidas = (f: Folha, x: Leiaute) => Math.max(0, f.saidas.length - 1) * x.passo;
-// Com poucas saídas, elas ficam em volta da linha de entrada.
-const primeiraSaida = (f: Folha, x: Leiaute) => Math.max(PRIMEIRA_SAIDA, x.entrada - vaoDasSaidas(f, x) / 2);
+// O que fica dentro do quadro, à esquerda do barramento, e a linha de entrada, que com transformador depende do que
+// há antes dela.
+function medir(f: Folha, x: Leiaute) {
+  const doResumo = x.quadro + 3;
+  const largura = x.barra - doResumo - 3;
+  const resumo = f.resumo.flatMap((t) => quebrar(t, largura, x.linhasDoResumo));
+  const situacao = quebrar(`Situação do quadro: ${f.situacao.texto}`, largura, 2, LETRA, true);
+  const { situacao: doProjeto } = f.carimbo;
+  const avisos = [...(x.compacto && doProjeto.alerta ? [{ ...doProjeto, texto: `Situação do projeto: ${doProjeto.texto}` }] : []), ...f.notas]
+    .map(({ texto: t, alerta: emAlerta }) => ({ partes: quebrar(t, largura, 4), emAlerta }));
+  const yDaSituacao = TOPO + 5 + resumo.length * 3.6;
+  const depoisDaSituacao = yDaSituacao + situacao.length * 3.6 + 4;
+  const daAltura = avisos.reduce((total, a) => total + a.partes.length * 3.2 + 1, 0);
+  const comTrafo = f.entrada?.trafo ? entradaComTrafo(f, f.entrada, x, depoisDaSituacao + daAltura) : null;
+  return { doResumo, resumo, situacao, avisos, yDaSituacao, depoisDaSituacao, comTrafo, y: comTrafo?.y ?? x.entrada };
+}
+
+// Com poucas saídas, elas ficam em volta da linha de entrada. Com transformador ela desce, e as saídas não passam da
+// altura que deixa a tabela caber embaixo.
+function primeiraSaida(f: Folha, x: Leiaute, y: number): number {
+  const vao = vaoDasSaidas(f, x);
+  return Math.max(PRIMEIRA_SAIDA, Math.min(y - vao / 2, f.entrada?.trafo ? BASE_DAS_SAIDAS - vao : Infinity));
+}
 
 // Onde está cada saída de circuito ou quadro na folha de `desenharFolha`, em mm: a tela põe um botão sobre ela.
 export function areasDasSaidas(f: Folha): { saida: Saida; alvoId: string; x: number; y: number; largura: number; altura: number }[] {
   const { barra, direita, passo } = NA_FOLHA;
-  const primeira = primeiraSaida(f, NA_FOLHA);
+  const primeira = primeiraSaida(f, NA_FOLHA, medir(f, NA_FOLHA).y);
   return f.saidas.flatMap((saida, i) => (saida.alvoId === null ? [] : [{
     saida, alvoId: saida.alvoId, x: barra, y: primeira + i * passo - passo / 2, largura: direita - barra, altura: passo,
   }]));
 }
 
 // O diagrama e a altura dele, a partir do topo da folha.
-function diagrama(f: Folha, x: Leiaute): { svg: string; altura: number } {
-  const primeira = primeiraSaida(f, x);
+function diagrama(f: Folha, leiaute: Leiaute): { svg: string; altura: number } {
+  const x = leiaute.compacto && f.entrada?.trafo ? { ...leiaute, ...DO_TRAFO_NO_WORD } : leiaute;
+  const { doResumo, resumo, situacao, avisos, yDaSituacao, depoisDaSituacao, comTrafo, y: daEntrada } = medir(f, x);
+  const primeira = primeiraSaida(f, x, daEntrada);
   const ultima = primeira + vaoDasSaidas(f, x);
-  const doResumo = x.quadro + 3;
-  const largura = x.barra - doResumo - 3;
   const fases = x.barra + 2;
 
-  const resumo = f.resumo.flatMap((t) => quebrar(t, largura, x.linhasDoResumo));
-  const situacao = quebrar(`Situação do quadro: ${f.situacao.texto}`, largura, 2, LETRA, true);
-  const yDaSituacao = TOPO + 5 + resumo.length * 3.6;
-  let y = f.entrada ? x.entrada + 32 : yDaSituacao + situacao.length * 3.6 + 4;
-  const { situacao: doProjeto } = f.carimbo;
-  const avisos = [...(x.compacto && doProjeto.alerta ? [{ ...doProjeto, texto: `Situação do projeto: ${doProjeto.texto}` }] : []), ...f.notas];
-  const notas = avisos.map((nota) => {
-    const partes = quebrar(nota.texto, largura, 4);
-    const svg = linhas(doResumo, y, partes, 3.2, nota.alerta ? { cor: VERMELHO } : {});
+  let y = f.entrada && !comTrafo ? x.entrada + 32 : depoisDaSituacao;
+  const notas = avisos.map(({ partes, emAlerta }) => {
+    const svg = linhas(doResumo, y, partes, 3.2, emAlerta ? { cor: VERMELHO } : {});
     y += partes.length * 3.2 + 1;
     return svg;
   });
-  const daObservacao = f.entrada ? yDaObservacao(f.entrada, x) + observacaoDa(f.entrada, x).length * 3.2 : 0;
-  const base = Math.max(ultima + (f.continua ? 7 : 3.5), y - 1, daObservacao);
+  const daObservacao = f.entrada && !comTrafo ? yDaObservacao(f.entrada, x) + observacaoDa(f.entrada, x).length * 3.2 : 0;
+  const base = Math.max(ultima + (f.continua ? 7 : 3.5), y - 1, comTrafo ? comTrafo.fim : daObservacao);
 
-  const pontas = f.entrada ? [primeira, ultima, x.entrada] : [primeira, ultima];
+  const pontas = f.entrada ? [primeira, ultima, daEntrada] : [primeira, ultima];
   const inicioDaBarra = Math.min(...pontas) - (f.continuacaoDa ? 4 : f.saidas.length ? 0 : 5);
   const fimDaBarra = Math.max(...pontas) + (f.continua ? 5.5 : f.saidas.length ? 0 : 5);
   const daContinuacao = f.continuacaoDa ? larguraDoTexto(f.continuacaoDa, LETRA) + 3 : 0;
@@ -171,9 +265,9 @@ function diagrama(f: Folha, x: Leiaute): { svg: string; altura: number } {
       linhas(doResumo, TOPO + 5, resumo, 3.6),
       linhas(doResumo, yDaSituacao, situacao, 3.6, f.situacao.alerta ? alerta : { negrito: true }),
       ...notas,
-      f.entrada ? desenharEntrada(f, f.entrada, x) : '',
+      comTrafo ? comTrafo.svg : f.entrada ? desenharEntrada(f, f.entrada, x) : '',
       linha(x.barra, inicioDaBarra, x.barra, fimDaBarra, 1),
-      f.saidas.length ? '' : texto(fases + 2, x.entrada - 1.1, 'Sem saídas'),
+      f.saidas.length ? '' : texto(fases + 2, daEntrada - 1.1, 'Sem saídas'),
       f.continuacaoDa ? texto(fases, TOPO + 5, f.continuacaoDa) : '',
       f.continuaNa ? texto(fases, ultima + 5, f.continuaNa) : '',
       ...f.saidas.map((s, i) => desenharSaida(s, primeira + i * x.passo, x, doNumero)),
