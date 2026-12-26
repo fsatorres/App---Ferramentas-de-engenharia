@@ -126,9 +126,10 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
     ditas.add(`${alvoId} ${mensagem}`);
     saida.pendencias.push({ alvoId, mensagem });
   };
-  for (const { alvoId, mensagem } of origens) {
+  for (const { alvoId, mensagem, doQuadroTodo } of origens) {
     dizer(alvoId, mensagem);
     anotar(alvoId, mensagem);
+    if (doQuadroTodo && alvoId !== null) saida.quadros[alvoId]?.doQuadroTodo?.push(mensagem);
   }
   // O que espera por um campo: uma linha em cada trecho e, na lista, uma só por origem.
   for (const origem of new Set(origens.filter((o) => o.esperam.length).map((o) => o.origem))) {
@@ -149,7 +150,7 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
 }
 
 // Um campo por terminar: a chave com que o cálculo o conhece, onde se corrige e o que fica à espera dele.
-type Origem = { chave: string; alvoId: string | null; origem: string; mensagem: string; esperam: string[] };
+type Origem = { chave: string; alvoId: string | null; origem: string; mensagem: string; esperam: string[]; doQuadroTodo?: true };
 
 const DA_CARGA = ['quantidade', 'potencia', 'fp', 'rendimento'];
 const GERAIS: Record<string, string> = { tensaoFase: 'tensaoLinha' }; // o cálculo confere as duas juntas
@@ -200,17 +201,19 @@ function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem
     // As duas tensões do secundário dão um erro só.
     const doCalculo = comTrafo ? GERAIS[campo] ?? campo : campo;
     let primeiros: string[] = [];
+    // A reserva e os fatores de um quadro são dele inteiro, e não do trecho que chega a ele.
+    const daCorrente = campo === 'reservaPct' || Boolean(doAjuste(campo));
     if (carga) {
       if (dono && !carga.reserva && DA_CARGA.includes(campo)) primeiros = [topo(dono.quadroId)];
     } else if (comTrafo) primeiros = [topo(comTrafo.id)];
     else if (p.quadros.some((q) => q.id === alvo)) {
-      const daCorrente = campo === 'reservaPct' || Boolean(doAjuste(campo));
       primeiros = [daCorrente && comCarga(alvo) ? topo(alvo) : alvo];
     } else primeiros = [alvo];
     if (campo === 'condutoresPorFase') primeiros.push(...vizinhos(alvo));
     return {
       chave: `${alvo}.${doAjuste(campo) ? `ajuste${parcela ? `:${parcela}` : ''}` : doCalculo}`, alvoId, origem: nomeDoAlvo(p, alvoId), mensagem,
       esperam: espalhar(primeiros).filter((id) => id !== alvoId),
+      ...(daCorrente && { doQuadroTodo: true as const }),
     };
   }));
 }

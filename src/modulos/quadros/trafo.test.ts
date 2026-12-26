@@ -7,7 +7,7 @@ import { ondeNoEstudo } from './onde';
 import { nomeDoAlvo, tensoesDaEntrada, tensoesDoQuadro, type Projeto, type Transformador, type Trecho } from './projeto';
 import { calcularComRascunhos } from './rascunhos';
 import { linhasComPerdas, nasDuas } from './rede';
-import { avisoDoBarramento, avisosDo, geralDoQuadro, situacaoDoProjeto, situacaoDoQuadro } from './resumo';
+import { avisoDoBarramento, avisosDo, geralDoQuadro, linhasDosQuadrosAbaixo, situacaoDoProjeto, situacaoDoQuadro, tensoesAoLado } from './resumo';
 import { comPerdas, type Elemento } from './transformador';
 
 const va = (potencia: number, fp = 1) => [carga({ potencia, unidade: 'VA', fp })];
@@ -683,4 +683,42 @@ test('o que atende com um dado do transformador ou do trecho 2 em falta, ou por 
     }
   }
   expect(conferidos).toBeGreaterThan(50);
+});
+
+describe('o que a tela precisa saber de cada mensagem', () => {
+  test('na linha do quadro de cima, o que é do transformador e do trecho 2 diz de onde vem, e nada igual se perde', () => {
+    const p = projetoComTrafo();
+    p.quadros[1].alimentador.comprimento = null;
+    p.quadros[1].transformador!.secundario.comprimento = null;
+    p.quadros[1].transformador!.potencia = null;
+    const [linha] = linhasDosQuadrosAbaixo(p, calcularProjeto(p), 'QDG', {});
+    const doComprimento = linha.pendencias.filter((m) => m.includes('Informe o comprimento'));
+    expect(doComprimento).toHaveLength(2);
+    expect(doComprimento[1]).toBe(`Depois do transformador: ${doComprimento[0]}`);
+    expect(linha.pendencias.join('\n')).toContain('Transformador TR1: Informe a potência');
+  });
+
+  test('o que é do quadro inteiro vem à parte do que é do trecho 1', () => {
+    const p = projetoComTrafo();
+    p.quadros[1].alimentador.comprimento = null;
+    p.quadros[1].reservaPct = NaN;
+    const r = QD2(calcularProjeto(p));
+    expect(r.doQuadroTodo).toContain('Informe a reserva para crescimento, em %, zero ou maior.');
+    expect(r.doQuadroTodo!.join()).not.toContain('comprimento');
+    const semCarga = QD2(calcularProjeto(projetoComTrafo({ circuitos: [] })));
+    expect(semCarga.doQuadroTodo).toContain('Quadro sem carga: lance os circuitos dele.');
+    const digitando = QD2(calcularComRascunhos(projetoComTrafo(), { QD2: { reservaPct: '1,', comprimento: '3,' } }));
+    expect(digitando.doQuadroTodo!.join()).toContain('Reserva');
+    expect(digitando.doQuadroTodo!.join()).not.toContain('Comprimento');
+    const [dono] = projetoComTrafo().quadros;
+    expect(calcularProjeto(projetoComTrafo()).quadros[dono.id].doQuadroTodo).toBeUndefined();
+  });
+
+  test('sem transformador, a tensão não vai ao lado de nome nenhum, nem com a do projeto por terminar', () => {
+    const p = projetoComTrafo();
+    delete p.quadros[1].transformador;
+    for (const rascunhos of [{}, { projeto: { tensaoLinha: '3x', tensaoFase: '' } }] as Record<string, Record<string, string>>[]) {
+      expect(p.quadros.map((q) => tensoesAoLado(p, rascunhos)(q.id))).toEqual(['', '']);
+    }
+  });
 });

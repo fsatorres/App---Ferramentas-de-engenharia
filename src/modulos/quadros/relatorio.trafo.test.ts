@@ -86,3 +86,12 @@ test('com o grupo de ligação pior que as três fases, a fórmula do Ib mostra 
   const doc = await gerar(exemplo((p) => { p.circuitos = [circuito('c1', 'QD2', 'A', va(12700)), circuito('g', 'QDG', 'C', va(11000))]; }));
   expect(doc.corrido).toContain('Ipior: a pior combinação');
 });
+
+test.each([
+  ['o transformador', 'no transformador', (p: Projeto) => { p.quadros[1].transformador!.potencia = 45; p.quadros[1].transformador!.secundario.secao = null; }],
+  ['o trecho depois dele', 'depois do transformador', (p: Projeto) => { p.quadros[1].transformador!.secundario.secao = 10; }],
+])('na tabela do quadro de cima, a situação diz que o problema é %s', async (_, onde, mudar) => {
+  const doc = await gerar(exemplo(mudar));
+  const [, protecao] = linhasCom(doc, ' | Quadro QD2, antes do transformador TR1 (380 V) | ');
+  expect(protecao).toContain(onde);
+});

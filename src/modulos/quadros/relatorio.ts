@@ -259,7 +259,7 @@ function quadrosECircuitos(c: Contexto): Bloco[] {
               // A situação é a do quadro inteiro, e não só a do alimentador.
               const { texto, onde } = situacaoDoQuadro(p, r, x.id);
               return ['', `Quadro ${nomeDoQuadro(x)}${x.transformador ? `, ${antesDo(c, x)}` : ''}`, ...protecao(p, x.alimentador, 3, r.quadros[x.id]).slice(0, -1),
-                onde ? `${texto} (${onde})` : texto];
+                [texto, onde ? `(${onde})` : ondeNoAlimentador(c, x)].filter(Boolean).join(' ')];
             })],
           [5, 22, 15, 8, 14, 9, 10, 13]),
       ];
@@ -399,6 +399,17 @@ const LIGACOES: Record<Transformador['ligacao'], string> = { 'triangulo-estrela'
 function situacaoDoTrafoEmTexto({ p, e, r }: Contexto, q: Quadro): string {
   const s = situacaoDoTransformador(p, q.id, r.quadros[q.id].trafo!, e.rascunhos);
   return s.classe === 'sem' ? 'NÃO CALCULADO' : s.texto;
+}
+// Na linha do quadro de cima, que mostra o trecho 1: quando ele atende, onde está o que falha no alimentador.
+function ondeNoAlimentador({ p, e, r }: Contexto, q: Quadro): string {
+  const { trafo, secundario, ...primeiro } = r.quadros[q.id];
+  if (!trafo || situacaoDoTrecho(p, primeiro).classe !== 'atende') return '';
+  const falha = ({ classe }: { classe: string }) => classe === 'nao-atende' || classe === 'pendente';
+  const onde = [
+    falha(situacaoDoTransformador(p, q.id, trafo, e.rascunhos)) && 'no transformador',
+    falha(situacaoDoTrecho(p, secundario!)) && 'depois do transformador',
+  ].filter(Boolean).join(' e ');
+  return onde && `(${onde})`;
 }
 const calculado = ({ r }: Contexto, q: Quadro) => r.quadros[q.id].trafo!.carregamentoPct > 0;
 // Na saída dele. Recomeçando no secundário, não há o que somar dali para baixo.

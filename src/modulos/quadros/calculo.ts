@@ -57,6 +57,7 @@ export type ResultadoQuadro = ResultadoTrecho & {
   secundario?: ResultadoTrecho; // do transformador ao quadro: o `ib` dele é o do barramento
   correntePorFaseNoPrimario?: Record<Fase, number>; // só com transformador calculado: como `correntePorFase`, no trecho 1 e com as perdas dele
   perdasAbaixo?: Potencia; // dos transformadores abaixo do barramento, com a carga que este quadro supõe; ausente sem eles, ou sem a conta de algum
+  doQuadroTodo?: string[]; // só com transformador: as pendências e os avisos que não são do trecho 1, mas do quadro inteiro
 };
 export type ResultadoProjeto = {
   demanda: Demanda | null;
@@ -342,7 +343,7 @@ function casoDoCircuito(
   return montarCaso(p, c.id, porTerminar, c.trecho, carregados, eletrico, indice, pendencias, avisos);
 }
 
-type DoQuadro = Pick<ResultadoQuadro, 'demanda' | 'correntePorFase' | 'desequilibrioPct' | 'ibDaTabela' | 'perdasAbaixo' | 'correntePorFaseNoPrimario'>;
+type DoQuadro = Pick<ResultadoQuadro, 'demanda' | 'correntePorFase' | 'desequilibrioPct' | 'ibDaTabela' | 'perdasAbaixo' | 'correntePorFaseNoPrimario' | 'doQuadroTodo'>;
 
 // Comparar médias em kW não basta: o alimentador sai da fase mais carregada. O aviso leva as duas correntes e vai na
 // frase do fator alterado, quando ela é uma só.
@@ -464,11 +465,13 @@ function casoDoQuadro(
     const semDados = errosDele.length > 0;
     // Ligado sem carga, o transformador ainda tem as perdas em vazio.
     const vazio: Potencia | null = !trafo ? SEM_PERDAS : semDados ? null : { kw: trafo.perdasVazio! / 1000, kvar: 0 };
+    const semCarga = 'Só há cargas de reserva abaixo deste quadro: o alimentador não foi dimensionado.';
+    if (trafo) doQuadro.doQuadroTodo = [...pendencias, semCarga];
     return {
       doQuadro, doTrafo, ...(trafo && vazio && { vazio }),
       // Sem os dados do transformador, os de cima esperam por este trecho.
       caso: semDados ? montarCaso(p, q.id, porTerminar, q.alimentador, carregados, null, indice, doTrafo.length ? [DADOS_DO_TRAFO] : [], [])
-        : reserva(q.alimentador, carregados, 'Só há cargas de reserva abaixo deste quadro: o alimentador não foi dimensionado.'),
+        : reserva(q.alimentador, carregados, semCarga),
       ...(trafo && {
         secundario: reserva(trafo.secundario, carregadosDe(3, true, trafo.secundario.neutroCarregado),
           'Só há cargas de reserva abaixo deste quadro: o trecho não foi dimensionado.'),
@@ -587,6 +590,7 @@ function casoDoQuadro(
     montarCaso(p, id, porTerminar, trecho, condutores, e, indice, faltas, avisosDele);
   if (!trafo) return { doQuadro, doTrafo, acima, caso: montar(q.id, q.alimentador, carregados, eletrico, pendencias, avisos) };
 
+  doQuadro.doQuadroTodo = [...pendencias, ...avisos];
   const doTrecho1 = [...pendencias];
   if (cargas.length && doTrafo.length && errosDele.length) doTrecho1.push(DADOS_DO_TRAFO);
   if (cargas.length && !entrada && tensoes) doTrecho1.push(...semTensao(p, q.paiId!, q.id, porTerminar));

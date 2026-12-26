@@ -223,3 +223,25 @@ test('no celular é só leitura, com os mesmos dados', async () => {
   expect(dados.getByText('Depois do transformador (220 V)')).toBeInTheDocument();
   expect(dados.queryByRole('textbox')).not.toBeInTheDocument();
 });
+
+test('sem transformador, a tensão do projeto por terminar não põe tensão ao lado dos nomes', async () => {
+  const usuario = await abrir(pronto((e) => {
+    delete e.projeto.quadros[1].transformador;
+    e.rascunhos = { projeto: { tensaoLinha: '3x' } };
+  }));
+  await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
+  expect(screen.queryByRole('button', { name: / V\b.*queda/ })).not.toBeInTheDocument();
+  for (const opcao of within(screen.getByRole('combobox', { name: 'Quadro' })).getAllByRole('option')) expect(opcao).not.toHaveTextContent('·');
+  expect(document.querySelector('.com-tensao')).toBeNull();
+});
+
+test('nas verificações, o que é do quadro inteiro fica com o nome simples do quadro', async () => {
+  const usuario = await abrir(pronto((e) => {
+    e.projeto.quadros[1].reservaPct = -1;
+    e.projeto.quadros[1].alimentador.comprimento = null;
+  }));
+  await usuario.click(screen.getByRole('button', { name: 'Verificações' }));
+  const itens = within(screen.getByRole('list', { name: 'Pendências' })).getAllByRole('listitem').map((x) => x.textContent);
+  expect(itens.find((t) => t!.includes('Informe a reserva'))).toMatch(/^Quadro QD2: /);
+  expect(itens.find((t) => t!.startsWith('Quadro QD2') && t!.includes('comprimento'))).toMatch(/^Quadro QD2, antes do transformador: /);
+});

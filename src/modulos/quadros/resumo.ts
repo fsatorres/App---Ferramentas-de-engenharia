@@ -232,6 +232,8 @@ const linhaDe = (t: { linha: number } | null) => (t ? paraCampo(t.linha) : '–'
 
 // O que vai ao lado do nome de cada quadro: a tensão do barramento, só quando o projeto tem mais de uma.
 export function tensoesAoLado(p: Projeto, rascunhos: Rascunhos): (quadroId: string) => string {
+  // Sem transformador há uma tensão só, mesmo com a do projeto por terminar.
+  if (!p.quadros.some((q) => q.transformador)) return () => '';
   const par = (linha: number, fase: number) => `${paraCampo(linha)}/${paraCampo(fase)} V`;
   const deCada = new Map(p.quadros.map((q) => {
     const t = doBarramento(p, q.id, rascunhos);
@@ -389,17 +391,23 @@ export function linhasDosQuadrosAbaixo(p: Projeto, r: ResultadoProjeto, quadroId
       queda: d ? `${quedaDoTrecho(t)}%` : '–',
       acumulada: d && t.quedaAcumuladaPct ? `${acumulada(p, t)}%${q.transformador ? ' no primário' : ''}` : '–',
       faseNeutro: d?.calculo.faseNeutro ?? false,
-      pendencias: [...new Set([t, t.trafo, t.secundario].flatMap((x) => x?.pendencias ?? []))],
+      // Com a origem de cada uma: a mesma mensagem nos dois trechos são duas coisas a corrigir.
+      pendencias: [
+        ...t.pendencias,
+        ...(t.trafo?.pendencias ?? []).map((m) => `T${nomeDoTrafo(q).slice(1)}: ${m}`),
+        ...(t.secundario?.pendencias ?? []).map((m) => `Depois do transformador: ${m}`),
+      ],
       ...(({ classe, texto, onde }) => ({ classe, situacao: texto, onde }))(situacaoDoQuadro(p, r, q.id)),
     };
   });
 }
 
-// Nas listas de pendências e avisos: com transformador, o que é do resultado do alimentador do quadro é do trecho 1; o
-// que é do barramento e do unifilar é do quadro.
+// Nas listas de pendências e avisos: com transformador, o que é do resultado do alimentador do quadro e o cálculo não
+// separa como do quadro inteiro é do trecho 1. O do barramento e o do unifilar também são do quadro.
 export function ladoNaLista(p: Projeto, r: ResultadoProjeto, alvoId: string | null, mensagem: string): string {
   const t = p.quadros.some((q) => q.id === alvoId && q.transformador) ? r.quadros[alvoId!] : undefined;
-  return t && (t.pendencias.includes(mensagem) || t.avisos.includes(mensagem)) ? ', antes do transformador' : '';
+  const doTrecho = t && !t.doQuadroTodo?.includes(mensagem) && (t.pendencias.includes(mensagem) || t.avisos.includes(mensagem));
+  return doTrecho ? ', antes do transformador' : '';
 }
 
 // Os avisos do projeto, dos quadros e dos circuitos; sem `alvoId`, é do projeto.
