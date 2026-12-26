@@ -7,7 +7,7 @@ import { LINHAS_PRONTAS } from './linhasProntas';
 import { ondeNoEstudo } from './onde';
 import { nomeDoAlvo } from './projeto';
 import type { Circuito, Curto, DisjuntorParticular, FonteDeCurto, LinhaDeDisjuntor, Projeto, Trecho } from './projeto';
-import { calcularComRascunhos, type Rascunhos } from './rascunhos';
+import { calcularComRascunhos, sugerirSecoes, type Rascunhos } from './rascunhos';
 import { avisosDo, situacaoDoProjeto, situacaoDoQuadro } from './resumo';
 import { sanear } from './sanear';
 
@@ -242,7 +242,8 @@ function aplicar(p: Projeto, alvo: string, texto: string): { p: Projeto; qual: '
   const novo = structuredClone(p);
   const dono = [...novo.quadros, ...novo.circuitos].find((x) => alvo === x.id || alvo === `${x.id}:secundario`)!;
   const t = alvo.endsWith(':secundario') ? dono.transformador!.secundario : 'alimentador' in dono ? dono.alimentador : dono.trecho;
-  const { dimensionado } = [...Object.entries(calcularProjeto(p).quadros), ...Object.entries(calcularProjeto(p).circuitos)]
+  const calculado = calcularProjeto(p);
+  const { dimensionado } = [...Object.entries(calculado.quadros), ...Object.entries(calculado.circuitos)]
     .map(([id, r]) => (id === alvo ? r : `${id}:secundario` === alvo ? r.secundario : undefined)).find(Boolean)!;
   t.secao = dimensionado!.secao;
   t.disjuntor = dimensionado!.in;
@@ -260,7 +261,7 @@ function aplicar(p: Projeto, alvo: string, texto: string): { p: Projeto; qual: '
   if (ka) { meu({ capacidade: { ka, tensao: n(/kA em ([\d.,]+) V/)! } }); return { p: novo, qual: 'interrupcao' }; }
   return null; // as que só dizem que não há seção
 }
-const conferirSugestoes = (p: Projeto) => Object.entries(calcularProjeto(p).curto!.linhas).flatMap(([alvo, l]) => l.sugestoes.flatMap((texto) => {
+const conferirSugestoes = (p: Projeto) => Object.entries(calcularProjeto(p).curto!.linhas).flatMap(([alvo, l]) => [...l.sugestoes, ...(l.secaoASugerir ? sugerirSecoes(p, {}, alvo) : [])].flatMap((texto) => {
   if (alvo.endsWith(':geral')) return [];
   const feito = aplicar(p, alvo, texto);
   if (!feito) return texto.startsWith('Nenhuma') ? [] : [`não reconhecida: ${texto}`];
@@ -283,7 +284,7 @@ describe('sugestões', () => {
     const comNeutroCheio = dados({ ...reduzido(true), circuitos: [{ ...p.circuitos[0], trecho: { ...p.circuitos[0].trecho, secao: 35, neutroCarregado: true } }] }).c.minimaNoFim!;
     expect(comNeutroCheio).toBeGreaterThan(minimaNoFim! + 5);
     const disparo = (minimaNoFim! + comNeutroCheio) / 2; // só passa com o neutro igual à fase
-    const texto = (carregado: boolean) => dados({ ...reduzido(carregado), curto: curto({ particulares: { c: { disparo } } }) }).c.sugestoes.join(' ');
+    const texto = (carregado: boolean) => sugerirSecoes({ ...reduzido(carregado), curto: curto({ particulares: { c: { disparo } } }) }, {}, 'c').join(' ');
     expect(texto(true)).toContain('para 35 mm²');
     expect(texto(false)).toMatch(/para (50|70) mm²/);
     for (const carregado of [false, true]) expect(conferirSugestoes({ ...reduzido(carregado), curto: curto({ particulares: { c: { disparo } } }) })).toEqual([]);
@@ -293,7 +294,7 @@ describe('sugestões', () => {
     const p = reduzido();
     p.circuitos[0] = { ...p.circuitos[0], fases: ['A', 'B'], cargas: [carga({ potencia: 5000 })] };
     const com35 = dados({ ...p, circuitos: [{ ...p.circuitos[0], trecho: { ...p.circuitos[0].trecho, secao: 35 } }] }).c.minimaNoFim!;
-    expect(dados({ ...p, curto: curto({ particulares: { c: { disparo: com35 - 1 } } }) }).c.sugestoes.join(' ')).toContain('para 35 mm²');
+    expect(sugerirSecoes({ ...p, curto: curto({ particulares: { c: { disparo: com35 - 1 } } }) }, {}, 'c').join(' ')).toContain('para 35 mm²');
   });
 
   test('sorteio: toda sugestão, aplicada, resolve', () => {
@@ -320,7 +321,8 @@ describe('disparo', () => {
     emA(c.comprimentoMaximo, 51.7, 0.05);
     const longe = dados(caso({ comprimento: 60 }));
     expect(longe.c.disparo).toMatchObject({ classe: 'nao-atende', texto: expect.stringContaining('160,00 A') });
-    expect(longe.c.sugestoes.join(' ')).toMatch(/curva B.*4 mm².*51,7 m/);
+    expect(longe.c.sugestoes.join(' ')).toMatch(/curva B.*51,7 m/);
+    expect(sugerirSecoes(caso({ comprimento: 60 }), {}, 'c')).toEqual(['Aumente a seção para 4 mm²: a Ik mínima passa a garantir o disparo.']);
     expect(longe.r.circuitos.c.pendencias).toContain(longe.c.disparo!.texto);
     expect(longe.r.atende).toBe(false);
     emA(dados(caso({ curva: 'B' })).c.comprimentoMaximo, 104.3, 0.2);
@@ -373,7 +375,7 @@ describe('interrupção', () => {
     expect([c.interrupcao, c.disparo!, c.cabo!].map((v) => v.classe)).toEqual(['atende', 'nao-atende', 'nao-atende']);
     expect(c.disparo!.texto).toContain('600');
     expect(c.cabo!.passos.map((x) => x.valor)).toEqual([82656.25, 110000]);
-    expect(c.sugestoes.join(' ')).toContain('4 mm², que suporta');
+    expect(sugerirSecoes(caso({}, NSXM), {}, 'c').join(' ')).toContain('4 mm², que suporta');
     const maior = dados(caso({ secao: 4 }, NSXM)).c.cabo!;
     expect(maior.classe).toBe('atende');
     expect(maior.passos[0].valor).toBeCloseTo(211600, 3);
@@ -831,8 +833,8 @@ describe('sugestão de seção depois do transformador de um circuito, com a de 
         for (let disparo = 100; disparo <= 420; disparo += 8) {
           const p = comDois({}, { particulares: { 'c:secundario': { disparo } } }, { comprimento }, 7000, { comprimento: depois });
           const r = calcularProjeto(p);
-          const { disparo: v, sugestoes } = r.curto!.linhas['c:secundario'];
-          if (v!.classe !== 'nao-atende') continue;
+          if (r.curto!.linhas['c:secundario'].disparo!.classe !== 'nao-atende') continue;
+          const sugestoes = sugerirSecoes(p, {}, 'c:secundario');
           const secao = sugerida(sugestoes);
           if (secao === null) { vistos.nenhuma++; continue; }
           const primeira = r.circuitos.c.dimensionado!.secao;
@@ -849,7 +851,8 @@ describe('sugestão de seção depois do transformador de um circuito, com a de 
 
   test('com a de antes fixada, a sugestão é a de sempre', () => {
     const p = comDois({}, { particulares: { 'c:secundario': { disparo: 450 } } }, { secao: 10 });
-    const { disparo, sugestoes } = calcularProjeto(p).curto!.linhas['c:secundario'];
+    const { disparo } = calcularProjeto(p).curto!.linhas['c:secundario'];
+    const sugestoes = sugerirSecoes(p, {}, 'c:secundario');
     expect(disparo!.classe).toBe('nao-atende');
     expect(comSecoes(p, sugerida(sugestoes)!, 10).curto!.linhas['c:secundario'].disparo!.classe).toBe('atende');
     expect(sugestoes.join(' ')).not.toContain('fixe');
@@ -907,6 +910,26 @@ describe('curto ausente ou danificado', () => {
     }
   });
 
+  test('o cálculo diz só que há seção a sugerir; a sugestão sai à parte, e com o que está por terminar', () => {
+    const p = caso({ comprimento: 60 });
+    const { c } = dados(p);
+    expect(c).toMatchObject({ secaoASugerir: true });
+    expect(c.sugestoes.join(' ')).not.toContain('seção para');
+    expect(dados(caso()).c).not.toHaveProperty('secaoASugerir');
+    expect(sugerirSecoes(caso(), {}, 'c')).toEqual([]);
+    expect(sugerirSecoes(p, { c: { comprimento: '6,' } }, 'c')).toEqual([]);
+    expect(sugerirSecoes(p, {}, 'não existe')).toEqual([]);
+    expect(sugerirSecoes({ ...p, curto: undefined }, {}, 'c')).toEqual([]);
+    expect(sugerirSecoes({ ...p, curto: { ...p.curto!, ligado: false } }, {}, 'c')).toEqual([]);
+  });
+
+  test('o resultado gravado, que a tela usa só para a demanda, não leva o curto', () => {
+    const p = caso({ comprimento: 60 });
+    const semCurto = calcularProjeto({ ...p, curto: undefined });
+    for (const r of [{}, { c: { comprimento: '6,' } }] as Rascunhos[]) expect(calcularComRascunhos(p, r).guardado).toEqual(semCurto);
+    expect(calcularComRascunhos(p, {})).toMatchObject(calcularProjeto(p));
+  });
+
   test('sanear tira os dados próprios de disjuntor que não existe mais, e só eles', () => {
     const p = projetoComCurto();
     const antes = structuredClone(p.curto!);
@@ -930,4 +953,40 @@ describe('curto ausente ou danificado', () => {
       expect(sanear(p).faltas).toEqual([]);
     }
   });
+});
+
+// A seção maior do circuito muda o agrupamento do eletroduto, e com ele a seção do alimentador que está no mesmo.
+test('acha a seção que só resolve porque o alimentador, no mesmo eletroduto, também aumenta', () => {
+  const t = (comprimento: number, eletroduto = '', curva: 'B' | 'C' | 'D' = 'B') => ({ origemCabo: 'Corfio Corfitox Flexível 750 V', arranjo: null, comprimento, eletroduto, curva });
+  const c = (id: string, quadroId: string, potencia: number, trecho: Partial<Trecho>, comNeutro = true) =>
+    circuito(id, quadroId, 'ABC', [carga({ potencia })], { comNeutro, trecho });
+  const p = projeto({
+    origem: 'trafo-ou-gerador',
+    tensaoLinha: 380, tensaoFase: 220, curto: curto({ fonte: { modo: 'corrente', maxima: 10, minima: 8 } }),
+    quadros: [
+      quadro('Q0', { alimentador: t(29.5, '', 'C') }),
+      quadro('Q1', { paiId: 'Q0', alimentador: t(31.25, 'E1', 'D'), transformador: transformador({ potencia: 75, impedancia: 4, perdasVazio: 400, perdasTotais: 1800, secundario: { ...t(34.3, '', 'D'), neutroReduzido: true } }) }),
+      quadro('Q2', { paiId: 'Q1', alimentador: t(16.25, 'E2', 'D') }),
+      quadro('Q3', { paiId: 'Q1', alimentador: t(27.5) }),
+    ],
+    circuitos: [
+      c('c0', 'Q0', 5000, t(33.75, '', 'D'), false),
+      { ...c('c1', 'Q0', 2000, t(16.5, '', 'D'), false), transformador: trafoDaCarga({ potencia: 15, impedancia: 4, perdasVazio: 100, perdasTotais: 450, secundario: { ...t(54.8, 'E2', 'D'), origemCabo: 'Corfio HEPR Flexível 0,6/1 kV unipolar' } }) },
+      c('c2', 'Q2', 5000, t(22.25, 'E1')), c('c3', 'Q2', 800, t(5, 'E2', 'D')), c('c4', 'Q0', 5000, t(56.75, 'E2')),
+      c('c5', 'Q3', 2000, t(97, 'E1'), false), c('c6', 'Q3', 800, t(62.5, 'E1')),
+    ],
+  });
+  const antes = calcularProjeto(p);
+  expect(antes.curto!.linhas.c3.disparo!.classe).toBe('nao-atende');
+  const [texto] = sugerirSecoes(p, {}, 'c3');
+  const secao = Number(/^Aumente a seção para ([\d.,]+) mm²/.exec(texto)?.[1].replace(',', '.'));
+  // Com os outros trechos fixados como estão hoje, ela não resolveria.
+  const com = (fixar: boolean) => {
+    const novo = structuredClone(p);
+    novo.circuitos.find((x) => x.id === 'c3')!.trecho.secao = secao;
+    if (fixar) for (const q of novo.quadros) q.alimentador.secao = antes.quadros[q.id].dimensionado!.secao;
+    return calcularProjeto(novo).curto!.linhas.c3.disparo!.classe;
+  };
+  expect(com(false)).toBe('atende');
+  expect(com(true)).toBe('nao-atende');
 });

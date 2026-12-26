@@ -2,6 +2,7 @@ import { exportarEstudo, lerArquivo } from '../../estudos/arquivo';
 import { CABECALHO, lerColagem } from '../../modulos/quadros/colar';
 import { calcularProjeto } from '../../modulos/quadros/calculo';
 import { calcularComRascunhos } from '../../modulos/quadros/rascunhos';
+import { novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import { salvarEstudo } from '../../estudos/estudos';
 import { versaoMinima } from '../../estudos/modulos';
 import { estudoQuadros, projetoComCurto } from '../../testes/quadros';
@@ -10,7 +11,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import {
   adicionarCircuito, adicionarQuadro, atualizarFamilia, distribuirCarga, duplicarCircuito, enxugar, escolherFamilia, escreverDisjuntores, voltarTodosOsFatores,
   colarCircuitos, escreverAjuste, escreverCarga, escreverNaCarga, escreverNoTrecho, excluirCircuito, excluirQuadro, moverCircuito, mudarCarga, mudarInstalacao,
-  escolherGeral, marcarTrafo, retirarTrafo, escreverEntrada, escreverNoUnifilar, escreverObservacao, marcarDps, mudarTrecho, tipoDaCarga,
+  escolherGeral, marcarTrafo, mudarQuadro, retirarTrafo, trafoAlterado, escreverEntrada, escreverNoUnifilar, escreverObservacao, marcarDps, mudarTrecho, tipoDaCarga,
 } from './edicao';
 
 const inicial = (): EstudoQuadros => estudoQuadros({
@@ -346,7 +347,53 @@ describe('dados do curto-circuito de cada disjuntor', () => {
   test('retirar o transformador ou o disjuntor geral apaga os que deixaram de existir', () => {
     expect(alvos(retirarTrafo('c3')(com()))).toEqual(['QD1:geral', 'c1', 'c2', 'c3']);
     expect(alvos(escolherGeral('QD1', null)(com()))).toEqual(['c1', 'c2', 'c3', 'c3:secundario']);
-    expect(alvos(marcarTrafo('QD1')(com()))).toEqual(['c1', 'c2', 'c3', 'c3:secundario']);
+  });
+
+  test.each<[string, (e: EstudoQuadros) => EstudoQuadros, (e: EstudoQuadros) => EstudoQuadros]>([
+    ['ligar o quadro à origem e voltar', mudarQuadro('QD1', { paiId: null }), mudarQuadro('QD1', { paiId: 'QDG' })],
+    ['marcar o transformador e desmarcar', marcarTrafo('QD1'), retirarTrafo('QD1')],
+  ])('%s: o disjuntor geral mantém os valores próprios, o texto por terminar e o “não atende”', async (_, ida, volta) => {
+    const e = com();
+    de(e)['QD1:geral'] = { capacidade: { ka: 3, tensao: 380 } };
+    const classe = (x: EstudoQuadros) => calcularComRascunhos(x.projeto, x.rascunhos).quadros.QD1.curtoDoGeral?.interrupcao.classe;
+    expect(classe(e)).toBe('nao-atende');
+    const fora = ida(e);
+    expect(classe(fora)).toBeUndefined();
+    // Também no que se grava enquanto ele não vale.
+    const salvo = await salvarEstudo(fora) as EstudoQuadros;
+    expect(de(volta(salvo))['QD1:geral']).toEqual({ capacidade: { ka: 3, tensao: 380 } });
+    expect(classe(volta(salvo))).toBe('nao-atende');
+    const comTexto = { ...e, rascunhos: { 'QD1:geral': { 'curto:capacidade': '4,' } } };
+    expect(volta(await salvarEstudo(ida(comTexto)) as EstudoQuadros).rascunhos).toEqual(comTexto.rascunhos);
+    // A revisão emitida só leva o que vale.
+    expect(novaEmissaoQuadros(fora, 'x', new Date(2026, 0, 5)).curto!.particulares).not.toHaveProperty('QD1:geral');
+  });
+
+  test('retirado o disjuntor geral, o texto por terminar dele também não é gravado', async () => {
+    const e = escolherGeral('QD1', null)(com());
+    const salvo = await salvarEstudo({ ...e, rascunhos: { 'QD1:geral': { 'curto:capacidade': '4,' } } }) as EstudoQuadros;
+    expect(salvo.rascunhos).toEqual({});
+  });
+
+  test('desmarcar o transformador pede confirmação se o disjuntor depois dele tem dados próprios', () => {
+    for (const id of ['c1', 'QD1']) {
+      const e = marcarTrafo(id)(com());
+      expect(trafoAlterado(e, id)).toBe(false);
+      const p = e.projeto;
+      expect(trafoAlterado({ ...e, projeto: { ...p, curto: { ...p.curto!, particulares: { [`${id}:secundario`]: { disparo: 5 } } } } }, id)).toBe(true);
+    }
+  });
+
+  test.each([true, false])('enxugar mantém a família do cabo da fonte, usada só ali (ligado: %s)', (ligado) => {
+    const e = com();
+    const fonte = e.projeto.curto!.fonte;
+    if (fonte.modo !== 'transformador') throw new Error('fonte');
+    e.projeto.curto!.ligado = ligado;
+    fonte.cabo!.origemCabo = HEPR;
+    const familias = (x: EstudoQuadros) => new Set(x.projeto.cabos.map((c) => c.origem));
+    expect(familias(enxugar(e))).toContain(HEPR);
+    fonte.cabo = null;
+    expect(familias(enxugar(e))).not.toContain(HEPR);
   });
 
   test('os textos por terminar do disjuntor geral saem com o quadro ou com ele', () => {

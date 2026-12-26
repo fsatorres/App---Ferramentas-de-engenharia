@@ -125,7 +125,7 @@ describe('ida e volta', () => {
 
 test('dados próprios de um disjuntor que não existe mais: não são gravados nem entregues, e o resto fica', async () => {
   const e = semEmissao((p) => {
-    p.curto!.particulares = { ...p.curto!.particulares, sumiu: { disparo: 1 }, 'QDG:geral': { disparo: 1 }, 'c1:secundario': { disparo: 1 }, 'c3:trafo': { disparo: 1 } };
+    p.curto!.particulares = { ...p.curto!.particulares, sumiu: { disparo: 1 }, 'c2:geral': { disparo: 1 }, 'c1:secundario': { disparo: 1 }, 'c3:trafo': { disparo: 1 } };
   });
   const limpo = curto(semEmissao());
   expect(curto(await salvarEstudo(e) as EstudoQuadros)).toEqual(limpo);

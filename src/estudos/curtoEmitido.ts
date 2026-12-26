@@ -19,8 +19,8 @@ export type CurtoEmitido = Omit<Curto, 'ligado'> & {
 
 export function curtoEmitidoDe({ projeto: p, rascunhos }: EstudoQuadros, r: ResultadoCurto | undefined): CurtoEmitido | undefined {
   if (!r) return undefined;
-  const { fonte, disjuntores, particulares } = structuredClone(semParticularesSoltos(p).curto!);
   const existem = alvosDeDisjuntor(p);
+  const { fonte, disjuntores, particulares } = structuredClone(semParticularesSoltos(p, existem).curto!);
   const porTerminar = Object.entries(rascunhos).flatMap(([alvo, campos]) => Object.keys(campos).filter((campo) => doCurto(alvo, campo))
     .flatMap((campo) => (alvo === DO_CURTO ? `${alvo}.${campo.split('.')[0]}` : existem.has(alvo) ? alvo : [])));
   return {

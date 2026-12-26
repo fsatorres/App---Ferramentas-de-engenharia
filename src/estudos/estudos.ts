@@ -1,4 +1,4 @@
-import { alvosDoTrafo, novoProjeto, semParticularesSoltos } from '../modulos/quadros/projeto';
+import { alvoDoGeral, alvosDoTrafo, novoProjeto, semParticularesSoltos } from '../modulos/quadros/projeto';
 import type { Cabo } from '../nucleo/tipos';
 import { versaoApp } from '../nucleo/versao';
 import { banco } from './banco';
@@ -74,12 +74,14 @@ export function legivel(guardado: Estudo): boolean {
 // O registro ilegível pode ter justamente o nome danificado.
 export const nomeGravado = ({ nome }: { nome: unknown }) => (typeof nome === 'string' ? nome : 'Estudo sem nome legível');
 
-// Texto por terminar de um transformador que o quadro ou o circuito já não tem, e dados próprios de um disjuntor que não existe
+// Texto por terminar de um transformador ou de um disjuntor geral que já não há, e dados próprios de um disjuntor que não existe
 // mais, não querem dizer nada: não são gravados nem entregues.
 export function semSoltos<E extends Estudo>(e: E): E {
   if (e.modulo !== 'quadros') return e;
-  const soltos = [...e.projeto.quadros, ...e.projeto.circuitos].flatMap((x) => (x.transformador ? [] : alvosDoTrafo(x.id)))
-    .filter((alvo) => Object.hasOwn(e.rascunhos, alvo));
+  const soltos = [
+    ...[...e.projeto.quadros, ...e.projeto.circuitos].flatMap((x) => (x.transformador ? [] : alvosDoTrafo(x.id))),
+    ...e.projeto.quadros.filter((q) => q.geral === null).map((q) => alvoDoGeral(q.id)),
+  ].filter((alvo) => Object.hasOwn(e.rascunhos, alvo));
   const projeto = semParticularesSoltos(e.projeto);
   return soltos.length || projeto !== e.projeto
     ? { ...e, projeto, rascunhos: Object.fromEntries(Object.entries(e.rascunhos).filter(([alvo]) => !soltos.includes(alvo))) } : e;

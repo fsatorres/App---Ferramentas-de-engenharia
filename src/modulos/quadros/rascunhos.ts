@@ -1,6 +1,7 @@
 // Texto por terminar nos campos numéricos. O projeto guarda o último valor válido; aqui o resultado nunca se apoia
 // nele: o campo entra no cálculo como o que falta, e o alvo ganha uma pendência que diz o texto.
-import { calcularProjeto, resultadoDoAlvo, type ResultadoProjeto, type ResultadoTrecho } from './calculo';
+import { calcularProjeto, comCurto, dimensionarProjeto, resultadoDoAlvo, type PorTerminar, type ResultadoProjeto, type ResultadoTrecho } from './calculo';
+import { sugerirSecoesNoCurto } from './curto';
 import { dependencias } from './dependencias';
 import {
   alvoDoSecundario, alvoDoTrafo, alvosDeDisjuntor, donoDoTrafo, nomeDaChegada, nomeDoAlvo, nomeDoQuadro, type Projeto, type TrafoDaCarga, type Transformador, type Trecho,
@@ -91,14 +92,15 @@ function mensagemDe(campo: string, texto: string): string {
   return `${NOMES[campo] ?? campo}: ${dito}. O resultado espera a correção.`;
 }
 
-// `guardado`: o resultado do projeto como está gravado, para a tela ter onde o usuário terminar o que começou.
+// `guardado`: o resultado do projeto como está gravado, para a tela ter onde o usuário terminar o que começou. Sem o curto-circuito:
+// dele só se usa a demanda.
 export type ResultadoNaTela = ResultadoProjeto & { guardado: ResultadoProjeto };
 
 // Repetida em cada trecho que espera; na lista do projeto, uma só por origem.
 export const ESPERA_O_CAMPO = 'Espera o campo por terminar em ';
 
-export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): ResultadoNaTela {
-  const guardado = calcularProjeto(p);
+// O que há por terminar, e o projeto como o cálculo o deve ver com isso. Sem nada, `origens` vazia.
+function preparar(p: Projeto, rascunhos: Rascunhos, guardado: ResultadoProjeto): { origens: Origem[]; porTerminar: PorTerminar; visto: Projeto } {
   // Nem o que sobrou de um transformador que já não existe.
   const semTrafo = (alvo: string) => [alvoDoTrafo(''), alvoDoSecundario('')].some((fim) => alvo.endsWith(fim))
     && !donoDoTrafo(p, alvo);
@@ -115,13 +117,30 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
   };
   const r: Rascunhos = Object.fromEntries(Object.entries(rascunhos).map(([alvo, campos]) =>
     [alvo, Object.fromEntries(Object.entries(campos).filter(([campo]) => vale(alvo, campo)))]));
-  if (!Object.values(r).some((campos) => Object.keys(campos).length)) return { ...guardado, guardado };
-
   const origens = origensDe(p, r, guardado);
   const porTerminar = {
     campos: new Set(origens.map((o) => o.chave)), esperam: new Set(origens.flatMap((o) => o.esperam)),
   };
-  const saida = calcularProjeto(substituir(p, r), porTerminar);
+  return { origens, porTerminar, visto: origens.length ? substituir(p, r) : p };
+}
+
+// As seções maiores que resolvem o que o curto-circuito reprova na linha de `alvo`, ou que nenhuma resolve. Refaz o cálculo a cada
+// seção que experimenta: é para a linha aberta na tela e para o relatório, e não para cada tecla de todas.
+export function sugerirSecoes(p: Projeto, rascunhos: Rascunhos, alvo: string): string[] {
+  if (p.curto?.ligado !== true) return [];
+  const base = dimensionarProjeto(p);
+  const { origens, porTerminar, visto } = preparar(p, rascunhos, base.r);
+  const { p: saneado, r } = origens.length ? dimensionarProjeto(visto, porTerminar) : base;
+  return sugerirSecoesNoCurto(saneado, r, porTerminar, alvo, (novo) => dimensionarProjeto(novo, porTerminar).r);
+}
+
+export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): ResultadoNaTela {
+  const base = dimensionarProjeto(p);
+  const { r: guardado } = base;
+  const { origens, porTerminar, visto } = preparar(p, rascunhos, guardado);
+  if (!origens.length) return { ...comCurto(base), guardado };
+
+  const saida = calcularProjeto(visto, porTerminar);
   const anotar = (alvoId: string | null, mensagem: string) => {
     const doTrecho = alvoId === null ? null : resultadoDoAlvo(p, saida, alvoId);
     // Lista nova: trechos não calculados partilham a mesma.

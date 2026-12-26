@@ -2,7 +2,7 @@
 // que o cálculo já recusa com pendência; onde ele não recusaria, vale o lado seguro e a pendência sai daqui.
 import type { Cabo } from '../../nucleo/tipos';
 import {
-  alvoDoSecundario, alvoDoTrafo, semParticularesSoltos, type Circuito, type Fase, type LinhaDeDisjuntor, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
+  alvoDoSecundario, alvoDoTrafo, alvosDeDisjuntor, semParticularesSoltos, type Circuito, type Fase, type LinhaDeDisjuntor, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from './projeto';
 import type { Ajuste, Carga, TipoCarga } from './tiposDeCarga';
 
@@ -169,7 +169,7 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
     exigir(ehObjeto(particulares) && Object.values(particulares).every(ehObjeto), null, 'Os dados próprios dos disjuntores, do curto-circuito, não puderam ser lidos.');
   }
 
-  const projeto: Projeto = semParticularesSoltos({
+  const projeto: Projeto = {
     ...p,
     tensaoLinha: numero(p.tensaoLinha, null, 'Tensão de linha'), tensaoFase: numero(p.tensaoFase, null, 'Tensão de fase'),
     quedaInicialPct: numero(p.quedaInicialPct, null, 'Queda inicial'),
@@ -180,8 +180,8 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
     ...(p.recomecarNoTransformador !== undefined && { recomecarNoTransformador: { motivo: texto(objeto(p.recomecarNoTransformador).motivo) } }),
     desprezarLeves: simOuNao(p.desprezarLeves, false, null,
       'Diga se os circuitos pouco carregados são desprezados na contagem. Até lá, todos contam.'),
-  });
-  return { projeto, faltas };
+  };
+  return { projeto: semParticularesSoltos(projeto, alvosDeDisjuntor(projeto)), faltas };
 }
 
 export const TIPOS_DE_CARGA: Record<TipoCarga, true> = {

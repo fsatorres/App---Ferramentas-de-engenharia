@@ -159,7 +159,7 @@ export const chaveDeTexto = (texto: string) => texto.trim().toLowerCase();
 const mesmo = (a: string, b: string) => chaveDeTexto(a) === chaveDeTexto(b);
 
 // Os cabos que os trechos usam; com o arranjo automático, os dois possíveis.
-export const cabosEmUso = (trechos: Trecho[], catalogo: Cabo[]): Cabo[] =>
+export const cabosEmUso = (trechos: Pick<Trecho, 'origemCabo' | 'arranjo'>[], catalogo: Cabo[]): Cabo[] =>
   catalogo.filter((c) => trechos.some(({ origemCabo, arranjo }) => mesmo(c.origem, origemCabo)
     && (arranjo === null ? AUTOMATICOS : [arranjo]).some((a) => mesmo(a, c.arranjo))));
 
@@ -316,11 +316,15 @@ export const alvosDeDisjuntor = (p: Projeto): Set<string> => new Set([
   ...p.quadros.filter((q) => geralDoQuadro(q, { dimensionado: null })).map((q) => alvoDoGeral(q.id)),
 ]);
 
+// Os que guardam dados próprios. O disjuntor geral de um quadro que passou à origem, ou ganhou transformador, não vale mas volta
+// como era se o quadro voltar: só sai retirado, ou com o quadro.
+const alvosComDados = (p: Projeto) => new Set([...alvosDeDisjuntor(p), ...p.quadros.filter((q) => q.geral !== null).map((q) => alvoDoGeral(q.id))]);
+
 // Os dados próprios de um disjuntor que não existe mais não valem para nenhum outro: saem. Sem o que tirar, devolve o mesmo projeto.
-export function semParticularesSoltos(p: Projeto): Projeto {
+// `alvos`: os que ficam; para o cálculo e a emissão, só os `alvosDeDisjuntor`.
+export function semParticularesSoltos(p: Projeto, alvos: ReadonlySet<string> = alvosComDados(p)): Projeto {
   const particulares: unknown = p.curto?.particulares; // pode chegar danificado: aí quem o recusa é o leitor
   if (typeof particulares !== 'object' || particulares === null || Array.isArray(particulares)) return p;
-  const alvos = alvosDeDisjuntor(p);
   const ficam = Object.entries(particulares as Curto['particulares']).filter(([alvo]) => alvos.has(alvo));
   return ficam.length === Object.keys(particulares).length ? p : { ...p, curto: { ...p.curto!, particulares: Object.fromEntries(ficam) } };
 }

@@ -208,9 +208,10 @@ export const mudarInstalacao = (alvoId: string, parte: Partial<Instalacao>): Mud
 
 // ---- Cabos ----
 
-// Retira as famílias que nenhum trecho usa.
+// Retira as famílias que nenhum trecho usa, nem o cabo da fonte do curto-circuito, mesmo com ele desligado.
 export const enxugar: Mudanca = noProjeto((p) => {
-  const cabos = cabosEmUso(trechosDoProjeto(p), p.cabos);
+  const fonte = p.curto?.fonte;
+  const cabos = cabosEmUso([...trechosDoProjeto(p), ...(fonte?.modo === 'transformador' && fonte.cabo ? [fonte.cabo] : [])], p.cabos);
   return cabos.length === p.cabos.length ? p : { ...p, cabos };
 });
 
@@ -502,10 +503,13 @@ export const marcarTrafo = (donoId: string): Mudanca => (e) => {
   return novo;
 };
 
-// Se há o que perder ao desmarcar: algo difere do recém-marcado, o nome inclusive, ou há texto por terminar.
+// Se há o que perder ao desmarcar: algo difere do recém-marcado, o nome inclusive, há texto por terminar ou o
+// disjuntor depois dele tem dados próprios do curto-circuito.
 // No circuito, o que há a perder são os dados da placa.
 const DA_PLACA = ['tensaoLinha', 'tensaoFase', 'potencia', 'impedancia', 'perdasVazio', 'perdasTotais'] as const;
 export function trafoAlterado({ projeto: p, rascunhos }: EstudoQuadros, quadroId: string): boolean {
+  const { [alvoDoSecundario(quadroId)]: doDisjuntor = {} } = p.curto?.particulares ?? {};
+  if (Object.keys(doDisjuntor).length) return true;
   const daCarga = p.circuitos.find((c) => c.id === quadroId)?.transformador;
   if (daCarga) {
     const c = p.circuitos.find((x) => x.id === quadroId)!;

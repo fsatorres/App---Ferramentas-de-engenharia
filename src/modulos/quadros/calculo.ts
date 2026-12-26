@@ -772,7 +772,11 @@ const semResultado = (pendencias: string[]): ResultadoTrecho => ({
   ib: 0, circuitosNoEletroduto: 0, quedaPct: 0, quedaAcumuladaPct: 0, dimensionado: null, pendencias, avisos: [],
 });
 
-export function calcularProjeto(recebido: Projeto, porTerminar = NADA_POR_TERMINAR): ResultadoProjeto {
+export const calcularProjeto = (p: Projeto, porTerminar = NADA_POR_TERMINAR): ResultadoProjeto => comCurto(dimensionarProjeto(p, porTerminar), porTerminar);
+
+// Tudo menos o curto-circuito, que se soma depois. `p`: o projeto saneado.
+type SemCurto = { p: Projeto; r: ResultadoProjeto };
+export function dimensionarProjeto(recebido: Projeto, porTerminar = NADA_POR_TERMINAR): SemCurto {
   const { projeto: p, faltas } = sanear(recebido);
   const erros = errosDoProjeto(p);
   const geral = erros.some((e) => e.campo === 'atividade') ? { ok: false as const, erros: [] }
@@ -823,12 +827,13 @@ export function calcularProjeto(recebido: Projeto, porTerminar = NADA_POR_TERMIN
     atende: pendencias.length === 0 && p.circuitos.some((c) => ativas(c.cargas).length > 0),
     ...(perdas && { perdas }),
   };
-  return p.curto?.ligado === true ? comCurto(p, semCurto, porTerminar) : semCurto;
+  return { p, r: semCurto };
 }
 
 // O curto não muda o dimensionamento: só se soma às pendências e à situação de cada trecho e do projeto.
-function comCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar): ResultadoProjeto {
-  const curto = calcularCurto(p, r, porTerminar, (novo) => calcularProjeto({ ...novo, curto: undefined }, porTerminar));
+export function comCurto({ p, r }: SemCurto, porTerminar = NADA_POR_TERMINAR): ResultadoProjeto {
+  if (p.curto?.ligado !== true) return r;
+  const curto = calcularCurto(p, r, porTerminar);
   const daLinha = new Map<string, string[]>();
   for (const { alvoId, mensagem } of curto.pendencias) if (alvoId !== null) daLinha.set(alvoId, [...(daLinha.get(alvoId) ?? []), mensagem]);
   const juntar = <T extends ResultadoTrecho>(id: string, trecho: T): T => {
