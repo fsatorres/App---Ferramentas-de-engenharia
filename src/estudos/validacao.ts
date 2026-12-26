@@ -11,6 +11,7 @@ import type { Ajuste, Carga } from '../modulos/quadros/tiposDeCarga';
 import type { Entrada, Sistema } from '../modulos/queda-tensao/calculo';
 import type { Cabo } from '../nucleo/tipos';
 import type { Cenario, Emissao, EmissaoQuadros, EstudoQuadros, EstudoQueda, Perfil, UltimoLimite } from './tipos';
+import type { SecundarioEmitido, TrafoEmitido } from './trafoEmitido';
 import { POR_TERMINAR, type CircuitoEmitido, type QuadroEmitido, type UnifilarEmitido } from './unifilarEmitido';
 import { citarCenario, nomeDoCenario } from '../modulos/queda-tensao/formato';
 
@@ -96,20 +97,22 @@ const carga: Leitor<Entrada['carga']> = (v, c) =>
       tipo: um('potencia'), w: numero, rendimento: numero,
     })(v, c);
 
+const disposicao = um<NonNullable<Instalacao['disposicao']>>('trifolio', 'plano', 'horizontal', 'vertical');
+const distancia = um<NonNullable<Instalacao['distancia']>>('nula', 'diametro', '0,125', '0,25', '0,5', '1,0');
 // Só a forma e os valores admitidos: se a combinação vale, quem diz é o cálculo.
 const daInstalacao: { [K in keyof Instalacao]-?: Leitor<Instalacao[K]> } = {
   metodo: um(...METODOS.map((m) => m.id)),
   tipoCabo: um<TipoCabo>('isolado', 'unipolar', 'multipolar'),
   classe: um<Instalacao['classe']>(70, 90),
   condutoresCarregados: um<Instalacao['condutoresCarregados']>(2, 3, 4),
-  disposicao: opcional(um<NonNullable<Instalacao['disposicao']>>('trifolio', 'plano', 'horizontal', 'vertical')),
+  disposicao: opcional(disposicao),
   agrupamento: um<Instalacao['agrupamento']>(
     'feixe', 'camada-parede', 'camada-teto', 'bandeja-perfurada', 'leito',
     'eletrodutos-enterrados', 'diretamente-enterrados',
   ),
   circuitos: numero,
   paralelosConferidos: opcional(booleano),
-  distancia: opcional(um<NonNullable<Instalacao['distancia']>>('nula', 'diametro', '0,125', '0,25', '0,5', '1,0')),
+  distancia: opcional(distancia),
   temperatura: numero,
   resistividadeSolo: opcional(numero),
 };
@@ -157,21 +160,30 @@ const cargaDoCircuito = objeto<Carga>({
 
 const { circuitos: _, condutoresCarregados: __, paralelosConferidos: ___, ...doTrecho } = daInstalacao;
 const curva = um<Trecho['curva']>('B', 'C', 'D');
-const trecho = objeto<Trecho>({
+const daInstalacaoDoTrecho = { ...doTrecho, metodo: um('', ...METODOS.map((m) => m.id)) }; // '': ainda por escolher
+const camposDoTrecho = {
   origemCabo: texto, arranjo: ouNulo(texto), comprimento: ouNulo(numero), condutoresPorFase: numero, tempCondutor: numero,
   secao: ouNulo(numero), disjuntor: ouNulo(numero), curva, tipoDisjuntor: texto,
-  // Método '': ainda por escolher.
-  instalacao: objeto<Trecho['instalacao']>({ ...doTrecho, metodo: um('', ...METODOS.map((m) => m.id)) }), eletroduto: texto, circuitosInformados: ouNulo(numero),
+  instalacao: objeto<Trecho['instalacao']>(daInstalacaoDoTrecho), eletroduto: texto, circuitosInformados: ouNulo(numero),
   paralelosConferidos: booleano, neutroCarregado: booleano, neutroReduzido: booleano,
-});
+};
+const trecho = objeto<Trecho>(camposDoTrecho);
 
 const dps = ouNulo(objeto<Dps>({ quantidade: ouNulo(numero), tensao: ouNulo(numero), classe: um(...CLASSES_DE_DPS), corrente: ouNulo(numero) }));
 const unifilar = objeto<DadosDoUnifilar>({ barramento: ouNulo(numero), reservas: ouNulo(numero), entrada: texto, dps });
 const geral = ouNulo(objeto<NonNullable<Quadro['geral']>>({ corrente: ouNulo(numero) }));
-const trafo = objeto<Transformador>({
-  nome: texto, tipo: um('isolador', 'auto'), ligacao: um('triangulo-estrela', 'estrela-estrela'), tensaoLinha: ouNulo(numero), tensaoFase: ouNulo(numero),
-  potencia: ouNulo(numero), impedancia: ouNulo(numero), perdasVazio: ouNulo(numero), perdasTotais: ouNulo(numero), secundario: trecho,
-});
+// Autotransformador: uma ligação só. A placa que falta ou não serve é do cálculo, como no trecho.
+const ligacaoCoerente = <T extends Pick<Transformador, 'tipo' | 'ligacao'>>(ler: Leitor<T>): Leitor<T> => (v, c) => {
+  const t = ler(v, c);
+  return t.tipo === 'auto' && t.ligacao !== 'estrela-estrela' ? recusar(`${c}.ligacao`, 'o autotransformador só admite estrela-estrela') : t;
+};
+const placa = {
+  nome: texto, tipo: um<Transformador['tipo']>('isolador', 'auto'), ligacao: um<Transformador['ligacao']>('triangulo-estrela', 'estrela-estrela'),
+  tensaoLinha: ouNulo(numero), tensaoFase: ouNulo(numero), potencia: ouNulo(numero), impedancia: ouNulo(numero),
+  perdasVazio: ouNulo(numero), perdasTotais: ouNulo(numero),
+};
+const trafo = ligacaoCoerente(objeto<Transformador>({ ...placa, secundario: trecho }));
+const recomeco = objeto<NonNullable<Projeto['recomecarNoTrafo']>>({ motivo: texto });
 const marcado: Leitor<true> = (v, c) => (v === true ? v : recusar(c));
 
 const formaDoProjeto = objeto<Projeto>({
@@ -186,7 +198,7 @@ const formaDoProjeto = objeto<Projeto>({
     comNeutro: booleano, cargas: lista(cargaDoCircuito), trecho, observacao: opcional(texto),
   })),
   aDistribuir: lista(cargaDoCircuito), disjuntores: lista(numero), cabos: lista(cabo),
-  semMedidor: opcional(marcado), recomecarNoTrafo: opcional(objeto<NonNullable<Projeto['recomecarNoTrafo']>>({ motivo: texto })),
+  semMedidor: opcional(marcado), recomecarNoTrafo: opcional(recomeco),
 });
 
 // Além da forma, a árvore: sem ela o projeto não tem como ser mostrado nem corrigido na tela.
@@ -234,11 +246,22 @@ const unifilarEmitido = comOutrasPartes(objeto<UnifilarEmitido>({
   }))))),
 }));
 
+const { instalacao: ____, secao: secaoFixada, disjuntor: disjuntorFixado, ...doSecundario } = camposDoTrecho;
+const trafoEmitido = ligacaoCoerente(objeto<TrafoEmitido>({
+  ...placa, quadroId: id, atende: booleano, carregamentoPct: numero, quedaPct: numero, quedaAcumuladaPct: numero,
+  perdas: objeto<TrafoEmitido['perdas']>({ kw: numero, kvar: numero }),
+  secundario: objeto<SecundarioEmitido>({
+    ...doSecundario, ...daInstalacaoDoTrecho, secaoFixada, disjuntorFixado, condutoresPorFase: ouNulo(numero),
+    tempCondutor: ouNulo(numero), temperatura: ouNulo(numero), resistividadeSolo: ouNulo(numero), disposicao: ouNulo(disposicao), distancia: ouNulo(distancia),
+  }),
+}));
+
 const emissaoQuadros = objeto<EmissaoQuadros>({
   ...daEmissao, atende: booleano, demandaKva: numero, unifilar: opcional(unifilarEmitido),
   resultados: lista(objeto<EmissaoQuadros['resultados'][number]>({
     alvoId: id, nome: texto, secao: numero, in: numero, ib: numero, iz: numero, quedaAcumuladaPct: numero, atende: booleano,
   })),
+  trafos: opcional(lista(trafoEmitido)), recomecarNoTrafo: opcional(recomeco),
 });
 
 export const estudoQuadros = objeto<EstudoQuadros>({

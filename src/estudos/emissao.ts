@@ -1,11 +1,13 @@
 import type { ResultadoProjeto } from '../modulos/quadros/calculo';
+import { alvoDoSecundario, alvoDoTrafo, nomeDaChegada, nomeDoTrafo, type Projeto } from '../modulos/quadros/projeto';
 import { calcularComRascunhos } from '../modulos/quadros/rascunhos';
 import { geralDoQuadro } from '../modulos/quadros/resumo';
 import { calcular } from '../modulos/queda-tensao/calculo';
 import { normalizarRevisao } from '../nucleo/nomes';
 import { versaoApp } from '../nucleo/versao';
 import type { Emissao, EmissaoQuadros, Estudo, EstudoQuadros, EstudoQueda } from './tipos';
-import { mudancasNoDesenho, unifilarDe, type ParteDoDesenho } from './unifilarEmitido';
+import { trafosDe, type SecundarioEmitido, type TrafoEmitido } from './trafoEmitido';
+import { mudancasNoDesenho, mudaram, unifilarDe, type ParteDoDesenho } from './unifilarEmitido';
 
 export { normalizarRevisao };
 
@@ -37,13 +39,26 @@ export function novaEmissao(e: EstudoQueda, descricao: string, quando: Date): Em
 // Com o que está por terminar na tela: nada se guarda como calculado a partir do último valor válido.
 const calcularEstudo = ({ projeto, rascunhos }: EstudoQuadros): ResultadoProjeto => calcularComRascunhos(projeto, rascunhos);
 
+// Sem transformador, a escolha não muda nada.
+const recomeco = (p: Projeto) => (p.recomecarNoTrafo && p.quadros.some((q) => q.trafo) ? { motivo: p.recomecarNoTrafo.motivo.trim() } : undefined);
+
 function resultadosDosQuadros(
-  { projeto: p }: EstudoQuadros, r: ResultadoProjeto,
-): Pick<EmissaoQuadros, 'atende' | 'demandaKva' | 'resultados'> {
+  { projeto: p, rascunhos }: EstudoQuadros, r: ResultadoProjeto,
+): Pick<EmissaoQuadros, 'atende' | 'demandaKva' | 'resultados' | 'trafos' | 'recomecarNoTrafo'> {
   const alvos = [
-    ...p.quadros.map(({ id, nome }) => ({ id, nome: nome.trim() || 'Quadro sem nome', trecho: r.quadros[id] })),
+    ...p.quadros.flatMap((q) => {
+      const { id, nome } = q;
+      const { trafo, secundario } = r.quadros[id];
+      const doQuadro = { id, nome: nome.trim() || 'Quadro sem nome', trecho: r.quadros[id] };
+      if (!trafo || !secundario) return [doQuadro];
+      // O quadro não atende se o transformador ou o trecho 2 não atendem.
+      const pendencias = [...doQuadro.trecho.pendencias, ...trafo.pendencias, ...secundario.pendencias];
+      return [{ ...doQuadro, trecho: { ...doQuadro.trecho, pendencias } }, { id: alvoDoSecundario(id), nome: nomeDaChegada(q), trecho: secundario }];
+    }),
     ...p.circuitos.map(({ id, nome, numero }) => ({ id, nome: nome.trim() || `Circuito ${numero}`.trim(), trecho: r.circuitos[id] })),
   ];
+  const trafos = trafosDe(p, rascunhos, r);
+  const recomecarNoTrafo = recomeco(p);
   return {
     atende: r.atende,
     demandaKva: r.demanda?.demandaKva ?? 0,
@@ -51,6 +66,7 @@ function resultadosDosQuadros(
       alvoId: id, nome, secao: dimensionado?.secao ?? 0, in: dimensionado?.in ?? 0, ib, iz: dimensionado?.iz ?? 0,
       quedaAcumuladaPct, atende: dimensionado !== null && pendencias.length === 0,
     })),
+    ...(trafos.length && { trafos }), ...(recomecarNoTrafo && { recomecarNoTrafo }),
   };
 }
 
@@ -134,11 +150,13 @@ export function detalharDivergencias(e: EstudoQueda): Divergencia[] {
 type Emitido = EmissaoQuadros['resultados'][number];
 const COMPARADOS = ['secao', 'in', 'ib', 'iz', 'quedaAcumuladaPct'] as const satisfies (keyof Emitido)[];
 
+type DoTrafo = Exclude<keyof TrafoEmitido, 'quadroId' | 'atende' | 'secundario'>;
+
 export type DivergenciaQuadros = {
   alvoId: string | null; // null: o projeto como um todo
   nome: string; // o de hoje; do excluído, o emitido
   presenca: 'mantido' | 'novo' | 'excluido'; // desde a emissão
-  campos: ((typeof COMPARADOS)[number] | 'demandaKva' | ParteDoDesenho)[]; // o que mudou: primeiro os resultados
+  campos: ((typeof COMPARADOS)[number] | 'demandaKva' | ParteDoDesenho | DoTrafo | keyof SecundarioEmitido | 'recomecarNoTrafo')[]; // o que mudou: primeiro os resultados
   situacao: { emitida: boolean; atual: boolean } | null;
   geralNovo?: true; // o quadro ganhou o disjuntor geral por a emissão ser de antes de ele existir
   quedaCorrigida?: true; // a queda mudou, e a emissão é de antes da correção da conta dos alimentadores
@@ -149,6 +167,9 @@ const VERSAO_DO_GERAL = '0.4.2';
 // Até a 0.4.2 a queda do alimentador saía menor que a real com cargas entre fases.
 export const VERSAO_DA_QUEDA = '0.4.3';
 const anterior = (versao: string, a: string) => versao.localeCompare(a, undefined, { numeric: true }) < 0;
+
+// O dado do trecho 2 cuja mudança já se disse pelo resultado dele.
+const DITO_PELO_RESULTADO: Partial<Record<keyof SecundarioEmitido, (typeof COMPARADOS)[number]>> = { secaoFixada: 'secao', disjuntorFixado: 'in' };
 
 // O que mudou no projeto, em cada quadro e em cada circuito desde a última emissão. `r`: o de `calcularComRascunhos`, se já houver.
 export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProjeto): DivergenciaQuadros[] {
@@ -166,11 +187,20 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
   const quedaAntiga = anterior(ultima.versaoApp, VERSAO_DA_QUEDA);
   const comGeralNovo = new Set(anterior(ultima.versaoApp, VERSAO_DO_GERAL)
     ? e.projeto.quadros.filter((q) => geralDoQuadro(q, calculado.quadros[q.id])).map((q) => q.id) : []);
+  const [antes, depois] = [ultima, agora].map(({ trafos = [] }) => new Map(trafos.map((x) => [x.quadroId, x])));
+  const noSecundario = new Map([...depois].flatMap(([id, x]) => {
+    const emitido = antes.get(id);
+    return emitido ? [[alvoDoSecundario(id), mudaram(emitido.secundario, x.secundario)] as const] : [];
+  }));
+  const doTrafo = (x: TrafoEmitido, { resultados }: Pick<EmissaoQuadros, 'resultados'>) => ({
+    alvoId: alvoDoTrafo(x.quadroId), nome: `${resultados.find((r) => r.alvoId === x.quadroId)?.nome}, ${nomeDoTrafo({ trafo: x })}`,
+  });
   const todas: DivergenciaQuadros[] = [
     {
       alvoId: null, nome: e.nome, presenca: 'mantido',
       campos: [
         ...(mudou(ultima.demandaKva, agora.demandaKva) ? ['demandaKva' as const] : []),
+        ...(ultima.recomecarNoTrafo?.motivo === agora.recomecarNoTrafo?.motivo ? [] : ['recomecarNoTrafo' as const]),
         ...(desenho?.projeto ?? []),
       ],
       situacao: situacao(ultima.atende, agora.atende),
@@ -182,7 +212,10 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
       const resultados = COMPARADOS.filter((campo) => mudou(emitido[campo], atual[campo]));
       return {
         alvoId, nome, presenca: 'mantido',
-        campos: [...resultados, ...(desenho?.de(alvoId, resultados) ?? [])],
+        campos: [
+          ...resultados, ...(desenho?.de(alvoId, resultados) ?? []),
+          ...(noSecundario.get(alvoId) ?? []).filter((campo) => !resultados.some((x) => x === DITO_PELO_RESULTADO[campo])),
+        ],
         situacao: situacao(emitido.atende, atual.atende),
         ...(comGeralNovo.has(alvoId) && { geralNovo: true as const }),
         // Zero é queda não calculada: passar a ele, ou dele, não é mudança da conta.
@@ -190,6 +223,18 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
           && { quedaCorrigida: true as const }),
       };
     }),
+    ...[...depois.values()].map((atual): DivergenciaQuadros => {
+      const { atende: _, secundario: __, ...comparado } = atual;
+      const emitido = antes.get(atual.quadroId);
+      return {
+        ...doTrafo(atual, agora),
+        ...(emitido ? {
+          presenca: 'mantido', campos: mudaram(emitido, comparado) as DoTrafo[], situacao: situacao(emitido.atende, atual.atende),
+        } : { presenca: 'novo', ...semMudanca }),
+      };
+    }),
+    ...[...antes.values()].filter((x) => !depois.has(x.quadroId))
+      .map((x): DivergenciaQuadros => ({ ...doTrafo(x, ultima), presenca: 'excluido', ...semMudanca })),
     ...ultima.resultados.filter((r) => !atuais.has(r.alvoId))
       .map(({ alvoId, nome }): DivergenciaQuadros => ({ alvoId, nome, presenca: 'excluido', ...semMudanca })),
   ];

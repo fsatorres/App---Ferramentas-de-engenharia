@@ -1,6 +1,7 @@
 import type { Projeto } from '../modulos/quadros/projeto';
 import type { Entrada } from '../modulos/queda-tensao/calculo';
 import type { Cabo } from '../nucleo/tipos';
+import type { TrafoEmitido } from './trafoEmitido';
 import type { UnifilarEmitido } from './unifilarEmitido';
 
 export type Cenario = {
@@ -29,10 +30,13 @@ export type EmissaoQuadros = Omit<Emissao, 'resultados'> & {
   atende: boolean;
   demandaKva: number; // 0 quando não calculada
   unifilar?: UnifilarEmitido; // o que o desenho mostrou, quando o diagrama saiu no relatório
-  // Um por quadro (o alimentador) e por circuito; seção 0 no que não foi dimensionado.
+  // Um por quadro (o alimentador), por trecho depois de um transformador e por circuito; seção 0 no que não foi dimensionado.
   resultados: {
     alvoId: string; nome: string; secao: number; in: number; ib: number; iz: number; quedaAcumuladaPct: number; atende: boolean;
   }[];
+  // Só com transformador no projeto.
+  trafos?: TrafoEmitido[];
+  recomecarNoTrafo?: { motivo: string }; // ausente: a queda somava desde a origem
 };
 
 // Texto dos campos, como o usuário escreveu.
@@ -65,8 +69,9 @@ export type Estudo = EstudoQueda | EstudoQuadros;
 export type DescricoesMetodos = Record<string, string>;
 
 // A versão 2 leva instalação ou descrições; a 3, projeto de quadros; a 4, fatores de demanda de cada
-// quadro; a 5, dados do unifilar; a 6, o disjuntor geral na entrada dos quadros. Um app que só lê as anteriores pede atualização em vez de descartá-los.
-export type Versao = 1 | 2 | 3 | 4 | 5 | 6;
+// quadro; a 5, dados do unifilar; a 6, o disjuntor geral na entrada dos quadros; a 7, transformador entre
+// quadros. Um app que só lê as anteriores pede atualização em vez de descartá-los.
+export type Versao = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 type Cabecalho = { formato: 'ferramentas-eng'; versao: Versao };
 export type ArquivoEstudo = Cabecalho & { tipo: 'estudo'; estudo: Estudo };
 export type ArquivoBackup = Cabecalho & {

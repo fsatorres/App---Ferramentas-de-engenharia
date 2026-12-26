@@ -29,6 +29,8 @@ export const CAMPOS: Record<string, string> = {
   quedaAcumuladaPct: 'queda acumulada',
   trafo: 'transformador', secundario: 'depois do transformador', ligacao: 'ligação do transformador', impedancia: 'impedância',
   perdasVazio: 'perdas em vazio', perdasTotais: 'perdas totais', recomecarNoTrafo: 'recomeço da queda no transformador',
+  trafos: 'transformadores', carregamentoPct: 'carregamento', quedaPct: 'queda interna', perdas: 'perdas do transformador',
+  secaoFixada: 'seção', disjuntorFixado: 'disjuntor',
 };
 // Listas de campos com nome próprio dentro do quadro: o nome vai antes do campo.
 const BLOCOS = ['alimentador', 'trafo', 'secundario'];
@@ -38,7 +40,7 @@ const DO_DPS: Record<string, string> = {
 // Um item de cada lista.
 const ITENS: Record<string, string> = {
   quadros: 'quadro', circuitos: 'circuito', cargas: 'carga', aDistribuir: 'carga a distribuir', cabos: 'cabo', disjuntores: 'disjuntor',
-  fases: 'fase', emissoes: 'revisão emitida', resultados: 'resultado',
+  fases: 'fase', emissoes: 'revisão emitida', resultados: 'resultado', trafos: 'transformador',
 };
 
 const escrito = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -62,7 +64,7 @@ export function ondeNoEstudo(estudo: unknown, caminho: string): string {
       campo = DO_DPS[nome];
     } else if (Object.hasOwn(CAMPOS, nome)) {
       if (BLOCOS.includes(anterior) && nome !== 'secundario') partes.push(CAMPOS[anterior]);
-      campo = anterior === 'trafo' && nome === 'tipo' ? 'tipo' : CAMPOS[nome];
+      campo = (anterior === 'trafo' || partes.at(-1)?.startsWith('transformador ')) && nome === 'tipo' ? 'tipo' : CAMPOS[nome];
     } // Chaves dos ajustes e dos rascunhos não dizem nada a quem lê: fica o nome da lista.
     anterior = nome ?? '';
   }

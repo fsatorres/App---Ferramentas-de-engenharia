@@ -33,6 +33,10 @@ const temUnifilar = ({ projeto: p, rascunhos, emissoes }: EstudoQuadros) => p.se
 // O que a 0.4.1 descartaria: o disjuntor geral na entrada dos quadros, mesmo retirado.
 const temGeral = ({ projeto: p }: EstudoQuadros) => p.quadros.some((q) => q.geral !== undefined);
 
+// O que a 0.4.3 descartaria: o transformador entre quadros e a escolha de recomeçar a queda nele, também no que já se emitiu.
+const temTrafo = ({ projeto: p, emissoes }: EstudoQuadros) => p.recomecarNoTrafo !== undefined || p.quadros.some((q) => q.trafo !== undefined)
+  || emissoes.some((x) => x.trafos !== undefined);
+
 export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo: M }>> } = {
   'queda-tensao': {
     ler: estudoQueda,
@@ -46,7 +50,7 @@ export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo
     problema: problemaNosQuadros,
     lugar: lugarNosQuadros,
     lugarNaEdicao: lugarNosQuadros,
-    versaoMinima: (e) => (temGeral(e) ? 6 : temUnifilar(e) ? 5 : temFatoresPorQuadro(e) ? 4 : 3),
+    versaoMinima: (e) => (temTrafo(e) ? 7 : temGeral(e) ? 6 : temUnifilar(e) ? 5 : temFatoresPorQuadro(e) ? 4 : 3),
     divergencias: (e) => detalharDivergenciasQuadros(e).map((d) => d.alvoId),
   },
 };

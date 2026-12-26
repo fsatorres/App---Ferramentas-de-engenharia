@@ -19,6 +19,14 @@ const CAMPOS: Record<DivergenciaQuadros['campos'][number], string> = {
   comprimento: 'comprimento', isolacao: 'isolação', reservaPct: 'reserva para crescimento', instalada: 'potência instalada', demanda: 'demanda',
   medidor: 'medidor no unifilar', tensaoLinha: 'tensão de linha', tensaoFase: 'tensão de fase', aDistribuir: 'cargas a distribuir',
   raizes: 'ordem dos quadros',
+  // Do transformador e do trecho depois dele.
+  recomecarNoTrafo: 'contagem da queda depois do transformador', tipo: 'tipo', ligacao: 'ligação', potencia: 'potência', impedancia: 'impedância',
+  perdasVazio: 'perdas em vazio', perdasTotais: 'perdas totais', carregamentoPct: 'carregamento', quedaPct: 'queda interna', perdas: 'perdas calculadas',
+  origemCabo: 'cabo', arranjo: 'arranjo dos cabos', tempCondutor: 'temperatura do condutor', secaoFixada: 'escolha da seção',
+  disjuntorFixado: 'escolha do disjuntor', tipoDisjuntor: 'tipo do disjuntor', circuitosInformados: 'circuitos agrupados',
+  paralelosConferidos: 'conferência dos condutores em paralelo', neutroCarregado: 'neutro carregado', neutroReduzido: 'neutro reduzido',
+  metodo: 'método de instalação', tipoCabo: 'tipo de cabo', classe: 'classe da isolação', agrupamento: 'agrupamento',
+  temperatura: 'temperatura da instalação', resistividadeSolo: 'resistividade do solo', disposicao: 'disposição', distancia: 'distância entre cabos',
 };
 
 function textoDaDivergencia({ presenca, campos, situacao, geralNovo }: DivergenciaQuadros, quadro: string): string {

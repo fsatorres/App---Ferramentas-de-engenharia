@@ -1,6 +1,6 @@
 // O que o diagrama unifilar mostrou na emissão, em partes com nome, e o que mudou nele desde então.
 import type { ResultadoProjeto, ResultadoTrecho } from '../modulos/quadros/calculo';
-import { ordemDosQuadros, type Dps, type Fase, type Quadro, type Trecho } from '../modulos/quadros/projeto';
+import { alimentadorComNeutro, ordemDosQuadros, type Dps, type Fase, type Quadro, type Trecho } from '../modulos/quadros/projeto';
 import { DO_PROJETO, DO_UNIFILAR } from '../modulos/quadros/rascunhos';
 import { cargasPorTerminar, espacosDeReserva, geralDoQuadro, isolacaoDoCabo, potenciaDoQuadro } from '../modulos/quadros/resumo';
 import type { EstudoQuadros } from './tipos';
@@ -67,7 +67,7 @@ export function unifilarDe({ projeto: p, rascunhos }: Pick<EstudoQuadros, 'proje
     return {
       id: q.id, nome: q.nome.trim(), local: escrito(q.local, '–'), paiId: q.paiId,
       saidas: [...p.circuitos.filter((c) => c.quadroId === q.id).map((c) => c.id), ...ligados(q.id)],
-      ...doTrecho(q.alimentador, r.quadros[q.id], true),
+      ...doTrecho(q.alimentador, r.quadros[q.id], alimentadorComNeutro(q)),
       barramento: doDesenho('barramento') ? POR_TERMINAR : barramento,
       reservas: doDesenho('reservas') ? POR_TERMINAR : espacosDeReserva(p, q),
       dps: dps && { quantidade: noDps('quantidade'), tensao: noDps('tensao'), classe: dps.classe, corrente: noDps('corrente') },
@@ -109,7 +109,7 @@ function igual(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
-const mudaram = <P extends object>(emitido: Partial<P>, atual: P) => (Object.keys(atual) as (keyof P)[])
+export const mudaram = <P extends object>(emitido: Partial<P>, atual: P) => (Object.keys(atual) as (keyof P)[])
   .filter((parte) => emitido[parte] !== undefined && !igual(emitido[parte], atual[parte]));
 
 // O que só acompanha um resultado que já se disse que mudou: a seção do neutro, a da fase; as potências do quadro, a corrente dele.

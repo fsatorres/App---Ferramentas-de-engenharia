@@ -222,7 +222,7 @@ export function reservasMinimas(circuitos: number): number {
 
 // Como o usuário conhece cada coisa.
 export const nomeDoQuadro = ({ nome }: { nome: string }) => nome.trim() || 'sem nome';
-export const nomeDoTrafo = ({ trafo }: Quadro) => ['transformador', trafo?.nome.trim()].filter(Boolean).join(' ');
+export const nomeDoTrafo = ({ trafo }: { trafo?: Pick<Transformador, 'nome'> }) => ['transformador', trafo?.nome.trim()].filter(Boolean).join(' ');
 export const nomeDaChegada = (q: Quadro) => (q.trafo ? `${nomeDoQuadro(q)}, depois do transformador` : nomeDoQuadro(q));
 export const nomeDoCircuito = ({ numero, nome }: { numero: string; nome: string }) =>
   ['Circuito', numero.trim() || 'sem número', nome.trim() && `“${nome.trim()}”`].filter(Boolean).join(' ');
