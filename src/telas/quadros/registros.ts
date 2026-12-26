@@ -109,16 +109,20 @@ export function textoDoAviso(e: EstudoQuadros, id: string, registros: Registros)
     ...(tensao ? [trechoDaTensao(tensao, ligacao ? 'dele' : 'do transformador', agora === 'monofasico')] : []),
   ];
   const semSaber = neutro && neutro.de === undefined;
+  const motivoSemNeutro = agora === 'triangulo-estrela' ? ': no triângulo-estrela, o trecho antes do transformador não leva neutro' : '';
   const doNeutro = neutro && (semSaber ? 'o circuito está sem neutro: confira a marca “Com neutro”'
     : neutro.para ? 'o circuito ganhou neutro'
-      : `o circuito ficou sem neutro${agora === 'triangulo-estrela' ? ': no triângulo-estrela, o trecho antes dele não leva neutro' : ''}`);
+      : `o circuito ficou sem neutro${motivoSemNeutro}`);
   const partes = [
     ...(doTrafo.length ? [[...doTrafo, 'confira a placa'].join('; ')] : []),
     ...(doNeutro ? [doNeutro] : []),
     ...(neutroDaCarga ? [`a carga ficou ${neutroDaCarga.para ? 'com' : 'sem'} neutro`] : []),
   ];
   if (!partes.length) return null;
+  const numero = c.numero.trim() || 'sem número';
+  // Só o neutro tirado: uma frase direta.
+  if (partes.length === 1 && !semSaber && neutro && !neutro.para) return `O app tirou o neutro do circuito ${numero}${motivoSemNeutro}.`;
   // Só o neutro que não se sabe como era: o app não mudou nada agora.
-  const inicio = semSaber && partes.length === 1 ? '' : `O app ajustou o circuito ${c.numero.trim() || 'sem número'}: `;
+  const inicio = semSaber && partes.length === 1 ? '' : `O app ajustou o circuito ${numero}: `;
   return `${inicio}${partes.map((x, i) => (i || !inicio ? `${x[0].toUpperCase()}${x.slice(1)}` : x)).join('. ')}.`;
 }

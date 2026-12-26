@@ -78,7 +78,7 @@ test('marcar num circuito com neutro: placa vazia, o neutro sai e a tela diz; de
   expect(screen.getByRole('combobox', { name: 'Ligação' })).toHaveValue('triangulo-estrela');
   expect(screen.getByRole('combobox', { name: 'Tensão do secundário' })).toHaveValue('');
   expect(screen.getByRole('checkbox', { name: 'Com neutro' })).not.toBeChecked();
-  expect(screen.getByText(/^O app ajustou o circuito 1: o circuito ficou sem neutro: no triângulo-estrela, o trecho antes dele não leva neutro\.$/)).toBeInTheDocument();
+  expect(screen.getByText(/^O app tirou o neutro do circuito 1: no triângulo-estrela, o trecho antes do transformador não leva neutro\.$/)).toBeInTheDocument();
   expect(linha()).toHaveTextContent('via TR1, – kVA, 380 V para – V');
   expect(within(linha()).queryByRole('button', { name: /^ATENDE/ })).not.toBeInTheDocument();
   expect(valor(bloco('Queda de tensão do circuito'), /^Total do circuito/)).toHaveTextContent('–');

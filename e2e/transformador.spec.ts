@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { strFromU8, unzipSync } from 'fflate';
+import { readFileSync } from 'node:fs';
 import { APARELHO_CELULAR, campo, montarExemploComTrafo, NOTEBOOK, semRolagemHorizontal } from './apoio';
 import { hospedar } from './servidor';
 
@@ -77,7 +79,7 @@ test('transformador antes da carga: o exemplo trifásico pela tela e a consulta 
   await campo(page, 'Eletroduto, circuito 1').fill('E1');
   await page.getByRole('button', { name: 'Detalhar circuito 1', exact: true }).click();
   await page.getByLabel('Transformador antes da carga').check();
-  await expect(page.getByText(/^O app ajustou o circuito 1: o circuito ficou sem neutro/)).toBeVisible();
+  await expect(page.getByText(/^O app tirou o neutro do circuito 1: no triângulo-estrela/)).toBeVisible();
   await captura(page, '1-recem-marcado-1366');
   await campo(page, 'Tensão do secundário').selectOption('220/127');
   await campo(page, 'Potência').fill('15');
@@ -164,6 +166,51 @@ test('transformador antes da carga: o exemplo trifásico pela tela e a consulta 
   await campo(page, 'Fases, circuito 1').selectOption('ABC');
   await expect(aviso).toHaveCount(0);
   await page.getByRole('button', { name: 'Salvar' }).click();
+
+  // Um segundo circuito, monofásico em 24 V, e os dois no unifilar e no Word.
+  await page.getByRole('button', { name: 'Adicionar circuito' }).click();
+  await campo(page, 'Nome, circuito 2').fill('Comando');
+  await campo(page, 'Potência, circuito 2').fill('500');
+  await campo(page, 'Fases, circuito 2').selectOption('A');
+  await campo(page, 'Comprimento, circuito 2').fill('10');
+  await campo(page, 'Eletroduto, circuito 2').fill('E2');
+  await page.getByRole('button', { name: 'Detalhar circuito 2', exact: true }).click();
+  const segundo = page.getByRole('region', { name: /^Detalhe: Circuito 2/ });
+  await segundo.getByLabel('Transformador antes da carga').check();
+  await segundo.getByLabel('Ligação', { exact: true }).selectOption('monofasico');
+  await segundo.getByLabel('Tensão depois do transformador', { exact: true }).fill('24');
+  await segundo.getByLabel('Potência', { exact: true }).fill('1');
+  await segundo.getByLabel('Impedância', { exact: true }).fill('4');
+  await segundo.getByLabel('Perdas em vazio', { exact: true }).fill('10');
+  await segundo.getByLabel('Perdas totais', { exact: true }).fill('35');
+  await segundo.getByRole('region', { name: 'Do transformador à carga (24 V)' }).getByLabel('Comprimento', { exact: true }).fill('2');
+  await segundo.getByRole('region', { name: 'Do transformador à carga (24 V)' }).getByLabel('Circuitos agrupados', { exact: true }).fill('1');
+  await page.getByRole('button', { name: 'Fechar o detalhe' }).click();
+
+  await page.getByRole('button', { name: 'Unifilar' }).click();
+  const folha = page.getByRole('img', { name: /^Unifilar do quadro QDG/ }).first();
+  await expect(folha).toContainText('TR1 · Isolador · 15 kVA · Z 4%');
+  await expect(folha).toContainText('380 V para 220/127 V · Triângulo-estrela');
+  await expect(folha).toContainText('220 V para 24 V · Monofásico');
+  await semRolagemHorizontal(page);
+  if (process.env.E2E_CAPTURAS) {
+    await folha.screenshot({ path: `${process.env.E2E_CAPTURAS}/8-unifilar-tela.png` });
+    await page.emulateMedia({ media: 'print' });
+    await page.pdf({ path: `${process.env.E2E_CAPTURAS}/9-unifilar-impresso.pdf`, preferCSSPageSize: true, printBackground: true });
+    await page.emulateMedia({ media: 'screen' });
+  }
+
+  await page.getByRole('button', { name: 'Relatório', exact: true }).click();
+  await page.getByRole('button', { name: 'Gerar Word' }).click();
+  await page.getByLabel('Descrição da revisão').fill('Emissão de exemplo');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Gerar', exact: true }).click()]);
+  if (process.env.E2E_CAPTURAS) await download.saveAs(`${process.env.E2E_CAPTURAS}/exemplo.docx`);
+  const arquivos = unzipSync(readFileSync(await download.path()));
+  const texto = strFromU8(arquivos['word/document.xml']).replace(/<[^>]+>/g, '');
+  expect(texto).toContain('antes do transformador TR1 (380 V)');
+  expect(texto).toContain('depois do transformador TR2 (24 V)');
+  expect(texto).toContain('Total do circuito');
+  expect(Object.keys(arquivos).filter((n) => n.startsWith('word/media/'))).toHaveLength(1);
 
   const contexto = await browser.newContext({ ...APARELHO_CELULAR, viewport: { width: 390, height: 844 }, storageState: await page.context().storageState({ indexedDB: true }) });
   const celular = await contexto.newPage();

@@ -152,3 +152,15 @@ export const autotransformador = (x: number, y: number) => {
     + `<path d="M${mm(x)} ${mm(ponta)}Q${mm(x + raio)} ${mm(ponta)} ${mm(x + raio)} ${mm(centro)}" fill="none" stroke="${PRETO}" stroke-width="0.35"/>`
     + linha(x, centro + raio, x, y + 6.5));
 };
+
+// Os mesmos símbolos deitados, sobre a linha de uma saída: ocupam de x a x + LARGURA_DO_DEITADO.
+export const LARGURA_DO_DEITADO = 11;
+export const transformadorDeitado = (x: number, y: number) =>
+  grupo('transformador', circulo(x + 3.5, y, 3.5) + circulo(x + 7.5, y, 3.5));
+export const autotransformadorDeitado = (x: number, y: number) => {
+  const [raio, centro] = [3.5, x + 6.5];
+  const ponta = centro - raio * 1.85;
+  return grupo('autotransformador', linha(x, y, ponta, y) + circulo(centro, y, raio)
+    + `<path d="M${mm(ponta)} ${mm(y)}Q${mm(ponta)} ${mm(y - raio)} ${mm(centro)} ${mm(y - raio)}" fill="none" stroke="${PRETO}" stroke-width="0.35"/>`
+    + linha(centro + raio, y, x + LARGURA_DO_DEITADO, y));
+};

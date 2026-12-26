@@ -1,20 +1,22 @@
 // O projeto de quadros em folhas do unifilar: dados puros, já com os textos. Nenhuma conta de dimensionamento é feita aqui.
 import type { EstudoQuadros } from '../../../estudos/tipos';
 import { normalizarRevisao } from '../../../nucleo/nomes';
-import { computado, formatar, paraCampo } from '../../../nucleo/numeros';
+import { computado, formatar, formatarContraLimite, paraCampo } from '../../../nucleo/numeros';
 import { classeDaIsolacao } from '../../ampacidade/calculo';
+import { TOLERANCIA } from '../../queda-tensao/calculo';
 import { METODOS } from '../../ampacidade/metodos';
-import { fasesValidas, type CausaDoIb, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrecho } from '../calculo';
+import { fasesValidas, QUEDA_TERMINAL, type CausaDoIb, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrecho } from '../calculo';
 import {
-  alimentadorComNeutro, contaDesde, motivoDoRecomeco, alvoDoSecundario, alvoDoTrafo, donoDaTensao, nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto,
-  type Quadro, type Transformador, type Trecho,
+  alimentadorComNeutro, contaDesde, motivoDoRecomeco, alvoDoSecundario, alvoDoTrafo, donoDaTensao, tensaoDaCarga, nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto,
+  type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from '../projeto';
 import { DO_PROJETO, DO_UNIFILAR } from '../rascunhos';
 import {
   acumulada, avisoDasReservas, avisoDoBarramento, avisoDoGeral, geralDoQuadro, cargasPorTerminar, casas, correnteDe, espacosDeReserva, isolacaoDoCabo, notaADistribuir,
-  motivoForaDaDemanda, nadaASomar, porFase, potenciaDoCircuito, potenciaDoQuadro, quedaDoTrecho, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTransformador, situacaoDoTrecho,
+  motivoForaDaDemanda, situacaoDoCircuito, tensoesDoCircuito, trechoPorAcabar, viaDoTrafo, nadaASomar, porFase, potenciaDoCircuito, potenciaDoQuadro, quedaDoTrecho, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTransformador, situacaoDoTrecho,
   subarvore, type Situacao,
 } from '../resumo';
+import { linhasOcupadas } from './desenho';
 import { caber, DA_OBSERVACAO, DO_CABO, larguraDoTexto, LETRA, quebrar, SEM_NUMERO, sobraDoNumero } from './simbolos';
 import { alturaDaLinha, COLUNAS } from './tabela';
 
@@ -35,6 +37,17 @@ export type Saida = {
   destino: string;
   marca: string | null; // o que há de errado com o trecho
   via?: string; // o quadro de baixo chega por um transformador
+  trafo?: TrafoNaSaida; // o circuito tem um antes da carga
+};
+export type TextoDaSaida = { texto: string; alerta?: boolean };
+// O circuito com transformador: os campos da saída são os do trecho antes dele. Tudo já em texto.
+export type TrafoNaSaida = {
+  tipo: Transformador['tipo'];
+  antes: TextoDaSaida[]; // sob o trecho antes dele
+  depois: TextoDaSaida[]; // sob o trecho depois dele, a começar pelo disjuntor
+  dados: TextoDaSaida[]; // dele e do circuito, nas duas colunas
+  condutores: Condutores; // do trecho depois dele
+  carga: string; // sob o nome, no destino
 };
 // O transformador e o trecho 2, entre o alimentador e o barramento. O disjuntor do trecho 2 é o geral do quadro.
 export type TrafoNaFolha = {
@@ -95,7 +108,9 @@ const emDuas = (v: number) => formatar(v, 2);
 // Vazio quando não há reserva para crescimento, ou é menor do que se escreve.
 const reservaEmTexto = ({ reservaPct }: Quadro) => (reservaPct >= 0.005 ? `${paraCampo(Math.round(reservaPct * 100) / 100)}%` : '');
 const NOMES_DO_TIPO: Record<Transformador['tipo'], string> = { isolador: 'Isolador', auto: 'Autotransformador' };
-const LIGACOES: Record<Transformador['ligacao'], string> = { 'triangulo-estrela': 'Triângulo-estrela', 'estrela-estrela': 'Estrela-estrela' };
+const LIGACOES: Record<TrafoDaCarga['ligacao'], string> = {
+  'triangulo-estrela': 'Triângulo-estrela', 'estrela-estrela': 'Estrela-estrela', monofasico: 'Monofásico',
+};
 // O trecho que chega ao barramento: com transformador, o segundo. A corrente dele é a do quadro.
 const noBarramento = (r: ResultadoQuadro): ResultadoTrecho => r.secundario ?? r;
 
@@ -121,9 +136,11 @@ const doIbDoBarramento = (c: Contexto, q: Quadro) => {
   return porqueDoIb(c, noBarramento(r).ib, r.correntePorFase, r.causaDoIb, temPerdas(r.perdasAbaixo));
 };
 
+// Transformador entre quadros abaixo deste, ou num circuito deste quadro ou de um abaixo.
 const temTrafoAbaixo = (p: Projeto, q: Quadro) => {
-  const { quadros } = subarvore(p, q.id);
-  return p.quadros.some((x) => x.id !== q.id && x.transformador && quadros.includes(x.id));
+  const { quadros, circuitos } = subarvore(p, q.id);
+  return p.quadros.some((x) => x.id !== q.id && x.transformador && quadros.includes(x.id))
+    || p.circuitos.some((x) => x.transformador && circuitos.includes(x.id));
 };
 
 type Contexto = {
@@ -154,7 +171,7 @@ const doAlimentador = (c: Contexto, q: Quadro): NoTrecho =>
 const depoisDoTrafo = (c: Contexto, q: Quadro): NoTrecho =>
   noTrecho(c, alvoDoSecundario(q.id), q.transformador!.secundario, c.r.quadros[q.id].secundario!, { fases: 3, neutro: true });
 
-function marcaDoTrafo({ p, r, e }: Contexto, q: Quadro): string | null {
+function marcaDoTrafo({ p, r, e }: Contexto, q: { id: string }): string | null {
   const s = situacaoDoTransformador(p, r, q.id, e.rascunhos);
   return s.classe === 'sem' ? 'NÃO CALCULADO' : marcaDe(s);
 }
@@ -203,12 +220,20 @@ function detalhesDo(c: Contexto, id: string, x: NoTrecho): string[] {
   ];
 }
 
+// Ao lado do símbolo, a reprovação leva o motivo, quando é a queda na saída.
+function marcaComMotivo(c: Contexto, q: { id: string }): string | null {
+  const { texto } = situacaoDoTransformador(c.p, c.r, q.id, c.e.rascunhos);
+  return texto.startsWith('NÃO ATENDE:') ? texto : marcaDoTrafo(c, q);
+}
+const placaDe = (c: Contexto, id: string, t: Transformador | TrafoDaCarga, campo: 'potencia' | 'impedancia') =>
+  (c.porTerminar(alvoDoTrafo(id), campo) ? NADA : numero(t[campo]));
+const quedaInterna = ({ carregamentoPct, quedaPct }: { carregamentoPct: number; quedaPct: number }) =>
+  (carregamentoPct > 0 ? `${formatar(quedaPct, 2)}%` : NADA);
+
 function trafoDo(c: Contexto, q: Quadro): TrafoNaFolha {
   const t = q.transformador!;
   const depois = depoisDoTrafo(c, q);
-  const valor = (campo: 'potencia' | 'impedancia') => (c.porTerminar(alvoDoTrafo(q.id), campo) ? NADA : numero(t[campo]));
-  const { carregamentoPct, quedaPct } = c.r.quadros[q.id].trafo!;
-  const situacao = situacaoDoTransformador(c.p, c.r, q.id, c.e.rascunhos).texto;
+  const valor = (campo: 'potencia' | 'impedancia') => placaDe(c, q.id, t, campo);
   return {
     tipo: t.tipo,
     linhas: [
@@ -217,10 +242,9 @@ function trafoDo(c: Contexto, q: Quadro): TrafoNaFolha {
       `Primário ${tensoesDe(c, q.paiId)}`,
       `Secundário ${tensoesDe(c, q.id)}`,
       LIGACOES[t.ligacao],
-      `queda interna ${carregamentoPct > 0 ? `${formatar(quedaPct, 2)}%` : NADA}`,
+      `queda interna ${quedaInterna(c.r.quadros[q.id].trafo!)}`,
     ],
-    // Ao lado dele a reprovação leva o motivo, quando é a queda na saída.
-    marca: situacao.startsWith('NÃO ATENDE:') ? situacao : marcaDoTrafo(c, q),
+    marca: marcaComMotivo(c, q),
     depois: {
       tensoes: condutoresEm(c, q.id, true), cabo: textoDoCabo(depois), detalhes: detalhesDo(c, alvoDoSecundario(q.id), depois),
       disjuntor: textoDoDisjuntor(depois), condutores: { fases: 3, neutro: true }, marca: depois.marca,
@@ -307,9 +331,11 @@ function notasDo(c: Contexto, q: Quadro): Nota[] {
     notaADistribuir(p),
   ].flatMap((texto) => (texto ? [{ texto, alerta: true }] : []));
   const dono = contaDesde(p, q.id);
+  const semRecomeco = p.circuitos.some((x) => x.quadroId === q.id && x.transformador)
+    ? 'Nos circuitos com transformador, a contagem não recomeça neles. ' : '';
   // Inteiro, com o motivo do usuário: a folha é assinada e pode ir sozinha.
   const recomeco = dono ? [{
-    texto: `ΔV acum. contada a partir do secundário do ${caber(dono, 40)}, por escolha do projeto. Motivo: ${motivoDoRecomeco(p)}`,
+    texto: `ΔV acum. contada a partir do secundário do ${caber(dono, 40)}, por escolha do projeto. ${semRecomeco}Motivo: ${motivoDoRecomeco(p)}`,
     alerta: false, linhas: 10,
   }] : [];
   return [...alertas, ...recomeco, { texto: `${NAO_VERIFICA} “${NADA}”: não calculado ou não informado.`, alerta: false }];
@@ -377,6 +403,7 @@ function itemDe(saida: Saida, linha: Omit<LinhaDaTabela, 'extra'>): Item {
 }
 
 function itemDoCircuito(c: Contexto, x: Circuito): Item {
+  if (x.transformador) return itemComTrafo(c, x);
   const trecho = doCircuito(c, x);
   const numeroDele = x.numero.trim() || SEM_NUMERO;
   const nome = nomeOuFalta(x.nome);
@@ -389,6 +416,85 @@ function itemDoCircuito(c: Contexto, x: Circuito): Item {
       inicio: [numeroDele, nome], potencia: potenciaDoCircuito(x, c.semValor), fases, porFaseLigada: () => correnteDe(trecho.r),
     }),
   );
+}
+
+// ---- Circuito com transformador antes da carga ----
+
+// “220/127 V” depois dele; no monofásico, uma tensão só.
+function depoisEmTexto(c: Contexto, x: Circuito): string {
+  const { depois } = tensoesDoCircuito(c.p, x, c.e.rascunhos);
+  const tensoes = x.transformador!.ligacao === 'monofasico' || depois === '– V' ? null : tensaoDaCarga(c.p, x);
+  return tensoes ? `${paraCampo(tensoes.linha)}/${paraCampo(tensoes.fase)} V` : depois;
+}
+
+const alertados = (textos: (string | TextoDaSaida | false | null | '')[]): TextoDaSaida[] =>
+  textos.flatMap((t) => (!t ? [] : [typeof t === 'string' ? { texto: t } : t]));
+const emAlerta = (texto: string | null): TextoDaSaida | null => (texto === null ? null : { texto, alerta: true });
+
+// Os números da linha são os do trecho antes dele, na tensão do quadro; a potência, a da carga, e a queda acumulada,
+// a que chega a ela. O nunca ATENDE pela metade é do circuito inteiro: `situacaoDoCircuito`.
+function itemComTrafo(c: Contexto, x: Circuito): Item {
+  const t = x.transformador!;
+  const r = c.r.circuitos[x.id];
+  const idDepois = alvoDoSecundario(x.id);
+  const monofasico = t.ligacao === 'monofasico';
+  const antes = doCircuito(c, x);
+  const depois = noTrecho(c, idDepois, t.secundario, r.secundario!, {
+    fases: monofasico ? (t.comNeutro ? 1 : 2) : 3, neutro: t.comNeutro,
+  });
+  const porAcabar = trechoPorAcabar(c.e.rascunhos, x.id);
+  const situacao = situacaoDoCircuito(c.p, r);
+  const marca = porAcabar
+    ? (situacaoDoTransformador(c.p, c.r, x.id, c.e.rascunhos).classe === 'nao-atende' ? 'NÃO ATENDE, PENDENTE' : MARCAS.pendente)
+    : marcaDe(situacao);
+  const total = porAcabar ? undefined : r.quedaTotalPct;
+  const totalEmTexto = total === undefined ? NADA : `${formatarContraLimite(total, QUEDA_TERMINAL)}%`;
+  const tensoes = tensoesDoCircuito(c.p, x, c.e.rascunhos);
+  const emPorCento = (v: string) => `queda ${v}${v === NADA ? '' : '%'}`;
+  const comprimento = (id: string, trecho: Trecho) => {
+    const v = comprimentoDo(c, id, trecho);
+    return v === NADA ? `comprimento ${NADA}` : `${v} m`;
+  };
+  const doTrecho = (id: string, y: NoTrecho, tensao: string) => [
+    [textoDoCabo(y), y.t.eletroduto.trim()].filter(Boolean).join(' · '),
+    `${tensao} · ${comprimento(id, y.t)}`, emPorCento(quedaDoTrecho(y.r)), emAlerta(y.marca),
+  ];
+  const kva = placaDe(c, x.id, t, 'potencia');
+  const numeroDele = x.numero.trim() || SEM_NUMERO;
+  const nome = nomeOuFalta(x.nome);
+  const fases = FASES.filter((f) => x.fases.includes(f));
+  const potencia = potenciaDoCircuito(x, c.semValor);
+  const observacao = x.observacao?.trim() ?? '';
+  const trafo: TrafoNaSaida = {
+    tipo: t.tipo, condutores: depois.condutores!,
+    antes: alertados(doTrecho(x.id, antes, tensoes.antes)),
+    depois: alertados([textoDoDisjuntor(depois), ...doTrecho(idDepois, depois, tensoes.depois)]),
+    dados: alertados([
+      `${t.nome.trim() || 'Transformador'} · ${NOMES_DO_TIPO[t.tipo]} · ${kva} kVA · Z ${placaDe(c, x.id, t, 'impedancia')}%`,
+      `${tensoes.antes} para ${depoisEmTexto(c, x)} · ${LIGACOES[t.ligacao]}`,
+      { texto: `queda interna ${quedaInterna(r.trafo!)} · do circuito ${totalEmTexto} (limite ${QUEDA_TERMINAL}%)`,
+        alerta: total !== undefined && total > QUEDA_TERMINAL * (1 + TOLERANCIA) },
+      emAlerta(marcaComMotivo(c, x)),
+      observacao && `Obs.: ${observacao}`,
+    ]),
+    carga: `${potencia ? watts(potencia.w) : NADA} W · FP ${potencia ? emDuas(potencia.fp) : NADA}`,
+  };
+  const saida: Saida = {
+    ...saidaDe({ ...antes, marca }, {
+      tipo: 'circuito', alvoId: x.id, fases: antes.condutores ? fases.join('') : NADA, numero: numeroDele, observacao, destino: nome,
+    }),
+    trafo,
+  };
+  const linha = linhaDe(c, x.id, x.quadroId, { ...antes, marca }, {
+    inicio: [numeroDele, nome], potencia, fases, porFaseLigada: () => correnteDe(antes.r),
+  });
+  linha.celulas[COLUNAS.indexOf('ΔV acum. (%)')] = porAcabar || !depois.r.dimensionado ? NADA : acumulada(c.p, depois.r);
+  const d = depois.r.dimensionado;
+  // Na tabela, o que não está nas colunas: elas são as do trecho antes dele.
+  const extra = `${viaDoTrafo(c.p, x, c.e.rascunhos)}. Nas colunas, o trecho antes dele (${tensoes.antes}), com a ΔV acum. até a carga. `
+    + `Depois dele (${tensoes.depois}): ${textoDoCabo(depois)}, ${textoDoDisjuntor(depois)}, Ib ${d ? `${correnteDe(depois.r)} A` : NADA}, `
+    + `${comprimento(idDepois, depois.t)}. Queda do circuito: ${totalEmTexto} (limite ${QUEDA_TERMINAL}%).`;
+  return { saida, linha: { ...linha, extra } };
 }
 
 // A saída de um quadro leva a marca do que houver nele ou abaixo, e não só a do alimentador.
@@ -491,19 +597,24 @@ function carimboDe({ e, p, r }: Contexto, quando: Date): Carimbo {
 function repartir(itens: Item[], quantas: number | null, alturaDasLinhas: number): { saidas: Saida[]; linhas: LinhaDaTabela[] }[] {
   const folhas: { saidas: Saida[]; linhas: LinhaDaTabela[] }[] = [{ saidas: [], linhas: [] }];
   let altura = 0;
+  // O lugar no diagrama, em linhas: a saída com transformador toma mais de uma.
+  let ocupadas = 0;
   for (const { saida, linha } of itens) {
     const desta = alturaDaLinha(linha);
-    if (folhas.at(-1)!.saidas.length === LINHAS_POR_FOLHA || altura + desta > alturaDasLinhas) {
+    const lugar = linhasOcupadas(saida);
+    if (ocupadas + lugar > LINHAS_POR_FOLHA + 1e-9 || altura + desta > alturaDasLinhas) {
       folhas.push({ saidas: [], linhas: [] });
       altura = 0;
+      ocupadas = 0;
     }
+    ocupadas += lugar;
     altura += desta;
     folhas.at(-1)!.saidas.push(saida);
     folhas.at(-1)!.linhas.push(linha);
   }
   const { saidas } = folhas.at(-1)!;
   if (quantas === null) saidas.push(reserva(`Espaços de reserva: ${NADA}`));
-  else if (saidas.length + quantas <= LINHAS_POR_FOLHA) saidas.push(...Array.from({ length: quantas }, () => reserva('Reserva')));
+  else if (ocupadas + quantas <= LINHAS_POR_FOLHA + 1e-9) saidas.push(...Array.from({ length: quantas }, () => reserva('Reserva')));
   else saidas.push(reserva(`${paraCampo(quantas)} ${quantas === 1 ? 'espaço' : 'espaços'} de reserva`));
   return folhas;
 }

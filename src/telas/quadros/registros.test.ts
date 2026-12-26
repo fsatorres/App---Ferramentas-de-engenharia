@@ -79,8 +79,9 @@ describe('os casos relatados', () => {
 
   test('N6: o neutro que saiu continua dito com outra ligação e depois de desmarcar', () => {
     const m = new Mesa(semTrafo()).agir({ marcado: true });
-    expect(m.texto).toBe(`${APP}o circuito ficou sem neutro: no triângulo-estrela, o trecho antes dele não leva neutro.`);
-    expect(m.agir({ ligacao: 'estrela-estrela' }).texto).toBe(`${APP}o circuito ficou sem neutro.`);
+    expect(m.texto).toBe('O app tirou o neutro do circuito 1: no triângulo-estrela, o trecho antes do transformador não leva neutro.');
+    // O motivo só com essa ligação.
+    expect(m.agir({ ligacao: 'estrela-estrela' }).texto).toBe('O app tirou o neutro do circuito 1.');
     const reaberto = new Mesa(m.e).agir({ marcado: false });
     const conferir = 'O circuito está sem neutro: confira a marca “Com neutro”.';
     expect(reaberto.texto).toBe(conferir);
@@ -189,7 +190,7 @@ function trechos(m: Mesa, descartado: string | undefined): Record<(typeof CAMPOS
     neutroDaCarga: `carga ficou ${t?.comNeutro ? 'com' : 'sem'} neutro`,
   };
 }
-const ASSUNTOS = { ligacao: 'ligação do transformador passou', tensao: 'tensão', neutro: /circuito (ganhou|ficou sem) neutro/, neutroDaCarga: 'carga ficou' };
+const ASSUNTOS = { ligacao: 'ligação do transformador passou', tensao: 'tensão', neutro: /circuito (ganhou|ficou sem) neutro|tirou o neutro/, neutroDaCarga: 'carga ficou' };
 
 test('sequências sorteadas: tudo o que o app mudou e ainda vale é dito, com o valor da tela, e nada mais', () => {
   let ditos = 0;
@@ -234,7 +235,9 @@ test('sequências sorteadas: tudo o que o app mudou e ainda vale é dito, com o 
         const d = devidos[k];
         if (d && (d.descartado !== undefined || d.base !== depois[k])) {
           ditos++;
-          expect(texto, onde).toContain(trechos(m, d.descartado)[k]);
+          // Só com o neutro tirado, a frase é direta.
+          if (k === 'neutro' && !m.c.comNeutro) expect(texto, onde).toMatch(/circuito ficou sem neutro|^O app tirou o neutro do circuito 1[:.]/);
+          else expect(texto, onde).toContain(trechos(m, d.descartado)[k]);
         } else expect(texto, onde).not.toMatch(ASSUNTOS[k]);
       }
       const t = m.c.transformador;

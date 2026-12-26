@@ -12,7 +12,7 @@ import { calcularDemanda, potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
 import { chaveDoEletroduto } from './eletrodutos';
 import {
-  alvoDoTrafo, alvosDoTrafo, cabosEmUso, chaveDeTexto, circuitosDoQuadro, donoDaTensao, motivoDoRecomeco, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, nomeDoTrafo,
+  alvoDoSecundario, alvoDoTrafo, alvosDoTrafo, cabosEmUso, chaveDeTexto, circuitosDoQuadro, donoDaTensao, motivoDoRecomeco, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, nomeDoTrafo,
   ordemDosQuadros, reservasMinimas, tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, trechosDoProjeto, type Circuito, type Projeto, type Quadro, type Trecho,
 } from './projeto';
 import { DO_PROJETO, DO_UNIFILAR, ESPERA_O_CAMPO, type Rascunhos } from './rascunhos';
@@ -198,11 +198,12 @@ function situacaoDe(p: ComOrigem, trechos: (ResultadoTrecho | ResultadoTrafo)[],
 
 export const situacaoDoTrecho = (p: ComOrigem, r: ResultadoTrecho): Situacao => situacaoDe(p, [r], r.dimensionado);
 
-// O transformador, no desenho e no relatório. ATENDE sem ressalva só com o quadro inteiro em ordem; e a queda até a
-// saída dele acima do total reprova. Recomeçando no secundário a saída conta do zero, e o limite vale até o primário,
-// no trecho que chega a ele.
-export function situacaoDoTransformador(p: Projeto, r: ResultadoProjeto, quadroId: string, rascunhos: Rascunhos): Situacao {
-  const trafo = r.quadros[quadroId].trafo!;
+// O transformador, no desenho e no relatório; `donoId`: o quadro ou o circuito dele. ATENDE sem ressalva só com o quadro
+// ou o circuito inteiro em ordem; e a queda até a saída dele acima do total reprova. Recomeçando no secundário a saída
+// conta do zero, e o limite vale até o primário, no trecho que chega a ele.
+export function situacaoDoTransformador(p: Projeto, r: ResultadoProjeto, donoId: string, rascunhos: Rascunhos): Situacao {
+  const doCircuito = r.circuitos[donoId];
+  const trafo = (doCircuito ?? r.quadros[donoId]).trafo!;
   const s = situacaoDe(p, [trafo], null);
   if (sobrecarregado(trafo)) return s;
   const total = QUEDA_TOTAL[p.origem];
@@ -211,9 +212,10 @@ export function situacaoDoTransformador(p: Projeto, r: ResultadoProjeto, quadroI
     return { classe: 'nao-atende', texto: `NÃO ATENDE: queda acumulada de ${par.a}% na saída, acima do total de ${formatar(total, 0)}%` };
   }
   if (s.classe !== 'sem') return s;
-  if (rascunhos[alvoDoTrafo(quadroId)]) return { classe: 'pendente', texto: 'PENDENTE' };
+  if (rascunhos[alvoDoTrafo(donoId)]) return { classe: 'pendente', texto: 'PENDENTE' };
   if (!(trafo.carregamentoPct > 0)) return s;
-  return { classe: 'atende', texto: situacaoDoQuadro(p, r, quadroId).classe === 'atende' ? 'ATENDE' : 'ATENDE (só a potência)' };
+  const conjunto = doCircuito ? situacaoDoCircuito(p, doCircuito) : situacaoDoQuadro(p, r, donoId);
+  return { classe: 'atende', texto: conjunto.classe === 'atende' ? 'ATENDE' : 'ATENDE (só a potência)' };
 }
 
 // O alimentador inteiro de um quadro, ou o circuito inteiro: com transformador, os dois trechos e ele. Nunca ATENDE só
@@ -236,6 +238,10 @@ export function motivoDoConjunto(circuito: ResultadoCircuito, trecho: ResultadoT
   const dele = [...circuito.pendencias, ...(circuito.trafo?.pendencias ?? [])];
   return dele.length ? dele : ['Reprovado pelo conjunto do circuito: veja os outros trechos.'];
 }
+
+// Com seção ou disjuntor por terminar num trecho do circuito com transformador, a queda do conjunto também não se sabe.
+export const trechoPorAcabar = (rascunhos: Rascunhos, id: string) => [id, alvoDoSecundario(id)]
+  .some((alvo) => rascunhos[alvo]?.secao !== undefined || rascunhos[alvo]?.disjuntor !== undefined);
 
 // As tensões de linha antes e depois do transformador de um circuito: “380 V”; “– V” enquanto falta ou está por
 // terminar. No monofásico, a que há entre os dois condutores dele.

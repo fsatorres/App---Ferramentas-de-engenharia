@@ -1,9 +1,10 @@
 // Cada folha do unifilar em texto SVG, sem DOM: serve à tela, à impressão, ao arquivo e ao Word. Medidas em mm, numa A3 deitada.
-import type { Entrada, Folha, Nota, Saida } from './folhas';
+import type { Entrada, Folha, Nota, Saida, TextoDaSaida, TrafoNaSaida } from './folhas';
 import {
   alerta, ALTURA_DO_DPS, autotransformador, barraDeTerra, caber, condutores, DA_OBSERVACAO, derivacao, DIREITA, disjuntor, DO_CABO, dps, escapar, ESQUERDA, fundo,
   LARGURA_DO_DISJUNTOR, LARGURA_DO_MEDIDOR, larguraDoNumero, larguraDoTexto, LETRA, linha, linhas, medidor, numeroCurto, PRETO, quebrar,
-  retangulo, SEM_NUMERO, setaADireita, texto, transformador, VERMELHO,
+  retangulo, SEM_NUMERO, setaADireita, sobraDoNumero, texto, transformador, VERMELHO,
+  autotransformadorDeitado, LARGURA_DO_DEITADO, transformadorDeitado,
 } from './simbolos';
 import { desenharTabela } from './tabela';
 
@@ -152,6 +153,7 @@ function desenharSaida(s: Saida, y: number, x: Leiaute, doNumero: number, comTra
   const y0 = y - 1.1;
   const fases = x.barra + 2;
   if (s.tipo === 'reserva') return linha(x.barra, y, x.barra + 32, y) + texto(fases, y0, s.destino);
+  if (temTrafo(s)) return `<g data-alvo="${escapar(s.alvoId ?? '')}">${comTrafoNaSaida(s, y, x, doNumero).svg}</g>`;
   const doDisjuntor = x.barra + 12;
   const fim = doDisjuntor + LARGURA_DO_DISJUNTOR;
   const daMarca = s.marca ? larguraDoTexto(s.marca, LETRA, true) + 2 : 0;
@@ -210,8 +212,6 @@ function comObservacao(s: Saida, y: number, fim: number, x: Leiaute): string {
     + linhas(x.observacao + largura / 2, y - altura / 2 + 2.45, partes, ENTRELINHA, { ancora: 'middle' });
 }
 
-// Da primeira saída à última.
-const vaoDasSaidas = (f: Folha, x: Leiaute) => Math.max(0, f.saidas.length - 1) * x.passo;
 // O que fica dentro do quadro, à esquerda do barramento, e a linha de entrada, que com transformador depende do que
 // há antes dela.
 function medir(f: Folha, x: Leiaute) {
@@ -229,10 +229,84 @@ function medir(f: Folha, x: Leiaute) {
   return { doResumo, resumo, situacao, avisos, yDaSituacao, depoisDaSituacao, comTrafo, y: comTrafo?.y ?? x.entrada };
 }
 
+// ---- Saída com transformador antes da carga ----
+// Na mesma linha: o trecho antes dele, o símbolo e o trecho depois dele. Os textos vão embaixo, em colunas, quebrados e
+// sem cortar; a linha da saída fica tão alta quanto eles.
+
+const ENTRE_DA_SAIDA = 2.95;
+const PRIMEIRO_TEXTO = 4.6; // abaixo do símbolo
+function textosDaSaida(x: number, y: number, partes: TextoDaSaida[], largura: number): { svg: string; linhas: number } {
+  let svg = '';
+  let n = 0;
+  for (const { texto: t, alerta: vermelho } of partes) {
+    const emLinhas = quebrar(t, largura, 20, LETRA, vermelho);
+    svg += linhas(x, y + n * ENTRE_DA_SAIDA, emLinhas, ENTRE_DA_SAIDA, vermelho ? alerta : {});
+    n += emLinhas.length;
+  }
+  return { svg, linhas: n };
+}
+
+function comTrafoNaSaida(s: Saida & { trafo: TrafoNaSaida }, y: number, x: Leiaute, doNumero: number) {
+  const { trafo } = s;
+  const fim = x.barra + 12 + LARGURA_DO_DISJUNTOR;
+  const antes = x.numero + doNumero;
+  // A coluna antes do símbolo fica com pouco mais da metade do que sobra até a borda do quadro.
+  const daPrimeira = (x.borda - 1 - antes - LARGURA_DO_DEITADO - 3) * 0.55;
+  const noSimbolo = antes + daPrimeira + 1.5;
+  const depois = noSimbolo + LARGURA_DO_DEITADO + 1.5;
+  const um = textosDaSaida(antes, y + PRIMEIRO_TEXTO, trafo.antes, daPrimeira);
+  const dois = textosDaSaida(depois, y + PRIMEIRO_TEXTO, trafo.depois, x.borda - 1 - depois);
+  const dasColunas = Math.max(um.linhas, dois.linhas);
+  const yDosDados = y + PRIMEIRO_TEXTO + dasColunas * ENTRE_DA_SAIDA + 0.6;
+  const dados = textosDaSaida(antes, yDosDados, trafo.dados, x.borda - 1 - antes);
+
+  // O nome inteiro no destino; a primeira linha divide o alto com a marca do circuito.
+  const destino = x.borda + 2;
+  const largura = x.direita - destino;
+  const daMarca = s.marca ? larguraDoTexto(s.marca, LETRA, true) + 2 : 0;
+  // Sem lugar ao lado da marca, o nome começa embaixo da linha.
+  const emCima = largura - daMarca > 8 ? quebrar(s.destino, largura - daMarca, 2)[0] : '';
+  const embaixo = [...quebrar(s.destino.slice(emCima.length).trim(), largura, 20), ...quebrar(trafo.carga, largura, 4)];
+  const yDoDestino = y + 2.9;
+
+  const baixo = Math.max(yDosDados + (dados.linhas - 1) * ENTRE_DA_SAIDA, yDoDestino + (embaixo.length - 1) * ENTRE_DA_SAIDA);
+  const simbolo = trafo.tipo === 'auto' ? autotransformadorDeitado : transformadorDeitado;
+  return {
+    altura: baixo - y + 1.2 + x.passo / 2,
+    svg: [
+      linha(x.barra, y, x.barra + 12, y), disjuntor(x.barra + 12, y),
+      texto(x.barra + 2, y - 1.1, s.fases, { negrito: true }), texto(fim + 1.5, y - 1.1, caber(s.disjuntor, 18.5)),
+      s.condutores ? condutores(x.numero - 11, y, s.condutores) : '',
+      texto(x.numero, y - 1.1, numeroCurto(s.numero), { negrito: true }),
+      linha(fim, y, noSimbolo, y), simbolo(noSimbolo, y),
+      linha(noSimbolo + LARGURA_DO_DEITADO, y, depois + 1, y), disjuntor(depois + 1, y),
+      condutores(depois + 8.5, y, trafo.condutores), linha(depois + 1 + LARGURA_DO_DISJUNTOR, y, x.direita, y),
+      um.svg, dois.svg, dados.svg,
+      s.marca ? texto(x.direita, y - 1.1, s.marca, { ...alerta, ancora: 'end' }) : '',
+      texto(destino, y - 1.1, emCima), linhas(destino, yDoDestino, embaixo, ENTRE_DA_SAIDA),
+    ].join(''),
+  };
+}
+const temTrafo = (s: Saida): s is Saida & { trafo: TrafoNaSaida } => s.trafo !== undefined;
+const alturaDaSaida = (s: Saida, x: Leiaute, doNumero: number) =>
+  (temTrafo(s) ? Math.max(x.passo, comTrafoNaSaida(s, 0, x, doNumero).altura) : x.passo);
+// Quantas linhas do diagrama da folha a saída toma, com o número mais largo que a folha possa ter.
+export const linhasOcupadas = (s: Saida) =>
+  (s.trafo ? alturaDaSaida(s, NA_FOLHA, larguraDoNumero('') + sobraDoNumero('W'.repeat(8))) / NA_FOLHA.passo : 1);
+
+// Onde fica cada saída a partir da primeira, e quanto elas todas ocupam além da linha da primeira.
+function posicoes(f: Folha, x: Leiaute): { topos: number[]; alturas: number[]; vao: number } {
+  const alturas = f.saidas.map((s) => alturaDaSaida(s, x, numerosDe(f)));
+  const topos = alturas.map((_, i) => alturas.slice(0, i).reduce((total, a) => total + a, 0));
+  return { topos, alturas, vao: Math.max(0, alturas.reduce((total, a) => total + a, 0) - x.passo) };
+}
+// Os cabos ficam alinhados, depois do número mais largo da folha.
+const numerosDe = (f: Folha) => Math.max(...f.saidas.map((s) => larguraDoNumero(s.numero)), 0);
+
 // Com poucas saídas, elas ficam em volta da linha de entrada. Com transformador ela desce, e as saídas não passam da
 // altura que deixa a tabela caber embaixo.
 function primeiraSaida(f: Folha, x: Leiaute, y: number): number {
-  const vao = vaoDasSaidas(f, x);
+  const { vao } = posicoes(f, x);
   return Math.max(PRIMEIRA_SAIDA, Math.min(y - vao / 2, f.entrada?.trafo ? BASE_DAS_SAIDAS - vao : Infinity));
 }
 
@@ -240,8 +314,9 @@ function primeiraSaida(f: Folha, x: Leiaute, y: number): number {
 export function areasDasSaidas(f: Folha): { saida: Saida; alvoId: string; x: number; y: number; largura: number; altura: number }[] {
   const { barra, direita, passo } = NA_FOLHA;
   const primeira = primeiraSaida(f, NA_FOLHA, medir(f, NA_FOLHA).y);
+  const { topos, alturas } = posicoes(f, NA_FOLHA);
   return f.saidas.flatMap((saida, i) => (saida.alvoId === null ? [] : [{
-    saida, alvoId: saida.alvoId, x: barra, y: primeira + i * passo - passo / 2, largura: direita - barra, altura: passo,
+    saida, alvoId: saida.alvoId, x: barra, y: primeira + topos[i] - passo / 2, largura: direita - barra, altura: alturas[i],
   }]));
 }
 
@@ -250,7 +325,8 @@ function diagrama(f: Folha, leiaute: Leiaute): { svg: string; altura: number } {
   const x = leiaute.compacto && f.entrada?.trafo ? { ...leiaute, ...DO_TRAFO_NO_WORD } : leiaute;
   const { doResumo, resumo, situacao, avisos, yDaSituacao, depoisDaSituacao, comTrafo, y: daEntrada } = medir(f, x);
   const primeira = primeiraSaida(f, x, daEntrada);
-  const ultima = primeira + vaoDasSaidas(f, x);
+  const { topos, vao } = posicoes(f, x);
+  const ultima = primeira + vao;
   const fases = x.barra + 2;
 
   let y = f.entrada && !comTrafo ? x.entrada + 32 : depoisDaSituacao;
@@ -266,8 +342,7 @@ function diagrama(f: Folha, leiaute: Leiaute): { svg: string; altura: number } {
   const inicioDaBarra = Math.min(...pontas) - (f.continuacaoDa ? 4 : f.saidas.length ? 0 : 5);
   const fimDaBarra = Math.max(...pontas) + (f.continua ? 5.5 : f.saidas.length ? 0 : 5);
   const daContinuacao = f.continuacaoDa ? larguraDoTexto(f.continuacaoDa, LETRA) + 3 : 0;
-  // Os cabos ficam alinhados, depois do número mais largo da folha.
-  const doNumero = Math.max(...f.saidas.map((s) => larguraDoNumero(s.numero)), 0);
+  const doNumero = numerosDe(f);
   return {
     altura: base - TOPO,
     svg: [
@@ -281,7 +356,7 @@ function diagrama(f: Folha, leiaute: Leiaute): { svg: string; altura: number } {
       f.saidas.length ? '' : texto(fases + 2, daEntrada - 1.1, 'Sem saídas'),
       f.continuacaoDa ? texto(fases, TOPO + 5, f.continuacaoDa) : '',
       f.continuaNa ? texto(fases, ultima + 5, f.continuaNa) : '',
-      ...f.saidas.map((s, i) => desenharSaida(s, primeira + i * x.passo, x, doNumero, f.comTrafo === true)),
+      ...f.saidas.map((s, i) => desenharSaida(s, primeira + topos[i], x, doNumero, f.comTrafo === true)),
     ].join(''),
   };
 }
