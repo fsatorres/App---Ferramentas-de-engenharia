@@ -1,7 +1,7 @@
 import { carga, circuito, corfio, HEPR, projeto, quadro, trechoHepr } from '../../testes/quadros';
 import { calcularProjeto } from './calculo';
 import {
-  passosDosMotores, potenciaDoCircuito, relacaoDeCarga, secoesDoTrecho, dicasDeSecao, situacaoDoQuadro, situacaoDoTrecho, subarvore,
+  PREMISSAS_DO_CALCULO, passosDosMotores, potenciaDoCircuito, relacaoDeCarga, secoesDoTrecho, dicasDeSecao, situacaoDoQuadro, situacaoDoTrecho, subarvore,
 } from './resumo';
 import { calcularComRascunhos } from './rascunhos';
 
@@ -42,6 +42,23 @@ test('situação: atende, não atende, pendente e sem resultado', () => {
   expect(situacaoDoTrecho(p, { ...ok, pendencias: ['a', 'b'] })).toEqual({ classe: 'pendente', texto: '2 pendências' });
   expect(situacaoDoTrecho(p, { ...ok, dimensionado: { ...ok.dimensionado!, atende: false } }).texto).toBe('NÃO ATENDE');
   expect(situacaoDoTrecho(p, { ...ok, dimensionado: null }).texto).toBe('–');
+});
+
+test('premissas: a tensão mais prejudicada, o que a queda não cobre e as duas fases com neutro', () => {
+  const texto = PREMISSAS_DO_CALCULO.join('\n');
+  expect(texto).toContain('A queda no alimentador é a da tensão mais prejudicada, entre fases ou entre fase e neutro');
+  expect(texto).toMatch(/vários circuitos de uma mesma fase, todos ou só parte deles, ligados com as outras fases desligadas.*dobro da mostrada, ou do triplo com o neutro reduzido/);
+  expect(texto).toContain('a queda do próprio circuito supõe as cargas ligadas entre fase e neutro, metade em cada fase');
+  expect(texto).toContain('No alimentador, a queda usa a pior das duas ligações: entre as fases ou metade entre cada fase e o neutro.');
+});
+
+test('o dobro e o triplo que as premissas dizem: só uma fase ligada, contra o quadro equilibrado', () => {
+  const queda = (fases: string[], neutroReduzido: boolean) => calcularProjeto(projeto({
+    quadros: [quadro('QDG', { alimentador: { comprimento: 40, secao: 70, neutroReduzido }, ajuste: { fator: 1, motivo: 'medição', daTabela: null } })],
+    circuitos: fases.flatMap((f) => Array.from({ length: 8 }, (_, i) => circuito(`${f}${i}`, 'QDG', f, [carga({ potencia: 1500, fp: 0.92 })]))),
+  })).quadros.QDG.quedaPct;
+  expect(queda(['A'], false) / queda(['A', 'B', 'C'], false)).toBeCloseTo(2, 6);
+  expect(queda(['A'], true) / queda(['A', 'B', 'C'], true)).toBeCloseTo(3, 6);
 });
 
 test('queda acumulada acima do total: o alimentador e o quadro não atendem, também na tela', () => {

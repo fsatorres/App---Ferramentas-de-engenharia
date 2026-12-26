@@ -7,8 +7,6 @@ import { nomeDoAlvo } from './rotulos';
 
 const PREMISSAS = [
   ...PREMISSAS_DO_CALCULO,
-  'A queda no alimentador considera a demanda provável e cada circuito ligado sozinho. Não considera todos os circuitos '
-    + 'de uma fase ligados enquanto os das outras estão desligados.',
   'As correntes supõem alimentação trifásica em estrela, com a tensão de linha igual a √3 vezes a de fase. Alimentação '
     + 'monofásica a três fios, como 220/110 V, não é atendida.',
   'Num eletroduto com seções espalhadas por mais de três tamanhos consecutivos, a capacidade de todos usa o fator 1/√n.',

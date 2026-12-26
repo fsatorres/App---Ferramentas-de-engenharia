@@ -75,6 +75,24 @@ test('a automática não toma a seção com que a acumulada chega ao total, se u
   expect(situacao(longe)).toBe('NÃO ATENDE');
 });
 
+test('sem seção que cumpra o total, a pendência diz que a mostrada atende só à corrente e à proteção, e o que rever', () => {
+  const da = (p: Projeto, id = 'QDG') => calcularProjeto(p).quadros[id].pendencias.filter((x) => x.startsWith('Queda acumulada de'));
+  const so = 'a de 70 mm² atende só à corrente e à proteção.';
+  // O primeiro alimentador não tem trecho acima.
+  expect(da(comUm(51000, 900))).toEqual([expect.stringMatching(
+    new RegExp(`Nenhuma seção desta família cumpre esse total: ${so} Reveja o comprimento, a carga e os condutores por fase deste trecho\\.$`))]);
+  expect(da(comUm(51000, 900, { quedaInicialPct: 1 }))).toEqual([expect.stringMatching(/Reveja a queda inicial e o comprimento, .* deste trecho\.$/)]);
+  // Fixada menor que outra que cumpriria: não é o caso.
+  expect(da(comUm(51000, 260, {}, 70))).toEqual([expect.stringMatching(/acima do total admitido de 5%\.$/)]);
+  // Abaixo de um alimentador que já gastou o total.
+  const dois = projeto({
+    quadros: [quadro('QDG', { alimentador: { comprimento: 400, secao: 16 } }), quadro('QD1', { paiId: 'QDG', alimentador: { comprimento: 30 } })],
+    circuitos: [circuito('c1', 'QD1', 'ABC', [carga({ potencia: 20000 })], { trecho: { comprimento: 1 } })],
+  });
+  expect(calcularProjeto(dois).quadros.QD1.dimensionado!.atende).toBe(true);
+  expect(da(dois, 'QD1')).toEqual([expect.stringMatching(/atende só à corrente e à proteção\. Reveja os trechos acima\.$/)]);
+});
+
 test('o teto conta a queda dos alimentadores acima', () => {
   const p = (acima: number) => projeto({
     quadros: [quadro('QDG', { alimentador: { comprimento: acima } }), quadro('QD1', { paiId: 'QDG', alimentador: { comprimento: 80 } })],

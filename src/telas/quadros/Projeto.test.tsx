@@ -4,6 +4,7 @@ import { banco } from '../../estudos/banco';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { carga, circuito, corfio, estudoQuadros, HEPR, projeto, quadro } from '../../testes/quadros';
 import { campo, limparBanco, simularCelular, simularTela } from '../../testes/tela';
+import { PREMISSAS_DO_CALCULO } from '../../modulos/quadros/resumo';
 import { App } from '../App';
 
 beforeEach(async () => {
@@ -350,6 +351,8 @@ test('quantidade por terminar: sem a quantidade antiga, e sem os avisos da deman
   expect(celulas(tabela('Relação de carga'), 'Qtd')).toContain('–');
   await aba(usuario, 'Verificações');
   expect(screen.queryByText(/V-V invertida/)).not.toBeInTheDocument();
+  // As mesmas premissas do Word.
+  for (const premissa of PREMISSAS_DO_CALCULO) expect(screen.getAllByText(premissa)).toHaveLength(1);
 });
 
 test('quantidade por terminar: o fator da parcela, que depende dela, também não aparece; o alterado sim', async () => {

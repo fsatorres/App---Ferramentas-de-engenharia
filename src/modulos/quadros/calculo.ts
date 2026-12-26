@@ -891,11 +891,23 @@ function calcularTrechos(
     };
   }
 
+  // Quando nem a maior seção salva o total, a mostrada é a que a corrente e a proteção pedem, e pode ser bem pequena.
+  function semSecaoParaOTotal(id: string, { dimensionado, quedaPct, quedaAcumuladaPct }: ResultadoTrecho): string {
+    const { secao, menorQuedaPct: menor } = dimensionado!;
+    if (menor === undefined || quedaAcumuladaPct - quedaPct + menor <= total * (1 + TOLERANCIA)) return '';
+    const { acimaId, inicial } = porId.get(id)!;
+    const rever = [
+      ...(acimaId !== null ? ['os trechos acima'] : inicial > 0 ? ['a queda inicial'] : []),
+      ...(acimaId === null || menor > total ? ['o comprimento, a carga e os condutores por fase deste trecho'] : []),
+    ];
+    return ` Nenhuma seção desta família cumpre esse total: a de ${paraCampo(secao)} mm² atende só à corrente e à proteção. Reveja ${rever.join(' e ')}.`;
+  }
+
   const doAlimentador = (id: string, ate: string) => {
     const r = resultado(id);
     if (r.dimensionado && r.quedaAcumuladaPct > total * (1 + TOLERANCIA)) {
       const par = parComparado(r.quedaAcumuladaPct, total, TOLERANCIA);
-      r.pendencias.push(`Queda acumulada de ${par.a}% até ${ate}, acima do total admitido de ${formatar(total, 0)}%.`);
+      r.pendencias.push(`Queda acumulada de ${par.a}% até ${ate}, acima do total admitido de ${formatar(total, 0)}%.${semSecaoParaOTotal(id, r)}`);
     }
     return r;
   };

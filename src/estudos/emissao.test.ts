@@ -118,6 +118,16 @@ describe('projeto de quadros', () => {
     expect(detalharDivergenciasQuadros(trifasico)).toEqual([]);
   });
 
+  test('queda que mudou em emissão anterior à 0.4.3 leva a marca da correção; sem mudança, sem queda ou emitida depois, não', () => {
+    const marcados = (versaoApp: string, mudar: (e: EstudoQuadros) => void = (e) => { e.emissoes[0].resultados[2].quedaAcumuladaPct -= 0.1; }) =>
+      depois((e) => { e.emissoes[0].versaoApp = versaoApp; mudar(e); }).filter((d) => d.quedaCorrigida).map((d) => d.alvoId);
+    expect(marcados('0.4.2')).toEqual(['c1']);
+    expect(marcados('0.3.10')).toEqual(['c1']);
+    for (const versao of ['0.4.3', '0.4.10', '0.10.0', '1.0.0']) expect(marcados(versao)).toEqual([]);
+    expect(marcados('0.4.2', () => {})).toEqual([]);
+    expect(marcados('0.4.2', (e) => { e.projeto.circuitos[0].trecho.comprimento = null; })).toEqual([]);
+  });
+
   test('sem emissão, ou sem mudança, nada diverge', () => {
     expect(detalharDivergenciasQuadros(base())).toEqual([]);
     expect(depois(() => {})).toEqual([]);

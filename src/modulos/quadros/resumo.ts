@@ -374,12 +374,17 @@ export function notaADistribuir(p: Projeto): string | null {
 }
 
 export const PREMISSAS_DO_CALCULO = [
+  'A queda no alimentador é a da tensão mais prejudicada, entre fases ou entre fase e neutro, com o ângulo de cada carga. '
+    + 'Considera a demanda provável e cada circuito ligado sozinho. Não considera vários circuitos de uma mesma fase, todos ou '
+    + 'só parte deles, ligados com as outras fases desligadas: nesse caso, num quadro equilibrado, a queda pode chegar a cerca '
+    + 'do dobro da mostrada, ou do triplo com o neutro reduzido à metade.',
   'A seção automática de um alimentador sai da capacidade e da proteção; a queda só a aumenta para a acumulada não chegar ao '
     + 'total desde a origem. A meta de queda dele, a parte do total que não é do circuito, só gera aviso. O que se exige é o '
     + 'limite do circuito terminal e o total.',
   'Circuito de três fases: carga equilibrada entre as três fases.',
-  'Circuito de duas fases com neutro: a queda supõe as cargas ligadas entre fase e neutro, metade em cada fase; a corrente '
-    + 'de projeto, a carga ligada entre as duas fases, que é a maior.',
+  'Circuito de duas fases com neutro: a queda do próprio circuito supõe as cargas ligadas entre fase e neutro, metade em cada '
+    + 'fase; a corrente de projeto, a carga ligada entre as duas fases, que é a maior. No alimentador, a queda usa a pior das '
+    + 'duas ligações: entre as fases ou metade entre cada fase e o neutro.',
   'Motor sem a potência em cv: a potência informada é a do eixo, e a elétrica é ela dividida pelo rendimento.',
 ];
 

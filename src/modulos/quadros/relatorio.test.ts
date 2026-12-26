@@ -6,6 +6,7 @@ import { abrirDocx } from '../../testes/word';
 import { AVISO_DIMENSIONAMENTO } from './dimensionamento';
 import { calcularComRascunhos } from './rascunhos';
 import { conclusaoSugerida, montarConteudo, resumoDosResultados, situacaoDoProjeto } from './relatorio';
+import { PREMISSAS_DO_CALCULO } from './resumo';
 import type { EstudoQuadros } from '../../estudos/tipos';
 
 const PERFIL = { responsavel: 'Responsável fictício', registro: 'CREA 0', logotipo: null };
@@ -366,6 +367,7 @@ test('duas fases com neutro: a queda sai como fase-neutro na tabela e na memóri
   expect(quedas.find((l) => l[0].includes('Chuveiro 3'))![1]).toBe('fase-neutro');
   expect(doc.corrido).toMatch(/carga equilibrada entre as três fases/);
   expect(doc.corrido).toMatch(/duas fases com neutro.*metade em cada fase/);
+  for (const premissa of PREMISSAS_DO_CALCULO) expect(doc.corrido.split(premissa)).toHaveLength(2);
 });
 
 test('a premissa diz que a meta só avisa, e o aviso traz a seção que a cumpriria', async () => {

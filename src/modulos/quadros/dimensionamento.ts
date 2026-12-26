@@ -47,6 +47,7 @@ export type Dimensionado = {
   pendencias: string[];
   avisos: string[];
   sugestao?: { secao: number; in: number }; // quando algo fixado não atende
+  menorQuedaPct?: number; // no alimentador que chega ao teto: a menor queda que uma seção com capacidade daria
 };
 
 // Vale para todo resultado: a tela e o relatório o dizem uma vez, fora de `avisos`.
@@ -320,6 +321,10 @@ export function dimensionar(p: Pedido): { ok: true; resultado: Dimensionado } | 
     }
   }
 
+  // Só vale para a seção que atende à corrente e à proteção.
+  const noTeto = !pendencias.length && !p.limiteRigido && a.calculo.quedaPct >= (p.tetoQuedaPct ?? Infinity);
+  const menorQuedaPct = noTeto ? Math.min(...secoes.flatMap((s) => conduz(s)?.calculo.quedaPct ?? [])) : undefined;
+
   const neutro = neutroUsado(p, secao);
   if (neutroCarregado(p) && secaoDoNeutro(secao, p) !== neutro) {
     avisos.push('Neutro não reduzido: com 4 condutores carregados, ele fica igual à fase.');
@@ -336,6 +341,7 @@ export function dimensionar(p: Pedido): { ok: true; resultado: Dimensionado } | 
     resultado: {
       secao, in: corrente, iz: a.iz, calculo: a.calculo, neutro, terra: secaoDoTerra(secao), atende, pendencias, avisos,
       criterio: p.secao === null ? criterioDaSecao(p, secoes, indice, minima, corrente) : 'fixada',
+      ...(menorQuedaPct !== undefined && { menorQuedaPct }),
       ...(sugerida?.ok && { sugestao: { secao: secoes[sugerida.indice].secao, in: sugerida.in } }),
     },
   };

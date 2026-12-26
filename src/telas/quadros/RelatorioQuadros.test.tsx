@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { banco } from '../../estudos/banco';
+import { novaEmissaoQuadros } from '../../estudos/emissao';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { corfio, estudoDeExemplo } from '../../testes/quadros';
 import { limparBanco, simularCelular } from '../../testes/tela';
@@ -56,6 +57,16 @@ test('no celular o projeto não tem a aba Relatório', async () => {
   simularCelular();
   await abrir();
   expect(screen.queryByRole('button', { name: 'Relatório' })).not.toBeInTheDocument();
+});
+
+test('queda que mudou desde uma emissão anterior à 0.4.3: o aviso diz uma vez que a conta foi corrigida', async () => {
+  const e = estudoDeExemplo();
+  const emissao = { ...novaEmissaoQuadros(e, 'Inicial', new Date(2026, 0, 10)), versaoApp: '0.4.2' };
+  for (const x of emissao.resultados) x.quedaAcumuladaPct *= 0.9;
+  e.emissoes = [emissao];
+  await abrirAba(await abrir(e));
+  expect(screen.getByRole('list', { name: 'Mudou desde a última emissão' })).toHaveTextContent('queda acumulada');
+  expect(screen.getAllByText('O cálculo da queda dos alimentadores foi corrigido na versão 0.4.3.')).toHaveLength(1);
 });
 
 test('gera o Word, grava a revisão e a lista; o que muda depois é apontado', async () => {

@@ -141,10 +141,14 @@ export type DivergenciaQuadros = {
   campos: ((typeof COMPARADOS)[number] | 'demandaKva' | ParteDoDesenho)[]; // o que mudou: primeiro os resultados
   situacao: { emitida: boolean; atual: boolean } | null;
   geralNovo?: true; // o quadro ganhou o disjuntor geral por a emissão ser de antes de ele existir
+  quedaCorrigida?: true; // a queda mudou, e a emissão é de antes da correção da conta dos alimentadores
 };
 
 // Até a 0.4.1 o desenho e o Word não traziam o disjuntor geral dos quadros ligados a outro.
-const anteriorAoGeral = (versao: string) => versao.localeCompare('0.4.2', undefined, { numeric: true }) < 0;
+const VERSAO_DO_GERAL = '0.4.2';
+// Até a 0.4.2 a queda do alimentador saía menor que a real com cargas entre fases.
+export const VERSAO_DA_QUEDA = '0.4.3';
+const anterior = (versao: string, a: string) => versao.localeCompare(a, undefined, { numeric: true }) < 0;
 
 // O que mudou no projeto, em cada quadro e em cada circuito desde a última emissão. `r`: o de `calcularComRascunhos`, se já houver.
 export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProjeto): DivergenciaQuadros[] {
@@ -159,7 +163,8 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
   const emitidos = new Map(ultima.resultados.map((r) => [r.alvoId, r]));
   const atuais = new Set(agora.resultados.map((r) => r.alvoId));
   const semMudanca = { campos: [], situacao: null };
-  const comGeralNovo = new Set(anteriorAoGeral(ultima.versaoApp)
+  const quedaAntiga = anterior(ultima.versaoApp, VERSAO_DA_QUEDA);
+  const comGeralNovo = new Set(anterior(ultima.versaoApp, VERSAO_DO_GERAL)
     ? e.projeto.quadros.filter((q) => geralDoQuadro(q, calculado.quadros[q.id])).map((q) => q.id) : []);
   const todas: DivergenciaQuadros[] = [
     {
@@ -180,6 +185,9 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
         campos: [...resultados, ...(desenho?.de(alvoId, resultados) ?? [])],
         situacao: situacao(emitido.atende, atual.atende),
         ...(comGeralNovo.has(alvoId) && { geralNovo: true as const }),
+        // Zero é queda não calculada: passar a ele, ou dele, não é mudança da conta.
+        ...(quedaAntiga && resultados.includes('quedaAcumuladaPct') && emitido.quedaAcumuladaPct > 0 && atual.quedaAcumuladaPct > 0
+          && { quedaCorrigida: true as const }),
       };
     }),
     ...ultima.resultados.filter((r) => !atuais.has(r.alvoId))

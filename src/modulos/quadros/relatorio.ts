@@ -558,9 +558,6 @@ function premissas(c: Contexto): string[] {
       + 'reserva não entra.',
     'Cada circuito usa a potência cheia, sem fator de demanda. Cada alimentador usa a demanda das cargas abaixo dele, '
       + 'na fase mais carregada, com a reserva para crescimento, e nunca menos que o maior circuito ou quadro ligado a ele.',
-    'A queda no alimentador é a da tensão mais prejudicada, entre fases ou entre fase e neutro, com o ângulo de cada carga. '
-      + 'Considera a demanda provável e cada circuito ligado sozinho. Não considera todos os circuitos '
-      + 'de uma fase ligados enquanto os das outras estão desligados.',
     ...PREMISSAS_DO_CALCULO,
     'Somente alimentação trifásica em estrela, com a tensão de linha igual a √3 vezes a de fase.',
     'Num eletroduto com seções espalhadas por mais de três tamanhos consecutivos, a capacidade de todos usa o fator 1/√n '
