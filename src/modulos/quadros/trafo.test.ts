@@ -190,6 +190,16 @@ describe('desequilíbrio', () => {
     expect(calcularProjeto(projetoComTrafo()).quadros.QDG.avisos.join()).not.toContain('grupo de ligação');
   });
 
+  test('o aviso do grupo também olha o primário: o secundário pode não mudar, e o primário mudar', () => {
+    const p = projetoComTrafo({
+      circuitos: [circuito('c3', 'QD3', 'A', va(1000)), circuito('c2', 'QD2', 'BC', va(12700))],
+    });
+    p.quadros.push(quadro('QD3', { paiId: 'QD2', trafo: transformador({ nome: 'TR2', tensaoLinha: 380, tensaoFase: 220, potencia: 45 }) }));
+    const r = QD2(calcularProjeto(p));
+    expect(r.ib).toBeGreaterThan(Math.max(...Object.values(r.correntePorFaseNoPrimario!)) * 1.01);
+    expect(r.avisos.join()).toContain('grupo de ligação');
+  });
+
   test('linhas com FPs diferentes: as perdas entram linha a linha, e a soma das potências ficaria abaixo', () => {
     const t = { linha: 380, fase: 220 };
     const cargas: Elemento[] = [{ corrente: 10, fases: ['A'], atraso: 0 }, { corrente: 10, fases: ['B'], atraso: 0 }, { corrente: 10, fases: ['C'], atraso: Math.acos(0.3) }];

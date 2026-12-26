@@ -5,7 +5,8 @@ import { fatorDaTabela } from '../../modulos/quadros/calculo';
 import type { Projeto, Quadro } from '../../modulos/quadros/projeto';
 import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import {
-  cargasPorTerminar, correnteDe, instaladaNoQuadro, nomesDosQuadros, notaADistribuir, quadrosPorNivel, situacaoDoQuadro, subarvore,
+  cargasPorTerminar, casas, correnteDe, instaladaNoQuadro, nomesDosQuadros, notaADistribuir, quadrosPorNivel, situacaoDoQuadro, subarvore,
+  tensaoDaEntrada, tensaoDoBarramento, tensoesAoLado,
 } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
@@ -29,20 +30,27 @@ export function ArvoreDeQuadros({ projeto, resultado, escolhido, aoEscolher }: {
 }) {
   const nota = notaADistribuir(projeto);
   const nomes = nomesDosQuadros(projeto);
+  const tensao = tensoesAoLado(projeto);
   return (
     <>
       <ul className="arvore" aria-label="Quadros">
         {quadrosPorNivel(projeto).map(({ quadro: q, nivel }) => {
           const r = resultado.quadros[q.id];
           const d = r.dimensionado;
+          // A queda do quadro é a do barramento: com transformador, a do trecho depois dele.
+          const chegada = r.secundario ?? r;
+          const depois = r.secundario?.dimensionado;
           const situacao = situacaoDoQuadro(projeto, resultado, q.id);
           return (
             <li key={q.id} style={{ paddingLeft: nivel * 18 }}>
               <button type="button" aria-current={q.id === escolhido || undefined} onClick={() => aoEscolher(q.id)}>
-                <strong>{nivel ? '└ ' : ''}{nomes.get(q.id)}</strong>{' '}
+                <strong>{nivel ? '└ ' : ''}{nomes.get(q.id)}{tensao(q.id)}</strong>{' '}
                 <span>{r.demanda ? `${formatar(r.demanda.demandaKva, 1)} kVA` : '– kVA'}</span>{' '}
-                <span>disjuntor {d ? `${paraCampo(d.in)} A` : '–'}</span>{' '}
-                <span>queda {d && r.quedaAcumuladaPct ? `${formatar(r.quedaAcumuladaPct, 2)}%` : '–'}</span>{' '}
+                <span>
+                  disjuntor {d ? `${paraCampo(d.in)} A` : '–'}
+                  {r.secundario && ` antes do transformador, ${depois ? `${paraCampo(depois.in)} A` : '–'} depois`}
+                </span>{' '}
+                <span>queda {chegada.dimensionado && chegada.quedaAcumuladaPct ? `${formatar(chegada.quedaAcumuladaPct, 2)}%` : '–'}</span>{' '}
                 <span className={`situacao-trecho ${situacao.classe}`}>{situacao.texto}</span>
               </button>
             </li>
@@ -61,13 +69,14 @@ export function BarraDoQuadro({ projeto, quadroId, aoAbrir, aoVoltar }: {
   const id = useId();
   const paiId = projeto.quadros.find((q) => q.id === quadroId)!.paiId;
   const nomes = nomesDosQuadros(projeto);
+  const tensao = tensoesAoLado(projeto);
   return (
-    <div className="barra-do-quadro">
+    <div className={tensao(quadroId) ? 'barra-do-quadro com-tensao' : 'barra-do-quadro'}>
       <label htmlFor={id}>Quadro</label>
       <select id={id} value={quadroId} onChange={(e) => aoAbrir(e.target.value)}>
         {quadrosPorNivel(projeto).map(({ quadro: q, nivel }) => (
           <option key={q.id} value={q.id}>
-            {nivel ? `${'\u00a0\u00a0'.repeat(nivel)}└ ` : ''}{nomes.get(q.id)}
+            {nivel ? `${'\u00a0\u00a0'.repeat(nivel)}└ ` : ''}{nomes.get(q.id)}{tensao(q.id)}
           </option>
         ))}
       </select>
@@ -87,6 +96,12 @@ export function NumerosDoQuadro({ estudo, resultado, quadroId, aoIr }: {
   const r = resultado.quadros[quadroId];
   const { correntePorFase: fase, demanda } = r;
   const calculado = r.ib > 0;
+  const trafo = projeto.quadros.find((q) => q.id === quadroId)!.trafo;
+  const fasesDe = (x: typeof fase | undefined, tem: boolean) => (x && tem ? `${formatar(x.A, 1)} / ${formatar(x.B, 1)} / ${formatar(x.C, 1)}` : '–');
+  // Com transformador, cada corrente vai com o lado e a tensão dele: nunca a do primário ao lado das fases do secundário.
+  const antes = `antes do transformador (${tensaoDaEntrada(projeto, quadroId)})`;
+  const depois = `depois do transformador (${tensaoDoBarramento(projeto, quadroId)})`;
+  const noBarramento = (r.secundario?.ib ?? 0) > 0;
   return (
     <>
     <dl className="numeros">
@@ -95,9 +110,21 @@ export function NumerosDoQuadro({ estudo, resultado, quadroId, aoIr }: {
         <dd>{kw(total)}{temAbaixo && Number.isFinite(total - propria) && `, sendo ${kw(total - propria)} dos quadros abaixo`}</dd>
       </div>
       <div><dt>Demanda do quadro</dt><dd>{demanda ? `${formatar(demanda.demandaKva, 2)} kVA` : '–'}</dd></div>
-      <div><dt>Corrente do alimentador</dt><dd>{calculado ? `${correnteDe(r)} A` : '–'}</dd></div>
-      <div><dt>Fases A / B / C (A)</dt><dd>{calculado ? `${formatar(fase.A, 1)} / ${formatar(fase.B, 1)} / ${formatar(fase.C, 1)}` : '–'}</dd></div>
-      <div><dt>Desequilíbrio</dt><dd>{calculado ? `${formatar(r.desequilibrioPct, 1)}%` : '–'}</dd></div>
+      {trafo ? (
+        <>
+          <div><dt>Corrente do alimentador {antes}</dt><dd>{calculado ? `${correnteDe(r)} A` : '–'}</dd></div>
+          <div><dt>Fases A / B / C (A) {antes}</dt><dd>{fasesDe(r.correntePorFaseNoPrimario, calculado)}</dd></div>
+          <div><dt>Corrente {depois}</dt><dd>{noBarramento ? `${casas(r.secundario!.ib)} A` : '–'}</dd></div>
+          <div><dt>Fases A / B / C (A) {depois}</dt><dd>{fasesDe(fase, noBarramento)}</dd></div>
+          <div><dt>Desequilíbrio {depois}</dt><dd>{noBarramento ? `${formatar(r.desequilibrioPct, 1)}%` : '–'}</dd></div>
+        </>
+      ) : (
+        <>
+          <div><dt>Corrente do alimentador</dt><dd>{calculado ? `${correnteDe(r)} A` : '–'}</dd></div>
+          <div><dt>Fases A / B / C (A)</dt><dd>{fasesDe(fase, calculado)}</dd></div>
+          <div><dt>Desequilíbrio</dt><dd>{calculado ? `${formatar(r.desequilibrioPct, 1)}%` : '–'}</dd></div>
+        </>
+      )}
     </dl>
     {!demanda && <OQueImpede estudo={estudo} circuitos={projeto.circuitos.filter((c) => abaixo.has(c.id))} aoIr={aoIr} />}
     </>

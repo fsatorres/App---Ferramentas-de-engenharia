@@ -321,6 +321,8 @@ th .aviso { display: block; font-weight: 400; }
 }
 .barra-do-quadro label { font-weight: 700; }
 .barra-do-quadro select { flex: 1; min-width: 0; max-width: 320px; }
+/* Com a tensão no nome, a opção não cabe no celular ao lado do rótulo (que continua dando o nome ao seletor). */
+@media (max-width: 599px) { .barra-do-quadro.com-tensao label { display: none; } }
 .barra-do-quadro button { max-width: 50%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 /* Pouco mais que a altura dela: a de toque abaixo de 900 px (a janela rola), a menor acima (o projeto rola). */
 html:has(.barra-do-quadro) { scroll-padding-top: 64px; }

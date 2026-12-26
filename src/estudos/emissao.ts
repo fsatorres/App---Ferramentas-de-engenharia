@@ -190,8 +190,20 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
   const [antes, depois] = [ultima, agora].map(({ trafos = [] }) => new Map(trafos.map((x) => [x.quadroId, x])));
   const noSecundario = new Map([...depois].flatMap(([id, x]) => {
     const emitido = antes.get(id);
-    return emitido ? [[alvoDoSecundario(id), mudaram(emitido.secundario, x.secundario)] as const] : [];
+    return emitido
+      ? [[alvoDoSecundario(id), { antes: emitido.secundario, depois: x.secundario, campos: mudaram(emitido.secundario, x.secundario) }] as const]
+      : [];
   }));
+  // O fixado não se diz à parte quando o resultado dele já diz a mudança, nem quando é o mesmo valor do automático,
+  // como nos outros alimentadores.
+  const doSecundario = (alvoId: string, atual: Emitido, resultados: readonly string[]) => {
+    const trecho = noSecundario.get(alvoId);
+    return (trecho?.campos ?? []).filter((campo) => {
+      const dito = DITO_PELO_RESULTADO[campo];
+      if (!dito) return true;
+      return !resultados.includes(dito) && ![trecho!.antes[campo], trecho!.depois[campo]].every((v) => v === null || v === atual[dito]);
+    });
+  };
   const doTrafo = (x: TrafoEmitido, { resultados }: Pick<EmissaoQuadros, 'resultados'>) => ({
     alvoId: alvoDoTrafo(x.quadroId), nome: `${resultados.find((r) => r.alvoId === x.quadroId)?.nome}, ${nomeDoTrafo({ trafo: x })}`,
   });
@@ -214,7 +226,7 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
         alvoId, nome, presenca: 'mantido',
         campos: [
           ...resultados, ...(desenho?.de(alvoId, resultados) ?? []),
-          ...(noSecundario.get(alvoId) ?? []).filter((campo) => !resultados.some((x) => x === DITO_PELO_RESULTADO[campo])),
+          ...doSecundario(alvoId, atual, resultados),
         ],
         situacao: situacao(emitido.atende, atual.atende),
         ...(comGeralNovo.has(alvoId) && { geralNovo: true as const }),

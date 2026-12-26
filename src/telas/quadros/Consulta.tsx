@@ -5,6 +5,8 @@ import {
   cargasPorTerminar, correnteDe, linhasDosQuadrosAbaixo, potenciaDoCircuito, situacaoDoTrecho,
 } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
+import type { EstudoAberto } from '../useEstudoAberto';
+import { DadosDoTransformador } from './AbasSobDemanda';
 import { DemandaPorQuadro, Parcelas, RelacaoDeCarga, ResumoDaDemanda } from './Demanda';
 import { ArvoreDeQuadros, FatoresDoQuadro, NumerosDoQuadro } from './Quadros';
 import { nomeDoCircuito, nomeDoQuadro, textoDasFases } from './rotulos';
@@ -24,7 +26,8 @@ export function ConsultaDaDemanda({ estudo, resultado, aoIr, aoAbrir }: {
   );
 }
 
-export function ConsultaDosQuadros({ estudo, resultado, quadroId, aoEscolher, aoAbrir, aoIr }: {
+export function ConsultaDosQuadros({ salvamento, estudo, resultado, quadroId, aoEscolher, aoAbrir, aoIr }: {
+  salvamento: EstudoAberto['salvamento'];
   estudo: EstudoQuadros; resultado: ResultadoNaTela; quadroId: string; aoEscolher: (id: string) => void;
   aoAbrir: (id: string) => void; aoIr: (alvoId: string) => void;
 }) {
@@ -37,6 +40,9 @@ export function ConsultaDosQuadros({ estudo, resultado, quadroId, aoEscolher, ao
       <ArvoreDeQuadros projeto={projeto} resultado={resultado} escolhido={quadroId} aoEscolher={aoEscolher} />
       <h3 data-titulo-do-quadro="" tabIndex={-1}>Quadro {nomeDoQuadro(quadro)}</h3>
       <NumerosDoQuadro estudo={estudo} resultado={resultado} quadroId={quadroId} aoIr={aoIr} />
+      {quadro.trafo && (
+        <DadosDoTransformador key={`trafo ${quadroId}`} salvamento={salvamento} quadro={quadro} estudo={estudo} resultado={resultado} />
+      )}
       <FatoresDoQuadro key={quadroId} quadro={quadro} estudo={estudo} resultado={resultado} />
       <h3>Circuitos</h3>
       {circuitos.length === 0 && abaixo.length === 0 && <p className="ajuda">Nenhum circuito neste quadro.</p>}

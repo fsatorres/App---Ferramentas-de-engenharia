@@ -4,8 +4,8 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import { classeDaIsolacao, sugerirTipo, type Instalacao } from '../../modulos/ampacidade/calculo';
 import { METODOS } from '../../modulos/ampacidade/metodos';
 import {
-  ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, novoCircuito, type Circuito, type DadosDoUnifilar, type Dps,
-  type Fase, type Projeto, type Quadro, type Trecho,
+  alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, novoCircuito, tensoesDaEntrada, trechosDoProjeto,
+  type Circuito, type DadosDoUnifilar, type Dps, type Fase, type Projeto, type Quadro, type Transformador, type Trecho,
 } from '../../modulos/quadros/projeto';
 import { comFases } from '../../modulos/quadros/fases';
 import { DO_PROJETO, DO_UNIFILAR, doUnifilar, ESPECIFICO } from '../../modulos/quadros/rascunhos';
@@ -80,16 +80,23 @@ const conferidos = (antes: Trecho, t: Trecho): Trecho => (t.paralelosConferidos 
     || antes.instalacao?.metodo !== t.instalacao?.metodo || antes.instalacao?.agrupamento !== t.instalacao?.agrupamento)
   ? { ...t, paralelosConferidos: false } : t);
 
-// O trecho de um circuito ou o alimentador de um quadro, pelo id do dono.
+// O quadro cujo trecho 2 é este alvo.
+const doSecundario = (p: Projeto, alvoId: string) => p.quadros.find((q) => q.trafo && alvoDoSecundario(q.id) === alvoId);
+
+// O trecho de um circuito, o alimentador de um quadro ou o trecho depois do transformador, pelo alvo dele.
 function noTrecho(p: Projeto, alvoId: string, mudar: (t: Trecho) => Trecho): Projeto {
   const aplicar = (t: Trecho) => conferidos(t, mudar(t));
+  const comTrafo = doSecundario(p, alvoId);
   const circuitos = naLista(p.circuitos, alvoId, (c) => ({ ...c, trecho: aplicar(c.trecho) }));
-  const quadros = naLista(p.quadros, alvoId, (q) => ({ ...q, alimentador: aplicar(q.alimentador) }));
+  const quadros = comTrafo
+    ? naLista(p.quadros, comTrafo.id, (q) => ({ ...q, trafo: { ...q.trafo!, secundario: aplicar(q.trafo!.secundario) } }))
+    : naLista(p.quadros, alvoId, (q) => ({ ...q, alimentador: aplicar(q.alimentador) }));
   return circuitos === p.circuitos && quadros === p.quadros ? p : { ...p, circuitos, quadros };
 }
 
 export const trechoDe = (p: Projeto, alvoId: string): Trecho | undefined =>
-  p.circuitos.find((c) => c.id === alvoId)?.trecho ?? p.quadros.find((q) => q.id === alvoId)?.alimentador;
+  p.circuitos.find((c) => c.id === alvoId)?.trecho ?? p.quadros.find((q) => q.id === alvoId)?.alimentador
+    ?? doSecundario(p, alvoId)?.trafo!.secundario;
 
 export const mudarTrecho = (alvoId: string, mudar: (t: Trecho) => Trecho): Mudanca => noProjeto((p) => noTrecho(p, alvoId, mudar));
 
@@ -126,11 +133,9 @@ export const mudarInstalacao = (alvoId: string, parte: Partial<Instalacao>): Mud
 
 // ---- Cabos ----
 
-export const todosOsTrechos = (p: Projeto) => [...p.quadros.map((q) => q.alimentador), ...p.circuitos.map((c) => c.trecho)];
-
 // Retira as famílias que nenhum trecho usa.
 export const enxugar: Mudanca = noProjeto((p) => {
-  const cabos = cabosEmUso(todosOsTrechos(p), p.cabos);
+  const cabos = cabosEmUso(trechosDoProjeto(p), p.cabos);
   return cabos.length === p.cabos.length ? p : { ...p, cabos };
 });
 
@@ -347,8 +352,57 @@ export const excluirQuadro = (id: string): Mudanca => (e) => {
   let novo = e;
   for (const circuito of fora.circuitos) novo = excluirCircuito(circuito)(novo);
   novo = noProjeto((p) => ({ ...p, quadros: p.quadros.filter((q) => !fora.quadros.includes(q.id)) }))(novo);
-  return semRascunhosDe(novo, fora.quadros);
+  return semRascunhosDe(novo, fora.quadros.flatMap((x) => [x, alvoDoTrafo(x), alvoDoSecundario(x)]));
 };
+
+// ---- Transformador ----
+
+// O recém-marcado: `TR` com o próximo número livre, placa vazia e o trecho 2 como o de um circuito novo.
+function novoTrafo(p: Projeto, quadroId: string): Transformador {
+  const nomes = new Set(p.quadros.map((q) => q.trafo?.nome.trim()));
+  let n = 1;
+  while (nomes.has(`TR${n}`)) n++;
+  const entrada = tensoesDaEntrada(p, quadroId);
+  const [tensaoLinha, tensaoFase] = entrada?.linha === 220 && entrada.fase === 127 ? [380, 220] : [220, 127];
+  return {
+    nome: `TR${n}`, tipo: 'isolador', ligacao: 'triangulo-estrela', tensaoLinha, tensaoFase,
+    potencia: null, impedancia: null, perdasVazio: null, perdasTotais: null, secundario: novoCircuito(p, quadroId).trecho,
+  };
+}
+
+export const marcarTrafo = (quadroId: string): Mudanca => noProjeto((p) => {
+  const quadros = naLista(p.quadros, quadroId, (q) => (q.trafo ? q : { ...q, trafo: novoTrafo(p, quadroId) }));
+  return quadros === p.quadros ? p : { ...p, quadros };
+});
+
+// Se há o que perder ao desmarcar: algo difere do recém-marcado, fora o nome, ou há texto por terminar.
+export function trafoAlterado({ projeto: p, rascunhos }: EstudoQuadros, quadroId: string): boolean {
+  const trafo = p.quadros.find((q) => q.id === quadroId)?.trafo;
+  if (!trafo) return false;
+  const semNome = (t: Transformador) => JSON.stringify({ ...t, nome: '' });
+  return Boolean(rascunhos[alvoDoTrafo(quadroId)] || rascunhos[alvoDoSecundario(quadroId)]) || semNome(trafo) !== semNome(novoTrafo(p, quadroId));
+}
+
+export const retirarTrafo = (quadroId: string): Mudanca => (e) => semRascunhosDe(
+  noProjeto((p) => ({ ...p, quadros: naLista(p.quadros, quadroId, ({ trafo: _, ...q }) => q) }))(e),
+  [alvoDoTrafo(quadroId), alvoDoSecundario(quadroId)],
+);
+
+export const mudarTrafo = (quadroId: string, parte: Partial<Transformador>): Mudanca => noProjeto((p) => ({
+  ...p, quadros: naLista(p.quadros, quadroId, (q) => (q.trafo ? { ...q, trafo: { ...q.trafo, ...parte } } : q)),
+}));
+
+// O autotransformador é sempre em estrela; o isolador volta ao triângulo-estrela, o padrão.
+export const escolherTipoDoTrafo = (quadroId: string, tipo: Transformador['tipo']): Mudanca =>
+  mudarTrafo(quadroId, { tipo, ligacao: tipo === 'auto' ? 'estrela-estrela' : 'triangulo-estrela' });
+
+export type CampoDoTrafo = 'tensaoLinha' | 'tensaoFase' | 'potencia' | 'impedancia' | 'perdasVazio' | 'perdasTotais';
+export const escreverNoTrafo = (quadroId: string, campo: CampoDoTrafo, texto: string): Mudanca => (e) =>
+  escreverNumero(alvoDoTrafo(quadroId), campo, texto, (p, v) => mudarTrafo(quadroId, { [campo]: v })({ ...e, projeto: p }).projeto, true)(e);
+
+// null: somar desde a origem, o padrão.
+export const escolherRecomeco = (motivo: string | null): Mudanca => noProjeto(({ recomecarNoTrafo: _, ...p }) =>
+  (motivo === null ? p : { ...p, recomecarNoTrafo: { motivo } }));
 
 // ---- Disjuntor geral na entrada ----
 

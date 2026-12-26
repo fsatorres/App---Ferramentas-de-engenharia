@@ -1,6 +1,7 @@
 // Um projeto de quadros na tela: cabeçalho, situação e as três partes.
 import { useEffect, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
+import { alvoDoSecundario, alvoDoTrafo } from '../../modulos/quadros/projeto';
 import { fatoresSairamDosQuadros, situacaoDoProjeto } from '../../modulos/quadros/resumo';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo } from '../Campo';
@@ -77,8 +78,10 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
 
   function irPara(alvoId: string | null) {
     if (alvoId === null) return ver('demanda');
-    ver('quadros', projeto.circuitos.find((c) => c.id === alvoId)?.quadroId ?? alvoId);
-    definirDetalhado(alvoId);
+    // O transformador e o trecho depois dele se abrem no alimentador do quadro.
+    const alvo = projeto.quadros.find((q) => q.trafo && [alvoDoTrafo(q.id), alvoDoSecundario(q.id)].includes(alvoId))?.id ?? alvoId;
+    ver('quadros', projeto.circuitos.find((c) => c.id === alvo)?.quadroId ?? alvo);
+    definirDetalhado(alvo);
     // Na consulta não há detalhe: o cartão do circuito vem à vista.
     if (!edita) {
       fazerDepois(() => () => [...document.querySelectorAll<HTMLElement>('li[data-alvo]')]
@@ -144,7 +147,7 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
       {aba === 'quadros' && (edita ? (
         <Quadros salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} catalogo={catalogo} editar={editar} quadroId={quadroId}
           aoEscolher={escolherQuadro} aoAbrir={abrirQuadro} detalhado={detalhado} aoDetalhar={definirDetalhado} aoIr={irPara} />
-      ) : <ConsultaDosQuadros estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} aoAbrir={abrirQuadro} aoIr={irPara} />)}
+      ) : <ConsultaDosQuadros salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} aoAbrir={abrirQuadro} aoIr={irPara} />)}
       {aba === 'unifilar' && (
         <AbaUnifilar salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={(id) => escolherQuadro(id, 'unifilar')}
           editar={edita ? editar : undefined} aoAbrir={edita ? abrirDaFolha : undefined} aoVerificar={() => ver('verificacoes')}

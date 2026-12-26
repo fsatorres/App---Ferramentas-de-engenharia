@@ -3,7 +3,7 @@
 import { memo, useCallback, useMemo, useState, type FocusEvent } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { carregadosDe, type ResultadoProjeto, type ResultadoTrecho } from '../../modulos/quadros/calculo';
-import type { Circuito, Fase, Projeto } from '../../modulos/quadros/projeto';
+import { alimentadorComNeutro, type Circuito, type Fase, type Projeto } from '../../modulos/quadros/projeto';
 import {
   cargasPorTerminar, correnteDe, dicasDeSecao, linhasDosQuadrosAbaixo, potenciaDoCircuito, secoesDoTrecho, situacaoDoTrecho,
 } from '../../modulos/quadros/resumo';
@@ -245,7 +245,7 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
       ...projeto.circuitos.filter((c) => c.quadroId === quadroId).map((c) => [c.id,
         dica(c.trecho, resultado.circuitos[c.id], carregadosDe(c.fases.length, c.comNeutro, c.trecho.neutroCarregado))] as const),
       ...projeto.quadros.filter((q) => q.paiId === quadroId).map((q) => [q.id,
-        dica(q.alimentador, resultado.quadros[q.id], carregadosDe(3, true, q.alimentador.neutroCarregado))] as const),
+        dica(q.alimentador, resultado.quadros[q.id], alimentadorComNeutro(q) ? carregadosDe(3, true, q.alimentador.neutroCarregado) : 3)] as const),
     ]);
   }, [projeto, resultado, quadroId]);
   const secaoNoFoco = noFoco.col === 'Seção' && noFoco.id !== undefined ? ampacidades.get(noFoco.id) : undefined;

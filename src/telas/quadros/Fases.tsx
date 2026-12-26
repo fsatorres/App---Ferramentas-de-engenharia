@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { proporFases, trafoIncompleto, type Proposta } from '../../modulos/quadros/fases';
 import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
+import { tensaoDoBarramento } from '../../modulos/quadros/resumo';
 import { formatar } from '../../nucleo/numeros';
 import { Dialogo } from '../Dialogo';
 import { aplicarFases } from './edicao';
@@ -14,11 +15,12 @@ export function Fases({ estudo, resultado, quadroId, editar }: {
 }) {
   const { projeto, rascunhos } = estudo;
   const [aberta, definirAberta] = useState<{ proposta: Proposta | null }>();
+  const trafo = projeto.quadros.find((q) => q.id === quadroId)?.trafo;
   const porTerminar = projeto.circuitos.some((c) => c.quadroId === quadroId
     && [c.id, ...c.cargas.map((x) => x.id)].some((id) => rascunhos[id]));
   const incompleto = trafoIncompleto(projeto, quadroId);
   const motivo = porTerminar ? 'Para sugerir fases, termine os campos em aberto dos circuitos deste quadro.'
-    : incompleto ? `Para sugerir fases, complete antes os dados do transformador do quadro ${nomeDoQuadro(incompleto)}.`
+    : incompleto ? `Complete ou corrija os dados do transformador do quadro ${nomeDoQuadro(incompleto)} antes de sugerir fases.`
       : resultado.quadros[quadroId].ib > 0 ? ''
         : 'Para sugerir fases é preciso ter a corrente do quadro: veja as pendências.';
   const proposta = aberta?.proposta;
@@ -41,6 +43,7 @@ export function Fases({ estudo, resultado, quadroId, editar }: {
             },
           }] : []}>
           <div className="fases">
+            {trafo && <p className="ajuda">Correntes depois do transformador ({tensaoDoBarramento(projeto, quadroId)}).</p>}
             {!proposta && <p>Há circuito sem fases válidas: escolha as fases antes.</p>}
             {proposta && !muda && <p>A distribuição atual fica como está: não há troca que a melhore.</p>}
             {proposta && muda && (

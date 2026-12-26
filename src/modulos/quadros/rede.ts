@@ -151,6 +151,7 @@ export function linhasComPerdas({ direta, inversa }: Cargas, pior: boolean, p: P
       const longe = Math.max(0, Math.min(...x) - atraso, atraso - Math.max(...x));
       return Math.hypot(linhas[f] + corrente * Math.cos(longe), corrente * Math.sin(longe));
     })));
+  // Cargas que se anulam numa linha (soma com ângulos nula) ficam cobertas: `outros` leva os atrasos de todas as linhas da sequência inversa.
   const comAsPerdas = (f: Fase) => (linhas[f] > 0 ? somada(f) : das.corrente);
   return { A: comAsPerdas('A'), B: comAsPerdas('B'), C: comAsPerdas('C') };
 }
@@ -228,6 +229,7 @@ export type NoTrafo = {
   ib: number; // do primário, com as perdas
   ibDaTabela: number;
   linhas: PorFase; // do primário, com a demanda e as perdas
+  linhasPiores: PorFase; // as mesmas, na pior posição dos grupos de ligação abaixo
 };
 
 // `ib`: a do secundário, com a reserva e o piso. `casos`: tudo o que pode estar ligado abaixo, com a demanda primeiro.
@@ -276,7 +278,7 @@ export function passarPeloTrafo(
   ];
   return {
     carregamento, nominal, perdas: { kw, kvar }, queda, passos, casos: acima, ib: maior((x) => x.cargas), ibDaTabela: maior((x) => x.daTabela),
-    linhas: linhasDe(acima[0].cargas, false),
+    linhas: linhasDe(acima[0].cargas, false), linhasPiores: linhasDe(acima[0].cargas, true),
   };
 }
 

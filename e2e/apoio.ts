@@ -69,3 +69,41 @@ export async function baixarWord(page: Page) {
   expect(Object.keys(arquivos)).toEqual(expect.arrayContaining(['[Content_Types].xml', 'word/document.xml']));
   return arquivos;
 }
+
+// O exemplo do projeto da entrega 4, montado pela tela: QDG em 380/220 V, QD2 em 220/127 V com 50 kVA (FP 0,92) depois
+// de um transformador de 75 kVA. O alimentador do QDG fica quase sem comprimento, para a queda até o QD2 ser a do
+// projeto. Dados fictícios. Termina em Quadros, no QD2, com o detalhe do alimentador aberto.
+export async function montarExemploComTrafo(page: Page, aoMarcar?: () => Promise<void>) {
+  await page.getByRole('button', { name: 'Novo estudo' }).click();
+  await page.getByRole('button', { name: 'Quadros e demanda' }).click();
+  await campo(page, 'Nome do projeto').fill('Edificação de teste');
+  await campo(page, 'Tensões (linha/fase)').selectOption('380/220');
+  await page.getByRole('button', { name: 'Quadros', exact: true }).click();
+  const alimentador = page.getByRole('button', { name: /^Alimentador: cabo/ });
+  await alimentador.click();
+  await campo(page, 'Comprimento').fill('0,01');
+  await campo(page, 'Circuitos agrupados').fill('1');
+  await page.getByRole('button', { name: 'Fechar o detalhe' }).click();
+
+  await page.getByRole('button', { name: 'Adicionar quadro abaixo' }).click();
+  await campo(page, 'Nome do quadro').fill('QD2');
+  await page.getByRole('button', { name: 'Adicionar circuito' }).click();
+  await campo(page, 'Nome, circuito 1').fill('Carga');
+  await campo(page, 'Potência, circuito 1').fill('46000');
+  await campo(page, 'Fases, circuito 1').selectOption('ABC');
+  await campo(page, 'Comprimento, circuito 1').fill('1');
+  await campo(page, 'Eletroduto, circuito 1').fill('E1');
+
+  await alimentador.click();
+  await page.getByLabel('Transformador antes deste quadro').check();
+  await aoMarcar?.();
+  await campo(page, 'Potência').fill('75');
+  await campo(page, 'Impedância').fill('4');
+  await campo(page, 'Perdas em vazio').fill('400');
+  await campo(page, 'Perdas totais').fill('1800');
+  for (const [lado, comprimento] of [['Antes', '30'], ['Depois', '5']]) {
+    const bloco = page.getByRole('region', { name: new RegExp(`^${lado} do transformador`) });
+    await bloco.getByLabel('Comprimento', { exact: true }).fill(comprimento);
+    await bloco.getByLabel('Circuitos agrupados', { exact: true }).fill('1');
+  }
+}

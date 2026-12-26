@@ -478,7 +478,7 @@ test('sugerir fases diz que falta o dado do transformador, e de qual quadro', as
   const { usuario } = await abrir(e);
   await aba(usuario, 'Quadros');
   expect(screen.getByRole('button', { name: 'Sugerir fases' })).toBeDisabled();
-  expect(screen.getByText('Para sugerir fases, complete antes os dados do transformador do quadro QT.')).toBeInTheDocument();
+  expect(screen.getByText('Complete ou corrija os dados do transformador do quadro QT antes de sugerir fases.')).toBeInTheDocument();
 });
 
 test('no celular não há colar nem sugerir fases', async () => {

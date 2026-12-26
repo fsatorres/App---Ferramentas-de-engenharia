@@ -208,6 +208,19 @@ describe('a revisão emitida', () => {
     Object.assign(campo in secundario ? secundario : secundario.instalacao, { [campo]: valor });
   };
 
+  test('fixar a seção e o disjuntor do trecho 2 no valor automático não acusa, como nos outros alimentadores', () => {
+    const e = emitir(semEmissao());
+    const { secao, in: corrente } = calcularComRascunhos(e.projeto, {}).quadros.QD2.secundario!.dimensionado!;
+    mudarTrecho(e, 'secao', secao);
+    mudarTrecho(e, 'disjuntor', corrente);
+    expect(detalharDivergenciasQuadros(e)).toEqual([]);
+    // Voltar ao automático, na emissão feita com os valores fixados, também não.
+    const fixado = emitir(e);
+    mudarTrecho(fixado, 'secao', null);
+    mudarTrecho(fixado, 'disjuntor', null);
+    expect(detalharDivergenciasQuadros(fixado)).toEqual([]);
+  });
+
   // Com carga e sem nenhuma, quando só o dado pode acusar.
   describe.each([['com carga', true], ['sem carga', false]])('%s', (_, comCarga) => {
     const base = () => emitir(semEmissao((e) => { if (!comCarga) e.projeto.circuitos = []; }));

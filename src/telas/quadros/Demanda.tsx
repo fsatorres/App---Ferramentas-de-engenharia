@@ -7,16 +7,16 @@ import { DO_PROJETO, ESPECIFICO, type ResultadoNaTela } from '../../modulos/quad
 import {
   cargaImpede, cargasPorTerminar, cargasQueImpedem, correnteDe, estruturaDasParcelas, instaladaNoQuadro, motivoForaDaDemanda, nomesDosQuadros, quadrosPorNivel,
   relacaoDeCarga,
-  subarvore, textoDoRendimento,
+  subarvore, tensaoDaEntrada, tensoesAoLado, textoDoRendimento,
 } from '../../modulos/quadros/resumo';
 import type { Atividade, Carga } from '../../modulos/quadros/tiposDeCarga';
 import { formatar, paraCampo } from '../../nucleo/numeros';
-import { Selecao } from '../Campo';
+import { Campo, Selecao } from '../Campo';
 import { Dialogo } from '../Dialogo';
 import { CelulasDoAjuste } from './Ajuste';
 import { TabelaDeCargas } from './Cargas';
 import {
-  ajusteDe, chaveDoRascunho, distribuirCarga, escreverDisjuntores, escreverNumero, noProjeto, voltarTodosOsFatores,
+  ajusteDe, chaveDoRascunho, distribuirCarga, escolherRecomeco, escreverDisjuntores, escreverNumero, noProjeto, voltarTodosOsFatores,
 } from './edicao';
 import { CampoNumero, Marca } from './Entradas';
 import { ATIVIDADES, nomeDoAlvo, nomeDoQuadro, ORIGENS, TIPOS_DE_CARGA } from './rotulos';
@@ -89,6 +89,7 @@ function Instalacao({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar 
         {numero('quedaInicialPct', 'Queda inicial', '%')}
       </div>
       <Disjuntores estudo={estudo} editar={editar} />
+      {temTrafo(p) && <QuedaNoTransformador estudo={estudo} editar={editar} />}
       <Marca rotulo="Não contar, no eletroduto, os circuitos pouco carregados" marcada={p.desprezarLeves}
         aoMudar={(desprezarLeves) => mudar({ desprezarLeves })} ajuda={DESPREZAR} />
     </fieldset>
@@ -96,6 +97,25 @@ function Instalacao({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar 
 }
 
 const kw = (v: number) => (Number.isFinite(v) ? formatar(v, 2) : '–');
+const temTrafo = (p: Projeto) => p.quadros.some((q) => q.trafo);
+const SOMAR = 'Somar desde a origem (padrão)';
+const RECOMECAR = 'Recomeçar no secundário';
+
+// Só com transformador no projeto. O motivo sai no relatório; sem ele, a queda continua somando desde a origem.
+function QuedaNoTransformador({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar }) {
+  const motivo = estudo.projeto.recomecarNoTrafo?.motivo;
+  return (
+    <div className="grade larga">
+      <Selecao rotulo="Queda de tensão depois do transformador" valor={motivo === undefined ? 'somar' : 'recomecar'}
+        opcoes={[['somar', SOMAR], ['recomecar', RECOMECAR]]}
+        aoMudar={(v) => editar(escolherRecomeco(v === 'somar' ? null : ''))} />
+      {motivo !== undefined && (
+        <Campo rotulo="Motivo" valor={motivo} erro={motivo.trim() ? undefined : 'Informe o motivo.'}
+          aoMudar={(t) => editar(escolherRecomeco(t))} />
+      )}
+    </div>
+  );
+}
 
 export function RelacaoDeCarga({ estudo, resultado }: { estudo: EstudoQuadros; resultado: ResultadoNaTela }) {
   const semCampo = (campo: string) => new Set(Object.keys(estudo.rascunhos).filter((id) => estudo.rascunhos[id][campo] !== undefined));
@@ -163,7 +183,16 @@ export function ResumoDaDemanda({ estudo, resultado, aoIr, consulta }: {
       <div><dt>Carga instalada</dt><dd>{d ? `${kw(d.instaladaKw)} kW` : '–'}</dd></div>
       <div><dt>Demanda</dt><dd>{d ? `${kw(d.demandaKw)} kW` : '–'}</dd></div>
       <div><dt>Demanda (FP 0,92)</dt><dd>{d ? `${kw(d.demandaKva)} kVA` : '–'}</dd></div>
+      {temTrafo(estudo.projeto) && (
+        <div><dt>Perdas nos transformadores, à parte</dt><dd>{resultado.perdas?.kw ? `${kw(resultado.perdas.kw)} kW` : '–'}</dd></div>
+      )}
     </dl>
+    {consulta && temTrafo(estudo.projeto) && (
+      <p className="ajuda">
+        Queda de tensão depois do transformador: {estudo.projeto.recomecarNoTrafo === undefined ? SOMAR
+          : `${RECOMECAR}. Motivo: ${estudo.projeto.recomecarNoTrafo.motivo.trim() || '–'}`}
+      </p>
+    )}
     {!d && (
       <OQueImpede estudo={estudo} circuitos={estudo.projeto.circuitos} aDistribuir={estudo.projeto.aDistribuir}
         aoIr={aoIr} consulta={consulta} />
@@ -180,6 +209,8 @@ export function DemandaPorQuadro({ estudo, resultado, aoAbrir }: {
   if (p.quadros.length < 2) return null;
   const semValor = cargasPorTerminar(rascunhos);
   const nomes = nomesDosQuadros(p);
+  const tensao = tensoesAoLado(p);
+  const comPerdas = temTrafo(p);
   return (
     <>
       <h3>Demanda por quadro</h3>
@@ -190,25 +221,30 @@ export function DemandaPorQuadro({ estudo, resultado, aoAbrir }: {
               <th scope="col">Quadro</th><th scope="col">Instalada, circuitos dele (kW)</th>
               <th scope="col">Instalada com os quadros abaixo (kW)</th><th scope="col">Demanda (kVA)</th>
               <th scope="col">Corrente do alimentador</th>
+              {comPerdas && <th scope="col">Perdas do transformador antes dele (kW)</th>}
             </tr>
           </thead>
           <tbody>
             {quadrosPorNivel(p).map(({ quadro: q, nivel }) => {
-              const { demanda, ib } = resultado.quadros[q.id];
+              const { demanda, ib, trafo } = resultado.quadros[q.id];
               const { propria, total } = instaladaNoQuadro(p, q.id, semValor);
               return (
                 <tr key={q.id}>
                   <th scope="row" style={{ paddingLeft: 8 + nivel * 18 }}>
                     <span className="nome-na-arvore">
                       {nivel ? '└ ' : ''}
-                      <button type="button" className="elo" onClick={() => aoAbrir(q.id)}>{nomes.get(q.id)}</button>
+                      <button type="button" className="elo" onClick={() => aoAbrir(q.id)}>{nomes.get(q.id)}{tensao(q.id)}</button>
                     </span>
                     {motivoForaDaDemanda(p, q.id) && <span className="aviso">{motivoForaDaDemanda(p, q.id)}</span>}
                   </th>
                   <td>{kw(propria)}</td>
                   <td>{kw(total)}</td>
                   <td>{demanda ? kw(demanda.demandaKva) : '–'}</td>
-                  <td>{ib > 0 ? `${correnteDe(resultado.quadros[q.id])} A` : '–'}</td>
+                  <td>
+                    {ib > 0 ? `${correnteDe(resultado.quadros[q.id])} A` : '–'}
+                    {ib > 0 && tensao(q.id) && ` em ${tensaoDaEntrada(p, q.id)}`}
+                  </td>
+                  {comPerdas && <td>{trafo?.perdas.kw ? kw(trafo.perdas.kw) : '–'}</td>}
                 </tr>
               );
             })}
@@ -218,6 +254,7 @@ export function DemandaPorQuadro({ estudo, resultado, aoAbrir }: {
       <p className="ajuda">
         As demandas dos quadros não somam a da instalação: os fatores da NDU 001 diminuem conforme o número de cargas cresce.
       </p>
+      {comPerdas && <p className="ajuda">As perdas nos transformadores da instalação podem passar da soma da coluna.</p>}
     </>
   );
 }

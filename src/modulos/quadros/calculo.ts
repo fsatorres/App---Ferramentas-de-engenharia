@@ -20,7 +20,7 @@ import {
 } from './rede';
 import { faltasDaCarga, sanear } from './sanear';
 import { ROTULOS_DE_CARGA, type Ajuste, type Carga, type TipoCarga } from './tiposDeCarga';
-import { correntesPorLinha, erroDasTensoes, fasesValidas, type Tensoes } from './transformador';
+import { correntesPorLinha, erroDasTensoes, fasesValidas, type PorFase, type Tensoes } from './transformador';
 
 export { correnteDoCircuito } from './rede';
 export { fasesValidas } from './transformador';
@@ -571,7 +571,9 @@ function casoDoQuadro(
       }
       doQuadro.correntePorFase = porFase;
       doQuadro.desequilibrioPct = desequilibrio(porFase);
-      if (maiorCorrente(linhasDe(parcelas, true)) > maiorCorrente(porFase) * (1 + TOLERANCIA)) avisos.push(GRUPO_DESCONHECIDO);
+      // Nos dois lados: o grupo pode não mudar a maior do secundário e mudar a do primário.
+      const passa = (pior: PorFase, mostrada: PorFase) => maiorCorrente(pior) > maiorCorrente(mostrada) * (1 + TOLERANCIA);
+      if (passa(linhasDe(parcelas, true), porFase) || (noTrafo && passa(noTrafo.linhasPiores, noTrafo.linhas))) avisos.push(GRUPO_DESCONHECIDO);
     } else pendencias.push('A corrente do alimentador está fora do que dá para calcular: confira as cargas e a reserva.');
 
     const daTabela = q.ajuste?.daTabela;

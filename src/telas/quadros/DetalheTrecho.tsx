@@ -1,12 +1,17 @@
 // O detalhe de um trecho: um circuito, com as cargas, ou o alimentador de um quadro. Cabo, proteção, instalação,
 // resultado e memória de cálculo.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { lerDescricoes } from '../../estudos/estudos';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { Instalacao } from '../../modulos/ampacidade/calculo';
-import { carregadosDe, type ResultadoProjeto } from '../../modulos/quadros/calculo';
-import { cabosEmUso, chaveDeTexto, type Circuito, type Fase, type Projeto, type Quadro, type Trecho } from '../../modulos/quadros/projeto';
-import { avisoDoGeral, dicasDeSecao, geralDoQuadro, notaADistribuir, passosDaMemoria, passosDosMotores, secoesDoTrecho, situacaoDoTrecho } from '../../modulos/quadros/resumo';
+import { carregadosDe, type ResultadoProjeto, type ResultadoTrecho } from '../../modulos/quadros/calculo';
+import {
+  alimentadorComNeutro, alvoDoSecundario, cabosEmUso, chaveDeTexto, type Circuito, type Fase, type Projeto, type Quadro, type Trecho,
+} from '../../modulos/quadros/projeto';
+import {
+  avisoDoGeral, dicasDeSecao, geralDoQuadro, notaADistribuir, passosDaMemoria, passosDosMotores, secoesDoTrecho, situacaoDoAlimentador,
+  situacaoDoTrecho, tensaoDaEntrada, tensaoDoBarramento,
+} from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
@@ -14,14 +19,16 @@ import {
   NOMES, opcoesDeMetodo, opcoesInst, visivel, type CampoInst,
 } from '../camposInstalacao';
 import type { Campos } from '../campos';
+import { Dialogo } from '../Dialogo';
 import { ajudaDoMetodo, CLASSE_DO_GRUPO, UM_POR_ELETRODUTO } from '../FormularioInstalacao';
 import { Memoria } from '../ResultadoQueda';
 import { SeletorFamilia } from '../SeletorCabo';
 import { useConsulta } from '../useConsulta';
 import { TabelaDeCargas } from './Cargas';
+import { DadosDoTransformador } from './DadosDoTransformador';
 import {
-  atualizarFamilia, caboDesatualizado, escolherFamilia, escolherGeral, escreverNoTrecho, escreverObservacao, mudarCircuito,
-  mudarInstalacao, mudarTrecho, temAutomatico,
+  atualizarFamilia, caboDesatualizado, escolherFamilia, escolherGeral, escreverNoTrecho, escreverObservacao, marcarTrafo, mudarCircuito,
+  mudarInstalacao, mudarTrecho, retirarTrafo, temAutomatico, trafoAlterado,
 } from './edicao';
 import { CampoNumero, Marca } from './Entradas';
 import { FASES_POSSIVEIS, nomeDoCircuito, nomeDoQuadro, textoDasFases } from './rotulos';
@@ -45,9 +52,10 @@ function camposDaInstalacao(t: Trecho, carregados: number, isolacao: string): Ca
   };
 }
 
-function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar, secoes, secao, disjuntor, dica }: {
+function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar, secoes, secao, disjuntor, dica, ajudaDoDisjuntor, semNeutro }: {
   alvoId: string; trecho: Trecho; carregados: number; estudo: EstudoQuadros; catalogo: Cabo[]; editar: Editar;
   secoes: number[]; secao: number | undefined; disjuntor: number | undefined; dica: string | undefined;
+  ajudaDoDisjuntor?: string; semNeutro?: boolean;
 }) {
   const { projeto } = estudo;
   const descricoes = useConsulta(lerDescricoes);
@@ -111,7 +119,7 @@ function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar
             aoMudar={(v) => mudar({ secao: v ? Number(v) : null })}
             opcoes={[['', trecho.secao === null && secao ? `Automática (${paraCampo(secao)} mm²)` : 'Automática'],
               ...[...secoes, ...fixadaFora].map((s): [string, string] => [String(s), `${paraCampo(s)} mm²`])]} />
-          <Selecao rotulo="Disjuntor" valor={trecho.disjuntor === null ? '' : String(trecho.disjuntor)}
+          <Selecao rotulo="Disjuntor" ajuda={ajudaDoDisjuntor} valor={trecho.disjuntor === null ? '' : String(trecho.disjuntor)}
             aoMudar={(v) => mudar({ disjuntor: v ? Number(v) : null })}
             opcoes={[['', trecho.disjuntor === null && disjuntor ? `Automático (${paraCampo(disjuntor)} A)` : 'Automático'],
               ...disjuntores.map((d): [string, string] => [String(d), `${paraCampo(d)} A`])]} />
@@ -153,8 +161,10 @@ function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar
           <Marca rotulo="Conferi: há menos circuitos que condutores por fase porque os conjuntos estão separados"
             marcada={trecho.paralelosConferidos} aoMudar={(paralelosConferidos) => mudar({ paralelosConferidos })} />
         )}
-        <Marca rotulo="Neutro carregado por harmônicas" marcada={trecho.neutroCarregado}
-          aoMudar={(neutroCarregado) => mudar({ neutroCarregado })} />
+        {!semNeutro && (
+          <Marca rotulo="Neutro carregado por harmônicas" marcada={trecho.neutroCarregado}
+            aoMudar={(neutroCarregado) => mudar({ neutroCarregado })} />
+        )}
       </fieldset>
     </>
   );
@@ -208,39 +218,19 @@ function NeutroReduzido({ marcado, aoMudar }: { marcado: boolean; aoMudar: (redu
   );
 }
 
-export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoFechar }: {
-  alvoId: string; estudo: EstudoQuadros; resultado: ResultadoProjeto; catalogo: Cabo[]; editar: Editar; aoFechar: () => void;
+// O que é de um trecho: pendências, cabo e proteção, instalação, resultado e memória.
+function DoTrecho({ alvoId, trecho, r, carregados, fases, circuito, estudo, catalogo, editar, nota, antes, depois, ajudaDoDisjuntor, semNeutro }: {
+  alvoId: string; trecho: Trecho; r: ResultadoTrecho; carregados: 2 | 3 | 4; fases: number; circuito?: Circuito;
+  estudo: EstudoQuadros; catalogo: Cabo[]; editar: Editar;
+  nota?: string | null; antes?: ReactNode; depois?: ReactNode; ajudaDoDisjuntor?: string; semNeutro?: boolean;
 }) {
   const { projeto } = estudo;
-  const circuito: Circuito | undefined = projeto.circuitos.find((c) => c.id === alvoId);
-  const quadro = projeto.quadros.find((q) => q.id === alvoId);
-  const titulo = useRef<HTMLHeadingElement>(null);
-  // Aberto pela situação ou pelas verificações, o detalhe vem para a vista.
-  useEffect(() => {
-    titulo.current?.focus();
-    titulo.current?.scrollIntoView?.({ block: 'start' });
-  }, [alvoId]);
-  const trecho = circuito?.trecho ?? quadro?.alimentador;
-  const r = circuito ? resultado.circuitos[alvoId] : resultado.quadros[alvoId];
-  if (!trecho || !r) return null;
-
-  const fases = circuito ? circuito.fases.length : 3;
-  const carregados = carregadosDe(fases, circuito?.comNeutro ?? true, trecho.neutroCarregado);
   const d = r.dimensionado;
   const sugestao = d?.sugestao;
-  const situacao = situacaoDoTrecho(projeto, r);
-  const reduzivel = fases === 3 && (trecho.neutroReduzido || (d !== null && d.secao > 25));
-  const nota = circuito ? null : notaADistribuir(projeto);
-  const nome = circuito ? nomeDoCircuito(circuito) : `Alimentador de ${nomeDoQuadro(quadro!)}`;
+  const reduzivel = fases === 3 && !semNeutro && (trecho.neutroReduzido || (d !== null && d.secao > 25));
 
   return (
-    <section className="detalhe" aria-label={`Detalhe: ${nome}`}>
-      <div className="cabecalho">
-        <h3 ref={titulo} tabIndex={-1}>{nome}</h3>
-        <span className={`situacao-trecho ${situacao.classe}`}>{situacao.texto}</span>
-        <button type="button" onClick={aoFechar}>Fechar o detalhe</button>
-      </div>
-
+    <>
       {r.pendencias.length > 0 && (
         <div className="alerta" role="status">
           <ul>{r.pendencias.map((m) => <li key={m}>{m}</li>)}</ul>
@@ -255,31 +245,12 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
       )}
       {nota && <p className="aviso">{nota}</p>}
       {r.avisos.map((m) => <p className="aviso" key={m}>{m}</p>)}
-
-      {circuito && (
-        <>
-          <div className="grade">
-            <Campo rotulo="Número do circuito" valor={circuito.numero} aoMudar={(numero) => editar(mudarCircuito(alvoId, { numero }))} />
-            <Campo rotulo="Nome do circuito" valor={circuito.nome} aoMudar={(n) => editar(mudarCircuito(alvoId, { nome: n }))} />
-            <Selecao rotulo="Uso" valor={circuito.uso} opcoes={[['forca', 'Força e tomadas'], ['iluminacao', 'Iluminação']]}
-              aoMudar={(uso) => editar(mudarCircuito(alvoId, { uso: uso as Circuito['uso'] }))} />
-            <Selecao rotulo="Fases" valor={textoDasFases(circuito.fases)}
-              opcoes={FASES_POSSIVEIS.map((f) => [f, f])}
-              aoMudar={(f) => editar(mudarCircuito(alvoId, { fases: [...f] as Fase[] }))} />
-          </div>
-          <Marca rotulo="Com neutro" marcada={circuito.comNeutro}
-            aoMudar={(comNeutro) => editar(mudarCircuito(alvoId, { comNeutro }))} />
-          <Campo rotulo="Observação no unifilar" maxLength={60} valor={circuito.observacao ?? ''}
-            aoMudar={(t) => editar(escreverObservacao(alvoId, t))} />
-          <TabelaDeCargas key={alvoId} nome="Cargas do circuito" alvo={alvoId} cargas={circuito.cargas} rascunhos={estudo.rascunhos}
-            editar={editar} adicionar="Adicionar carga" />
-        </>
-      )}
+      {antes}
 
       <CabosEInstalacao key={alvoId} alvoId={alvoId} trecho={trecho} carregados={carregados} estudo={estudo} catalogo={catalogo}
         editar={editar} secoes={secoesDoTrecho(trecho, projeto.cabos)} secao={d?.secao} disjuntor={d?.in}
-        dica={dicasDeSecao(projeto)(trecho, r, carregados)} />
-      {quadro && quadro.paiId !== null && <DisjuntorGeral quadro={quadro} resultado={resultado} projeto={projeto} editar={editar} />}
+        dica={dicasDeSecao(projeto)(trecho, r, carregados)} ajudaDoDisjuntor={ajudaDoDisjuntor} semNeutro={semNeutro} />
+      {depois}
       {reduzivel && (
         <NeutroReduzido key={`neutro ${alvoId}`} marcado={trecho.neutroReduzido}
           aoMudar={(neutroReduzido) => editar(mudarTrecho(alvoId, (t) => ({ ...t, neutroReduzido })))} />
@@ -302,6 +273,119 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
           <h3>Memória de cálculo</h3>
           <Memoria passos={[...(circuito ? passosDosMotores(circuito) : []), ...passosDaMemoria(d, !circuito)]} />
         </>
+      )}
+    </>
+  );
+}
+
+// A caixa que põe ou tira o transformador antes do quadro; tirar um já preenchido pede confirmação.
+function TemTransformador({ quadro, estudo, editar }: { quadro: Quadro; estudo: EstudoQuadros; editar: Editar }) {
+  const [perguntando, definir] = useState(false);
+  const { id, trafo } = quadro;
+  return (
+    <>
+      <Marca rotulo="Transformador antes deste quadro" marcada={Boolean(trafo)} aoMudar={(marcado) => {
+        if (marcado) editar(marcarTrafo(id));
+        else if (trafoAlterado(estudo, id)) definir(true);
+        else editar(retirarTrafo(id));
+      }} />
+      {perguntando && (
+        <Dialogo titulo="Retirar o transformador" aoCancelar={() => definir(false)}
+          acoes={[{
+            texto: 'Retirar', perigo: true,
+            aoEscolher: () => {
+              definir(false);
+              editar(retirarTrafo(id));
+            },
+          }]}>
+          <p>Retirar o transformador antes deste quadro? Os dados dele e do trecho depois dele serão apagados. Não há como desfazer.</p>
+        </Dialogo>
+      )}
+    </>
+  );
+}
+
+// `focar`: false quando a pessoa já passou para outra coisa enquanto o detalhe carregava.
+export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoFechar, focar = true }: {
+  alvoId: string; estudo: EstudoQuadros; resultado: ResultadoProjeto; catalogo: Cabo[]; editar: Editar; aoFechar: () => void; focar?: boolean;
+}) {
+  const { projeto } = estudo;
+  const circuito: Circuito | undefined = projeto.circuitos.find((c) => c.id === alvoId);
+  const quadro = projeto.quadros.find((q) => q.id === alvoId);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  // Aberto pela situação ou pelas verificações, o detalhe vem para a vista.
+  useEffect(() => {
+    if (!focar) return;
+    titulo.current?.focus();
+    titulo.current?.scrollIntoView?.({ block: 'start' });
+  }, [alvoId, focar]);
+  const trecho = circuito?.trecho ?? quadro?.alimentador;
+  const r = circuito ? resultado.circuitos[alvoId] : resultado.quadros[alvoId];
+  if (!trecho || !r) return null;
+
+  const fases = circuito ? circuito.fases.length : 3;
+  const semNeutro = quadro ? !alimentadorComNeutro(quadro) : false;
+  const carregados = semNeutro ? 3 : carregadosDe(fases, circuito?.comNeutro ?? true, trecho.neutroCarregado);
+  const situacao = quadro ? situacaoDoAlimentador(projeto, resultado.quadros[alvoId]) : situacaoDoTrecho(projeto, r);
+  const nota = circuito ? null : notaADistribuir(projeto);
+  const nome = circuito ? nomeDoCircuito(circuito) : `Alimentador de ${nomeDoQuadro(quadro!)}`;
+  const comum = { estudo, catalogo, editar };
+  // O trecho depois do transformador, do secundário ao barramento.
+  const doSecundario = quadro?.trafo && { alvo: alvoDoSecundario(quadro.id), trecho: quadro.trafo.secundario, r: resultado.quadros[quadro.id].secundario! };
+  const lado = (titulo: string, rl: ResultadoTrecho, conteudo: ReactNode) => (
+    <section className="detalhe" aria-label={titulo}>
+      <div className="cabecalho">
+        <h3>{titulo}</h3>
+        <span className={`situacao-trecho ${situacaoDoTrecho(projeto, rl).classe}`}>{situacaoDoTrecho(projeto, rl).texto}</span>
+      </div>
+      {conteudo}
+    </section>
+  );
+
+  return (
+    <section className="detalhe" aria-label={`Detalhe: ${nome}`}>
+      <div className="cabecalho">
+        <h3 ref={titulo} tabIndex={-1}>{nome}</h3>
+        <span className={`situacao-trecho ${situacao.classe}`}>{situacao.texto}</span>
+        <button type="button" onClick={aoFechar}>Fechar o detalhe</button>
+      </div>
+      {quadro && <TemTransformador key={`marca ${quadro.id}`} quadro={quadro} estudo={estudo} editar={editar} />}
+
+      {quadro && doSecundario ? (
+        <>
+          {nota && <p className="aviso">{nota}</p>}
+          <DadosDoTransformador key={`trafo ${quadro.id}`} quadro={quadro} estudo={estudo} resultado={resultado} editar={editar} />
+          {lado(`Antes do transformador (${tensaoDaEntrada(projeto, quadro.id)})`, r, (
+            <DoTrecho {...comum} alvoId={alvoId} trecho={trecho} r={r} carregados={carregados} fases={fases} semNeutro={semNeutro} />
+          ))}
+          {lado(`Depois do transformador (${tensaoDoBarramento(projeto, quadro.id)})`, doSecundario.r, (
+            <DoTrecho {...comum} alvoId={doSecundario.alvo} trecho={doSecundario.trecho} r={doSecundario.r} fases={3}
+              carregados={carregadosDe(3, true, doSecundario.trecho.neutroCarregado)}
+              ajudaDoDisjuntor="É o disjuntor geral do quadro: não pode ser retirado." />
+          ))}
+        </>
+      ) : (
+        <DoTrecho {...comum} alvoId={alvoId} trecho={trecho} r={r} carregados={carregados} fases={fases} circuito={circuito} nota={nota}
+          antes={circuito && (
+            <>
+              <div className="grade">
+                <Campo rotulo="Número do circuito" valor={circuito.numero} aoMudar={(numero) => editar(mudarCircuito(alvoId, { numero }))} />
+                <Campo rotulo="Nome do circuito" valor={circuito.nome} aoMudar={(n) => editar(mudarCircuito(alvoId, { nome: n }))} />
+                <Selecao rotulo="Uso" valor={circuito.uso} opcoes={[['forca', 'Força e tomadas'], ['iluminacao', 'Iluminação']]}
+                  aoMudar={(uso) => editar(mudarCircuito(alvoId, { uso: uso as Circuito['uso'] }))} />
+                <Selecao rotulo="Fases" valor={textoDasFases(circuito.fases)}
+                  opcoes={FASES_POSSIVEIS.map((f) => [f, f])}
+                  aoMudar={(f) => editar(mudarCircuito(alvoId, { fases: [...f] as Fase[] }))} />
+              </div>
+              <Marca rotulo="Com neutro" marcada={circuito.comNeutro}
+                aoMudar={(comNeutro) => editar(mudarCircuito(alvoId, { comNeutro }))} />
+              <Campo rotulo="Observação no unifilar" maxLength={60} valor={circuito.observacao ?? ''}
+                aoMudar={(t) => editar(escreverObservacao(alvoId, t))} />
+              <TabelaDeCargas key={alvoId} nome="Cargas do circuito" alvo={alvoId} cargas={circuito.cargas} rascunhos={estudo.rascunhos}
+                editar={editar} adicionar="Adicionar carga" />
+            </>
+          )}
+          depois={quadro && quadro.paiId !== null && <DisjuntorGeral quadro={quadro} resultado={resultado} projeto={projeto} editar={editar} />} />
       )}
     </section>
   );

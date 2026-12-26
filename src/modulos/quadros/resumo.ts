@@ -5,13 +5,15 @@ import type { Cabo, Passo } from '../../nucleo/tipos';
 import { classeDaIsolacao } from '../ampacidade/calculo';
 import { dicaDeAmpacidade } from '../ampacidade/dica';
 import { TOLERANCIA } from '../queda-tensao/calculo';
-import { circuitosAbaixo, QUEDA_TOTAL, resultadoDoAlvo, type ResultadoProjeto, type ResultadoTrafo, type ResultadoTrecho } from './calculo';
+import {
+  circuitosAbaixo, QUEDA_TOTAL, resultadoDoAlvo, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrafo, type ResultadoTrecho,
+} from './calculo';
 import { calcularDemanda, potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
 import { chaveDoEletroduto } from './eletrodutos';
 import {
   alvoDoSecundario, alvoDoTrafo, cabosEmUso, chaveDeTexto, circuitosDoQuadro, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, ordemDosQuadros,
-  reservasMinimas, trechosDoProjeto, type Circuito, type Projeto, type Quadro, type Trecho,
+  reservasMinimas, tensoesDaEntrada, tensoesDoQuadro, trechosDoProjeto, type Circuito, type Projeto, type Quadro, type Trecho,
 } from './projeto';
 import { DO_UNIFILAR, ESPERA_O_CAMPO, type Rascunhos } from './rascunhos';
 import { SOBRECARGA } from './rede';
@@ -191,6 +193,26 @@ function situacaoDe(p: ComOrigem, trechos: (ResultadoTrecho | ResultadoTrafo)[],
 }
 
 export const situacaoDoTrecho = (p: ComOrigem, r: ResultadoTrecho): Situacao => situacaoDe(p, [r], r.dimensionado);
+
+// O alimentador inteiro de um quadro: com transformador, os dois trechos e ele. Nunca ATENDE só pelo primeiro.
+export const situacaoDoAlimentador = (p: ComOrigem, r: ResultadoQuadro): Situacao =>
+  situacaoDe(p, [r, r.trafo ?? [], r.secundario ?? []].flat(), r.dimensionado);
+
+// A tensão de linha de um lado do transformador, no título dele: “380 V”; “– V” enquanto falta.
+export const tensaoDaEntrada = (p: Projeto, quadroId: string) => `${linhaDe(tensoesDaEntrada(p, quadroId))} V`;
+export const tensaoDoBarramento = (p: Projeto, quadroId: string) => `${linhaDe(tensoesDoQuadro(p, quadroId))} V`;
+const linhaDe = (t: { linha: number } | null) => (t ? paraCampo(t.linha) : '–');
+
+// O que vai ao lado do nome de cada quadro: a tensão do barramento, só quando o projeto tem mais de uma.
+export function tensoesAoLado(p: Projeto): (quadroId: string) => string {
+  const par = (linha: number, fase: number) => `${paraCampo(linha)}/${paraCampo(fase)} V`;
+  const deCada = new Map(p.quadros.map((q) => {
+    const t = tensoesDoQuadro(p, q.id);
+    return [q.id, t ? par(t.linha, t.fase) : '– V'];
+  }));
+  const varias = new Set([...deCada.values(), par(p.tensaoLinha, p.tensaoFase)]).size > 1;
+  return (quadroId) => (varias ? ` · ${deCada.get(quadroId)}` : '');
+}
 
 // O alimentador, os circuitos do quadro e tudo o que está abaixo dele: um quadro não atende, nem está sem pendência,
 // enquanto algo nele ou abaixo não está. `onde`: o problema não é do alimentador, que sozinho atende.
