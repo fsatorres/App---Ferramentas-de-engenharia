@@ -1,6 +1,6 @@
 # Ponto de retomada
 
-Atualizado em 26/12/2026. Ramo atual: `etapa-1e`, que contém os anteriores. O `main` vai até a 0.4.1; juntar versões novas depois que o usuário testar e aprovar.
+Atualizado em 26/12/2026. Ramo atual: `etapa-1f`, que contém os anteriores. O `main` vai até a 0.4.1; juntar versões novas depois que o usuário testar e aprovar.
 
 **Site publicado:** https://fsatorres.github.io/App---Ferramentas-de-engenharia/, versão 0.6.0, ramo `gh-pages` (só o `dist` e `.nojekyll`). O repositório é público: conferir o conteúdo antes de cada envio. Publicar versão nova só com a confirmação do usuário. Em http://localhost:4173 ainda está a 0.4.1.
 
@@ -10,9 +10,32 @@ Atualizado em 26/12/2026. Ramo atual: `etapa-1e`, que contém os anteriores. O `
 
 **Versão 0.6.0 (48201a9), publicada em 26/12/2026 com autorização do usuário (gh-pages 89078f9), em teste por ele.** Transformador para carga específica, dentro de um circuito ([plano](plano-etapa-1e.md)), e correção da queda própria dos circuitos de duas fases com neutro e cargas de fatores de potência diferentes, que até a 0.5.0 podia sair até uns 6% (relativo) menor que a real. 2.478 testes e 44 no Chrome; revisões finais sem achado crítico ou importante. Compilada em `app-nova-versao-0.6.0`, ao lado do repositório.
 
-**Curto-circuito básico:** [projeto](projeto-etapa-1f.md) aprovado em 26/12/2026; em construção no ramo `etapa-1f`. Sem o I²t do catálogo ou a conferência, fica pendente.
+**Versão 0.7.0 (962e9c6), pronta em 26/12/2026, NÃO publicada: espera a confirmação do usuário.** Curto-circuito básico ([projeto](projeto-etapa-1f.md), [plano](plano-etapa-1f.md)): interrupção, disparo e aquecimento do cabo. 2.872 testes e 47 no Chrome; revisão final "pronta para publicar". Compilada em `app-nova-versao-0.7.0`, ao lado do repositório. Exemplos `exemplo-i-*`.
 
-**Depois:** curto-circuito básico, queda em média tensão e, por último, o diagrama de blocos com a geração solar e o quadro CC.
+**Depois:** queda em média tensão e, por último, o diagrama de blocos com a geração solar e o quadro CC.
+
+## Etapa 1, entrega 6: curto-circuito básico
+### Decisões tomadas na construção, para o usuário conferir
+- Entrou a falta de duas fases ao neutro na corrente máxima, e o cabo é verificado com a maior corrente entre fase e neutro.
+- Fator KT da IEC 60909 só nas correntes máximas (2 a 4% a mais). Não estava no projeto aprovado.
+- O disjuntor do primeiro quadro é verificado com a corrente na origem.
+- Sem mudar cabo nem disjuntor: reprova e diz o que resolve. Circuito só de reserva: "–", com aviso.
+- "Conferido no catálogo" exige a referência e cai se mudarem a corrente, a seção, o cabo, o disjuntor, a tensão ou os dados da linha. Cópia de circuito ou quadro não leva a conferência.
+- Linha entre transformador e quadro: aviso, pela 5.3.5.3 a) da NBR 5410, que não fixa comprimento.
+- I²t por faixa de In ("Dividir por In"), para o valor de um disjuntor não valer para um maior.
+- Linhas prontas: Easy9 (sem I²t) e ComPacT NSXm e NSX (I²t lido das curvas do catálogo, para cima, com 3% de folga).
+- Projeto com curto usa a versão 9 do arquivo, que a 0.6.0 recusa sem alterar nada.
+- Correção na gravação: uma gravação antiga que falhasse podia sobrescrever outra mais nova. Existe até a 0.6.0.
+
+### Fora desta entrega, dito no app
+Seletividade, retaguarda, choques, polo neutro, motores, geradores, geração solar, barramento, DPS, aquecimento do condutor de proteção e o cabo do transformador da fonte até a origem.
+
+### Pendências menores
+- Reabrir o mesmo estudo com uma gravação em andamento que depois falha mostra a versão anterior; a edição fica na fila, com aviso. `useSalvamento.ts`, `descarregar` deveria esperar. **Corrigir na próxima versão.**
+- Word com 80 linhas reprovadas leva de 2 a 4 s para gerar.
+- Falta do fabricante o I²t do Easy9 (EZ9F13, EZ9F33, EZ9F56), por corrente nominal.
+- KT e fatores 1,05 e 0,95 conferidos só em fontes secundárias.
+- Não testados: iPhone, Firefox, impressão real e as páginas no Word.
 
 ## Etapa 1, entrega 5: transformador para carga específica
 Plano: [plano-etapa-1e.md](plano-etapa-1e.md). Projeto: [projeto-etapa-1d.md](projeto-etapa-1d.md), parte B.
@@ -29,10 +52,8 @@ Plano: [plano-etapa-1e.md](plano-etapa-1e.md). Projeto: [projeto-etapa-1d.md](pr
 - Projeto com transformador em circuito usa a versão 8 do arquivo. A 0.5.0 e as anteriores se recusam a abrir, sem alterar nada.
 
 ### Pendências menores
-- "Novo estudo" e nome digitado em até uns 60 ms: renomeia o estudo anterior. Reproduzido por automação, igual na 0.5.0. **Corrigir na próxima versão.**
-- Revisão emitida antes da 0.6.0 cuja queda mudou só pela correção das duas fases: a aba do relatório mostra a diferença sem dizer o motivo ou, se emitida até a 0.4.2, com o motivo errado (cita a correção dos alimentadores da 0.4.3). `emissaoQuadros.ts:86` e `:153`. **Corrigir na próxima versão.**
 - Fórmula aproximada da queda, a do guia da Prysmian: com o fator de potência medido na carga, pode ficar abaixo da exata, até uns 0,35 ponto percentual (0,47 com cabos em plano) no pior caso teórico, com FP de 0,8 a 1 e cabos grandes; até 0,04 em circuitos sorteados. Já existia. Dizer nas premissas.
-- Pacote principal em 645 de 650 kB: dividir o código antes do próximo módulo. `calculo.ts` está grande.
+- `calculo.ts` está grande.
 - Teste "colar do Excel" depende do tempo e pode falhar com a máquina carregada; no app nada foi achado.
 - Só parte das cargas ligada: a queda real pode passar da mostrada em até uns 0,43 ponto percentual (já existia).
 - No desenho do Word, a marca "NÃO ATENDE, PENDENTE NO QUADRO" pode, raramente, encostar no nome do quadro.
