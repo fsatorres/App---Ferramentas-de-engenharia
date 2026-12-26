@@ -446,8 +446,9 @@ function avisarReducao(avisos: string[], doFator: string[], ib: number, daTabela
 }
 
 // Mesmas fases e mesmos ângulos: basta o de maior corrente. Serve só a casos de um circuito, iguais nas fases que ligam.
-// `comParados`: há transformadores de circuito em vazio ao lado, os mesmos para todos os de uma chave. Uma carga em outra
-// fase pode aliviar, pelo neutro, a queda da fase deles: fica também o de menor corrente, e os outros estão entre os dois.
+// `comParados`: há transformadores de circuito em vazio, os mesmos para todos os de uma chave, aqui ou num ramo que só se
+// soma mais acima. Uma carga em outra fase pode aliviar, pelo neutro, a queda da fase deles: fica também o de menor
+// corrente. A corrente e a queda são funções convexas da corrente do caso: os outros, entre os dois, não passam de ambos.
 function maioresCasos(casos: Ligado[], comParados: boolean): Ligado[] {
   const extremos = new Map<string, { maior: Ligado; menor: Ligado }>();
   for (const caso of casos) {
@@ -463,7 +464,7 @@ function maioresCasos(casos: Ligado[], comParados: boolean): Ligado[] {
 // energizados. O ramo é um circuito do quadro ou um quadro logo abaixo, que já somou os dele. Sem transformador, os mesmos.
 function comOsParados(p: Projeto, ordem: Quadro[], q: Quadro, { sozinhos, demandas, perdas, temTriangulo, ...resto }: Abaixo): Abaixo {
   const comTrafo = circuitosAbaixo(p, ordem, q.id).filter((c) => c.transformador);
-  const reduzidos = maioresCasos(sozinhos, comTrafo.length > 0);
+  const reduzidos = maioresCasos(sozinhos, p.circuitos.some((c) => c.transformador));
   const tensoes = tensoesDoQuadro(p, q.id);
   // Sem as perdas de algum transformador, nada disto entra em conta nenhuma.
   if (!comTrafo.length || !perdas || !tensoes) return { ...resto, sozinhos: reduzidos, demandas, perdas, temTriangulo };
@@ -506,8 +507,8 @@ function circuitoSozinho(p: Projeto, c: Circuito, { ib, fp }: Caso): Ligado[] {
     de: { tipo: 'circuito', id: c.id },
     nome: `só com o circuito ${[c.numero.trim(), c.nome.trim() && `“${c.nome.trim()}”`].filter(Boolean).join(' ') || 'sem nome'} ligado`,
     cargas, daTabela: cargas, fp, propria: maiorCorrente(correntesPorLinha(cargas.direta, true)),
-    // O que tem transformador não o leva em vazio, como os outros levam: não se compara com eles.
-    chave: `${FASES.filter((f) => c.fases.includes(f)).join('')} ${angulos}${c.transformador ? ` ${c.id}` : ''}`,
+    // O que tem transformador não o leva em vazio, como os outros levam: só se compara com os que deixam o mesmo ao lado.
+    chave: JSON.stringify([FASES.filter((f) => c.fases.includes(f)), angulos, ...(c.transformador?.perdasVazio ? [c.quadroId, c.transformador.perdasVazio] : [])]),
   }];
 }
 
@@ -903,6 +904,7 @@ function calcularTrechos(
     const doQuadro = abaixo.get(c.quadroId)!;
     doQuadro.sozinhos.push(...circuitoSozinho(p, c, casos.get(c.id)!));
     doQuadro.temTrafo ||= Boolean(c.transformador);
+    doQuadro.temTriangulo ||= c.transformador?.ligacao === 'triangulo-estrela';
     if (doCadaCircuito.get(c.id)!.semPerdas) doQuadro.perdas = null;
   }
   for (const q of [...ordem].reverse()) {

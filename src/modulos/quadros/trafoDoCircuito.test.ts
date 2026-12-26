@@ -354,6 +354,24 @@ describe('seções automáticas', () => {
   });
 });
 
+// As tensões entre fases depois do triângulo saem das de fase antes dele, sem a média das três.
+test('o triângulo-estrela de um circuito conta na queda do alimentador, como o de um quadro', () => {
+  const curto = (secao: number) => ({ trecho: { comprimento: 1, secao } });
+  const va = (id: string, fases: string, potencia: number, fp: number) => circuito(id, 'QDG', fases, [carga({ potencia, unidade: 'VA', fp })], curto(240));
+  const placa = { potencia: 30, impedancia: 0.5, perdasVazio: 0, perdasTotais: 0, secundario: { comprimento: 1, secao: 50 } };
+  const tres = [va('a', 'A', 12960, 0.2), va('b', 'BC', 18729, 1), va('c', 'BC', 8805, 0.92)];
+  const dados = { origem: 'trafo-ou-gerador', quedaInicialPct: 5.4 } as const;
+  const qdg = quadro('QDG', { alimentador: { comprimento: 150, secao: 95 } });
+  const r = calcularProjeto(com([...tres, circuito('t', 'QDG', 'ABC', [carga({ potencia: 3000 })], { comNeutro: false, transformador: trafoDaCarga(placa), ...curto(50) })],
+    { ...dados, quadros: [qdg] }));
+  const noQuadro = calcularProjeto(com([...tres, circuito('t', 'Q1', 'ABC', [carga({ potencia: 3000 })])],
+    { ...dados, quadros: [qdg, quadro('Q1', { paiId: 'QDG', transformador: transformador(placa) })] }));
+  expect(r.quadros.QDG.quedaPct).toBeCloseTo(1.653, 3);
+  expect(r.quadros.QDG.quedaPct).toBeCloseTo(noQuadro.quadros.QDG.quedaPct, 9);
+  expect(r.circuitos.t.secundario!.quedaAcumuladaPct).toBeGreaterThan(7.05);
+  expect(r.atende).toBe(false);
+});
+
 describe('ligados com a carga desligada', () => {
   const meio = { ajuste: { fator: 0.5, motivo: 'Uso', daTabela: null } };
   const parado = (id: string, quadroId = 'QDG', dados: Parameters<typeof trafoDaCarga>[0] = {}) => circuito(id, quadroId, 'ABC', [carga()], {
@@ -418,6 +436,30 @@ describe('ligados com a carga desligada', () => {
       { comNeutro: false, transformador: trafoDaCarga({ potencia: 30, impedancia: 0, perdasVazio: 1000, perdasTotais: 1000 }) });
     const { QDG } = calcularProjeto(com([circuito('c1', 'QDG', 'ABC', [carga({ potencia: 10900 })]), c2], { quadros: [quadro('QDG', meio)] })).quadros;
     expect(QDG.ib).toBeCloseTo(11900 / Math.sqrt(3) / 380, 6);
+  });
+
+  test('uma carga menor num quadro irmão alivia menos o neutro: não se perde', () => {
+    // Em vazio na B do Q2; na A do Q1, 100 e 50 VA. A queda da B, a maior, é a do caso com os 50 VA.
+    const parado = mono('B', { comNeutro: true, cargas: [carga({ reserva: true })] }, { perdasVazio: 1000, perdasTotais: 1000 }, 'm', 'Q2');
+    const daA = (id: string, potencia: number) => circuito(id, 'Q1', 'A', [carga({ potencia })]);
+    const queda = (...circuitos: Circuito[]) => calcularProjeto(com([...circuitos, parado], {
+      quadros: [quadro('QDG', { alimentador: { comprimento: 100 } }), quadro('Q1', { paiId: 'QDG' }), quadro('Q2', { paiId: 'QDG' })],
+    })).quadros.QDG.quedaPct;
+    const [so50, as2] = [queda(daA('c50', 50)), queda(daA('c100', 100), daA('c50', 50))];
+    expect(so50).toBeGreaterThan(queda(daA('c100', 100)));
+    expect(as2).toBeGreaterThanOrEqual(so50 * (1 - 1e-9));
+  });
+
+  test('os iguais se juntam: vale o maior, com o nome dele e uma vez as perdas de cada um', () => {
+    const igual = (id: string, potencia: number, perdasVazio = 1000) => circuito(id, 'QDG', 'ABC', [carga({ potencia })],
+      { comNeutro: false, transformador: trafoDaCarga({ potencia: 30, impedancia: 0, perdasVazio, perdasTotais: perdasVazio }) });
+    const ib = (...circuitos: Circuito[]) => {
+      const { QDG } = calcularProjeto(com(circuitos, { quadros: [quadro('QDG', meio)] })).quadros;
+      return [QDG.ib * Math.sqrt(3) * 0.38, QDG.causaDoIb];
+    };
+    expect(ib(igual('p', 2000), igual('g', 10000), igual('m', 4000))).toEqual([expect.closeTo(13, 9), { tipo: 'circuito', id: 'g', sozinho: true }]);
+    // Perdas diferentes não se juntam: `g`, com 12,1 kW ao todo, tem corrente própria maior que a de `x`, que chega a 12,6 kW.
+    expect(ib(igual('g', 9000, 3000), igual('x', 9500, 100))).toEqual([expect.closeTo(12.6, 9), { tipo: 'circuito', id: 'x', sozinho: true }]);
   });
 
   test('fator 0 no quadro não apaga as perdas em vazio', () => {

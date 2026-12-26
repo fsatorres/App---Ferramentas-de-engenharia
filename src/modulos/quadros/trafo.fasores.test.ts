@@ -85,6 +85,24 @@ function porNosCircuitos(circuitos: Circuito[], r: () => number) {
   }
 }
 
+// Uma carga indutiva na A e outras entre B e C, ao lado de um triângulo-estrela num circuito: a maior queda pode ser a das
+// tensões de fase sem a média das três, que só depois dele aparece.
+function comTriangulo(semente: number): Sorteado {
+  const r = sorteio(semente);
+  const curto = { comprimento: 1, secao: 240 };
+  const ligar = (id: string, fases: string, potencia: number, fp: number) => circuito(id, 'QDG', fases, [carga({ potencia, unidade: 'VA', fp })], { trecho: curto });
+  const trafo = trafoDaCarga({ potencia: 30, impedancia: 0.5, perdasVazio: 0, perdasTotais: 0, secundario: curto });
+  return {
+    p: projeto({
+      tensaoLinha: 380, tensaoFase: 220, origem: 'trafo-ou-gerador',
+      quadros: [quadro('QDG', { ajuste: { fator: 1, motivo: 'medição', daTabela: null }, alimentador: { comprimento: 150, secao: 95 } })],
+      circuitos: [ligar('a', 'A', 8000 + 8000 * r(), 0.2 + 0.2 * r()), ligar('b', 'BC', 10000 + 10000 * r(), 1), ligar('c', 'BC', 5000 + 10000 * r(), 0.9 + 0.1 * r()),
+        circuito('t', 'QDG', 'ABC', [carga({ potencia: 3000, unidade: 'VA' })], { comNeutro: false, transformador: trafo, trecho: curto })],
+    }),
+    grupo: { QDG: 0 }, entreFases: {},
+  };
+}
+
 // As correntes de um circuito, na tensão nominal do quadro. O transformador nele é a carga somada às perdas: desligada a carga,
 // ele continua energizado, com as em vazio.
 function doCircuito(c: Circuito, linha: number, fase: number, entreFases: boolean, inversa: boolean, vezes: number): Tres {
@@ -115,11 +133,11 @@ function doCircuito(c: Circuito, linha: number, fase: number, entreFases: boolea
 
 type Falha = { semente: number; caso: string; onde: string; app: number; real: number };
 
-function conferir(semente: number, naCarga = false): { falhas: Falha[]; trechos: number; acumuladas: number; semTrafo: boolean } {
-  const { p, grupo, entreFases } = sortear(semente, naCarga);
+function conferir(semente: number, naCarga = false, sorteado = sortear(semente, naCarga)): { falhas: Falha[]; trechos: number; acumuladas: number; triangulos: number; semTrafo: boolean } {
+  const { p, grupo, entreFases } = sorteado;
   const r = calcularProjeto(p);
   const falhas: Falha[] = [];
-  let [trechos, acumuladas] = [0, 0];
+  let [trechos, acumuladas, triangulos] = [0, 0, 0];
   let caso = '';
   let inversa = false;
   let ligado: (c: Circuito) => number = () => 1; // que parte de cada circuito está ligada
@@ -169,6 +187,22 @@ function conferir(semente: number, naCarga = false): { falhas: Falha[]; trechos:
     const doNeutro: Fasor = comNeutro ? vezes([secao / neutro!, 0], vezes(z, i.reduce<Fasor>(mais, [0, 0]))) : [0, 0];
     return tres((k) => menos(menos(v[k], vezes(z, i[k])), doNeutro));
   };
+  // Do quadro à carga, por um triângulo-estrela no circuito, com a carga dele inteira. As tensões entre fases do secundário
+  // saem das de fase do quadro sem a média das três: o desequilíbrio dos outros circuitos chega a elas.
+  const noTriangulo = (c: Circuito, t: { linha: number; fase: number }, noQuadro: Tres) => {
+    const [x, trafo] = [r.circuitos[c.id], c.transformador!];
+    if (!x.dimensionado || !x.quedaAcumuladaPct) return;
+    const chega = cair(noQuadro, doCircuito(c, t.linha, t.fase, false, inversa, 1), c.trecho, x, false);
+    const base = trafo.tensaoLinha! ** 2 / (trafo.potencia! * 1000) / 100;
+    const rPct = (trafo.perdasTotais! - trafo.perdasVazio!) / (10 * trafo.potencia!);
+    const z: Fasor = [rPct * base, Math.sqrt(Math.max(0, trafo.impedancia! ** 2 - rPct ** 2)) * base];
+    const i = doCircuito({ ...c, transformador: undefined }, trafo.tensaoLinha!, trafo.tensaoFase!, false, inversa, 1);
+    const saida = tres((k) => menos(vezes(menos(chega[k], chega[depois(k)]), polar(trafo.tensaoLinha! / Math.sqrt(3) / t.linha, -Math.PI / 6)), vezes(z, i[k])));
+    triangulos++;
+    naoAbaixo(`${c.id} transformador acumulada`, x.trafo!.quedaAcumuladaPct, pior(saida, trafo.tensaoLinha!));
+    if (!x.secundario!.dimensionado) return;
+    naoAbaixo(`${c.id} trecho 2 acumulada`, x.secundario!.quedaAcumuladaPct, pior(cair(saida, i, trafo.secundario, x.secundario!, false), trafo.tensaoLinha!));
+  };
   const descer = (q: Quadro, chega: Tres | null, conferidos: string[]) => {
     if (!conferidos.includes(q.id)) return;
     const t = tensaoDe(q);
@@ -211,6 +245,7 @@ function conferir(semente: number, naCarga = false): { falhas: Falha[]; trechos:
       v = trecho(`${q.id} trecho 2`, doQuadro.secundario!, trafo.secundario, barra[q.id], t.linha, true, v);
       acumulada(`${q.id} trecho 2`, doQuadro.secundario!.quedaAcumuladaPct, t.linha);
     }
+    if (v) for (const c of p.circuitos) if (c.quadroId === q.id && c.transformador?.ligacao === 'triangulo-estrela') noTriangulo(c, t, v);
     for (const filho of filhos(q.id)) descer(filho, v, conferidos);
   };
   const [raiz] = p.quadros;
@@ -227,7 +262,7 @@ function conferir(semente: number, naCarga = false): { falhas: Falha[]; trechos:
     ver(`demanda ${q.id}`, q.id, (c) => (caminho(c.quadroId).includes(q.id) ? vezes : 0));
   }
   for (const c of p.circuitos) ver(`só ${c.id}`, c.quadroId, (x) => (x === c ? 1 : 0));
-  return { falhas, trechos, acumuladas, semTrafo: !p.quadros.some((q) => q.transformador) };
+  return { falhas, trechos, acumuladas, triangulos, semTrafo: !p.quadros.some((q) => q.transformador) };
 }
 
 test('correntes e quedas nunca abaixo das calculadas com fasores, em qualquer grupo de ligação', () => {
@@ -249,12 +284,26 @@ test('correntes e quedas nunca abaixo das calculadas com fasores, em qualquer gr
 
 test('o mesmo com transformadores também dentro dos circuitos', () => {
   const falhas: Falha[] = [];
-  let trechos = 0;
+  let [trechos, triangulos] = [0, 0];
   for (let semente = 1; semente <= 200; semente++) {
     const x = conferir(semente, true);
     falhas.push(...x.falhas);
     trechos += x.trechos;
+    triangulos += x.triangulos;
   }
   expect(falhas.slice(0, 8)).toEqual([]);
   expect(trechos).toBeGreaterThan(700);
+  expect(triangulos).toBeGreaterThan(300);
 }, 30000);
+
+test('um triângulo-estrela num circuito, ao lado de cargas desequilibradas', () => {
+  const falhas: Falha[] = [];
+  let triangulos = 0;
+  for (let semente = 1; semente <= 50; semente++) {
+    const x = conferir(semente, false, comTriangulo(semente));
+    falhas.push(...x.falhas);
+    triangulos += x.triangulos;
+  }
+  expect(falhas.slice(0, 8)).toEqual([]);
+  expect(triangulos).toBeGreaterThan(400);
+});

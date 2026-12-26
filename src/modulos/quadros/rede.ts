@@ -9,7 +9,7 @@ import {
 import type { Carga } from './tiposDeCarga';
 import {
   comPerdas, correnteNominal, correntesPorLinha, emQualquerGrupo, equilibrada, erroDasTensoes, errosDaPlaca, ESPELHO, naSequenciaInversa, parcelasNoPrimario, perdas,
-  perdasNoCarregamento, piorQueda, resistenciaEReatancia, type Elemento, type Parcela, type Placa, type PorFase, type Queda, type Tensoes,
+  perdasNoCarregamento, piorQueda, resistenciaEReatancia, tetoDaQueda, type Elemento, type Parcela, type PiorQueda, type Placa, type PorFase, type Queda, type Tensoes,
 } from './transformador';
 
 const soma = (valores: number[]) => valores.reduce((total, v) => total + v, 0);
@@ -229,21 +229,37 @@ const noPrimarioDo = (q: Quadro, primario: Tensoes, secundario: Tensoes) => (x: 
   };
 };
 
-// As quedas de cada caso, nas duas sequências: com cargas entre fases a queda muda com ela.
-const quedasDosCasos = (ligados: Ligado[], perdasAbaixo: Elemento[]) => ligados.flatMap(({ nome, cargas }) => {
-  const { direta, inversa } = comElas(cargas, perdasAbaixo);
-  return [{ nome, inversa: false, queda: piorQueda(direta) }, { nome, inversa: true, queda: piorQueda(inversa) }];
-});
+// A maior queda entre os casos, nas duas sequências: com cargas entre fases a queda muda com ela. Refaz-se para cada seção
+// experimentada: o caso que nem no teto passa da maior até ali, como quase todo circuito sozinho ao lado da demanda, não se calcula.
+type PiorCaso = PiorQueda & { nome: string; inversa: boolean };
+function piorDosCasos(ligados: Ligado[], perdasAbaixo: Elemento[]): (z: { r: number; x: number }, opcoes: { trianguloAbaixo: boolean; neutro?: number }) => PiorCaso {
+  const casos = ligados.flatMap(({ nome, cargas }) => {
+    const { direta, inversa } = comElas(cargas, perdasAbaixo);
+    return [{ parcelas: direta, inversa: false }, { parcelas: inversa, inversa: true }].map((x) => {
+      let queda: ReturnType<typeof piorQueda> | undefined;
+      return { nome, inversa: x.inversa, teto: tetoDaQueda(x.parcelas), queda: (...de: Parameters<ReturnType<typeof piorQueda>>) => (queda ??= piorQueda(x.parcelas))(...de) };
+    });
+  });
+  return (z, opcoes) => {
+    let pior: PiorCaso | undefined;
+    for (const { nome, inversa, teto, queda } of casos) {
+      const minimo = pior && pior.v * (1 + TOLERANCIA);
+      if (minimo !== undefined && teto(z, opcoes.neutro) <= minimo) continue;
+      const esta = queda(z, opcoes);
+      if (minimo === undefined || esta.v > minimo) pior = { nome, inversa, ...esta };
+    }
+    return pior!;
+  };
+}
 const sequenciaDe = (inversa: boolean) => (inversa ? 'A-C-B' : 'A-B-C');
 
 export function somaDasCargas(
   ligados: Ligado[], perdasAbaixo: Potencia, t: Tensoes, { semNeutro, trianguloAbaixo }: { semNeutro: boolean; trianguloAbaixo: boolean },
 ): SomaDasCargas {
-  const casos = quedasDosCasos(ligados, perdasComoCarga(perdasAbaixo, t));
+  const doPior = piorDosCasos(ligados, perdasComoCarga(perdasAbaixo, t));
   return {
     pior: (z, neutro) => {
-      const quedas = casos.map(({ nome, inversa, queda }) => ({ nome, inversa, ...queda(z, { trianguloAbaixo, neutro }) }));
-      const { nome, inversa, ativa, reativa, fases, neutro: comNeutro } = quedas.reduce((a, b) => (b.v > a.v * (1 + TOLERANCIA) ? b : a));
+      const { nome, inversa, ativa, reativa, fases, neutro: comNeutro } = doPior(z, { trianguloAbaixo, neutro });
       const faseNeutro = comNeutro && !semNeutro;
       const escala = faseNeutro ? 1 : Math.sqrt(3);
       return {
@@ -334,8 +350,7 @@ export function passarPeloTrafo(
   const { r, x } = resistenciaEReatancia(placa);
   const z = { r: r / nominal.secundario, x: x / nominal.secundario };
   const abaixo = perdasComoCarga(perdasAbaixo, secundario);
-  const quedas = quedasDosCasos(casos, abaixo).map(({ nome, inversa, queda }) => ({ nome, inversa, ...queda(z, { trianguloAbaixo }) }));
-  const queda = quedas.reduce((a, b) => (b.v > a.v * (1 + TOLERANCIA) ? b : a));
+  const queda = piorDosCasos(casos, abaixo)(z, { trianguloAbaixo });
 
   const acima = casos.map(noPrimarioDo(q, primario, secundario));
   const debaixo = perdasComoCarga(perdasAbaixo, primario);

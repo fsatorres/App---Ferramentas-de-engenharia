@@ -1,7 +1,7 @@
 import type { Fase } from './projeto';
 import {
-  comPerdas, correnteNominal, elementosNoPrimario, errosDaPlaca, maioresQuedas, noPrimario, perdas, quedaInterna, resistenciaEReatancia,
-  type Elemento, type Placa, type PorFase, type Tensoes,
+  comPerdas, correnteNominal, elementosNoPrimario, errosDaPlaca, maioresQuedas, noPrimario, perdas, piorQueda, quedaInterna, resistenciaEReatancia,
+  tetoDaQueda, type Elemento, type Parcela, type Placa, type PorFase, type Tensoes,
 } from './transformador';
 
 const V380: Tensoes = { linha: 380, fase: 220 };
@@ -300,4 +300,22 @@ test('dois triângulo-estrela em série, com cabo entre eles: correntes e queda 
     }
   }
   expect(falhas.slice(0, 5)).toEqual([]);
+});
+
+test('o teto da queda nunca fica abaixo dela', () => {
+  const r = sorteio(7);
+  const parcela = (): Parcela => {
+    const fases = (['A', 'B', 'C', 'AB', 'BC', 'CA', 'ABC'][Math.floor(r() * 7)].split('')) as Fase[];
+    const um: Elemento = { corrente: 100 * r(), fases, atraso: (r() - 0.4) * 2.4 };
+    return r() < 0.2 ? { opcoes: [[um], [{ ...um, fases: [fases[0]] }, { ...um, atraso: 0 }]] } : um;
+  };
+  let maior = 0;
+  for (let i = 0; i < 3000; i++) {
+    const parcelas = Array.from({ length: 1 + Math.floor(r() * 3) }, parcela);
+    const [z, neutro] = [{ r: r(), x: r() }, 2 * r()];
+    const [v, teto] = [piorQueda(parcelas)(z, { trianguloAbaixo: true, neutro }).v, tetoDaQueda(parcelas)(z, neutro)];
+    expect(v).toBeLessThanOrEqual(teto);
+    maior = Math.max(maior, v / teto);
+  }
+  expect(maior).toBeGreaterThan(0.7); // e não é folgado à toa
 });

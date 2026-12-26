@@ -209,6 +209,14 @@ export function piorQueda(parcelas: Parcela[]): (z: Impedancia, opcoes: Opcoes) 
   };
 }
 
+// Um teto para `piorQueda`, sem projetar carga nenhuma: toda corrente no pior ângulo. A parcela do neutro e a média das três
+// fases não passam da soma das linhas, e a tensão entre duas fases, sobre √3, não passa da maior linha mais um terço da soma.
+export function tetoDaQueda(parcelas: Parcela[]): (z: Impedancia, neutro?: number) => number {
+  const linhas = Object.values(correntesPorLinha(parcelas, true));
+  const [maiorLinha, todas] = [Math.max(...linhas), linhas.reduce((a, b) => a + b, 0)];
+  return (z, neutro = 0) => Math.hypot(z.r, z.x) * (maiorLinha + (1 / 3 + neutro) * todas) * (1 + TOLERANCIA);
+}
+
 // A maior queda entre as tensões de fase e entre as de linha, numa impedância série igual por fase: em V, com r e x
 // em Ω. `semNeutro` é a de fase sem a parcela do neutro (a média das três fases): é dela que sai a tensão de linha
 // depois de um triângulo-estrela mais abaixo. Sem corrente no neutro, é igual a `fase`.
