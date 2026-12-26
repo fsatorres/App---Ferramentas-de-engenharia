@@ -16,7 +16,7 @@ import { entradaDoTrafo } from '../../modulos/quadros/trafoDoCircuito';
 import { formatar, formatarContraLimite, paraCampo } from '../../nucleo/numeros';
 import { Campo, Selecao } from '../Campo';
 import { AvisoDoCircuito, useAvisos } from './avisos';
-import { escolherTipoDoTrafo, escreverNoTrafo, mudarTrafo, PRONTAS, type CampoDoTrafo } from './edicao';
+import { escreverNoTrafo, mudarTrafo, PRONTAS, type CampoDoTrafo } from './edicao';
 import { CampoNumero } from './Entradas';
 import type { Editar } from './useProjeto';
 
@@ -57,7 +57,7 @@ function Placa({ dono, estudo, editar }: { dono: Quadro | Circuito; estudo: Estu
   const monofasico = t.ligacao === 'monofasico';
   const rascunhos = estudo.rascunhos[alvoDoTrafo(id)];
   const [outra, definirOutra] = useState(false);
-  const { trocarLigacao } = useAvisos();
+  const { trocarLigacao, trocarTipo } = useAvisos();
   const atual = `${t.tensaoLinha}/${t.tensaoFase}`;
   const digitando = rascunhos?.tensaoLinha !== undefined || rascunhos?.tensaoFase !== undefined;
   // No circuito, a tensão começa por escolher.
@@ -75,7 +75,7 @@ function Placa({ dono, estudo, editar }: { dono: Quadro | Circuito; estudo: Estu
       <div className="grade">
         <Campo rotulo="Nome do transformador" valor={t.nome} aoMudar={(nome) => editar(mudarTrafo(id, { nome }))} />
         <Selecao rotulo="Tipo" valor={t.tipo} opcoes={Object.entries(TIPOS)}
-          aoMudar={(tipo) => editar(escolherTipoDoTrafo(id, tipo as Transformador['tipo']))} />
+          aoMudar={(tipo) => trocarTipo(id, tipo as Transformador['tipo'])} />
         {!monofasico && (
           <Selecao rotulo="Tensão do secundário" valor={porEscolher ? '' : livre ? 'outra' : atual}
             opcoes={[...(porEscolher ? [['', 'Escolha…'] as [string, string]] : []),

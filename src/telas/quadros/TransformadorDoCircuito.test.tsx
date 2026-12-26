@@ -78,7 +78,7 @@ test('marcar num circuito com neutro: placa vazia, o neutro sai e a tela diz; de
   expect(screen.getByRole('combobox', { name: 'Ligação' })).toHaveValue('triangulo-estrela');
   expect(screen.getByRole('combobox', { name: 'Tensão do secundário' })).toHaveValue('');
   expect(screen.getByRole('checkbox', { name: 'Com neutro' })).not.toBeChecked();
-  expect(screen.getByText(/^O neutro do circuito saiu/)).toBeInTheDocument();
+  expect(screen.getByText(/^O app ajustou o circuito 1: o circuito ficou sem neutro: no triângulo-estrela, o trecho antes dele não leva neutro\.$/)).toBeInTheDocument();
   expect(linha()).toHaveTextContent('via TR1, – kVA, 380 V para – V');
   expect(within(linha()).queryByRole('button', { name: /^ATENDE/ })).not.toBeInTheDocument();
   expect(valor(bloco('Queda de tensão do circuito'), /^Total do circuito/)).toHaveTextContent('–');
@@ -95,7 +95,7 @@ test('com as fases trocadas depois de marcar, desmarcar não traz o neutro antig
   await usuario.click(marca());
   await usuario.selectOptions(within(screen.getByRole('region', { name: /^Detalhe: Circuito 1/ })).getByRole('combobox', { name: 'Fases' }), 'A');
   // O neutro voltou a ser como antes de marcar: não se fala dele.
-  expect(screen.getByText(/^As fases do circuito 1 mudaram/)).not.toHaveTextContent('circuito ganhou neutro');
+  expect(screen.getByText(/^O app ajustou o circuito 1: a ligação do transformador passou a monofásico/)).not.toHaveTextContent('circuito ganhou neutro');
   await usuario.click(marca());
   expect(screen.getByRole('checkbox', { name: 'Com neutro' })).toBeChecked();
 });
@@ -218,7 +218,7 @@ test('um aviso por circuito, na linha dele, que outro circuito, outra aba e outr
   await usuario.selectOptions(faseDe(1), 'AB');
   await usuario.selectOptions(faseDe(2), 'A');
   expect(avisos()).toHaveLength(2);
-  expect(linha().nextElementSibling).toHaveTextContent('As fases do circuito 1 mudaram');
+  expect(linha().nextElementSibling).toHaveTextContent('O app ajustou o circuito 1: ');
   await usuario.click(screen.getByRole('button', { name: 'Verificações' }));
   await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
   expect(avisos()).toHaveLength(2);
@@ -253,14 +253,14 @@ test('no detalhe, o aviso fica junto do controle usado, também na tabela, e “
   const detalhe = () => within(screen.getByRole('region', { name: /^Detalhe: Circuito 1/ }));
   await usuario.selectOptions(detalhe().getByRole('combobox', { name: 'Ligação' }), 'monofasico');
   expect(avisos()).toHaveLength(1);
-  const daLigacao = detalhe().getByText(/^A ligação do circuito 1 mudou: a tensão depois dele ficou em 220 V/);
+  const daLigacao = detalhe().getByText(/^O app ajustou o circuito 1: a tensão depois do transformador ficou em 220 V/);
   expect(daLigacao.closest('fieldset')).not.toBeNull();
   await usuario.click(within(daLigacao.parentElement!).getByRole('button', { name: 'Entendi' }));
   expect(detalhe().getByRole('combobox', { name: 'Ligação' })).toHaveFocus();
   expect(avisos()).toHaveLength(0);
   await usuario.selectOptions(detalhe().getByRole('combobox', { name: 'Fases' }), 'ABC');
   await usuario.selectOptions(detalhe().getByRole('combobox', { name: 'Fases' }), 'A');
-  const dasFases = detalhe().getByText(/^As fases do circuito 1 mudaram/);
+  const dasFases = detalhe().getByText(/^O app ajustou o circuito 1: /);
   await usuario.click(within(dasFases.parentElement!).getByRole('button', { name: 'Entendi' }));
   expect(detalhe().getByRole('combobox', { name: 'Fases' })).toHaveFocus();
   // Na tabela, com o detalhe aberto, o aviso aparece nos dois lugares.
@@ -325,7 +325,7 @@ test('“Entendi” recomeça a contagem', async () => {
   await usuario.selectOptions(faseDe(1), 'AC');
   await usuario.click(screen.getByRole('button', { name: 'Entendi' }));
   await usuario.selectOptions(faseDe(1), 'A');
-  expect(avisos()[0]).toHaveTextContent('As fases do circuito 1 mudaram: o circuito ganhou neutro.');
+  expect(avisos()[0]).toHaveTextContent('O app ajustou o circuito 1: o circuito ganhou neutro.');
   expect(avisos()[0]).not.toHaveTextContent('monofásico');
   // A volta ao de antes das trocas continua valendo.
   await usuario.selectOptions(faseDe(1), 'ABC');
@@ -390,4 +390,61 @@ test('a volta é à última situação com aquelas fases, mesmo depois de uma li
   expect(screen.getByRole('combobox', { name: 'Ligação' })).toHaveValue('monofasico');
   await usuario.selectOptions(faseDoDetalhe(), 'ABC');
   expect(avisos()).toHaveLength(0);
+});
+
+describe('o aviso pela tela', () => {
+  const caixa = (nome: string) => screen.getByRole('textbox', { name: nome });
+  const escolher = (nome: string) => screen.getByRole('combobox', { name: nome });
+  const escrever = async (usuario: ReturnType<typeof userEvent.setup>, nome: string, texto: string) => {
+    await usuario.clear(caixa(nome));
+    await usuario.type(caixa(nome), texto);
+  };
+
+  test('N4 e N5: a tensão meio digitada é dita ao ser descartada, e o monofásico não fica com tensão de fase', async () => {
+    const usuario = await detalhar();
+    await usuario.selectOptions(faseDoDetalhe(), 'AC');
+    await usuario.click(screen.getAllByRole('button', { name: 'Entendi' })[0]);
+    await escrever(usuario, 'Tensão depois do transformador', '11x');
+    await usuario.selectOptions(faseDoDetalhe(), 'ABC');
+    expect(avisos()[0]).toHaveTextContent('o que estava digitado na tensão (“11x”) foi descartado; informe a tensão de novo; confira a placa.');
+    await usuario.selectOptions(escolher('Tensão do secundário'), 'outra');
+    await escrever(usuario, 'Tensão de linha do secundário', '21x');
+    await escrever(usuario, 'Tensão de fase do secundário', '127');
+    await usuario.selectOptions(faseDoDetalhe(), 'AC');
+    expect(avisos()[0]).toHaveTextContent('(“21x”) foi descartado');
+    await escrever(usuario, 'Tensão depois do transformador', '380');
+    await salvar(usuario);
+    await waitFor(async () => expect((await gravado()).projeto.circuitos[0].transformador).toMatchObject({
+      ligacao: 'monofasico', tensaoLinha: 380, tensaoFase: null,
+    }));
+  });
+
+  test('N6 e N8: o neutro que saiu continua dito com outra ligação e com outro tipo, junto do controle usado', async () => {
+    const usuario = await detalhar(pronto(() => {}, false));
+    await usuario.click(marca());
+    await usuario.selectOptions(escolher('Tipo'), 'auto');
+    const aviso = screen.getByText(/^O app ajustou o circuito 1: a ligação do transformador passou a estrela-estrela; confira a placa\. O circuito ficou sem neutro\.$/, { selector: 'fieldset *' });
+    await usuario.click(within(aviso.parentElement!).getByRole('button', { name: 'Entendi' }));
+    expect(escolher('Tipo')).toHaveFocus();
+    expect(avisos()).toHaveLength(0);
+  });
+
+  test('N6: desmarcado sem se saber como era o neutro, trocar as fases não apaga o aviso', async () => {
+    const usuario = await detalhar();
+    await usuario.click(marca());
+    await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Retirar' }));
+    await usuario.selectOptions(faseDoDetalhe(), 'AC');
+    expect(avisos()[0]).toHaveTextContent('O circuito está sem neutro: confira a marca “Com neutro”.');
+  });
+
+  test('N7 e N9: a tensão perdida é dita, e trocar a ligação não culpa as fases', async () => {
+    const usuario = await detalhar();
+    await usuario.selectOptions(faseDoDetalhe(), 'AC');
+    await usuario.selectOptions(faseDoDetalhe(), 'ABC');
+    await usuario.selectOptions(escolher('Tensão do secundário'), 'outra');
+    await escrever(usuario, 'Tensão de linha do secundário', '21x');
+    await usuario.selectOptions(escolher('Ligação'), 'monofasico');
+    expect(avisos()[0]).toHaveTextContent('O app ajustou o circuito 1: o que estava digitado na tensão (“21x”) foi descartado; '
+      + 'informe a tensão de novo; confira a placa.');
+  });
 });

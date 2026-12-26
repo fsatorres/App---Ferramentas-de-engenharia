@@ -77,7 +77,7 @@ test('transformador antes da carga: o exemplo trifásico pela tela e a consulta 
   await campo(page, 'Eletroduto, circuito 1').fill('E1');
   await page.getByRole('button', { name: 'Detalhar circuito 1', exact: true }).click();
   await page.getByLabel('Transformador antes da carga').check();
-  await expect(page.getByText(/^O neutro do circuito saiu/)).toBeVisible();
+  await expect(page.getByText(/^O app ajustou o circuito 1: o circuito ficou sem neutro/)).toBeVisible();
   await captura(page, '1-recem-marcado-1366');
   await campo(page, 'Tensão do secundário').selectOption('220/127');
   await campo(page, 'Potência').fill('15');

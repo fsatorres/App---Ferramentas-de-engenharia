@@ -1,6 +1,6 @@
 // O detalhe de um trecho: um circuito, com as cargas, ou o alimentador de um quadro. Cabo, proteção, instalação,
 // resultado e memória de cálculo.
-import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { lerDescricoes } from '../../estudos/estudos';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { Instalacao } from '../../modulos/ampacidade/calculo';
@@ -297,12 +297,8 @@ function DoTrecho({ alvoId, trecho, r, carregados, fases, circuito, motores = ci
   );
 }
 
-type NeutroAntes = { fases: string; comNeutro: boolean };
-
 // A caixa que põe ou tira o transformador antes do quadro ou antes da carga; tirar um já preenchido pede confirmação.
-function TemTransformador({ dono, estudo, editar, neutroAntes }: {
-  dono: Quadro | Circuito; estudo: EstudoQuadros; editar: Editar; neutroAntes?: MutableRefObject<NeutroAntes | undefined>;
-}) {
+function TemTransformador({ dono, estudo, editar }: { dono: Quadro | Circuito; estudo: EstudoQuadros; editar: Editar }) {
   const avisos = useAvisos();
   const caixa = useRef<HTMLElement | null>(null);
   const [perguntando, definir] = useState(false);
@@ -311,20 +307,16 @@ function TemTransformador({ dono, estudo, editar, neutroAntes }: {
   // O último transformador de quadro leva o motivo de recomeçar a queda.
   const comOMotivo = !circuito && levaOMotivo(estudo.projeto, [id]);
   const retirar = () => {
-    if (!circuito) return editar(retirarTrafo(id));
-    // Só vale o de antes com as mesmas fases: trocadas, o neutro é o que está à vista.
-    const antes = neutroAntes?.current?.fases === textoDasFases(circuito.fases) ? neutroAntes.current.comNeutro : undefined;
-    avisos.retirar(id, antes, caixa.current);
+    if (circuito) avisos.retirar(id, caixa.current);
+    else editar(retirarTrafo(id));
   };
   return (
     <>
       <Marca rotulo={circuito ? 'Transformador antes da carga' : 'Transformador antes deste quadro'} marcada={Boolean(trafo)} aoMudar={(marcado) => {
         caixa.current = document.activeElement as HTMLElement | null;
         if (marcado) {
-          if (circuito) {
-            neutroAntes!.current = { fases: textoDasFases(circuito.fases), comNeutro: circuito.comNeutro };
-            avisos.marcar(id);
-          } else editar(marcarTrafo(id));
+          if (circuito) avisos.marcar(id);
+          else editar(marcarTrafo(id));
         } else if (trafoAlterado(estudo, id) || comOMotivo) definir(true);
         else retirar();
       }} />
@@ -348,8 +340,6 @@ function TemTransformador({ dono, estudo, editar, neutroAntes }: {
 export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoFechar, focar = true }: {
   alvoId: string; estudo: EstudoQuadros; resultado: ResultadoProjeto; catalogo: Cabo[]; editar: Editar; aoFechar: () => void; focar?: boolean;
 }) {
-  // Como era o neutro antes de marcar o transformador, para desmarcar devolver o circuito ao que era.
-  const neutroAntes = useRef<NeutroAntes>(undefined);
   const avisos = useAvisos();
   const { projeto } = estudo;
   const circuito: Circuito | undefined = projeto.circuitos.find((c) => c.id === alvoId);
@@ -435,7 +425,7 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
             aoMudar={(t) => editar(escreverObservacao(alvoId, t))} />
           <TabelaDeCargas key={alvoId} nome="Cargas do circuito" alvo={alvoId} cargas={circuito.cargas} rascunhos={estudo.rascunhos}
             editar={editar} adicionar="Adicionar carga" />
-          <TemTransformador key={`marca ${alvoId}`} dono={circuito} estudo={estudo} editar={editar} neutroAntes={neutroAntes} />
+          <TemTransformador key={`marca ${alvoId}`} dono={circuito} estudo={estudo} editar={editar} />
           <AvisoDoCircuito id={alvoId} lugar="marca" />
           {daCarga ? (
             <>
