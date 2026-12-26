@@ -2,11 +2,11 @@
 
 Atualizado em 26/12/2026. Ramo atual: `etapa-1d`, que contém os anteriores. O `main` vai até a 0.4.1; juntar versões novas depois que o usuário testar e aprovar.
 
-**Site publicado:** https://fsatorres.github.io/App---Ferramentas-de-engenharia/, versão 0.4.3, ramo `gh-pages` (só o `dist` e `.nojekyll`). O repositório é público: conferir o conteúdo antes de cada envio. Publicar versão nova só com a confirmação do usuário. Em http://localhost:4173 ainda está a 0.4.1.
+**Site publicado:** https://fsatorres.github.io/App---Ferramentas-de-engenharia/, versão 0.5.0, ramo `gh-pages` (só o `dist` e `.nojekyll`). O repositório é público: conferir o conteúdo antes de cada envio. Publicar versão nova só com a confirmação do usuário. Em http://localhost:4173 ainda está a 0.4.1.
 
 **Versão 0.4.3 (82d1ea8), publicada em 25/12/2026:** corrige a queda dos alimentadores com cargas entre duas fases e na terceira, que saía menor que a real até a 0.4.2.
 
-**Versão 0.5.0 (1f4ee73), aprovada na revisão final, à espera da confirmação do usuário para publicar.** Transformador entre quadros. 2.180 testes e 43 no Chrome. Compilada em `app-nova-versao-0.5.0`, ao lado do repositório.
+**Versão 0.5.0 (1f4ee73), publicada em 26/12/2026 (gh-pages b5f990c), em teste pelo usuário.** Transformador entre quadros. 2.180 testes e 43 no Chrome. Compilada em `app-nova-versao-0.5.0`, ao lado do repositório.
 
 **Próximo:** transformador para carga específica (parte B, com plano próprio); depois curto-circuito básico, queda em média tensão e, por último, o diagrama de blocos com a geração solar e o quadro CC.
 
