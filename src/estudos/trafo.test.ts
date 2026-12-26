@@ -6,8 +6,9 @@ import { textoDoBackup } from '../testes/backup';
 import { carga, circuito, estudoQuadros, projetoComTrafo, quadro, transformador } from '../testes/quadros';
 import { exportarEstudo, importar, lerArquivo } from './arquivo';
 import { banco } from './banco';
-import { comEmissao, detalharDivergenciasQuadros, novaEmissaoQuadros } from './emissao';
-import { abrirEstudo, salvarEstudo } from './estudos';
+import { comEmissao } from './emissao';
+import { detalharDivergenciasQuadros, novaEmissaoQuadros } from './emissaoQuadros';
+import { abrirEstudo, marcaDe, salvarEstudo, semSobras } from './estudos';
 import { versaoMinima } from './modulos';
 import type { EstudoQuadros } from './tipos';
 
@@ -19,7 +20,7 @@ const semEmissao = (mudar: (e: EstudoQuadros) => void = () => {}): EstudoQuadros
   mudar(e);
   return e;
 };
-const trafo = (e: EstudoQuadros): Transformador => e.projeto.quadros[1].trafo!;
+const trafo = (e: EstudoQuadros): Transformador => e.projeto.quadros[1].transformador!;
 const emitir = (e: EstudoQuadros, comUnifilar = false) => comEmissao(e, novaEmissaoQuadros(e, 'x', new Date(2026, 0, 5), comUnifilar));
 const doAlvo = (e: EstudoQuadros, alvoId: string | null) => detalharDivergenciasQuadros(e).find((d) => d.alvoId === alvoId);
 const ler = (texto: string) => {
@@ -31,22 +32,84 @@ const SEM_PLACA = { tensaoLinha: null, tensaoFase: null, potencia: null, impedan
 
 describe('versão do arquivo', () => {
   test('sem transformador nem recomeço, a de antes; com um deles, 7', () => {
-    const sem = semEmissao((e) => { delete e.projeto.quadros[1].trafo; });
+    const sem = semEmissao((e) => { delete e.projeto.quadros[1].transformador; });
     expect(versaoMinima(sem)).toBe(3);
     expect(versaoMinima(emitir(sem))).toBe(3);
-    expect(versaoMinima({ ...sem, projeto: { ...sem.projeto, recomecarNoTrafo: { motivo: '' } } })).toBe(7);
+    expect(versaoMinima({ ...sem, projeto: { ...sem.projeto, recomecarNoTransformador: { motivo: '' } } })).toBe(7);
     expect(versaoMinima(semEmissao())).toBe(7);
   });
 
   test('transformador retirado depois de emitido: a emissão ainda o leva, e um app antigo o descartaria', () => {
     const e = emitir(semEmissao());
-    delete e.projeto.quadros[1].trafo;
+    delete e.projeto.quadros[1].transformador;
     expect(versaoMinima(e)).toBe(7);
   });
 
   test('a emissão sem transformador não ganha campo nenhum, mesmo com o recomeço marcado', () => {
-    const e = semEmissao((x) => { delete x.projeto.quadros[1].trafo; x.projeto.recomecarNoTrafo = { motivo: 'Tap' }; });
+    const e = semEmissao((x) => { delete x.projeto.quadros[1].transformador; x.projeto.recomecarNoTransformador = { motivo: 'Tap' }; });
     expect(Object.keys(emitir(e).emissoes[0])).toEqual(['revisao', 'data', 'descricao', 'versaoApp', 'atende', 'demandaKva', 'resultados']);
+  });
+});
+
+// Os campos que o leitor da 0.4.3 publicada aceita. Um a mais, e ela não abre, não grava nem copia o estudo guardado.
+const DA_0_4_3 = {
+  quadro: ['id', 'nome', 'local', 'paiId', 'alimentador', 'reservaPct', 'ajuste', 'ajustes', 'unifilar', 'geral', 'trafo'],
+  projeto: ['tensaoLinha', 'tensaoFase', 'origem', 'quedaInicialPct', 'atividade', 'ajustes', 'fatoresSoNoTotal', 'desprezarLeves', 'quadros',
+    'circuitos', 'aDistribuir', 'disjuntores', 'cabos', 'semMedidor', 'recomecarNoTrafo'],
+  emissao: ['revisao', 'data', 'descricao', 'versaoApp', 'atende', 'demandaKva', 'unifilar', 'resultados'],
+};
+test('o que é novo se grava em campo que a 0.4.3 não conhece', () => {
+  const aMais = ({ projeto: p, emissoes }: EstudoQuadros) => [
+    ...p.quadros.flatMap((q) => Object.keys(q).filter((c) => !DA_0_4_3.quadro.includes(c))),
+    ...Object.keys(p).filter((c) => !DA_0_4_3.projeto.includes(c)),
+    ...emissoes.flatMap((x) => Object.keys(x).filter((c) => !DA_0_4_3.emissao.includes(c))),
+  ];
+  const e = semEmissao((x) => { x.projeto.recomecarNoTransformador = { motivo: 'Tap' }; });
+  expect(aMais(e)).toEqual(['transformador', 'recomecarNoTransformador']);
+  expect(aMais(emitir(e))).toEqual(['transformador', 'recomecarNoTransformador', 'trafos', 'recomecarNoTransformador']);
+  delete e.projeto.quadros[1].transformador;
+  expect(aMais(e)).toEqual(['recomecarNoTransformador']);
+  delete e.projeto.recomecarNoTransformador;
+  expect(aMais(emitir(e))).toEqual([]);
+});
+
+describe('texto por terminar de um transformador que o quadro já não tem', () => {
+  const comSolto = () => semEmissao((e) => {
+    delete e.projeto.quadros[1].transformador;
+    e.rascunhos = { 'QD2:trafo': { potencia: '7,' }, 'QD2:secundario': { comprimento: '1,' }, c1: { comprimento: '2,' }, 'sumiu:trafo': { x: '1' } };
+  });
+  const LIMPO = { c1: { comprimento: '2,' }, 'sumiu:trafo': { x: '1' } };
+
+  test('sai ao gravar, no arquivo e na importação; o do quadro com transformador fica', async () => {
+    const e = comSolto();
+    expect((await salvarEstudo(e)).rascunhos).toEqual(LIMPO);
+    expect(((await abrirEstudo(e.id)) as EstudoQuadros).rascunhos).toEqual(LIMPO);
+    // Regravar o que ainda está na tela, com a marca do que se gravou, não acusa outra janela.
+    await expect(salvarEstudo(e, [marcaDe(semSobras(e))])).resolves.toBeTruthy();
+    expect(JSON.parse(exportarEstudo(e)).estudo.rascunhos).toEqual(LIMPO);
+    await banco.estudos.clear();
+    await importar(ler(JSON.stringify({ formato: 'ferramentas-eng', versao: 5, tipo: 'estudo', estudo: e })), 'substituir');
+    expect(((await abrirEstudo(e.id)) as EstudoQuadros).rascunhos).toEqual(LIMPO);
+    const com = semEmissao((x) => { x.rascunhos = { 'QD2:trafo': { potencia: '7,' } }; });
+    expect((await salvarEstudo(com)).rascunhos).toEqual({ 'QD2:trafo': { potencia: '7,' } });
+  });
+
+  test('o já guardado com ele continua abrindo', async () => {
+    await banco.estudos.put(comSolto());
+    await expect(abrirEstudo('quadros-1')).resolves.toBeTruthy();
+  });
+});
+
+describe('identificação igual à do transformador ou do trecho 2 de um quadro: recusada', () => {
+  test.each<[string, (p: Solto) => void]>([
+    ['quadro', (p) => { p.quadros.push({ ...p.quadros[0], id: 'QDG:trafo' }); }],
+    ['circuito', (p) => { p.circuitos[0].id = 'QD2:secundario'; }],
+    ['carga', (p) => { p.circuitos[0].cargas[0].id = 'QD2:trafo'; }],
+    ['carga a distribuir', (p) => { p.aDistribuir = [carga({ id: 'QDG:secundario' })]; }],
+  ])('%s', async (_, mudar) => {
+    await expect(salvarEstudo(semEmissao((e) => mudar(e.projeto)))).rejects.toThrow('identificação repetida');
+    // Também sem transformador no quadro: ele pode ser marcado depois.
+    await expect(salvarEstudo(semEmissao((e) => { delete e.projeto.quadros[1].transformador; mudar(e.projeto); }))).rejects.toThrow('identificação repetida');
   });
 });
 
@@ -55,19 +118,19 @@ describe('ida e volta', () => {
     ['completo', () => {}],
     ['autotransformador, com recomeço', (e) => {
       Object.assign(trafo(e), { tipo: 'auto', ligacao: 'estrela-estrela' });
-      e.projeto.recomecarNoTrafo = { motivo: 'Tap ajustado' };
+      e.projeto.recomecarNoTransformador = { motivo: 'Tap ajustado' };
     }],
     ['recém-marcado, com a placa vazia', (e) => {
       Object.assign(trafo(e), SEM_PLACA, { nome: '' });
       Object.assign(trafo(e).secundario, { comprimento: null, circuitosInformados: null });
     }],
     ['valores que o cálculo recusa', (e) => { Object.assign(trafo(e), { potencia: -1, impedancia: 0, tensaoFase: 500 }); }],
-    ['recomeço sem motivo', (e) => { e.projeto.recomecarNoTrafo = { motivo: '' }; }],
+    ['recomeço sem motivo', (e) => { e.projeto.recomecarNoTransformador = { motivo: '' }; }],
     ['com rascunhos dos dois alvos', (e) => {
       e.rascunhos = { 'QD2:trafo': { potencia: '7,', tensaoLinha: '' }, 'QD2:secundario': { comprimento: '1,', temperatura: 'x', condutoresPorFase: '' } };
     }],
     ['no quadro ligado à origem, e dois em série', (e) => {
-      e.projeto.quadros[0].trafo = transformador({ tensaoLinha: 380, tensaoFase: 220, nome: 'TR0' });
+      e.projeto.quadros[0].transformador = transformador({ tensaoLinha: 380, tensaoFase: 220, nome: 'TR0' });
     }],
   ])('%s: banco, arquivo e backup devolvem tudo igual, e nada diverge', async (_, mudar) => {
     const e = emitir(semEmissao(mudar), true);
@@ -90,7 +153,7 @@ describe('ida e volta', () => {
 describe('leitor estrito: recusado antes de gravar, dizendo o quadro e o campo', () => {
   const T = 'quadro 2 “QD2”, transformador';
   test.each<[string, (t: Solto, e: Solto) => void]>([
-    ['quadro 2 “QD2”: transformador (', (_, e) => { e.projeto.quadros[1].trafo = null; }],
+    ['quadro 2 “QD2”: transformador (', (_, e) => { e.projeto.quadros[1].transformador = null; }],
     [`${T}: nome (`, (t) => { t.nome = 1; }],
     [`${T}: tipo (`, (t) => { t.tipo = 'seco'; }],
     [`${T}: ligação do transformador (valor inválido)`, (t) => { t.ligacao = 'delta'; }],
@@ -105,8 +168,8 @@ describe('leitor estrito: recusado antes de gravar, dizendo o quadro e o campo',
     [`quadro 2 “QD2”, depois do transformador: comprimento (`, (t) => { t.secundario.comprimento = '5'; }],
     [`quadro 2 “QD2”, depois do transformador: condutores por fase (`, (t) => { t.secundario.condutoresPorFase = null; }],
     [`quadro 2 “QD2”, depois do transformador: curva do disjuntor (`, (t) => { t.secundario.curva = 'Z'; }],
-    ['recomeço da queda no transformador (', (_, e) => { e.projeto.recomecarNoTrafo = true; }],
-    ['motivo (', (_, e) => { e.projeto.recomecarNoTrafo = {}; }],
+    ['recomeço da queda no transformador (', (_, e) => { e.projeto.recomecarNoTransformador = true; }],
+    ['motivo (', (_, e) => { e.projeto.recomecarNoTransformador = {}; }],
   ])('%s', async (onde, mudar) => {
     const e = semEmissao();
     await salvarEstudo(e);
@@ -130,7 +193,10 @@ describe('leitor estrito: recusado antes de gravar, dizendo o quadro e o campo',
     ['carregamento', (x) => { delete x.trafos[0].carregamentoPct; }],
     ['perdas do transformador', (x) => { x.trafos[0].perdas = 1; }],
     ['comprimento', (x) => { x.trafos[0].secundario.comprimento = '5'; }],
-    ['motivo', (x) => { x.recomecarNoTrafo = {}; }],
+    ['motivo', (x) => { x.recomecarNoTransformador = {}; }],
+    ['quadro', (x) => { x.trafos.push(x.trafos[0]); }],
+    ['quadro', (x) => { x.trafos[0].quadroId = 'outro'; }],
+    ['quadro', (x) => { x.trafos[0].quadroId = 'c1'; }],
   ])('na revisão emitida: %s', (campo, mudar) => {
     const e = structuredClone(emitir(semEmissao()));
     mudar(e.emissoes[0]);
@@ -143,7 +209,7 @@ describe('leitor estrito: recusado antes de gravar, dizendo o quadro e o campo',
 
 describe('a revisão emitida', () => {
   test('guarda os dados e os resultados do transformador e do trecho 2', () => {
-    const e = semEmissao((x) => { x.projeto.recomecarNoTrafo = { motivo: ' Tap ' }; });
+    const e = semEmissao((x) => { x.projeto.recomecarNoTransformador = { motivo: ' Tap ' }; });
     const { trafo: t, secundario: s } = calcularComRascunhos(e.projeto, {}).quadros.QD2;
     const [emissao] = emitir(e).emissoes;
     expect(emissao.resultados.map((x) => [x.alvoId, x.nome])).toEqual([
@@ -157,7 +223,7 @@ describe('a revisão emitida', () => {
       perdasVazio: 400, perdasTotais: 1800, atende: true, carregamentoPct: t!.carregamentoPct, quedaPct: t!.quedaPct,
       quedaAcumuladaPct: t!.quedaAcumuladaPct, perdas: t!.perdas, secundario: { comprimento: 5, curva: 'C', secaoFixada: null, metodo: '7' },
     }]);
-    expect(emissao.recomecarNoTrafo).toEqual({ motivo: 'Tap' });
+    expect(emissao.recomecarNoTransformador).toEqual({ motivo: 'Tap' });
   });
 
   test('transformador em sobrecarga: nem ele nem o quadro saem como quem atende', () => {
@@ -190,6 +256,26 @@ describe('a revisão emitida', () => {
     e.rascunhos = {};
     expect(doAlvo(e, 'QD2:trafo')!.campos).toContain('potencia');
     expect(doAlvo(e, 'QD2:secundario')!.campos).toEqual(expect.arrayContaining(['comprimento', 'temperatura']));
+  });
+
+  test('rascunho em campo que não é número não apaga o dado nem impede gravar', async () => {
+    const e = emitir(semEmissao((x) => {
+      x.rascunhos = { 'QD2:trafo': { nome: 'x', ligacao: 'x' }, 'QD2:secundario': { curva: 'x', neutroCarregado: 'x', metodo: 'x' } };
+    }));
+    expect(e.emissoes[0].trafos![0]).toMatchObject({
+      nome: 'TR1', ligacao: 'triangulo-estrela', secundario: { curva: 'C', neutroCarregado: false, metodo: '7' },
+    });
+    await expect(salvarEstudo(e)).resolves.toBeTruthy();
+  });
+
+  test('espaços no nome, ordem dos campos e tipo do disjuntor não pedem nova conferência do texto', () => {
+    const e = semEmissao();
+    const antes = resumoDosResultados(e);
+    trafo(e).nome = ' TR1 ';
+    trafo(e).secundario.tipoDisjuntor = 'Caixa moldada';
+    e.projeto.quadros[1].transformador = Object.fromEntries(Object.entries(trafo(e)).reverse()) as Transformador;
+    trafo(e).secundario = Object.fromEntries(Object.entries(trafo(e).secundario).reverse()) as Trecho;
+    expect(resumoDosResultados(e)).toBe(antes);
   });
 
   const DA_PLACA: [keyof Transformador, unknown][] = [
@@ -245,7 +331,7 @@ describe('a revisão emitida', () => {
       // O que se fixou e já mudou o resultado é dito só por ele.
       const doResultado = ({ secaoFixada: 'secao', disjuntorFixado: 'in' } as Record<string, string>)[dito];
       expect(campos.filter((c) => c === dito || c === doResultado)).toHaveLength(1);
-      expect(resumoDosResultados(e)).not.toBe(antes);
+      expect(resumoDosResultados(e) === antes).toBe(campo === 'tipoDisjuntor');
     });
 
     test('trocar para autotransformador acusa', () => {
@@ -259,15 +345,15 @@ describe('a revisão emitida', () => {
     test('a opção de recomeço, o motivo e a volta à soma acusam no projeto', () => {
       const e = base();
       const antes = resumoDosResultados(e);
-      e.projeto.recomecarNoTrafo = { motivo: 'Tap' };
-      expect(doAlvo(e, null)!.campos).toContain('recomecarNoTrafo');
+      e.projeto.recomecarNoTransformador = { motivo: 'Tap' };
+      expect(doAlvo(e, null)!.campos).toContain('recomecarNoTransformador');
       expect(resumoDosResultados(e)).not.toBe(antes);
       const outra = emitir(e);
       expect(detalharDivergenciasQuadros(outra)).toEqual([]);
-      outra.projeto.recomecarNoTrafo = { motivo: 'Outro' };
-      expect(doAlvo(outra, null)!.campos).toEqual(['recomecarNoTrafo']);
-      delete outra.projeto.recomecarNoTrafo;
-      expect(doAlvo(outra, null)!.campos).toContain('recomecarNoTrafo');
+      outra.projeto.recomecarNoTransformador = { motivo: 'Outro' };
+      expect(doAlvo(outra, null)!.campos).toEqual(['recomecarNoTransformador']);
+      delete outra.projeto.recomecarNoTransformador;
+      expect(doAlvo(outra, null)!.campos).toContain('recomecarNoTransformador');
     });
   });
 
@@ -283,19 +369,19 @@ describe('a revisão emitida', () => {
   test('transformador incluído ou retirado: dito dele e do trecho 2, pelo nome', () => {
     const e = emitir(semEmissao());
     const guardado = trafo(e);
-    delete e.projeto.quadros[1].trafo;
+    delete e.projeto.quadros[1].transformador;
     expect(detalharDivergenciasQuadros(e).filter((d) => d.presenca !== 'mantido').map((d) => [d.presenca, d.nome]).sort()).toEqual([
       ['excluido', 'QD2, depois do transformador'], ['excluido', 'QD2, transformador TR1'],
     ]);
     const sem = emitir({ ...e, emissoes: [] });
-    sem.projeto.quadros[1].trafo = guardado;
+    sem.projeto.quadros[1].transformador = guardado;
     expect(detalharDivergenciasQuadros(sem).filter((d) => d.presenca !== 'mantido').map((d) => [d.presenca, d.alvoId]).sort()).toEqual([
       ['novo', 'QD2:secundario'], ['novo', 'QD2:trafo'],
     ]);
   });
 
   test('emitida na 0.4.3, sem transformador: lê igual, não ganha campo e não diverge', () => {
-    const e = emitir(semEmissao((x) => { delete x.projeto.quadros[1].trafo; }), true);
+    const e = emitir(semEmissao((x) => { delete x.projeto.quadros[1].transformador; }), true);
     expect(e.emissoes[0]).not.toHaveProperty('trafos');
     e.emissoes[0].versaoApp = '0.4.3';
     const conteudo = ler(exportarEstudo(e));
@@ -313,12 +399,12 @@ describe('a revisão emitida', () => {
 
 test('dois transformadores: cada um com o seu registro', () => {
   const e = semEmissao((x) => {
-    x.projeto.quadros.push(quadro('QD3', { paiId: 'QDG', trafo: transformador({ nome: '', potencia: 30 }) }));
+    x.projeto.quadros.push(quadro('QD3', { paiId: 'QDG', transformador: transformador({ nome: '', potencia: 30 }) }));
     x.projeto.circuitos.push(circuito('c2', 'QD3', 'ABC', [carga({ id: 'k2', potencia: 9000 })]));
   });
   const emitido = emitir(e);
   expect(emitido.emissoes[0].trafos!.map((x) => [x.quadroId, x.potencia])).toEqual([['QD2', 75], ['QD3', 30]]);
-  emitido.projeto.quadros[2].trafo!.impedancia = 6;
+  emitido.projeto.quadros[2].transformador!.impedancia = 6;
   expect(doAlvo(emitido, 'QD3:trafo')).toMatchObject({ nome: 'QD3, transformador' });
   // No outro, só a queda até ele, pela corrente do quadro de cima.
   expect(doAlvo(emitido, 'QD2:trafo')!.campos).toEqual(['quedaAcumuladaPct']);

@@ -2,7 +2,7 @@ import { chaveCabo } from '../catalogo/csv';
 import type { Cabo } from '../nucleo/tipos';
 import { banco } from './banco';
 import { juntarEmissoes } from './emissao';
-import { canonico, legivel, lerDescricoes, lerPerfil, nomeGravado, recusarMaisNovo } from './estudos';
+import { canonico, legivel, lerDescricoes, lerPerfil, nomeGravado, recusarMaisNovo, semRascunhosSoltos } from './estudos';
 import { conhecido, estudo, explicar, problemaNoEstudo, versaoMinima } from './modulos';
 import type { ArquivoBackup, Conteudo, DescricoesMetodos, Estudo, Perfil, UltimoLimite, Versao } from './tipos';
 import {
@@ -108,7 +108,8 @@ function gerar(conteudo: Conteudo): string {
   return json;
 }
 
-export function exportarEstudo(e: Estudo): string {
+export function exportarEstudo(aberto: Estudo): string {
+  const e = semRascunhosSoltos(aberto);
   return gerar({ formato: FORMATO, versao: versaoDe([e]), tipo: 'estudo', estudo: e });
 }
 
@@ -153,7 +154,8 @@ const comEmissoesLocais = <E extends Estudo>(e: E, local: Estudo): E =>
   ({ ...e, emissoes: juntarEmissoes<E['emissoes'][number]>(e.emissoes, local.emissoes) });
 
 // Devolve quantos não entraram por já estarem no aparelho, idênticos.
-async function gravarEstudos(estudos: Estudo[], conflito: Conflito): Promise<number> {
+async function gravarEstudos(doArquivo: Estudo[], conflito: Conflito): Promise<number> {
+  const estudos = doArquivo.map(semRascunhosSoltos);
   const locais = await banco.estudos.bulkGet(estudos.map((e) => e.id));
   const gravar = estudos.flatMap((e, i) => {
     const local = locais[i];

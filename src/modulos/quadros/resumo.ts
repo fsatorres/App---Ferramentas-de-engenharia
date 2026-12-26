@@ -267,7 +267,7 @@ export function situacaoDoProjeto(p: Projeto, r: ResultadoProjeto): SituacaoDoPr
 
 // O disjuntor geral na entrada do quadro. null: não há (retirado, o quadro é o primeiro ou tem transformador antes, e
 // vale o do trecho 2); corrente null: automático, com o alimentador ainda sem dimensionamento. Não entra em conta nenhuma.
-export function geralDoQuadro({ paiId, geral, trafo }: Quadro, r: ResultadoTrecho): { corrente: number | null } | null {
+export function geralDoQuadro({ paiId, geral, transformador: trafo }: Quadro, r: ResultadoTrecho): { corrente: number | null } | null {
   if (paiId === null || geral === null || trafo) return null;
   const fixado = typeof geral?.corrente === 'number' ? geral.corrente : null;
   // O automático é o mesmo que o desenho mostra no quadro de cima.
@@ -312,7 +312,7 @@ export function dicasDeSecao(p: Projeto) {
 
 // Do desenho, e não do cálculo: não é pendência nem muda a situação. O valor antigo de um campo por terminar não avisa.
 export function avisoDoBarramento(q: Quadro, r: ResultadoProjeto, rascunhos: Rascunhos = {}): string | null {
-  const { id, paiId, unifilar, trafo } = q;
+  const { id, paiId, unifilar, transformador: trafo } = q;
   const barramento = unifilar?.barramento ?? null;
   const t = r.quadros[id];
   // Com o geral na entrada, é ele que protege o barramento; sem ele, o do alimentador; com transformador, o do trecho 2.
@@ -377,7 +377,7 @@ export function avisosDo(p: Projeto, r: ResultadoProjeto, rascunhos: Rascunhos =
   ];
   return [
     ...doProjeto.map((mensagem) => ({ alvoId: null, mensagem })),
-    ...[...p.quadros.flatMap(({ id, trafo }) => (trafo ? [id, alvoDoTrafo(id), alvoDoSecundario(id)] : [id])), ...p.circuitos.map((c) => c.id)]
+    ...[...p.quadros.flatMap(({ id, transformador: trafo }) => (trafo ? [id, alvoDoTrafo(id), alvoDoSecundario(id)] : [id])), ...p.circuitos.map((c) => c.id)]
       .flatMap((id) => (resultadoDoAlvo(p, r, id)?.avisos ?? []).map((mensagem) => ({ alvoId: id, mensagem }))),
     ...p.quadros.flatMap((q) => [avisoDoGeral(q, r), avisoDoBarramento(q, r, rascunhos), avisoDasReservas(p, q, rascunhos)]
       .flatMap((mensagem) => (mensagem ? [{ alvoId: q.id, mensagem }] : []))),

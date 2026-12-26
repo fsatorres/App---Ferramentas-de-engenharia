@@ -96,7 +96,7 @@ export function NumerosDoQuadro({ estudo, resultado, quadroId, aoIr }: {
   const r = resultado.quadros[quadroId];
   const { correntePorFase: fase, demanda } = r;
   const calculado = r.ib > 0;
-  const trafo = projeto.quadros.find((q) => q.id === quadroId)!.trafo;
+  const trafo = projeto.quadros.find((q) => q.id === quadroId)!.transformador;
   const fasesDe = (x: typeof fase | undefined, tem: boolean) => (x && tem ? `${formatar(x.A, 1)} / ${formatar(x.B, 1)} / ${formatar(x.C, 1)}` : '–');
   // Com transformador, cada corrente vai com o lado e a tensão dele: nunca a do primário ao lado das fases do secundário.
   const antes = `antes do transformador (${tensaoDaEntrada(projeto, quadroId)})`;

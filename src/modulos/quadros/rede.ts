@@ -57,13 +57,13 @@ export function parcelasDoQuadro(p: Projeto, ordem: Quadro[], quadroId: string, 
   const trafos: Quadro[] = [];
   for (const q of ordem) {
     if (q.paiId === null || !mesmaTensao.has(q.paiId)) continue;
-    if (q.trafo) trafos.push(q);
+    if (q.transformador) trafos.push(q);
     else mesmaTensao.add(q.id);
   }
   return [
     ...p.circuitos.filter((c) => mesmaTensao.has(c.quadroId)).map(parcelaDe),
     ...trafos.flatMap((q) => {
-      const { ligacao } = q.trafo!;
+      const { ligacao } = q.transformador!;
       const noPrimario = parcelasNoPrimario(parcelasDoQuadro(p, ordem, q.id, parcelaDe), ligacao, tensoesDaEntrada(p, q.id)!, tensoesDoQuadro(p, q.id)!);
       return ligacao === 'triangulo-estrela' ? emQualquerGrupo(noPrimario) : noPrimario;
     }),
@@ -97,7 +97,7 @@ export function perdasComAsCargas(
     // Os de baixo já saíram: também passam por este.
     const abaixo = somarPerdas([...saida].filter(([id]) => estaAbaixo(p, id, q.id)).map(([, x]) => x));
     const linhas = correntesPorLinha([...parcelasDoQuadro(p, ordem, q.id, parcelaDe), ...perdasComoCarga(abaixo, t)], true);
-    const { kw, kvar } = perdas(q.trafo as Placa, maiorCorrente(linhas), t);
+    const { kw, kvar } = perdas(q.transformador as Placa, maiorCorrente(linhas), t);
     saida.set(q.id, { kw: Math.max(das.kw, kw), kvar: Math.max(das.kvar, kvar) });
   }
   return saida;
@@ -169,7 +169,7 @@ export type Ligado = {
 export const maiorCorrente = (linhas: PorFase) => Math.max(...Object.values(linhas));
 
 const noPrimarioDo = (q: Quadro, primario: Tensoes, secundario: Tensoes) => (x: Ligado): Ligado => {
-  const lado = (parcelas: Parcela[]) => parcelasNoPrimario(parcelas, q.trafo!.ligacao, primario, secundario);
+  const lado = (parcelas: Parcela[]) => parcelasNoPrimario(parcelas, q.transformador!.ligacao, primario, secundario);
   const passar = ({ direta, inversa }: Cargas): Cargas => ({ direta: lado(direta), inversa: lado(inversa) });
   const cargas = passar(x.cargas);
   return { ...x, cargas, daTabela: x.daTabela === x.cargas ? cargas : passar(x.daTabela), chave: `${x.chave}>${q.id}` };
@@ -236,7 +236,7 @@ export type NoTrafo = {
 export function passarPeloTrafo(
   q: Quadro, { primario, secundario }: { primario: Tensoes; secundario: Tensoes }, ib: number, casos: Ligado[], perdasAbaixo: Potencia, trianguloAbaixo: boolean,
 ): NoTrafo {
-  const placa = q.trafo as Placa;
+  const placa = q.transformador as Placa;
   const nominal = { primario: correnteNominal(placa.potencia, primario), secundario: correnteNominal(placa.potencia, secundario) };
   const { carregamento, kw, kvar } = perdas(placa, ib, secundario);
   const { r, x } = resistenciaEReatancia(placa);

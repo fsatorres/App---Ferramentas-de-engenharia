@@ -24,7 +24,7 @@ export function dependencias(p: Projeto) {
   };
   for (const q of ordem) {
     incluir(q.id, q.paiId === null ? null : chegada.get(q.paiId)!, q.alimentador);
-    if (q.trafo) incluir(alvoDoSecundario(q.id), q.id, q.trafo.secundario);
+    if (q.transformador) incluir(alvoDoSecundario(q.id), q.id, q.transformador.secundario);
   }
   for (const c of p.circuitos) {
     if (!paiDe.has(c.quadroId)) continue;
@@ -90,8 +90,8 @@ export function esperasDe(p: Projeto, calculados: ReadonlyMap<string, Calculado>
   const trechoDe = new Map([...p.quadros.map((q) => [q.id, q.alimentador] as const), ...p.circuitos.map((c) => [c.id, c.trecho] as const)]);
   const chegadas = new Map<string, string>();
   for (const q of p.quadros) {
-    if (!q.trafo) continue;
-    trechoDe.set(alvoDoSecundario(q.id), q.trafo.secundario);
+    if (!q.transformador) continue;
+    trechoDe.set(alvoDoSecundario(q.id), q.transformador.secundario);
     chegadas.set(alvoDoSecundario(q.id), `o alimentador de ${nomeDaChegada(q)}`);
   }
   const temSecao = (id: string) => calculados.get(id)!.temSecao;

@@ -1,5 +1,5 @@
 import { exportarEstudo, lerArquivo } from '../../estudos/arquivo';
-import { detalharDivergenciasQuadros, novaEmissaoQuadros } from '../../estudos/emissao';
+import { detalharDivergenciasQuadros, novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import { versaoMinima } from '../../estudos/modulos';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { estudoComQuadroAbaixo } from '../../testes/jusante';

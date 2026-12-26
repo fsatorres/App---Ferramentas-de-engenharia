@@ -16,7 +16,7 @@ const sem = (dados = {}): EstudoQuadros => estudoQuadros({
   }),
 });
 const comTrafo = (): EstudoQuadros => estudoQuadros({ rascunhos: {}, emissoes: [], projeto: projetoComTrafo() });
-const trafoDe = (e: EstudoQuadros, id: string) => e.projeto.quadros.find((q) => q.id === id)!.trafo!;
+const trafoDe = (e: EstudoQuadros, id: string) => e.projeto.quadros.find((q) => q.id === id)!.transformador!;
 const SEC = 'QD1:secundario';
 const TRAFO = 'QD1:trafo';
 
@@ -106,9 +106,9 @@ test('mover o quadro leva o transformador; duplicar um circuito dele não mexe n
 
 test('recomeçar no secundário guarda o motivo; somar desde a origem retira a escolha', () => {
   let e = escolherRecomeco('')(comTrafo());
-  expect(e.projeto.recomecarNoTrafo).toEqual({ motivo: '' });
+  expect(e.projeto.recomecarNoTransformador).toEqual({ motivo: '' });
   e = escolherRecomeco('Tap ajustado')(e);
-  expect(e.projeto.recomecarNoTrafo).toEqual({ motivo: 'Tap ajustado' });
+  expect(e.projeto.recomecarNoTransformador).toEqual({ motivo: 'Tap ajustado' });
   e = escolherRecomeco(null)(e);
-  expect('recomecarNoTrafo' in e.projeto).toBe(false);
+  expect('recomecarNoTransformador' in e.projeto).toBe(false);
 });

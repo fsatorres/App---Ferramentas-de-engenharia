@@ -22,9 +22,9 @@ export function nosDoProjeto(p: Projeto, ordem: Quadro[], internaDe: (q: Quadro)
   };
   for (const q of ordem) {
     incluir({ id: q.id, acimaId: q.paiId === null ? null : chegada.get(q.paiId)!, trecho: q.alimentador, nome: nomeDoQuadro(q), interna: 0 }, p.quedaInicialPct);
-    if (!q.trafo) continue;
+    if (!q.transformador) continue;
     incluir({
-      id: alvoDoSecundario(q.id), acimaId: recomeca ? null : q.id, trecho: q.trafo.secundario, nome: nomeDaChegada(q), interna: recomeca ? 0 : internaDe(q),
+      id: alvoDoSecundario(q.id), acimaId: recomeca ? null : q.id, trecho: q.transformador.secundario, nome: nomeDaChegada(q), interna: recomeca ? 0 : internaDe(q),
     }, 0);
   }
   return nos;

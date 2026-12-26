@@ -5,7 +5,8 @@ import { estudo as estudoQueda } from '../testes/dados';
 import { lerArquivo } from './arquivo';
 import { banco } from './banco';
 import { abrirEstudo, EstudoMaisNovo, legivel, listarEstudos, novoEstudoQuadros, salvarEstudo } from './estudos';
-import { divergencias, estudo, versaoMinima } from './modulos';
+import { detalharDivergenciasQuadros } from './emissaoQuadros';
+import { estudo, versaoMinima } from './modulos';
 import { ValorInvalido } from './validacao';
 import type { EstudoQuadros } from './tipos';
 
@@ -217,8 +218,8 @@ test.each<[string, (e: any) => void]>([
 
 test('o registro responde pelos dois tipos', () => {
   expect([versaoMinima(estudoQueda()), versaoMinima(estudoQuadros())]).toEqual([1, 5]);
-  expect(divergencias(estudoQuadros({ emissoes: [] }))).toEqual([]);
-  expect(divergencias(estudoQuadros())).toContain('c1'); // não estava na emissão
+  expect(detalharDivergenciasQuadros(estudoQuadros({ emissoes: [] }))).toEqual([]);
+  expect(detalharDivergenciasQuadros(estudoQuadros()).map((d) => d.alvoId)).toContain('c1'); // não estava na emissão
 });
 
 // Se fosse gravado assim, o próprio app o recusaria depois como de uma versão mais nova.

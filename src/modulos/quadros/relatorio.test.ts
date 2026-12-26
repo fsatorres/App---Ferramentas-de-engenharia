@@ -1,5 +1,6 @@
 import { nomeArquivo, gerarWord } from '../../relatorio/modelo';
-import { comEmissao, novaEmissaoQuadros } from '../../estudos/emissao';
+import { comEmissao } from '../../estudos/emissao';
+import { novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import { computado, formatar } from '../../nucleo/numeros';
 import { carga, estudoDeExemplo } from '../../testes/quadros';
 import { abrirDocx } from '../../testes/word';

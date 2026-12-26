@@ -474,7 +474,7 @@ test('sugerir fases fica desligado com campo por terminar em um circuito do quad
 
 test('sugerir fases diz que falta o dado do transformador, e de qual quadro', async () => {
   const e = pronto();
-  e.projeto.quadros.push(quadro('QT', { paiId: 'QDG', trafo: transformador({ potencia: null }) }));
+  e.projeto.quadros.push(quadro('QT', { paiId: 'QDG', transformador: transformador({ potencia: null }) }));
   const { usuario } = await abrir(e);
   await aba(usuario, 'Quadros');
   expect(screen.getByRole('button', { name: 'Sugerir fases' })).toBeDisabled();

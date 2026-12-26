@@ -61,7 +61,7 @@ test('o exemplo do projeto: os dois trechos com a tensão deles, o transformador
 });
 
 test('marcar cria o transformador com a placa vazia, e nada vale ATENDE; desmarcar sem nada preenchido não pergunta', async () => {
-  const usuario = await abrirAlimentador(pronto((e) => { delete e.projeto.quadros[1].trafo; }));
+  const usuario = await abrirAlimentador(pronto((e) => { delete e.projeto.quadros[1].transformador; }));
   expect(marca()).not.toBeChecked();
   await usuario.click(marca());
   expect(screen.getByRole('textbox', { name: 'Nome do transformador' })).toHaveValue('TR1');
@@ -89,11 +89,11 @@ test('autotransformador fixa a ligação; "Outra" tensão abre os campos; desmar
   await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Retirar' }));
   expect(marca()).not.toBeChecked();
   await salvar(usuario);
-  await waitFor(async () => expect('trafo' in (await gravado()).projeto.quadros[1]).toBe(false));
+  await waitFor(async () => expect('transformador' in (await gravado()).projeto.quadros[1]).toBe(false));
 });
 
 test('transformador sobrecarregado não atende em lugar nenhum', async () => {
-  await abrirAlimentador(pronto((e) => { e.projeto.quadros[1].trafo!.potencia = 45; }));
+  await abrirAlimentador(pronto((e) => { e.projeto.quadros[1].transformador!.potencia = 45; }));
   expect(screen.getAllByText(/^Transformador sobrecarregado/).length).toBeGreaterThan(0);
   expect(screen.getByRole('status', { name: 'Situação do projeto' })).toHaveTextContent('NÃO ATENDE');
   expect(bloco('Detalhe: Alimentador de QD2').getAllByText(/NÃO ATENDE/).length).toBeGreaterThan(0);
@@ -116,7 +116,7 @@ test('Cargas e demanda: perdas à parte, coluna de perdas e a opção de recome�
 });
 
 test('projeto sem transformador: sem tensão nos nomes, sem coluna de perdas e sem a escolha da queda', async () => {
-  const usuario = await abrir(pronto((e) => { delete e.projeto.quadros[1].trafo; }));
+  const usuario = await abrir(pronto((e) => { delete e.projeto.quadros[1].transformador; }));
   expect(screen.queryByRole('combobox', { name: 'Queda de tensão depois do transformador' })).not.toBeInTheDocument();
   expect(screen.queryByText(/Perdas/)).not.toBeInTheDocument();
   await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
@@ -124,7 +124,7 @@ test('projeto sem transformador: sem tensão nos nomes, sem coluna de perdas e s
 });
 
 test('nas verificações, a pendência do transformador leva ao alimentador do quadro', async () => {
-  const usuario = await abrir(pronto((e) => { e.projeto.quadros[1].trafo = transformador({ potencia: null }); }));
+  const usuario = await abrir(pronto((e) => { e.projeto.quadros[1].transformador = transformador({ potencia: null }); }));
   await usuario.click(screen.getByRole('button', { name: 'Verificações' }));
   await usuario.click(screen.getAllByRole('button', { name: 'Ir para Quadro QD2, transformador TR1' })[0]);
   expect(await screen.findByRole('region', { name: 'Detalhe: Alimentador de QD2' })).toBeInTheDocument();
@@ -132,7 +132,7 @@ test('nas verificações, a pendência do transformador leva ao alimentador do q
 
 test('no celular é só leitura, com os mesmos dados', async () => {
   simularCelular();
-  const usuario = await abrir(pronto((e) => { e.projeto.recomecarNoTrafo = { motivo: 'Tap ajustado' }; }));
+  const usuario = await abrir(pronto((e) => { e.projeto.recomecarNoTransformador = { motivo: 'Tap ajustado' }; }));
   expect(screen.getByText(/Recomeçar no secundário. Motivo: Tap ajustado/)).toBeInTheDocument();
   await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
   await usuario.click(screen.getByRole('button', { name: /^└ QD2/ }));

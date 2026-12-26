@@ -36,7 +36,7 @@ export type EmissaoQuadros = Omit<Emissao, 'resultados'> & {
   }[];
   // Só com transformador no projeto.
   trafos?: TrafoEmitido[];
-  recomecarNoTrafo?: { motivo: string }; // ausente: a queda somava desde a origem
+  recomecarNoTransformador?: { motivo: string }; // ausente: a queda somava desde a origem
 };
 
 // Texto dos campos, como o usuário escreveu.

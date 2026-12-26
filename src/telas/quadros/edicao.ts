@@ -81,7 +81,7 @@ const conferidos = (antes: Trecho, t: Trecho): Trecho => (t.paralelosConferidos 
   ? { ...t, paralelosConferidos: false } : t);
 
 // O quadro cujo trecho 2 é este alvo.
-const doSecundario = (p: Projeto, alvoId: string) => p.quadros.find((q) => q.trafo && alvoDoSecundario(q.id) === alvoId);
+const doSecundario = (p: Projeto, alvoId: string) => p.quadros.find((q) => q.transformador && alvoDoSecundario(q.id) === alvoId);
 
 // O trecho de um circuito, o alimentador de um quadro ou o trecho depois do transformador, pelo alvo dele.
 function noTrecho(p: Projeto, alvoId: string, mudar: (t: Trecho) => Trecho): Projeto {
@@ -89,14 +89,14 @@ function noTrecho(p: Projeto, alvoId: string, mudar: (t: Trecho) => Trecho): Pro
   const comTrafo = doSecundario(p, alvoId);
   const circuitos = naLista(p.circuitos, alvoId, (c) => ({ ...c, trecho: aplicar(c.trecho) }));
   const quadros = comTrafo
-    ? naLista(p.quadros, comTrafo.id, (q) => ({ ...q, trafo: { ...q.trafo!, secundario: aplicar(q.trafo!.secundario) } }))
+    ? naLista(p.quadros, comTrafo.id, (q) => ({ ...q, transformador: { ...q.transformador!, secundario: aplicar(q.transformador!.secundario) } }))
     : naLista(p.quadros, alvoId, (q) => ({ ...q, alimentador: aplicar(q.alimentador) }));
   return circuitos === p.circuitos && quadros === p.quadros ? p : { ...p, circuitos, quadros };
 }
 
 export const trechoDe = (p: Projeto, alvoId: string): Trecho | undefined =>
   p.circuitos.find((c) => c.id === alvoId)?.trecho ?? p.quadros.find((q) => q.id === alvoId)?.alimentador
-    ?? doSecundario(p, alvoId)?.trafo!.secundario;
+    ?? doSecundario(p, alvoId)?.transformador!.secundario;
 
 export const mudarTrecho = (alvoId: string, mudar: (t: Trecho) => Trecho): Mudanca => noProjeto((p) => noTrecho(p, alvoId, mudar));
 
@@ -359,7 +359,7 @@ export const excluirQuadro = (id: string): Mudanca => (e) => {
 
 // O recém-marcado: `TR` com o próximo número livre, placa vazia e o trecho 2 como o de um circuito novo.
 function novoTrafo(p: Projeto, quadroId: string): Transformador {
-  const nomes = new Set(p.quadros.map((q) => q.trafo?.nome.trim()));
+  const nomes = new Set(p.quadros.map((q) => q.transformador?.nome.trim()));
   let n = 1;
   while (nomes.has(`TR${n}`)) n++;
   const entrada = tensoesDaEntrada(p, quadroId);
@@ -371,25 +371,25 @@ function novoTrafo(p: Projeto, quadroId: string): Transformador {
 }
 
 export const marcarTrafo = (quadroId: string): Mudanca => noProjeto((p) => {
-  const quadros = naLista(p.quadros, quadroId, (q) => (q.trafo ? q : { ...q, trafo: novoTrafo(p, quadroId) }));
+  const quadros = naLista(p.quadros, quadroId, (q) => (q.transformador ? q : { ...q, transformador: novoTrafo(p, quadroId) }));
   return quadros === p.quadros ? p : { ...p, quadros };
 });
 
 // Se há o que perder ao desmarcar: algo difere do recém-marcado, fora o nome, ou há texto por terminar.
 export function trafoAlterado({ projeto: p, rascunhos }: EstudoQuadros, quadroId: string): boolean {
-  const trafo = p.quadros.find((q) => q.id === quadroId)?.trafo;
+  const trafo = p.quadros.find((q) => q.id === quadroId)?.transformador;
   if (!trafo) return false;
   const semNome = (t: Transformador) => JSON.stringify({ ...t, nome: '' });
   return Boolean(rascunhos[alvoDoTrafo(quadroId)] || rascunhos[alvoDoSecundario(quadroId)]) || semNome(trafo) !== semNome(novoTrafo(p, quadroId));
 }
 
 export const retirarTrafo = (quadroId: string): Mudanca => (e) => semRascunhosDe(
-  noProjeto((p) => ({ ...p, quadros: naLista(p.quadros, quadroId, ({ trafo: _, ...q }) => q) }))(e),
+  noProjeto((p) => ({ ...p, quadros: naLista(p.quadros, quadroId, ({ transformador: _, ...q }) => q) }))(e),
   [alvoDoTrafo(quadroId), alvoDoSecundario(quadroId)],
 );
 
 export const mudarTrafo = (quadroId: string, parte: Partial<Transformador>): Mudanca => noProjeto((p) => ({
-  ...p, quadros: naLista(p.quadros, quadroId, (q) => (q.trafo ? { ...q, trafo: { ...q.trafo, ...parte } } : q)),
+  ...p, quadros: naLista(p.quadros, quadroId, (q) => (q.transformador ? { ...q, transformador: { ...q.transformador, ...parte } } : q)),
 }));
 
 // O autotransformador é sempre em estrela; o isolador volta ao triângulo-estrela, o padrão.
@@ -401,8 +401,8 @@ export const escreverNoTrafo = (quadroId: string, campo: CampoDoTrafo, texto: st
   escreverNumero(alvoDoTrafo(quadroId), campo, texto, (p, v) => mudarTrafo(quadroId, { [campo]: v })({ ...e, projeto: p }).projeto, true)(e);
 
 // null: somar desde a origem, o padrão.
-export const escolherRecomeco = (motivo: string | null): Mudanca => noProjeto(({ recomecarNoTrafo: _, ...p }) =>
-  (motivo === null ? p : { ...p, recomecarNoTrafo: { motivo } }));
+export const escolherRecomeco = (motivo: string | null): Mudanca => noProjeto(({ recomecarNoTransformador: _, ...p }) =>
+  (motivo === null ? p : { ...p, recomecarNoTransformador: { motivo } }));
 
 // ---- Disjuntor geral na entrada ----
 

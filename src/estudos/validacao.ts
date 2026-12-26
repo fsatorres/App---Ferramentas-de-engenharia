@@ -4,7 +4,7 @@ import { QUEDA_TOTAL } from '../modulos/quadros/calculo';
 import { TABELA_5 } from '../modulos/quadros/ndu';
 import { CAMPOS, ondeNoEstudo } from '../modulos/quadros/onde';
 import {
-  CLASSES_DE_DPS, ordemDosQuadros, type Circuito, type DadosDoUnifilar, type Dps, type Fase, type Projeto, type Quadro, type Transformador, type Trecho,
+  alvoDoSecundario, alvosDoTrafo, CLASSES_DE_DPS, ordemDosQuadros, type Circuito, type DadosDoUnifilar, type Dps, type Fase, type Projeto, type Quadro, type Transformador, type Trecho,
 } from '../modulos/quadros/projeto';
 import { TIPOS_DE_CARGA } from '../modulos/quadros/sanear';
 import type { Ajuste, Carga } from '../modulos/quadros/tiposDeCarga';
@@ -183,7 +183,7 @@ const placa = {
   perdasVazio: ouNulo(numero), perdasTotais: ouNulo(numero),
 };
 const trafo = ligacaoCoerente(objeto<Transformador>({ ...placa, secundario: trecho }));
-const recomeco = objeto<NonNullable<Projeto['recomecarNoTrafo']>>({ motivo: texto });
+const recomeco = objeto<NonNullable<Projeto['recomecarNoTransformador']>>({ motivo: texto });
 const marcado: Leitor<true> = (v, c) => (v === true ? v : recusar(c));
 
 const formaDoProjeto = objeto<Projeto>({
@@ -191,14 +191,14 @@ const formaDoProjeto = objeto<Projeto>({
   atividade: chaveDe(TABELA_5), ajustes, fatoresSoNoTotal: opcional(booleano), desprezarLeves: booleano,
   quadros: lista(objeto<Quadro>({
     id, nome: texto, local: texto, paiId: ouNulo(id), alimentador: trecho, reservaPct: numero, ajuste: opcional(ajuste),
-    ajustes: opcional(ajustes), unifilar: opcional(unifilar), geral: opcional(geral), trafo: opcional(trafo),
+    ajustes: opcional(ajustes), unifilar: opcional(unifilar), geral: opcional(geral), transformador: opcional(trafo),
   })),
   circuitos: lista(objeto<Circuito>({
     id, quadroId: id, numero: texto, nome: texto, uso: um('iluminacao', 'forca'), fases: lista(um<Fase>('A', 'B', 'C')),
     comNeutro: booleano, cargas: lista(cargaDoCircuito), trecho, observacao: opcional(texto),
   })),
   aDistribuir: lista(cargaDoCircuito), disjuntores: lista(numero), cabos: lista(cabo),
-  semMedidor: opcional(marcado), recomecarNoTrafo: opcional(recomeco),
+  semMedidor: opcional(marcado), recomecarNoTransformador: opcional(recomeco),
 });
 
 // Além da forma, a árvore: sem ela o projeto não tem como ser mostrado nem corrigido na tela.
@@ -206,8 +206,9 @@ const projeto: Leitor<Projeto> = (v, c) => {
   const p = formaDoProjeto(v, c);
   if (p.quadros.length === 0) recusar(`${c}.quadros`, 'nenhum quadro');
   const vistos = new Set<string>();
+  const doTrafo = new Set(p.quadros.flatMap((q) => alvosDoTrafo(q.id))); // mesmo sem transformador: pode vir a ter
   const unicos = (itens: { id: string }[], onde: string) => itens.forEach((item, i) => {
-    if (vistos.has(item.id)) recusar(`${onde}[${i}].id`, 'identificação repetida');
+    if (vistos.has(item.id) || doTrafo.has(item.id)) recusar(`${onde}[${i}].id`, 'identificação repetida');
     vistos.add(item.id);
   });
   unicos(p.quadros, `${c}.quadros`);
@@ -256,13 +257,22 @@ const trafoEmitido = ligacaoCoerente(objeto<TrafoEmitido>({
   }),
 }));
 
-const emissaoQuadros = objeto<EmissaoQuadros>({
+const formaDaEmissao = objeto<EmissaoQuadros>({
   ...daEmissao, atende: booleano, demandaKva: numero, unifilar: opcional(unifilarEmitido),
   resultados: lista(objeto<EmissaoQuadros['resultados'][number]>({
     alvoId: id, nome: texto, secao: numero, in: numero, ib: numero, iz: numero, quedaAcumuladaPct: numero, atende: booleano,
   })),
-  trafos: opcional(lista(trafoEmitido)), recomecarNoTrafo: opcional(recomeco),
+  trafos: opcional(lista(trafoEmitido)), recomecarNoTransformador: opcional(recomeco),
 });
+// Cada transformador é de um quadro da própria emissão, com o trecho 2 dele.
+const emissaoQuadros: Leitor<EmissaoQuadros> = (v, c) => {
+  const x = formaDaEmissao(v, c);
+  const restam = new Set(x.resultados.map((r) => r.alvoId));
+  x.trafos?.forEach(({ quadroId }, i) => {
+    if (!restam.has(quadroId) || !restam.delete(alvoDoSecundario(quadroId))) recusar(`${c}.trafos[${i}].quadroId`);
+  });
+  return x;
+};
 
 export const estudoQuadros = objeto<EstudoQuadros>({
   id, modulo: um('quadros'), nome: texto, cliente: texto, local: texto, responsavel: texto,

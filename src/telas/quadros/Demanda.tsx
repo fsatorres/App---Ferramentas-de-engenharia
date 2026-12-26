@@ -97,13 +97,13 @@ function Instalacao({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar 
 }
 
 const kw = (v: number) => (Number.isFinite(v) ? formatar(v, 2) : '–');
-const temTrafo = (p: Projeto) => p.quadros.some((q) => q.trafo);
+const temTrafo = (p: Projeto) => p.quadros.some((q) => q.transformador);
 const SOMAR = 'Somar desde a origem (padrão)';
 const RECOMECAR = 'Recomeçar no secundário';
 
 // Só com transformador no projeto. O motivo sai no relatório; sem ele, a queda continua somando desde a origem.
 function QuedaNoTransformador({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar }) {
-  const motivo = estudo.projeto.recomecarNoTrafo?.motivo;
+  const motivo = estudo.projeto.recomecarNoTransformador?.motivo;
   return (
     <div className="grade larga">
       <Selecao rotulo="Queda de tensão depois do transformador" valor={motivo === undefined ? 'somar' : 'recomecar'}
@@ -189,8 +189,8 @@ export function ResumoDaDemanda({ estudo, resultado, aoIr, consulta }: {
     </dl>
     {consulta && temTrafo(estudo.projeto) && (
       <p className="ajuda">
-        Queda de tensão depois do transformador: {estudo.projeto.recomecarNoTrafo === undefined ? SOMAR
-          : `${RECOMECAR}. Motivo: ${estudo.projeto.recomecarNoTrafo.motivo.trim() || '–'}`}
+        Queda de tensão depois do transformador: {estudo.projeto.recomecarNoTransformador === undefined ? SOMAR
+          : `${RECOMECAR}. Motivo: ${estudo.projeto.recomecarNoTransformador.motivo.trim() || '–'}`}
       </p>
     )}
     {!d && (

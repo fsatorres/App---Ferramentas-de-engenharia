@@ -8,8 +8,9 @@ import {
   registrarBackup, salvarEstudo, salvarPerfil,
 } from './estudos';
 import { detalharDivergencias } from './emissao';
-import { divergencias } from './modulos';
-import type { Cenario, Emissao } from './tipos';
+import type { Cenario, Emissao, Estudo } from './tipos';
+
+const divergencias = (e: Estudo) => detalharDivergencias(comoQueda(e)).map((d) => d.cenarioId);
 
 beforeEach(() => Promise.all(banco.tables.map((t) => t.clear())));
 afterEach(() => vi.useRealTimers());

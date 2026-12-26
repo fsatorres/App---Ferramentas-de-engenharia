@@ -48,7 +48,7 @@ describe('exemplo do projeto', () => {
   });
 
   test('com recomeço, só o trecho 2 conta depois do transformador', () => {
-    const r = calcularProjeto(daOrigem({ recomecarNoTrafo: { motivo: 'Tap ajustado' }, quedaInicialPct: 0.5 }));
+    const r = calcularProjeto(daOrigem({ recomecarNoTransformador: { motivo: 'Tap ajustado' }, quedaInicialPct: 0.5 }));
     expect(QD2(r).quedaAcumuladaPct).toBeCloseTo(1.45, 2);
     expect(QD2(r).trafo!.quedaAcumuladaPct).toBe(0);
     expect(QD2(r).secundario!.quedaAcumuladaPct).toBeCloseTo(0.17, 2);
@@ -86,7 +86,7 @@ test('transformador neutro: tudo igual ao projeto sem ele, menos o trecho 2', ()
     quadros: [quadro('QDG', { alimentador: { comprimento: 20 }, reservaPct: 10 }),
       quadro('QD2', {
         paiId: 'QDG', reservaPct: 20, alimentador: { comprimento: 25 },
-        ...(trafo && { trafo: transformador({ ...NEUTRO, tensaoLinha: 380, tensaoFase: 220, secundario: { comprimento: 1e-6 } }) }),
+        ...(trafo && { transformador: transformador({ ...NEUTRO, tensaoLinha: 380, tensaoFase: 220, secundario: { comprimento: 1e-6 } }) }),
       }),
       quadro('QD3', { paiId: 'QD2', alimentador: { comprimento: 15 } })],
   }));
@@ -106,8 +106,8 @@ describe('dois transformadores', () => {
   // 380 -> TR1 -> 440 -> TR2 -> 220.
   const serie = () => projeto({
     tensaoLinha: 380, tensaoFase: 220, origem: 'trafo-ou-gerador',
-    quadros: [quadro('QDG'), quadro('QA', { paiId: 'QDG', trafo: transformador({ tensaoLinha: 440, tensaoFase: 254 }) }), quadro('QM', { paiId: 'QA' }),
-      quadro('QB', { paiId: 'QM', trafo: transformador({ nome: 'TR2', potencia: 45, perdasVazio: 200, perdasTotais: 1000 }) })],
+    quadros: [quadro('QDG'), quadro('QA', { paiId: 'QDG', transformador: transformador({ tensaoLinha: 440, tensaoFase: 254 }) }), quadro('QM', { paiId: 'QA' }),
+      quadro('QB', { paiId: 'QM', transformador: transformador({ nome: 'TR2', potencia: 45, perdasVazio: 200, perdasTotais: 1000 }) })],
     circuitos: [circuito('c', 'QB', 'ABC', va(30000, 0.9)), circuito('d', 'QM', 'ABC', va(8800, 0.9))],
   });
 
@@ -138,8 +138,8 @@ describe('dois transformadores', () => {
   test('sob o mesmo pai: cada um com a sua tensão, e o pai com a soma', () => {
     const p = projeto({
       tensaoLinha: 380, tensaoFase: 220, origem: 'trafo-ou-gerador',
-      quadros: [quadro('QDG'), quadro('QA', { paiId: 'QDG', trafo: transformador({ tensaoLinha: 440, tensaoFase: 254 }) }),
-        quadro('QB', { paiId: 'QDG', trafo: transformador() })],
+      quadros: [quadro('QDG'), quadro('QA', { paiId: 'QDG', transformador: transformador({ tensaoLinha: 440, tensaoFase: 254 }) }),
+        quadro('QB', { paiId: 'QDG', transformador: transformador() })],
       circuitos: [circuito('a', 'QA', 'ABC', va(30000, 0.9)), circuito('b', 'QB', 'ABC', va(20000, 0.9)), circuito('g', 'QDG', 'ABC', va(10000, 0.9))],
     });
     const r = calcularProjeto(p);
@@ -170,7 +170,7 @@ describe('desequilíbrio', () => {
 
   test('100 A entre duas fases, FP 1: a queda do trecho 1 é a de fase, 1,52% com 0,05 Ω', () => {
     const p = comUmaCarga('AB', 22000);
-    Object.assign(p.quadros[1].trafo!, { impedancia: 0, perdasVazio: 0, perdasTotais: 0 });
+    Object.assign(p.quadros[1].transformador!, { impedancia: 0, perdasVazio: 0, perdasTotais: 0 });
     const r = calcularProjeto(p);
     const { rCorrigido } = QD2(r).dimensionado!.calculo;
     const cabo = p.cabos.find((c) => c.origem === p.quadros[1].alimentador.origemCabo && c.secao === QD2(r).dimensionado!.secao && c.arranjo.includes('trifólio'))!;
@@ -194,7 +194,7 @@ describe('desequilíbrio', () => {
     const p = projetoComTrafo({
       circuitos: [circuito('c3', 'QD3', 'A', va(1000)), circuito('c2', 'QD2', 'BC', va(12700))],
     });
-    p.quadros.push(quadro('QD3', { paiId: 'QD2', trafo: transformador({ nome: 'TR2', tensaoLinha: 380, tensaoFase: 220, potencia: 45 }) }));
+    p.quadros.push(quadro('QD3', { paiId: 'QD2', transformador: transformador({ nome: 'TR2', tensaoLinha: 380, tensaoFase: 220, potencia: 45 }) }));
     const r = QD2(calcularProjeto(p));
     expect(r.ib).toBeGreaterThan(Math.max(...Object.values(r.correntePorFaseNoPrimario!)) * 1.01);
     expect(r.avisos.join()).toContain('grupo de ligação');
@@ -243,7 +243,7 @@ describe('sem carga', () => {
     expect(r.quadros.QDG.ib).toBeCloseTo(10400 / (Math.sqrt(3) * 380), 9);
     // Sem a placa, nem isso se sabe.
     const p = projetoComTrafo({ circuitos });
-    p.quadros[1].trafo!.perdasVazio = null;
+    p.quadros[1].transformador!.perdasVazio = null;
     const sem = calcularProjeto(p);
     expect(sem.quadros.QDG).toMatchObject({ ib: 0, dimensionado: null });
     expect(sem.quadros.QDG.perdasAbaixo).toBeUndefined();
@@ -269,8 +269,8 @@ describe('o que não atende ou falta', () => {
   test('sobrecarga pela demanda em kVA, com a reserva', () => {
     // 45 kW com FP 1: 45 kVA no secundário, mas 48,9 kVA na demanda da NDU, com FP 0,92.
     const p = projetoComTrafo({ circuitos: [circuito('c1', 'QD2', 'ABC', va(45000))] });
-    p.quadros[1].trafo!.potencia = 46;
-    p.quadros[1].trafo!.perdasTotais = 1200;
+    p.quadros[1].transformador!.potencia = 46;
+    p.quadros[1].transformador!.perdasTotais = 1200;
     const r = calcularProjeto(p);
     expect(QD2(r).trafo!.carregamentoPct).toBeLessThan(100);
     expect(mensagens(r, 'QD2:trafo')).toEqual(['Transformador sobrecarregado: demanda de 48,91 kVA, com a reserva para crescimento, acima da potência de 46,00 kVA.']);
@@ -278,7 +278,7 @@ describe('o que não atende ou falta', () => {
     expect(situacaoDoProjeto(p, r)).toEqual({ texto: 'NÃO ATENDE', naoAtendem: ['QD2:trafo'] });
     expect(situacaoDoQuadro(p, r, 'QD2')).toMatchObject({ classe: 'nao-atende', texto: 'NÃO ATENDE', onde: 'no quadro' });
     expect(situacaoDoQuadro(p, r, 'QDG').classe).toBe('nao-atende');
-    p.quadros[1].trafo!.potencia = 50;
+    p.quadros[1].transformador!.potencia = 50;
     expect(calcularProjeto(p).atende).toBe(true);
     p.quadros[1].reservaPct = 10;
     expect(calcularProjeto(p).atende).toBe(false);
@@ -294,7 +294,7 @@ describe('o que não atende ou falta', () => {
 
   test('disjuntor do trecho 2 maior que a corrente nominal: só avisa', () => {
     const p = projetoComTrafo();
-    p.quadros[1].trafo!.potencia = 55;
+    p.quadros[1].transformador!.potencia = 55;
     const r = calcularProjeto(p);
     expect(QD2(r).trafo!.avisos[0]).toContain('160 A depois do transformador é maior que a corrente nominal do secundário, de 144,34 A');
     expect(r.atende).toBe(true);
@@ -306,7 +306,7 @@ describe('o que não atende ou falta', () => {
     ['acima de 1000 V', { tensaoLinha: 1732, tensaoFase: 1000 }, 'até 1000 V'],
   ])('tensão do secundário %s: nada abaixo nem acima é calculado', (_, dados, texto) => {
     const p = projetoComTrafo();
-    Object.assign(p.quadros[1].trafo!, dados);
+    Object.assign(p.quadros[1].transformador!, dados);
     p.circuitos.push(circuito('g', 'QDG', 'A', va(1000)));
     const r = calcularProjeto(p);
     expect(mensagens(r, 'QD2:trafo').join()).toContain(texto);
@@ -322,7 +322,7 @@ describe('o que não atende ou falta', () => {
 
   test.each(['potencia', 'impedancia', 'perdasVazio', 'perdasTotais'] as const)('sem %s: pendentes o transformador, os trechos e o quadro de cima', (campo) => {
     const p = projetoComTrafo();
-    p.quadros[1].trafo![campo] = null;
+    p.quadros[1].transformador![campo] = null;
     const r = calcularProjeto(p);
     expect(mensagens(r, 'QD2:trafo')).toHaveLength(1);
     for (const id of ['QDG', 'QD2']) {
@@ -342,29 +342,29 @@ describe('o que não atende ou falta', () => {
   test('autotransformador em triângulo, ligação ou tipo que não existem', () => {
     for (const dados of [{ tipo: 'auto' }, { ligacao: 'x' }, { tipo: 'x' }]) {
       const p = projetoComTrafo();
-      Object.assign(p.quadros[1].trafo!, dados);
+      Object.assign(p.quadros[1].transformador!, dados);
       const r = calcularProjeto(p);
       expect(mensagens(r, 'QD2:trafo')).toHaveLength(1);
       expect(r.quadros.QDG.dimensionado).toBeNull();
     }
     const p = projetoComTrafo();
-    (p.quadros[1] as { trafo: unknown }).trafo = null;
+    (p.quadros[1] as { transformador: unknown }).transformador = null;
     expect(mensagens(calcularProjeto(p), 'QD2:trafo').length).toBeGreaterThan(4);
     expect(calcularProjeto(p).atende).toBe(false);
   });
 
   test('recomeçar sem motivo: pendência do projeto, e a queda soma desde a origem', () => {
-    const r = calcularProjeto(projetoComTrafo({ recomecarNoTrafo: { motivo: ' ' } }));
+    const r = calcularProjeto(projetoComTrafo({ recomecarNoTransformador: { motivo: ' ' } }));
     expect(mensagens(r, null)).toHaveLength(1);
     expect(r.atende).toBe(false);
     expect(QD2(r).secundario!.quedaAcumuladaPct).toBeGreaterThan(3);
     // Sem transformador, a opção não diz nada.
     const sem = projeto({ circuitos: [circuito('c', 'QDG', 'A', va(1000))] });
-    expect(calcularProjeto({ ...sem, recomecarNoTrafo: { motivo: '' } })).toEqual(calcularProjeto(sem));
+    expect(calcularProjeto({ ...sem, recomecarNoTransformador: { motivo: '' } })).toEqual(calcularProjeto(sem));
   });
 
   test('com recomeço, o primário continua sujeito ao total, e o circuito a 4%', () => {
-    const p = projetoComTrafo({ recomecarNoTrafo: { motivo: 'tap' } });
+    const p = projetoComTrafo({ recomecarNoTransformador: { motivo: 'tap' } });
     Object.assign(p.quadros[1].alimentador, { comprimento: 200, secao: 25 });
     const r = calcularProjeto(p);
     expect(mensagens(r, 'QD2').join()).toContain('Queda acumulada de');
@@ -398,7 +398,7 @@ describe('meta de queda dos alimentadores', () => {
   });
 
   test('com recomeço, separada antes e depois do transformador', () => {
-    const { metas: [a, b, c] } = metas({ recomecarNoTrafo: { motivo: 'tap' }, quedaInicialPct: 1 });
+    const { metas: [a, b, c] } = metas({ recomecarNoTransformador: { motivo: 'tap' }, quedaInicialPct: 1 });
     expect(a + b).toBeCloseTo(2, 9);
     expect(c).toBeCloseTo(3, 9);
   });
@@ -411,7 +411,7 @@ describe('meta de queda dos alimentadores', () => {
 describe('trecho 2 como qualquer trecho', () => {
   test('conta no eletroduto e espera os vizinhos', () => {
     const p = projetoComTrafo();
-    Object.assign(p.quadros[1].trafo!.secundario, { eletroduto: 'E1', circuitosInformados: null });
+    Object.assign(p.quadros[1].transformador!.secundario, { eletroduto: 'E1', circuitosInformados: null });
     Object.assign(p.circuitos[0].trecho, { eletroduto: 'e 1', circuitosInformados: null });
     expect(QD2(calcularProjeto(p)).secundario!.circuitosNoEletroduto).toBe(2);
     p.circuitos[0].trecho.comprimento = null;
@@ -423,7 +423,7 @@ describe('trecho 2 como qualquer trecho', () => {
 
   test('a falta de um dado no trecho 2 é dele, e o que está abaixo espera', () => {
     const p = projetoComTrafo();
-    p.quadros[1].trafo!.secundario.comprimento = null;
+    p.quadros[1].transformador!.secundario.comprimento = null;
     const r = calcularProjeto(p);
     expect(mensagens(r, 'QD2:secundario').join()).toContain('Informe o comprimento');
     expect(mensagens(r, 'c1').join()).toContain('Queda acumulada não calculada');
@@ -452,7 +452,7 @@ describe('trecho 2 como qualquer trecho', () => {
     expect(iz).toBe(89);
     for (const dados of [{ ligacao: 'estrela-estrela' }, { tipo: 'auto', ligacao: 'estrela-estrela' }]) {
       const outro = projetoComTrafo();
-      Object.assign(outro.quadros[1].trafo!, dados);
+      Object.assign(outro.quadros[1].transformador!, dados);
       const r = calcularProjeto(outro);
       expect(QD2(r).dimensionado).toMatchObject({ secao: 25, neutro: 25 });
       expect(QD2(r).ib).toBeCloseTo(78.11, 2);
@@ -468,7 +468,7 @@ test('dados gerais errados: o transformador e o trecho 2 também saem sem result
 
 test('o lugar de um dado do transformador num estudo recusado', () => {
   const estudo = { projeto: projetoComTrafo() };
-  const lugar = (campo: string) => ondeNoEstudo(estudo, `projeto.quadros[1].trafo.${campo}`);
+  const lugar = (campo: string) => ondeNoEstudo(estudo, `projeto.quadros[1].transformador.${campo}`);
   expect(lugar('potencia')).toBe('quadro 2 “QD2”, transformador: potência');
   expect(lugar('secundario.comprimento')).toBe('quadro 2 “QD2”, depois do transformador: comprimento');
 });
@@ -487,7 +487,7 @@ describe('perdas dos transformadores abaixo', () => {
   test('o maior circuito mais as perdas de outro transformador passam da potência: sobrecarga', () => {
     const p = projetoComTrafo({ circuitos: [circuito('m', 'QD2', 'ABC', va(74900)), circuito('r', 'QB', 'ABC', [carga({ reserva: true })])] });
     p.quadros[1].ajuste = FATOR(0.8);
-    p.quadros.push(quadro('QB', { paiId: 'QD2', trafo: transformador({ potencia: 45, perdasVazio: 250, perdasTotais: 1000 }) }));
+    p.quadros.push(quadro('QB', { paiId: 'QD2', transformador: transformador({ potencia: 45, perdasVazio: 250, perdasTotais: 1000 }) }));
     const r = calcularProjeto(p);
     expect(QD2(r).trafo!.carregamentoPct).toBeCloseTo((75.15 / 75) * 100, 6);
     expect(mensagens(r, 'QD2:trafo').join()).toContain('Transformador sobrecarregado: ');
@@ -536,7 +536,7 @@ describe('corrente do primário por fase', () => {
 describe('avisos dos dados do transformador', () => {
   const avisos = (dados: Partial<Transformador>, mudar: (p: Projeto) => void = () => {}) => {
     const p = projetoComTrafo();
-    Object.assign(p.quadros[1].trafo!, dados);
+    Object.assign(p.quadros[1].transformador!, dados);
     mudar(p);
     const r = calcularProjeto(p);
     return { texto: QD2(r).trafo!.avisos.join('\n'), pendencias: r.pendencias };
@@ -554,7 +554,7 @@ describe('avisos dos dados do transformador', () => {
 
   test('o quadro muda para baixo de outro com a tensão do secundário dele: avisa', () => {
     const mudado = avisos({}, (p) => {
-      p.quadros.push(quadro('QX', { paiId: 'QDG', trafo: transformador() }));
+      p.quadros.push(quadro('QX', { paiId: 'QDG', transformador: transformador() }));
       p.quadros[1].paiId = 'QX';
     });
     expect(mudado.texto).toContain('A tensão é a mesma nos dois lados, 220 V');
@@ -596,7 +596,7 @@ test('sugestão de fases no quadro do transformador: não aumenta a corrente do 
 test('sugestão de fases: um transformador incompleto só impede os quadros acima dele e o dele', () => {
   const p = projetoComTrafo({ circuitos: ['QDG', 'QD2', 'QX'].flatMap((q) => [1, 2, 3].map((i) => circuito(`${q}${i}`, q, 'A', va(2000)))) });
   p.quadros.push(quadro('QX', { paiId: 'QDG' }));
-  p.quadros[1].trafo!.potencia = null;
+  p.quadros[1].transformador!.potencia = null;
   expect(['QDG', 'QD2', 'QX'].map((id) => trafoIncompleto(p, id)?.id)).toEqual(['QD2', 'QD2', undefined]);
   expect(proporFases(p, 'QX')!.mudancas).toHaveLength(2);
   expect(proporFases(p, 'QDG')).toBeNull();
@@ -608,7 +608,7 @@ test('sugestão de fases no quadro de cima: não conta com o grupo de ligação'
   const s = sugerirFases(p, 'QDG');
   const q = { ...p, circuitos: p.circuitos.map((c) => ({ ...c, fases: s[c.id] ?? c.fases })) };
   expect(calcularProjeto(q).quadros.QDG.ib).toBeLessThanOrEqual(calcularProjeto(p).quadros.QDG.ib);
-  p.quadros[1].trafo!.potencia = null;
+  p.quadros[1].transformador!.potencia = null;
   expect(sugerirFases(p, 'QDG')).toEqual({ x: ['A'], y: ['A'] });
 });
 
@@ -636,7 +636,7 @@ describe('campo por terminar', () => {
 
   test('sobras de um transformador que já não existe não prendem nada', () => {
     const p = projetoComTrafo();
-    delete p.quadros[1].trafo;
+    delete p.quadros[1].transformador;
     p.origem = 'trafo-ou-gerador';
     const r = calcularComRascunhos(p, { 'QD2:trafo': { potencia: '7,' }, 'QD2:secundario': { comprimento: '5,' } });
     expect(r.pendencias).toEqual([]);
@@ -646,8 +646,8 @@ describe('campo por terminar', () => {
 // Como em rascunhos.propriedade.test.ts: o que aparece como ATENDE não depende do campo que falta.
 test('o que atende com um dado do transformador ou do trecho 2 em falta, ou por terminar, atende igual com qualquer valor dele', () => {
   const projetos = (['triangulo-estrela', 'estrela-estrela'] as const).flatMap((ligacao) => [false, true].map((recomecar) => projeto({
-    tensaoLinha: 380, tensaoFase: 220, origem: 'trafo-ou-gerador', ...(recomecar && { recomecarNoTrafo: { motivo: 'tap' } }),
-    quadros: [quadro('QDG'), quadro('QD2', { paiId: 'QDG', trafo: transformador({ ligacao, secundario: { eletroduto: 'E1', circuitosInformados: null } }) }),
+    tensaoLinha: 380, tensaoFase: 220, origem: 'trafo-ou-gerador', ...(recomecar && { recomecarNoTransformador: { motivo: 'tap' } }),
+    quadros: [quadro('QDG'), quadro('QD2', { paiId: 'QDG', transformador: transformador({ ligacao, secundario: { eletroduto: 'E1', circuitosInformados: null } }) }),
       quadro('QD3', { paiId: 'QD2' }), quadro('QD4', { paiId: 'QDG' }), quadro('OUTRO')],
     circuitos: [circuito('c2', 'QD2', 'A', va(9000, 0.8)), circuito('c3', 'QD3', 'AB', va(9000)), circuito('c4', 'QD4', 'ABC', va(9000)),
       circuito('cg', 'QDG', 'C', va(3000)), circuito('co', 'OUTRO', 'B', va(3000)),
@@ -655,9 +655,9 @@ test('o que atende com um dado do transformador ou do trecho 2 em falta, ou por 
   })));
   type Campo = [string, string, (number | null)[], (p: Projeto, v: number | null) => void];
   const doTrafo = (campo: 'tensaoFase' | 'potencia' | 'impedancia' | 'perdasVazio' | 'perdasTotais', valores: number[]): Campo =>
-    ['QD2:trafo', campo, valores, (p, v) => { p.quadros[1].trafo![campo] = v; }];
+    ['QD2:trafo', campo, valores, (p, v) => { p.quadros[1].transformador![campo] = v; }];
   const doTrecho = (campo: 'comprimento', valores: number[]): Campo =>
-    ['QD2:secundario', campo, valores, (p, v) => { (p.quadros[1].trafo!.secundario as Trecho)[campo] = v; }];
+    ['QD2:secundario', campo, valores, (p, v) => { (p.quadros[1].transformador!.secundario as Trecho)[campo] = v; }];
   const campos = [doTrafo('potencia', [20, 45, 300]), doTrafo('impedancia', [2.5, 9]), doTrafo('perdasVazio', [0, 1700]), doTrafo('perdasTotais', [400, 2900]),
     doTrafo('tensaoFase', [126.5, 128]), doTrecho('comprimento', [1, 60, 300])];
   const resumo = (r: ResultadoProjeto) => new Map([

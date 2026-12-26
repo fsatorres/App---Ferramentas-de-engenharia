@@ -4,10 +4,8 @@ import { calcular } from '../modulos/queda-tensao/calculo';
 import { nomeArquivo } from '../relatorio/modelo';
 import { calcularProjeto } from '../modulos/quadros/calculo';
 import { carga, circuito, estudoQuadros, projeto, quadro } from '../testes/quadros';
-import {
-  comEmissao, detalharDivergenciasQuadros, emissaoDaRevisao, juntarEmissoes, novaEmissao, novaEmissaoQuadros, normalizarRevisao,
-  proximaRevisao,
-} from './emissao';
+import { comEmissao, emissaoDaRevisao, juntarEmissoes, novaEmissao, normalizarRevisao, proximaRevisao } from './emissao';
+import { detalharDivergenciasQuadros, novaEmissaoQuadros } from './emissaoQuadros';
 import type { EstudoQuadros } from './tipos';
 
 test('a emissão guarda o resultado de cada cenário, a data local e a versão', () => {

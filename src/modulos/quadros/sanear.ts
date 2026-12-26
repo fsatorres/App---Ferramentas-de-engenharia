@@ -119,7 +119,7 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
       ...o, id, nome: texto(o.nome), alimentador: trecho(o.alimentador!, id), ajuste: ajuste(o.ajuste, id),
       ...(o.ajustes !== undefined && { ajustes: ajustes(o.ajustes, id) }),
       ...(o.geral !== undefined && { geral: geral(o.geral, id) }),
-      ...(o.trafo !== undefined && { trafo: trafo(o.trafo, id) }),
+      ...(o.transformador !== undefined && { transformador: trafo(o.transformador, id) }),
       reservaPct: numero(o.reservaPct, id, 'Reserva para crescimento'),
     } as Quadro;
   };
@@ -150,7 +150,7 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
     aDistribuir: lista(p.aDistribuir, 'cargas a distribuir').map((c) => carga(c, null)),
     disjuntores, cabos: validos,
     ajustes: ajustes(p.ajustes, null),
-    ...(p.recomecarNoTrafo !== undefined && { recomecarNoTrafo: { motivo: texto(objeto(p.recomecarNoTrafo).motivo) } }),
+    ...(p.recomecarNoTransformador !== undefined && { recomecarNoTransformador: { motivo: texto(objeto(p.recomecarNoTransformador).motivo) } }),
     desprezarLeves: simOuNao(p.desprezarLeves, false, null,
       'Diga se os circuitos pouco carregados são desprezados na contagem. Até lá, todos contam.'),
   };

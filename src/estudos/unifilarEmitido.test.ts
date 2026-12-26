@@ -3,7 +3,8 @@ import type { Circuito, DadosDoUnifilar, Projeto, Quadro } from '../modulos/quad
 import { carga, circuito, estudoQuadros, HEPR, projeto, quadro } from '../testes/quadros';
 import { exportarBackup, exportarEstudo, importar, lerArquivo } from './arquivo';
 import { banco } from './banco';
-import { comEmissao, detalharDivergenciasQuadros, novaEmissaoQuadros } from './emissao';
+import { comEmissao } from './emissao';
+import { detalharDivergenciasQuadros, novaEmissaoQuadros } from './emissaoQuadros';
 import { abrirEstudo, salvarEstudo } from './estudos';
 import { versaoMinima } from './modulos';
 import type { EstudoQuadros } from './tipos';

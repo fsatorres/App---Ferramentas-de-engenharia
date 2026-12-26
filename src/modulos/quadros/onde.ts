@@ -27,13 +27,13 @@ export const CAMPOS: Record<string, string> = {
   entrada: 'observação na entrada', observacao: 'observação no unifilar', semMedidor: 'medidor no unifilar',
   alvoId: 'identificação', in: 'corrente do disjuntor', ib: 'corrente de projeto', iz: 'capacidade do cabo',
   quedaAcumuladaPct: 'queda acumulada',
-  trafo: 'transformador', secundario: 'depois do transformador', ligacao: 'ligação do transformador', impedancia: 'impedância',
-  perdasVazio: 'perdas em vazio', perdasTotais: 'perdas totais', recomecarNoTrafo: 'recomeço da queda no transformador',
+  transformador: 'transformador', secundario: 'depois do transformador', ligacao: 'ligação do transformador', impedancia: 'impedância',
+  perdasVazio: 'perdas em vazio', perdasTotais: 'perdas totais', recomecarNoTransformador: 'recomeço da queda no transformador',
   trafos: 'transformadores', carregamentoPct: 'carregamento', quedaPct: 'queda interna', perdas: 'perdas do transformador',
   secaoFixada: 'seção', disjuntorFixado: 'disjuntor',
 };
 // Listas de campos com nome próprio dentro do quadro: o nome vai antes do campo.
-const BLOCOS = ['alimentador', 'trafo', 'secundario'];
+const BLOCOS = ['alimentador', 'transformador', 'secundario'];
 const DO_DPS: Record<string, string> = {
   quantidade: 'quantidade de DPS', tensao: 'tensão do DPS', classe: 'classe do DPS', corrente: 'corrente nominal do DPS',
 };
@@ -64,7 +64,7 @@ export function ondeNoEstudo(estudo: unknown, caminho: string): string {
       campo = DO_DPS[nome];
     } else if (Object.hasOwn(CAMPOS, nome)) {
       if (BLOCOS.includes(anterior) && nome !== 'secundario') partes.push(CAMPOS[anterior]);
-      campo = (anterior === 'trafo' || partes.at(-1)?.startsWith('transformador ')) && nome === 'tipo' ? 'tipo' : CAMPOS[nome];
+      campo = (anterior === 'transformador' || partes.at(-1)?.startsWith('transformador ')) && nome === 'tipo' ? 'tipo' : CAMPOS[nome];
     } // Chaves dos ajustes e dos rascunhos não dizem nada a quem lê: fica o nome da lista.
     anterior = nome ?? '';
   }

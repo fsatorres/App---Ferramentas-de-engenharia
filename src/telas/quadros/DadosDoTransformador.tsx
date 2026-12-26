@@ -41,7 +41,7 @@ function Resultado({ trafo, entrada, saida }: { trafo: ResultadoTrafo; entrada: 
 
 function Placa({ quadro, estudo, editar }: { quadro: Quadro; estudo: EstudoQuadros; editar: Editar }) {
   const { id } = quadro;
-  const t = quadro.trafo!;
+  const t = quadro.transformador!;
   const rascunhos = estudo.rascunhos[alvoDoTrafo(id)];
   const [outra, definirOutra] = useState(false);
   const atual = `${t.tensaoLinha}/${t.tensaoFase}`;
@@ -105,7 +105,7 @@ export function DadosDoTransformador({ quadro, estudo, resultado, editar }: {
 }) {
   const { projeto } = estudo;
   const { id } = quadro;
-  const t = quadro.trafo!;
+  const t = quadro.transformador!;
   const r = resultado.quadros[id];
   const antes = tensaoDaEntrada(projeto, id);
   const depois = tensaoDoBarramento(projeto, id);

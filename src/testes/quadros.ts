@@ -152,7 +152,7 @@ export function projetoComTrafo(dados: Partial<Projeto> = {}): Projeto {
     tensaoLinha: 380, tensaoFase: 220,
     quadros: [
       quadro('QDG', { alimentador: corfitox(5) }),
-      quadro('QD2', { paiId: 'QDG', alimentador: corfitox(30), trafo: transformador({ secundario: corfitox(5) }) }),
+      quadro('QD2', { paiId: 'QDG', alimentador: corfitox(30), transformador: transformador({ secundario: corfitox(5) }) }),
     ],
     circuitos: [circuito('c1', 'QD2', 'ABC', [carga({ id: 'k1', potencia: 50000, unidade: 'VA', fp: 0.92 })])],
     ...dados,

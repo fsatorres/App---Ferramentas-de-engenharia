@@ -1,4 +1,4 @@
-import { novoProjeto } from '../modulos/quadros/projeto';
+import { alvosDoTrafo, novoProjeto } from '../modulos/quadros/projeto';
 import type { Cabo } from '../nucleo/tipos';
 import { versaoApp } from '../nucleo/versao';
 import { banco } from './banco';
@@ -74,8 +74,18 @@ export function legivel(guardado: Estudo): boolean {
 // O registro ilegível pode ter justamente o nome danificado.
 export const nomeGravado = ({ nome }: { nome: unknown }) => (typeof nome === 'string' ? nome : 'Estudo sem nome legível');
 
+// Texto por terminar de um transformador que o quadro já não tem não quer dizer nada: não é gravado nem entregue.
+export function semRascunhosSoltos<E extends Estudo>(e: E): E {
+  if (e.modulo !== 'quadros') return e;
+  const soltos = e.projeto.quadros.flatMap((q) => (q.transformador ? [] : alvosDoTrafo(q.id))).filter((alvo) => Object.hasOwn(e.rascunhos, alvo));
+  return soltos.length ? { ...e, rascunhos: Object.fromEntries(Object.entries(e.rascunhos).filter(([alvo]) => !soltos.includes(alvo))) } : e;
+}
+
 // Um campo a mais faria este mesmo app recusar o estudo depois, como de uma versão mais nova: não é gravado.
-export const semSobras = <E extends Estudo>(e: E, lido = estudo(e, '')): E => (canonico(lido) === canonico(e) ? e : lido as E);
+export function semSobras<E extends Estudo>(e: E, lido = estudo(e, '')): E {
+  const limpo = semRascunhosSoltos(lido);
+  return canonico(limpo) === canonico(e) ? e : limpo as E;
+}
 
 // Só grava o que poderia voltar de um arquivo: um registro ruim impediria o backup de todos.
 // Nenhuma edição se perde: número por terminar fica em `rascunho`, com `entrada` null.

@@ -1,5 +1,6 @@
 // Miolo do relatório do projeto de quadros. Nenhuma conta é feita aqui: tudo vem de `calcularComRascunhos`.
 import type { EstudoQuadros } from '../../estudos/tipos';
+import { trafosDe } from '../../estudos/trafoEmitido';
 import { computado, formatar, formatarContraLimite, paraCampo, parComparado } from '../../nucleo/numeros';
 import type { Passo } from '../../nucleo/tipos';
 import type { Bloco, ConteudoEmSecoes, Tabela } from '../../relatorio/modelo';
@@ -106,7 +107,7 @@ function conclusaoDe(c: Contexto): string {
 // O que um texto sobre o projeto pode citar: se mudar, o texto precisa ser conferido.
 export function resumoDosResultados(e: EstudoQuadros): string {
   const { p, r } = contexto(e);
-  const comTrafo = p.quadros.filter((q) => q.trafo);
+  const trafos = trafosDe(p, e.rascunhos, r);
   return JSON.stringify([
     situacaoDoProjeto(p, r).texto, r.demanda?.demandaKva,
     [...p.quadros.map((x) => [x.nome, r.quadros[x.id]]), ...p.circuitos.map((x) => [x.nome, r.circuitos[x.id]])]
@@ -115,11 +116,10 @@ export function resumoDosResultados(e: EstudoQuadros): string {
         return [nome, ib, quedaAcumuladaPct, d && [d.secao, d.in, d.iz], pendencias];
       }),
     // Do transformador e do trecho depois dele, também os dados: o texto pode citar a placa.
-    ...(comTrafo.length ? [p.recomecarNoTrafo?.motivo, comTrafo.map(({ id, trafo }) => {
-      const { trafo: t, secundario: s } = r.quadros[id];
-      const d = s?.dimensionado;
-      return [trafo, t && [t.carregamentoPct, t.quedaPct, t.quedaAcumuladaPct, t.perdas, t.pendencias],
-        s && [s.ib, s.quedaAcumuladaPct, d && [d.secao, d.in, d.iz], s.pendencias]];
+    ...(trafos.length ? [p.recomecarNoTransformador?.motivo.trim(), trafos.map(({ secundario: { tipoDisjuntor: _, ...trecho2 }, ...trafo }) => {
+      const { trafo: t, secundario: s } = r.quadros[trafo.quadroId];
+      const d = s!.dimensionado;
+      return [trafo, trecho2, t!.pendencias, s!.ib, s!.quedaAcumuladaPct, d && [d.secao, d.in, d.iz], s!.pendencias];
     })] : []),
   ]);
 }

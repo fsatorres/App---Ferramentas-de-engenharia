@@ -14,9 +14,10 @@ export type TrafoEmitido = Omit<Transformador, 'secundario'>
   & Pick<ResultadoTrafo, 'carregamentoPct' | 'quedaPct' | 'quedaAcumuladaPct' | 'perdas'> // 0 no que não foi calculado
   & { quadroId: string; atende: boolean; secundario: SecundarioEmitido };
 
-// Aparado, e em branco o que está por terminar: o último valor válido não é o que a tela mostrava.
-const escritos = <T extends object>(dados: T, porTerminar: Record<string, string> = {}) => Object.fromEntries(Object.entries(dados)
-  .map(([campo, v]: [string, unknown]) => [campo, Object.hasOwn(porTerminar, campo) ? null : typeof v === 'string' ? v.trim() : v ?? null])) as T;
+// Aparado, em ordem fixa, e em branco o número por terminar: o último valor válido não é o que a tela mostrava.
+const escritos = <T extends object>(dados: T, porTerminar: Record<string, string> = {}) => Object.fromEntries(Object.entries(dados).sort()
+  .map(([campo, v]: [string, unknown]) =>
+    [campo, typeof v === 'number' && Object.hasOwn(porTerminar, campo) ? null : typeof v === 'string' ? v.trim() : v ?? null])) as T;
 
 function doSecundario({ instalacao, secao, disjuntor, ...resto }: Trecho, porTerminar?: Record<string, string>): SecundarioEmitido {
   const { resistividadeSolo = null, disposicao = null, distancia = null, ...daInstalacao } = instalacao;
@@ -26,8 +27,8 @@ function doSecundario({ instalacao, secao, disjuntor, ...resto }: Trecho, porTer
 }
 
 export const trafosDe = (p: Projeto, rascunhos: Rascunhos, r: ResultadoProjeto): TrafoEmitido[] => p.quadros.flatMap((q) => {
-  if (!q.trafo) return [];
-  const { secundario, ...placa } = q.trafo;
+  if (!q.transformador) return [];
+  const { secundario, ...placa } = q.transformador;
   const { carregamentoPct, quedaPct, quedaAcumuladaPct, perdas, pendencias } = r.quadros[q.id].trafo!;
   return [{
     quadroId: q.id, ...escritos(placa, rascunhos[alvoDoTrafo(q.id)]),

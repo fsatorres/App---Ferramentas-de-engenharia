@@ -79,7 +79,7 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
   function irPara(alvoId: string | null) {
     if (alvoId === null) return ver('demanda');
     // O transformador e o trecho depois dele se abrem no alimentador do quadro.
-    const alvo = projeto.quadros.find((q) => q.trafo && [alvoDoTrafo(q.id), alvoDoSecundario(q.id)].includes(alvoId))?.id ?? alvoId;
+    const alvo = projeto.quadros.find((q) => q.transformador && [alvoDoTrafo(q.id), alvoDoSecundario(q.id)].includes(alvoId))?.id ?? alvoId;
     ver('quadros', projeto.circuitos.find((c) => c.id === alvo)?.quadroId ?? alvo);
     definirDetalhado(alvo);
     // Na consulta não há detalhe: o cartão do circuito vem à vista.

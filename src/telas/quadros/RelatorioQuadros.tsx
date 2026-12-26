@@ -1,6 +1,7 @@
 // O relatório Word do projeto de quadros: situação, revisões emitidas, o que mudou desde a última e os textos.
 import { useState } from 'react';
-import { detalharDivergenciasQuadros, normalizarRevisao, VERSAO_DA_QUEDA, type DivergenciaQuadros } from '../../estudos/emissao';
+import { normalizarRevisao } from '../../estudos/emissao';
+import { detalharDivergenciasQuadros, VERSAO_DA_QUEDA, type DivergenciaQuadros } from '../../estudos/emissaoQuadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { conclusaoSugerida, OBJETIVO_SUGERIDO, resumoDosResultados, situacaoDoProjeto } from '../../modulos/quadros/relatorio';
 import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
@@ -20,7 +21,7 @@ const CAMPOS: Record<DivergenciaQuadros['campos'][number], string> = {
   medidor: 'medidor no unifilar', tensaoLinha: 'tensão de linha', tensaoFase: 'tensão de fase', aDistribuir: 'cargas a distribuir',
   raizes: 'ordem dos quadros',
   // Do transformador e do trecho depois dele.
-  recomecarNoTrafo: 'contagem da queda depois do transformador', tipo: 'tipo', ligacao: 'ligação', potencia: 'potência', impedancia: 'impedância',
+  recomecarNoTransformador: 'contagem da queda depois do transformador', tipo: 'tipo', ligacao: 'ligação', potencia: 'potência', impedancia: 'impedância',
   perdasVazio: 'perdas em vazio', perdasTotais: 'perdas totais', carregamentoPct: 'carregamento', quedaPct: 'queda interna', perdas: 'perdas calculadas',
   origemCabo: 'cabo', arranjo: 'arranjo dos cabos', tempCondutor: 'temperatura do condutor', secaoFixada: 'escolha da seção',
   disjuntorFixado: 'escolha do disjuntor', tipoDisjuntor: 'tipo do disjuntor', circuitosInformados: 'circuitos agrupados',

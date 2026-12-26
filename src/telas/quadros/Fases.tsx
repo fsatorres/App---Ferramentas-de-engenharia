@@ -15,7 +15,7 @@ export function Fases({ estudo, resultado, quadroId, editar }: {
 }) {
   const { projeto, rascunhos } = estudo;
   const [aberta, definirAberta] = useState<{ proposta: Proposta | null }>();
-  const trafo = projeto.quadros.find((q) => q.id === quadroId)?.trafo;
+  const trafo = projeto.quadros.find((q) => q.id === quadroId)?.transformador;
   const porTerminar = projeto.circuitos.some((c) => c.quadroId === quadroId
     && [c.id, ...c.cargas.map((x) => x.id)].some((id) => rascunhos[id]));
   const incompleto = trafoIncompleto(projeto, quadroId);

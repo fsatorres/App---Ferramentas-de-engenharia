@@ -1,5 +1,4 @@
 import { doUnifilar } from '../modulos/quadros/rascunhos';
-import { detalharDivergencias, detalharDivergenciasQuadros } from './emissao';
 import type { Estudo, EstudoQuadros, EstudoQueda, Versao } from './tipos';
 import {
   chaveDe, estudoQuadros, estudoQueda, lugarNaQueda, lugarNosQuadros, problemaNaQueda, problemaNosQuadros, registro, type Leitor,
@@ -14,7 +13,6 @@ type Modulo<E extends Estudo> = {
   lugar?: (e: unknown, caminho: string, motivo: string) => string; // idem, de um registro que pode estar danificado
   lugarNaEdicao: (e: unknown, caminho: string, motivo: string) => string; // idem, de uma edição que não chegou ao banco
   versaoMinima: (e: E) => Versao; // a menor versão de arquivo que leva o estudo inteiro
-  divergencias: (e: E) => (string | null)[]; // o que mudou desde a última emissão; null: o estudo como um todo
 };
 
 // O que um app que só lê a versão 1 descartaria: a instalação, mesmo num cenário incompleto, e o Iz já emitido.
@@ -33,8 +31,10 @@ const temUnifilar = ({ projeto: p, rascunhos, emissoes }: EstudoQuadros) => p.se
 // O que a 0.4.1 descartaria: o disjuntor geral na entrada dos quadros, mesmo retirado.
 const temGeral = ({ projeto: p }: EstudoQuadros) => p.quadros.some((q) => q.geral !== undefined);
 
-// O que a 0.4.3 descartaria: o transformador entre quadros e a escolha de recomeçar a queda nele, também no que já se emitiu.
-const temTrafo = ({ projeto: p, emissoes }: EstudoQuadros) => p.recomecarNoTrafo !== undefined || p.quadros.some((q) => q.trafo !== undefined)
+// O que a 0.4.3 não conhece: o transformador entre quadros e a escolha de recomeçar a queda nele, também no que já se emitiu.
+// Ela já lia `trafo` e `recomecarNoTrafo`, sem os mostrar nem emitir: por isso os campos gravados têm outros nomes, e ela
+// recusa o estudo guardado no aparelho em vez de o alterar.
+const temTrafo = ({ projeto: p, emissoes }: EstudoQuadros) => p.recomecarNoTransformador !== undefined || p.quadros.some((q) => q.transformador !== undefined)
   || emissoes.some((x) => x.trafos !== undefined);
 
 export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo: M }>> } = {
@@ -43,7 +43,6 @@ export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo
     problema: problemaNaQueda,
     lugarNaEdicao: lugarNaQueda,
     versaoMinima: (e) => (temAmpacidade(e) ? 2 : 1),
-    divergencias: (e) => detalharDivergencias(e).map((d) => d.cenarioId),
   },
   quadros: {
     ler: estudoQuadros,
@@ -51,7 +50,6 @@ export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo
     lugar: lugarNosQuadros,
     lugarNaEdicao: lugarNosQuadros,
     versaoMinima: (e) => (temTrafo(e) ? 7 : temGeral(e) ? 6 : temUnifilar(e) ? 5 : temFatoresPorQuadro(e) ? 4 : 3),
-    divergencias: (e) => detalharDivergenciasQuadros(e).map((d) => d.alvoId),
   },
 };
 const moduloDe = (e: Estudo) => MODULOS[e.modulo] as Modulo<Estudo>;
@@ -76,4 +74,3 @@ export function explicarEdicao(bruto: { modulo: string }, { caminho, motivo, mes
 }
 
 export const versaoMinima = (e: Estudo) => moduloDe(e).versaoMinima(e);
-export const divergencias = (e: Estudo) => moduloDe(e).divergencias(e);

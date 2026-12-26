@@ -281,7 +281,7 @@ function DoTrecho({ alvoId, trecho, r, carregados, fases, circuito, estudo, cata
 // A caixa que põe ou tira o transformador antes do quadro; tirar um já preenchido pede confirmação.
 function TemTransformador({ quadro, estudo, editar }: { quadro: Quadro; estudo: EstudoQuadros; editar: Editar }) {
   const [perguntando, definir] = useState(false);
-  const { id, trafo } = quadro;
+  const { id, transformador: trafo } = quadro;
   return (
     <>
       <Marca rotulo="Transformador antes deste quadro" marcada={Boolean(trafo)} aoMudar={(marcado) => {
@@ -331,7 +331,7 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
   const nome = circuito ? nomeDoCircuito(circuito) : `Alimentador de ${nomeDoQuadro(quadro!)}`;
   const comum = { estudo, catalogo, editar };
   // O trecho depois do transformador, do secundário ao barramento.
-  const doSecundario = quadro?.trafo && { alvo: alvoDoSecundario(quadro.id), trecho: quadro.trafo.secundario, r: resultado.quadros[quadro.id].secundario! };
+  const doSecundario = quadro?.transformador && { alvo: alvoDoSecundario(quadro.id), trecho: quadro.transformador.secundario, r: resultado.quadros[quadro.id].secundario! };
   const lado = (titulo: string, rl: ResultadoTrecho, conteudo: ReactNode) => (
     <section className="detalhe" aria-label={titulo}>
       <div className="cabecalho">

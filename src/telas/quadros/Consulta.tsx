@@ -40,7 +40,7 @@ export function ConsultaDosQuadros({ salvamento, estudo, resultado, quadroId, ao
       <ArvoreDeQuadros projeto={projeto} resultado={resultado} escolhido={quadroId} aoEscolher={aoEscolher} />
       <h3 data-titulo-do-quadro="" tabIndex={-1}>Quadro {nomeDoQuadro(quadro)}</h3>
       <NumerosDoQuadro estudo={estudo} resultado={resultado} quadroId={quadroId} aoIr={aoIr} />
-      {quadro.trafo && (
+      {quadro.transformador && (
         <DadosDoTransformador key={`trafo ${quadroId}`} salvamento={salvamento} quadro={quadro} estudo={estudo} resultado={resultado} />
       )}
       <FatoresDoQuadro key={quadroId} quadro={quadro} estudo={estudo} resultado={resultado} />

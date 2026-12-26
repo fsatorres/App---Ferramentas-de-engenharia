@@ -35,7 +35,7 @@ export function proporFases(p: Projeto, quadroId: string): Proposta | null {
 export function trafoIncompleto(p: Projeto, quadroId: string): Quadro | undefined {
   const abaixo = new Set([quadroId]);
   for (const q of ordemDosQuadros(p) ?? []) if (q.paiId !== null && abaixo.has(q.paiId)) abaixo.add(q.id);
-  return p.quadros.find((q) => abaixo.has(q.id) && q.trafo && errosDoTrafo(q.trafo).length);
+  return p.quadros.find((q) => abaixo.has(q.id) && q.transformador && errosDoTrafo(q.transformador).length);
 }
 
 // id de cada circuito do quadro → fases. Os quadros abaixo ficam como estão.
@@ -75,5 +75,5 @@ export function sugerirFases(recebido: Projeto, quadroId: string): Record<string
   const melhora = desequilibrio(mostrada) < desequilibrio(linhas(parcelas, false)) - 1e-9 && maior(total) <= maior(linhas(parcelas, true)) * (1 + 1e-9);
   // O secundário pode melhorar e o primário não: cada linha dele soma duas fases, e as perdas entram com o ângulo.
   const noPrimario = (projeto: Projeto) => calcularProjeto(projeto).quadros[quadroId].ib;
-  return melhora && (!quadro.trafo || noPrimario(comFases(p, sugeridas)) <= noPrimario(p) * (1 + 1e-9)) ? sugeridas : atuais;
+  return melhora && (!quadro.transformador || noPrimario(comFases(p, sugeridas)) <= noPrimario(p) * (1 + 1e-9)) ? sugeridas : atuais;
 }

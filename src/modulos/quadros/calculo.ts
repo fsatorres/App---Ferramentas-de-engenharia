@@ -71,7 +71,7 @@ export type ResultadoProjeto = {
 export function resultadoDoAlvo(p: Projeto, r: Pick<ResultadoProjeto, 'quadros' | 'circuitos'>, alvoId: string): ResultadoTrecho | ResultadoTrafo | undefined {
   const direto = r.quadros[alvoId] ?? r.circuitos[alvoId];
   if (direto) return direto;
-  const q = p.quadros.find(({ id, trafo }) => trafo && (alvoDoTrafo(id) === alvoId || alvoDoSecundario(id) === alvoId));
+  const q = p.quadros.find(({ id, transformador: trafo }) => trafo && (alvoDoTrafo(id) === alvoId || alvoDoSecundario(id) === alvoId));
   return q && r.quadros[q.id]?.[alvoId === alvoDoTrafo(q.id) ? 'trafo' : 'secundario'];
 }
 
@@ -428,7 +428,7 @@ function casoDoQuadro(
   p: Projeto, ordem: Quadro[], q: Quadro, piso: { alterado: number; daTabela: number }, abaixo: Abaixo, comErro: Map<string, string[]>, indice: Indice,
   porTerminar: PorTerminar,
 ): NivelDoQuadro {
-  const { trafo } = q;
+  const { transformador: trafo } = q;
   const circuitos = circuitosAbaixo(p, ordem, q.id);
   const tensoes = tensoesDoQuadro(p, q.id);
   const entrada = tensoesDaEntrada(p, q.id);
@@ -613,7 +613,7 @@ function semFatoresAlterados(p: Projeto, q: Quadro, circuitos: Circuito[], carga
 // Em kVA, a demanda da NDU, que é a mostrada; em corrente, a fase mais carregada, com o piso.
 function sobrecargas(q: Quadro, { demandaKva }: Demanda, abaixo: Potencia, { carregamento, nominal }: NoTrafo, ib: number): string[] {
   const kva = demandaKva * (1 + q.reservaPct / 100) + Math.hypot(abaixo.kw, abaixo.kvar);
-  const potencia = q.trafo!.potencia!;
+  const potencia = q.transformador!.potencia!;
   const [emKva, emA] = [parComparado(kva, potencia, TOLERANCIA), parComparado(ib, nominal.secundario, TOLERANCIA)];
   return [
     ...(kva > potencia * (1 + TOLERANCIA) ? [`${SOBRECARGA}demanda de ${emKva.a} kVA, com a reserva para crescimento, acima da potência de ${emKva.b} kVA.`] : []),
@@ -627,7 +627,7 @@ function errosDoProjeto(p: Projeto): Erro[] {
   const ids = [
     ...p.quadros, ...p.circuitos, ...p.circuitos.flatMap((c) => c.cargas), ...p.aDistribuir,
   ].map((x) => x.id);
-  for (const q of p.quadros) if (q.trafo) ids.push(alvoDoTrafo(q.id), alvoDoSecundario(q.id));
+  for (const q of p.quadros) if (q.transformador) ids.push(alvoDoTrafo(q.id), alvoDoSecundario(q.id));
   const erros: Erro[] = [];
   if (new Set(ids).size < ids.length) {
     erros.push({ campo: 'ids', mensagem: 'Há quadros, circuitos ou cargas com identificação repetida: exclua e lance de novo os repetidos.' });
@@ -670,7 +670,7 @@ export function calcularProjeto(recebido: Projeto, porTerminar = NADA_POR_TERMIN
     if (circuitoId === undefined) doProjeto.push(mensagem);
     else errosPorCircuito.set(circuitoId, [...(errosPorCircuito.get(circuitoId) ?? []), mensagem]);
   }
-  if (p.recomecarNoTrafo && !p.recomecarNoTrafo.motivo.trim() && p.quadros.some((q) => q.trafo)) {
+  if (p.recomecarNoTransformador && !p.recomecarNoTransformador.motivo.trim() && p.quadros.some((q) => q.transformador)) {
     doProjeto.push('Informe o motivo de recomeçar a contagem da queda de tensão no transformador. Até lá, a queda soma desde a origem.');
   }
   if (p.aDistribuir.length) {
@@ -717,7 +717,7 @@ function naoCalculados(p: Projeto, avisar: boolean): Trechos {
     quadros: Object.fromEntries(p.quadros.map((q) =>
       [q.id, {
         ...semResultado(motivo), demanda: null, correntePorFase: { A: 0, B: 0, C: 0 }, desequilibrioPct: 0,
-        ...(q.trafo && { trafo: trafoSemResultado(motivo), secundario: semResultado(motivo) }),
+        ...(q.transformador && { trafo: trafoSemResultado(motivo), secundario: semResultado(motivo) }),
       }])),
     circuitos: Object.fromEntries(p.circuitos.map((c) => [c.id, semResultado(motivo)])),
   };
@@ -765,7 +765,7 @@ function calcularTrechos(
 
   const eletrodutos = agruparEletrodutos(casos.values());
   const total = QUEDA_TOTAL[p.origem];
-  const recomeca = Boolean(p.recomecarNoTrafo?.motivo.trim());
+  const recomeca = Boolean(p.recomecarNoTransformador?.motivo.trim());
   const internaDe = (q: Quadro) => niveis.get(q.id)!.noTrafo?.queda.v ?? null;
   const nos = nosDoProjeto(p, ordem, (q) => internaDe(q) ?? 0, recomeca);
   const caminhos = maioresSomas(nos, comprimentoDe);
@@ -784,7 +784,7 @@ function calcularTrechos(
   };
 
   const chegada = new Map(ordem.map((q) => [q.id, alvoDaChegada(q)]));
-  const faltaInterna = new Set(ordem.filter((q) => q.trafo && internaDe(q) === null).map((q) => alvoDoSecundario(q.id)));
+  const faltaInterna = new Set(ordem.filter((q) => q.transformador && internaDe(q) === null).map((q) => alvoDoSecundario(q.id)));
 
   // Uma passagem dimensiona tudo, da origem para as pontas. As seguintes refazem só o que mudou.
   const feitos = new Map<Caso, Map<string, Saida>>([...casos.values()].map((caso) => [caso, new Map()]));
@@ -928,17 +928,17 @@ function calcularTrechos(
   function doTransformador(q: Quadro, { quedaAcumuladaPct }: ResultadoTrecho, disjuntor: number | undefined): ResultadoTrafo {
     const { noTrafo, doTrafo, vazio = SEM_PERDAS } = niveis.get(q.id)!;
     const entrada = tensoesDaEntrada(p, q.id);
-    if (!noTrafo) return { ...trafoSemResultado(doTrafo), perdas: vazio, avisos: avisosDoTrafo(q.trafo!, 0, undefined, entrada) };
+    if (!noTrafo) return { ...trafoSemResultado(doTrafo), perdas: vazio, avisos: avisosDoTrafo(q.transformador!, 0, undefined, entrada) };
     const { carregamento, nominal, perdas, queda, passos } = noTrafo;
     return {
       carregamentoPct: carregamento * 100, correnteNominalPrimario: nominal.primario, correnteNominalSecundario: nominal.secundario, perdas,
       quedaPct: queda.v, quedaAcumuladaPct: quedaAcumuladaPct && !recomeca ? quedaAcumuladaPct + queda.v : 0, passos,
-      pendencias: doTrafo, avisos: avisosDoTrafo(q.trafo!, nominal.secundario, disjuntor, entrada),
+      pendencias: doTrafo, avisos: avisosDoTrafo(q.transformador!, nominal.secundario, disjuntor, entrada),
     };
   }
   const quadros = p.quadros.map((q): [string, ResultadoQuadro] => {
-    const r = doAlimentador(q.id, q.trafo ? 'o transformador deste quadro' : 'este quadro');
-    const secundario = q.trafo && doAlimentador(alvoDoSecundario(q.id), 'este quadro');
+    const r = doAlimentador(q.id, q.transformador ? 'o transformador deste quadro' : 'este quadro');
+    const secundario = q.transformador && doAlimentador(alvoDoSecundario(q.id), 'este quadro');
     return [q.id, {
       ...r, ...niveis.get(q.id)!.doQuadro,
       ...(secundario && { secundario, trafo: doTransformador(q, r, secundario.dimensionado?.in) }),

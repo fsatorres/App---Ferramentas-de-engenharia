@@ -1,5 +1,6 @@
 import { listarCabos } from '../catalogo/catalogo';
-import { comEmissao, novaEmissao, novaEmissaoQuadros } from '../estudos/emissao';
+import { comEmissao, novaEmissao } from '../estudos/emissao';
+import { novaEmissaoQuadros } from '../estudos/emissaoQuadros';
 import { lerDescricoes, lerPerfil } from '../estudos/estudos';
 import type { EstudoQuadros, EstudoQueda } from '../estudos/tipos';
 import { calcularComRascunhos, type ResultadoNaTela } from '../modulos/quadros/rascunhos';

@@ -1,7 +1,8 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { banco } from '../../estudos/banco';
-import { comEmissao, novaEmissaoQuadros } from '../../estudos/emissao';
+import { comEmissao } from '../../estudos/emissao';
+import { novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { carga, circuito, corfio, estudoQuadros, projeto, quadro } from '../../testes/quadros';
 import { limparBanco, simularCelular } from '../../testes/tela';

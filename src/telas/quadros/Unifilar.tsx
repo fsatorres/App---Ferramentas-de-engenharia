@@ -1,7 +1,8 @@
 // O unifilar do quadro escolhido: as folhas na tela, a impressão e o arquivo SVG. O desenho não se edita.
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { detalharDivergenciasQuadros, normalizarRevisao } from '../../estudos/emissao';
+import { normalizarRevisao } from '../../estudos/emissao';
+import { detalharDivergenciasQuadros } from '../../estudos/emissaoQuadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { nomeDoQuadro, ordemDosQuadros } from '../../modulos/quadros/projeto';
 import { nomesDosQuadros } from '../../modulos/quadros/resumo';

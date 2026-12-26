@@ -1,5 +1,5 @@
 // Quem divide o eletroduto com um trecho sem seção não pode atender: a seção que falta pode mudar o fator de todos.
-import { novaEmissaoQuadros } from '../../estudos/emissao';
+import { novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import { carga, circuito, estudoQuadros, projeto, quadro } from '../../testes/quadros';
 import { calcularProjeto, type ResultadoTrecho } from './calculo';
 import type { Trecho } from './projeto';

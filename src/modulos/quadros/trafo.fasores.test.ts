@@ -55,9 +55,9 @@ function sortear(semente: number): Sorteado {
   // O fator do quadro vale para todas as cargas dele, e a conta de conferência o sabe sem as tabelas de demanda.
   const uso = () => ({ reservaPct: um([0, 0, 10, 25]), ajuste: { fator: um([0.4, 0.6, 0.8, 1, 1]), motivo: 'medição', daTabela: null } });
   // QDG -> Q1 -> Q2, com 0 a 2 transformadores em série, e às vezes um terceiro ao lado do Q1.
-  const quadros = [quadro('QDG', { ...uso(), alimentador: trecho() }), quadro('Q1', { ...uso(), paiId: 'QDG', alimentador: trecho(), ...(r() < 0.7 && { trafo: trafo() }) }),
-    quadro('Q2', { ...uso(), paiId: 'Q1', alimentador: trecho(), ...(r() < 0.6 && { trafo: trafo() }) }),
-    ...(r() < 0.4 ? [quadro('Q3', { ...uso(), paiId: 'QDG', alimentador: trecho(), trafo: trafo() })] : [])];
+  const quadros = [quadro('QDG', { ...uso(), alimentador: trecho() }), quadro('Q1', { ...uso(), paiId: 'QDG', alimentador: trecho(), ...(r() < 0.7 && { transformador: trafo() }) }),
+    quadro('Q2', { ...uso(), paiId: 'Q1', alimentador: trecho(), ...(r() < 0.6 && { transformador: trafo() }) }),
+    ...(r() < 0.4 ? [quadro('Q3', { ...uso(), paiId: 'QDG', alimentador: trecho(), transformador: trafo() })] : [])];
   const circuitos = quadros.flatMap((q) => Array.from({ length: (q.id === 'Q2' || q.id === 'Q3' ? 1 : 0) + Math.floor(r() * 3) }, (_, i) => {
     const fases = um(['A', 'B', 'C', 'AB', 'BC', 'CA', 'ABC']);
     const cargas = Array.from({ length: um([1, 1, 2]) }, () => carga({ potencia: 500 + 7000 * r(), unidade: 'VA', fp: misto ? 0.5 + 0.5 * r() : fpComum }));
@@ -100,7 +100,7 @@ function conferir(semente: number): { falhas: Falha[]; trechos: number; acumulad
   const naoAbaixo = (onde: string, app: number, real: number) => {
     if (!(app >= real * (1 - 1e-9) - 1e-9)) falhas.push({ semente, caso, onde, app, real });
   };
-  const tensaoDe = (q: Quadro): { linha: number; fase: number } => (q.trafo ? { linha: q.trafo.tensaoLinha!, fase: q.trafo.tensaoFase! }
+  const tensaoDe = (q: Quadro): { linha: number; fase: number } => (q.transformador ? { linha: q.transformador.tensaoLinha!, fase: q.transformador.tensaoFase! }
     : q.paiId === null ? { linha: p.tensaoLinha, fase: p.tensaoFase } : tensaoDe(p.quadros.find((x) => x.id === q.paiId)!));
   const filhos = (id: string) => p.quadros.filter((q) => q.paiId === id);
 
@@ -124,8 +124,8 @@ function conferir(semente: number): { falhas: Falha[]; trechos: number; acumulad
     const proprias = p.circuitos.filter((c) => c.quadroId === q.id).map((c) => doCircuito(c, t.linha, t.fase, entreFases[c.id], inversa, ligado(c))).reduce(somar, NADA);
     const i = filhos(q.id).map(subir).reduce(somar, proprias);
     barra[q.id] = i;
-    if (!q.trafo) return primario[q.id] = i;
-    const { potencia, impedancia, perdasVazio, perdasTotais, ligacao } = q.trafo;
+    if (!q.transformador) return primario[q.id] = i;
+    const { potencia, impedancia, perdasVazio, perdasTotais, ligacao } = q.transformador;
     const entrada = tensaoDe(p.quadros.find((x) => x.id === q.paiId)!);
     const quadrados = i.reduce((s, x) => s + (modulo(x) / ((potencia! * 1000) / (Math.sqrt(3) * t.linha))) ** 2, 0) / 3;
     const rPct = (perdasTotais! - perdasVazio!) / (10 * potencia!);
@@ -148,7 +148,7 @@ function conferir(semente: number): { falhas: Falha[]; trechos: number; acumulad
     const t = tensaoDe(q);
     const entrada = q.paiId === null ? { linha: p.tensaoLinha, fase: p.tensaoFase } : tensaoDe(p.quadros.find((x) => x.id === q.paiId)!);
     const doQuadro = r.quadros[q.id];
-    const { trafo } = q;
+    const { transformador: trafo } = q;
     const delta = trafo?.ligacao === 'triangulo-estrela';
     naoAbaixo(`${q.id} ib`, doQuadro.ib, Math.max(...primario[q.id].map(modulo)));
     let v: Tres | null = null;
@@ -201,7 +201,7 @@ function conferir(semente: number): { falhas: Falha[]; trechos: number; acumulad
     ver(`demanda ${q.id}`, q.id, (c) => (caminho(c.quadroId).includes(q.id) ? vezes : 0));
   }
   for (const c of p.circuitos) ver(`só ${c.id}`, c.quadroId, (x) => (x === c ? 1 : 0));
-  return { falhas, trechos, acumuladas, semTrafo: !p.quadros.some((q) => q.trafo) };
+  return { falhas, trechos, acumuladas, semTrafo: !p.quadros.some((q) => q.transformador) };
 }
 
 test('correntes e quedas nunca abaixo das calculadas com fasores, em qualquer grupo de ligação', () => {

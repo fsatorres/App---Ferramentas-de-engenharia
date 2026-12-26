@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { banco } from '../../estudos/banco';
-import { novaEmissaoQuadros } from '../../estudos/emissao';
+import { novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { estudoComQuadroAbaixo } from '../../testes/jusante';
 import { corfio } from '../../testes/quadros';
