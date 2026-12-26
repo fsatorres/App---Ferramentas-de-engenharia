@@ -101,17 +101,57 @@ describe('duas fases ao neutro', () => {
     expect(maxima! / PIOR_ANGULO).toBeLessThan(1.005);
   });
 
-  test('o neutro leva mais que as fases depois do triângulo-estrela: conta nos 0,1 s do cabo', () => {
-    const c1 = (secao: number, comNeutro: boolean) => {
-      const p = comTrafo({ disjuntores: [{ ...TUDO, correntes: [{ de: 1, ate: 1000, disparo: null, energia: null }] }] });
+  describe('o neutro leva mais que as fases depois do triângulo-estrela, no QD2', () => {
+    const c1 = (secao: number, comNeutro: boolean, energia: LinhaDeDisjuntor['correntes'][0]['energia'] = null, meu: DisjuntorParticular = {}) => {
+      const p = comTrafo({ disjuntores: [{ ...TUDO, correntes: [{ de: 1, ate: 1000, disparo: null, energia }] }], particulares: { c1: meu } });
       Object.assign(p.circuitos[0], { comNeutro, trecho: { ...p.circuitos[0].trecho, secao } });
       return dados(p).curto.linhas.c1;
     };
-    emA(c1(16, true).noInicio.maxima, 3375.7);
-    emA(Math.sqrt(c1(16, true).cabo!.passos[1].valor / 0.1), 3826.7);
-    emA(Math.sqrt(c1(16, false).cabo!.passos[1].valor / 0.1), 3375.7);
-    // 10 mm² suportam 3.637 A por 0,1 s.
-    expect([c1(10, false), c1(10, true)].map((x) => x.cabo!.classe)).toEqual(['atende', 'pendente']);
+    const DO_NEUTRO = 'Corrente do neutro na falta de duas fases a ele';
+
+    test('0,1 s', () => {
+      emA(Math.sqrt(c1(16, true).cabo!.passos.at(-1)!.valor / 0.1), 3826.7);
+      emA(Math.sqrt(c1(16, false).cabo!.passos.at(-1)!.valor / 0.1), 3375.7);
+      // 10 mm² suportam 3.637 A por 0,1 s.
+      expect([c1(10, false), c1(10, true)].map((x) => x.cabo!.classe)).toEqual(['atende', 'pendente']);
+    });
+
+    test('a interrupção continua com a Ik de fase', () => {
+      const c = c1(10, true, null, { capacidade: { ka: 3.4, tensao: 220 } });
+      emA(c.noInicio.maxima, 3375.7);
+      expect(c.interrupcao.classe).toBe('atende');
+    });
+
+    test('o ponto do catálogo e o I²t próprio', () => {
+      const energia = { desde: 1, tensao: 440, pontos: [{ ik: 3.4, i2t: 1000 }, { ik: 4, i2t: 2e6 }] };
+      expect(c1(10, true, energia).cabo).toMatchObject({ classe: 'nao-atende', texto: expect.stringContaining('2.000.000') });
+      const meu = (ik: number) => c1(10, true, null, { energia: { ik, i2t: 1000, tensao: 220 } }).cabo!;
+      expect(meu(3.82)).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('3,83 kA') });
+      expect(meu(3.83).classe).toBe('atende');
+    });
+
+    test('a conferência guarda a corrente do cabo', () => {
+      const { aConferir } = c1(10, true);
+      emA(aConferir!.ik, 3826.7);
+      const com = (ik: number) => c1(10, true, null, { conferido: { referencia: 'x', ...aConferir!, ik } }).cabo!.classe;
+      expect([com(aConferir!.ik), com(3500)]).toEqual(['atende', 'pendente']);
+      emA(c1(10, false).aConferir!.ik, 3375.7);
+    });
+
+    test('a memória diz quando a do neutro mandou', () => {
+      for (const x of [c1(16, true), c1(10, true)]) emA(x.cabo!.passos.find((y) => y.titulo === DO_NEUTRO)?.valor, 3826.7);
+      expect(c1(16, false).cabo!.passos.some((y) => y.titulo === DO_NEUTRO)).toBe(false);
+      expect(dados(caso()).c.cabo!.passos.some((y) => y.titulo === DO_NEUTRO)).toBe(false);
+    });
+  });
+
+  test('aviso único do polo neutro, só quando há neutro', () => {
+    const quantos = (p: Projeto) => dados(p).curto.avisos.filter((x) => x.includes('polo neutro')).length;
+    expect([quantos(caso()), quantos(comTrafo())]).toEqual([1, 1]);
+    const sem = caso();
+    sem.quadros = [quadro('QDG', { alimentador: cabo({ comprimento: 10, secao: 25, disjuntor: 63 }), transformador: transformador({ potencia: null, secundario: cabo({ comprimento: 5 }) }) })];
+    sem.circuitos = [];
+    expect(quantos(sem)).toBe(0);
   });
 });
 
@@ -415,12 +455,12 @@ describe('cabo', () => {
     });
 
     test.each([
-      ['a Ik subiu', { ik: 6000 }, /Ik passou/], ['a seção caiu', { secao: 4 }, /seção diminuiu/], ['o neutro caiu', { neutro: 4 }, /neutro diminuiu/],
+      ['a Ik subiu', { ik: 6000 }, /corrente de curto no cabo passou/], ['a seção caiu', { secao: 4 }, /seção diminuiu/], ['o neutro caiu', { neutro: 4 }, /neutro diminuiu/],
       ['outro cabo', { origemCabo: HEPR }, /cabo mudou/], ['outro In', { in: 20 }, /corrente do disjuntor/], ['outra curva', { curva: 'B' }, /curva/],
       ['outra linha', { linhaId: 'outra' }, /linha do disjuntor/], ['neutro acrescentado', { neutro: null }, /ganhou neutro/],
       ...[null, 0, NaN, undefined].map((v): [string, object, RegExp] => [`seção ${v}`, { secao: v }, /faltam/]),
       ...[0, NaN, undefined].map((v): [string, object, RegExp] => [`neutro ${v}`, { neutro: v }, /faltam/]), ['Ik perdida', { ik: NaN }, /faltam/],
-      ['outra tensão', { tensao: 220 }, /tensão/], ['tensão perdida', { tensao: undefined }, /tensão/], ['dados da linha perdidos', { dadosDaLinha: undefined }, /linha/],
+      ['outra tensão', { tensao: 220 }, /tensão/], ['tensão perdida', { tensao: undefined }, /tensão/], ['dados da linha perdidos', { dadosDaLinha: undefined }, /linha/], ['valores próprios perdidos', { proprios: undefined }, /próprios/],
     ])('deixa de valer: %s', (_, outra, motivo) => {
       expect(com(outra)).toMatchObject({ classe: 'pendente', texto: expect.stringMatching(motivo) });
     });
@@ -437,6 +477,21 @@ describe('cabo', () => {
       ['energia', (x) => { x.correntes[0].energia = { desde: 0.1, tensao: 440, pontos: [{ ik: 1, i2t: 1 }] }; }],
     ])('mudou %s da linha usada, com o mesmo id: não vale mais', (_, mudar) => {
       expect(com1(mudar)).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('os dados da linha do disjuntor mudaram') });
+    });
+
+    test.each<[string, DisjuntorParticular]>([
+      ['disparo', { disparo: 150 }], ['capacidade', { capacidade: { ka: 20, tensao: 380 } }], ['energia', { energia: { ik: 1, i2t: 1, tensao: 380 } }],
+    ])('mudou %s próprio do disjuntor: não vale mais', (_, meu) => {
+      const classe = (antes: DisjuntorParticular, agora: DisjuntorParticular) => {
+        const c = dados(caso({}, { disjuntores: [semEnergia], ...particular(antes) })).c.aConferir!;
+        return dados(caso({}, { disjuntores: [semEnergia], ...particular({ ...agora, conferido: { referencia: 'x', ...c } }) })).c.cabo!;
+      };
+      expect(classe(meu, meu).classe).toBe('atende');
+      for (const v of [classe({}, meu), classe(meu, {})]) expect(v).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('os valores próprios do disjuntor mudaram') });
+    });
+
+    test('disjuntor particular nulo, de um arquivo estragado: como se não houvesse', () => {
+      expect(dados(caso({}, { disjuntores: [semEnergia], particulares: { c: null as never } })).c).toEqual(dados(caso({}, { disjuntores: [semEnergia] })).c);
     });
 
     test('a tensão do quadro mudou: não vale mais, mesmo com a Ik menor', () => {

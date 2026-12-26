@@ -30,12 +30,12 @@
 8. **Onde cada disjuntor é verificado.** Circuito: no quadro. Alimentador: no início dele, isto é, no quadro de cima ou na origem. Disjuntor geral de um quadro: no barramento dele, só interrupção. Trecho 2 de um circuito com transformador: na saída do transformador. Trecho 2 de um quadro com transformador: o disjuntor fica no fim da linha; só interrupção, com o aviso de que a linha entre o transformador e o quadro depende da condição do item 5.3.5.3 a) da NBR 5410.
 9. **Interrupção:** capacidade ≥ Ik máxima no ponto do disjuntor.
 10. **Disparo:** Ik mínima no fim ≥ corrente que garante o disparo instantâneo. Vale a da linha de disjuntores, em A, já com a tolerância; sem ela, o múltiplo da curva, 5 (B), 10 (C) ou 20 (D) × In, **só até 125 A**. Acima disso, sem o valor, pendente. Reprovado, dizer o comprimento máximo e o que resolve: a menor seção e, se o disparo veio da curva, outra curva.
-11. **Cabo:** k da Tabela 30: cobre 115, 103 (PVC acima de 300 mm²) e 143 (EPR, HEPR, XLPE); alumínio 76, 68 e 94. LSHF/A como PVC, com aviso (guia da Prysmian). S é a de um só condutor, a menor entre fase e neutro. I é a Ik máxima no início da linha.
+11. **Cabo:** k da Tabela 30: cobre 115, 103 (PVC acima de 300 mm²) e 143 (EPR, HEPR, XLPE); alumínio 76, 68 e 94. LSHF/A como PVC, com aviso (guia da Prysmian). S é a de um só condutor, a menor entre fase e neutro. I é a corrente no cabo, no início da linha: a maior entre a Ik máxima, que é de fase, e, com duas ou mais fases e neutro, a do neutro na falta de duas fases a ele, 3cUf/|Z1 + 2·Z0|. A interrupção usa só a de fase; um aviso no projeto diz que a capacidade do polo neutro não é verificada.
     - I²·0,1 ≤ k²S² **e disparo aprovado**: atende, sem catálogo.
-    - Senão, com I²t que valha naquela Ik: o do primeiro ponto com `ik` igual ou maior que ela, sem interpolar. Atende se I²t ≤ k²S²; acima, não atende. Ik acima do último ponto ou abaixo de `desde`: o dado não vale.
+    - Senão, com I²t que valha para essa corrente e para a tensão: o do primeiro ponto com `ik` igual ou maior que ela, sem interpolar. Atende se I²t ≤ k²S²; acima, não atende. Corrente acima do último ponto ou abaixo de `desde`: o dado não vale.
     - Senão, com conferência válida: atende, com a referência citada. Senão, pendente.
     - Aviso, uma vez no projeto, de que o k abaixo de 10 mm² não está normalizado.
-12. **Conferência:** guarda Ik, seção, neutro, In e curva da hora. Deixa de valer, e volta a pendente dizendo por quê, se a Ik subir, a seção de fase ou neutro diminuir, ou o cabo, o In ou a curva mudarem.
+12. **Conferência:** guarda a corrente no cabo, seção, neutro, cabo, In, curva, tensão, linha de disjuntores, os dados dela e os valores próprios do disjuntor. Deixa de valer, e volta a pendente dizendo por quê, se a corrente subir, a seção de fase ou neutro diminuir, a linha ganhar neutro, ou qualquer um dos outros mudar.
 13. **Linhas de disjuntores:** uma linha serve a um disjuntor se a curva é uma das dela (ou ela não tem curva), se a tensão entre fases está coberta e se o In está em uma das faixas dela. Vale a primeira que serve, na ordem da lista, que o usuário muda; em cada disjuntor ele pode escolher outra ou digitar valores próprios, que prevalecem. O resultado e o relatório dizem a linha usada. Nenhuma: pendente. A conferência (regra 12) também cai se a linha mudar.
 
 **Linhas prontas.** Catálogo Easy9 da Schneider (p. 8 a 10), que não traz o I²t:
@@ -122,10 +122,16 @@ export type LinhaDeDisjuntor = {
   capacidades: { ate: number; ka: number }[]; // V entre fases, em ordem crescente
   correntes: FaixaDeCorrente[];
 };
+export type Conferencia = { // o que havia na hora; `aConferir` do resultado traz tudo, menos a referência
+  referencia: string; ik: number; // a corrente no cabo, em A
+  secao: number; neutro: number | null; origemCabo: string; in: number; curva: string; tensao: number; // entre fases
+  linhaId: string | null; dadosDaLinha: string | null; proprios: string | null; // os dois últimos, só para comparar
+};
 export type DisjuntorParticular = {
   linhaId?: string; // outra linha que não a primeira que serve
-  capacidade?: number; disparo?: number; energia?: PontoDeEnergia; // valores próprios; a energia vale até a `ik` dela
-  conferido?: { referencia: string; ik: number; secao: number; neutro: number | null; origemCabo: string; in: number; curva: string; linhaId: string | null };
+  // valores próprios: a capacidade (kA) e a energia valem até a `tensao`, entre fases; a energia, também só até a `ik` dela
+  capacidade?: { ka: number; tensao: number }; disparo?: number; energia?: PontoDeEnergia & { tensao: number };
+  conferido?: Conferencia;
 };
 export type Curto = {
   ligado: boolean; fonte: FonteDeCurto; disjuntores: LinhaDeDisjuntor[];
@@ -136,11 +142,13 @@ export type Projeto = { /* como hoje */ curto?: Curto };
 
 // curto.ts
 export type Verificacao = { classe: 'atende' | 'nao-atende' | 'pendente'; texto: string; passos: Passo[] };
-export type CurtoNoPonto = { maxima: number | null; tipo: 'trifásica' | 'fase-fase' | 'fase-neutro' | null }; // A
+export type CurtoNoPonto = { maxima: number | null; tipo: 'trifásica' | 'fase-fase' | 'fase-neutro' | 'duas fases-neutro' | null }; // A
 export type CurtoNaLinha = {
   noInicio: CurtoNoPonto; minimaNoFim: number | null; tipoDaMinima: CurtoNoPonto['tipo'];
   interrupcao: Verificacao; disparo?: Verificacao; cabo?: Verificacao; // ausentes quando não se aplicam (regra 8)
   comprimentoMaximo?: number; sugestoes: string[]; avisos: string[];
+  linha: { id: string; nome: string; fonte: string } | null; capacidade: number | null; // a de disjuntores usada, e kA
+  aConferir?: Omit<Conferencia, 'referencia'>;
 };
 export type ResultadoCurto = {
   origem: CurtoNoPonto; quadros: Record<string, CurtoNoPonto>;

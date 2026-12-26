@@ -14,7 +14,7 @@ import {
 } from './impedancia';
 import {
   alimentadorComNeutro, alvoDoGeral, alvoDoSecundario, alvoDoTrafo, chaveDeTexto, circuitosAbaixo, geralDoQuadro, nomeDoAlvo, nomeDoQuadro, nomeDoTrafo, ordemDosQuadros,
-  tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Circuito, type Conferencia, type Curto, type FaixaDeCorrente, type FonteDeCurto,
+  tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Circuito, type Conferencia, type Curto, type DisjuntorParticular, type FaixaDeCorrente, type FonteDeCurto,
   type LinhaDeDisjuntor, type PontoDeEnergia, type Projeto, type Quadro, type Trecho,
 } from './projeto';
 import { ativas, errosDoTrafo } from './rede';
@@ -104,6 +104,16 @@ function passoDaIk(titulo: string, { ik, pior }: Corrente, extremo: Extremo): Pa
   };
 }
 
+const passoDoNeutro = ({ tensao, z1, z0 }: FaltaDupla, valor: number): Passo => {
+  const c = FATOR_DE_TENSAO.maxima;
+  const escrita = (nome: string, { w, r, x }: typeof z1) => `${nome} com R = ${computado(r)} e X = ${computado(x)}${w ? `, mais ${computado(w)} da fonte` : ''}`;
+  return {
+    titulo: 'Corrente do neutro na falta de duas fases a ele', formula: 'I = √3 · c · U / Zcc',
+    substituicao: `I = √3 · ${formatar(c, 2)} · ${computado(tensao)} / ${computado((Math.sqrt(3) * c * tensao) / valor)}`, valor, unidade: 'A',
+    referencia: `Maior que a Ik máxima, é a que verifica o cabo. Zcc: módulo de Z1 + 2 · Z0, em Ω; ${escrita('Z1', z1)}; ${escrita('Z0', z0)}`,
+  };
+};
+
 // ---- Disjuntores ----
 
 type Disjuntor = { alvo: string; in: number; curva: Trecho['curva']; tensao: number };
@@ -183,7 +193,7 @@ function energiaDe(curto: Curto, d: Disjuntor, achada: SeHouver<Achada>, ik: num
   if (propria !== undefined) {
     if (!valida(propria) || !positivo(propria.tensao)) return { falta: 'o I²t informado para este disjuntor está incompleto' };
     if (!cabe(d.tensao, propria.tensao)) return { falta: `o I²t informado para este disjuntor é o de até ${paraCampo(propria.tensao)} V, e ele está em ${paraCampo(d.tensao)} V` };
-    return cabe(ka, propria.ik) ? { ...propria, de: PROPRIO } : { falta: `o I²t informado para este disjuntor vale até ${paraCampo(propria.ik)} kA, abaixo da Ik de ${ditos}` };
+    return cabe(ka, propria.ik) ? { ...propria, de: PROPRIO } : { falta: `o I²t informado para este disjuntor vale até ${paraCampo(propria.ik)} kA, abaixo dos ${ditos} no cabo` };
   }
   if (falta(achada)) return { falta: 'não há linha de disjuntores que o traga' };
   const { linha, faixa: { energia } } = achada;
@@ -191,11 +201,11 @@ function energiaDe(curto: Curto, d: Disjuntor, achada: SeHouver<Achada>, ik: num
   if (!energia) return { falta: `${nome} não o traz` };
   if (!positivo(energia.tensao) || !cabe(d.tensao, energia.tensao)) return { falta: `${nome} não o traz para ${paraCampo(d.tensao)} V` };
   if (!positivo(energia.desde)) return { falta: `o da ${nome.slice(2)} está incompleto` };
-  if (!cabe(energia.desde, ka)) return { falta: `o da ${nome.slice(2)} só vale a partir de ${paraCampo(energia.desde)} kA, acima da Ik de ${ditos}` };
+  if (!cabe(energia.desde, ka)) return { falta: `o da ${nome.slice(2)} só vale a partir de ${paraCampo(energia.desde)} kA, acima dos ${ditos} no cabo` };
   const pontos = energia.pontos ?? [];
   if (!pontos.every(valida)) return { falta: `o da ${nome.slice(2)} está incompleto` };
   const ponto = pontos.filter((x) => cabe(ka, x.ik)).reduce<PontoDeEnergia | null>((a, b) => (a && a.ik <= b.ik ? a : b), null);
-  return ponto ? { ...ponto, de: citar(linha) } : { falta: `o da ${nome.slice(2)} não chega à Ik de ${ditos}` };
+  return ponto ? { ...ponto, de: citar(linha) } : { falta: `o da ${nome.slice(2)} não chega aos ${ditos} no cabo` };
 }
 
 // O que a conferência guarda da linha usada, para saber se mudou.
@@ -203,11 +213,17 @@ const dadosDaLinha = (achada: SeHouver<Achada>, tensao: number): string | null =
   escrito(achada.linha.nome), escrito(achada.linha.fonte), capacidadeEm(achada.linha, tensao)?.ka, achada.faixa.disparo, achada.faixa.energia,
 ]));
 
+// E dos valores próprios do disjuntor. null: não há nenhum.
+const valoresProprios = (meu?: DisjuntorParticular | null): string | null => {
+  const { capacidade: c, disparo, energia: e } = meu ?? {};
+  return c === undefined && disparo === undefined && e === undefined ? null : JSON.stringify([c && [c.ka, c.tensao], disparo, e && [e.ik, e.i2t, e.tensao]]);
+};
+
 // Por que a conferência deixou de valer; null: vale.
 function conferenciaVencida(c: Conferencia, agora: Omit<Conferencia, 'referencia'>): string | null {
   if (!escrito(c.referencia)) return 'falta a referência do catálogo';
   if (!positivo(c.ik) || !positivo(c.secao) || (c.neutro !== null && !positivo(c.neutro))) return 'faltam a Ik ou as seções dela';
-  if (!cabe(agora.ik, c.ik)) return `a Ik passou de ${emKa(c.ik)} para ${emKa(agora.ik)} kA`;
+  if (!cabe(agora.ik, c.ik)) return `a corrente de curto no cabo passou de ${emKa(c.ik)} para ${emKa(agora.ik)} kA`;
   if (agora.secao < c.secao) return `a seção diminuiu de ${mm2(c.secao)} para ${mm2(agora.secao)}`;
   if (agora.neutro !== null && c.neutro === null) return 'a linha ganhou neutro';
   if (agora.neutro !== null && agora.neutro < c.neutro!) return 'a seção do neutro diminuiu';
@@ -216,7 +232,8 @@ function conferenciaVencida(c: Conferencia, agora: Omit<Conferencia, 'referencia
   if (c.curva !== agora.curva) return 'a curva do disjuntor mudou';
   if (c.tensao !== agora.tensao) return 'a tensão mudou';
   if (c.linhaId !== agora.linhaId) return 'a linha do disjuntor mudou';
-  return c.dadosDaLinha !== agora.dadosDaLinha ? 'os dados da linha do disjuntor mudaram' : null;
+  if (c.dadosDaLinha !== agora.dadosDaLinha) return 'os dados da linha do disjuntor mudaram';
+  return c.proprios !== agora.proprios ? 'os valores próprios do disjuntor mudaram' : null;
 }
 
 // ---- Cabos ----
@@ -323,6 +340,7 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
   const semDisjuntores = digitando('curto.disjuntores');
   let energiaNaoNormalizada = false;
   let comLshf = false;
+  let comNeutro = false;
 
   const pendente = (texto: string, passos: Passo[] = []): Verificacao => ({ classe: 'pendente', texto, passos });
 
@@ -361,6 +379,7 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
     const servico = Math.max(trecho.tempCondutor, classeDaIsolacao(familia[0].isolacao) ?? trecho.instalacao.classe);
     const c = comSecao(familia, d.secao, condutor.neutro ? d.neutro : null, { porFase: trecho.condutoresPorFase, servico });
     if (!c) return recusar(`Curto-circuito não calculado: a família do cabo não tem a seção de ${mm2(d.neutro ?? d.secao)} do neutro.`);
+    comNeutro ||= condutor.neutro;
     return { c, familia, d };
   }
 
@@ -506,38 +525,40 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
       if (limites) f.daEspera.add(v);
       return { v, sugestoes: [] };
     }
+    // O cabo leva a Ik de fase ou, na falta de duas fases ao neutro, a do neutro, que depois de um triângulo-estrela pode ser maior.
+    const dupla = condutor.neutro && condutor.fases > 1 ? faltasNaMaxima((inicio.maxima as { rede: Rede }).rede, doPonto)?.find((x) => !('z' in x)) : undefined;
+    const noNeutro = dupla ? correnteNoNeutro(dupla as FaltaDupla) : 0;
+    const doNeutro = !cabe(noNeutro, ik.ik);
+    const correnteNoCabo = doNeutro ? noNeutro : ik.ik;
     const aConferir = {
-      ik: ik.ik, secao: dimensionado.secao, neutro: condutor.neutro ? dimensionado.neutro : null, origemCabo: trecho.origemCabo, in: d.in, curva: d.curva,
+      ik: correnteNoCabo, secao: dimensionado.secao, neutro: condutor.neutro ? dimensionado.neutro : null, origemCabo: trecho.origemCabo, in: d.in, curva: d.curva,
       tensao: d.tensao, linhaId: usada(achada)?.id ?? null, dadosDaLinha: dadosDaLinha(achada, d.tensao),
+      proprios: valoresProprios(curto.particulares?.[alvo]),
     };
     if (!limites) return { v: pendente(foraDaTabela(f)), aConferir, sugestoes: [] };
 
     const { k, secao, energia: suporta } = limites;
     energiaNaoNormalizada ||= secao < 10;
     comLshf ||= f.c.fase[0].isolacao.trim().toUpperCase() === 'LSHF/A';
-    const passoDoCabo: Passo = {
+    const passos: Passo[] = [...(doNeutro ? [passoDoNeutro(dupla as FaltaDupla, noNeutro)] : []), {
       titulo: 'Energia que o cabo suporta', formula: 'k² · S²', substituicao: `${paraCampo(k)}² · ${paraCampo(secao)}²`, valor: suporta, unidade: 'A²s',
       referencia: 'NBR 5410, Tabela 30; S é a de um só condutor, a menor entre fase e neutro',
-    };
+    }];
     const comparar = (energia: number, titulo: string, de: string, passo: Passo): Verificacao => {
       const atende = cabe(energia, suporta);
       const par = parComparado(energia, suporta, TOLERANCIA);
       const texto = `${titulo} de ${par.a} A²s (${de}), ${atende ? 'dentro dos' : 'acima dos'} ${par.b} A²s que o cabo de ${mm2(secao)} suporta.`;
-      return { classe: atende ? 'atende' : 'nao-atende', texto, passos: [passoDoCabo, { ...passo, limite: suporta, comparacao: texto }] };
+      return { classe: atende ? 'atende' : 'nao-atende', texto, passos: [...passos, { ...passo, limite: suporta, comparacao: texto }] };
     };
 
-    const dupla = condutor.neutro && condutor.fases > 1 ? faltasNaMaxima((inicio.maxima as { rede: Rede }).rede, doPonto)?.find((x) => !('z' in x)) : undefined;
-    const noNeutro = dupla ? correnteNoNeutro(dupla as FaltaDupla) : 0;
-    const corrente = Math.max(ik.ik, noNeutro);
-    const em100ms = corrente ** 2 * TEMPO;
+    const em100ms = correnteNoCabo ** 2 * TEMPO;
     if (disparou && cabe(em100ms, suporta)) {
       return { aConferir, sugestoes: [], v: comparar(em100ms, 'Energia em 0,1 s', 'disparo instantâneo', {
-        titulo: 'Energia em 0,1 s', formula: 'I² · t', substituicao: `${computado(corrente)}² · 0,1`, valor: em100ms, unidade: 'A²s',
-        referencia: `Supõe o disparo instantâneo concluído em até 0,1 s; I é ${corrente > ik.ik ? 'a corrente do neutro na falta de duas fases a ele, maior que a Ik máxima,'
-          : 'a Ik máxima'} no início da linha`,
+        titulo: 'Energia em 0,1 s', formula: 'I² · t', substituicao: `${computado(correnteNoCabo)}² · 0,1`, valor: em100ms, unidade: 'A²s',
+        referencia: `Supõe o disparo instantâneo concluído em até 0,1 s; I é ${doNeutro ? 'a corrente do neutro, maior que a Ik máxima,' : 'a Ik máxima'} no início da linha`,
       }) };
     }
-    const energia = energiaDe(curto, d, achada, ik.ik);
+    const energia = energiaDe(curto, d, achada, correnteNoCabo);
     if (!falta(energia)) {
       const v = comparar(energia.i2t, 'I²t do disjuntor', energia.de, {
         titulo: 'I²t do disjuntor', formula: 'I²t', substituicao: `I²t em ${paraCampo(energia.ik)} kA`, valor: energia.i2t, unidade: 'A²s', referencia: energia.de,
@@ -551,10 +572,10 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
     const conferido = curto.particulares?.[alvo]?.conferido;
     const vencida = conferido && conferenciaVencida(conferido, aConferir);
     if (conferido && !vencida) {
-      return { aConferir, sugestoes: [], v: { classe: 'atende', texto: `Conferido no catálogo do fabricante: ${conferido.referencia.trim()}.`, passos: [passoDoCabo] } };
+      return { aConferir, sugestoes: [], v: { classe: 'atende', texto: `Conferido no catálogo do fabricante: ${conferido.referencia.trim()}.`, passos } };
     }
-    return { aConferir, sugestoes: [], v: pendente(`${vencida ? `A conferência do cabo no catálogo não vale mais: ${vencida}. ` : ''}Informe o I²t do ${nomeDoDisjuntor(d)}, para ${emKa(ik.ik)} kA: `
-      + `${energia.falta}. O cabo suporta ${formatar(suporta, 0)} A²s. Ou confira no catálogo e escreva a referência.`, [passoDoCabo]) };
+    return { aConferir, sugestoes: [], v: pendente(`${vencida ? `A conferência do cabo no catálogo não vale mais: ${vencida}. ` : ''}Informe o I²t do ${nomeDoDisjuntor(d)}, para ${emKa(correnteNoCabo)} kA${doNeutro ? ', a corrente do neutro' : ''}: `
+      + `${energia.falta}. O cabo suporta ${formatar(suporta, 0)} A²s. Ou confira no catálogo e escreva a referência.`, passos) };
   }
 
   // A linha com o disjuntor no início: as três verificações.
@@ -664,6 +685,7 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
     ...fonte.avisos,
     ...deReserva.map((id) => `${nomeDoAlvo(p, id)}: só há cargas de reserva, e o trecho não tem o que verificar no curto-circuito.`),
     ...(motores ? ['Há motores no projeto: a contribuição deles para o curto-circuito não entra na conta e aumenta a Ik máxima.'] : []),
+    ...(comNeutro ? ['A capacidade de interrupção do polo neutro, nos disjuntores que seccionam o neutro, não é verificada.'] : []),
     ...(comLshf ? ['Isolação LSHF/A: não está na Tabela 30 da NBR 5410; o k e a temperatura final são os do PVC, como no guia da Prysmian.'] : []),
     ...(energiaNaoNormalizada ? ['Cabos abaixo de 10 mm²: o k da NBR 5410 ainda não está normalizado para essas seções.'] : []),
   ];

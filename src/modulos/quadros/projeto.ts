@@ -114,11 +114,11 @@ export type LinhaDeDisjuntor = {
   capacidades: { ate: number; ka: number }[]; // V entre fases, em ordem crescente
   correntes: FaixaDeCorrente[];
 };
-// O que havia quando o usuário conferiu o cabo no catálogo. `ik` em A, como em `CurtoNoPonto`; `tensao` entre fases, onde o
-// disjuntor está; `dadosDaLinha`: os da linha de disjuntores usada, só para comparar.
+// O que havia quando o usuário conferiu o cabo no catálogo. `ik`: a corrente no cabo, em A; `tensao` entre fases, onde o
+// disjuntor está; `dadosDaLinha` e `proprios`: os da linha de disjuntores usada e os do disjuntor, só para comparar.
 export type Conferencia = {
   referencia: string; ik: number; secao: number; neutro: number | null; origemCabo: string; in: number; curva: string; tensao: number;
-  linhaId: string | null; dadosDaLinha: string | null;
+  linhaId: string | null; dadosDaLinha: string | null; proprios: string | null;
 };
 export type DisjuntorParticular = {
   linhaId?: string; // outra linha que não a primeira que serve
