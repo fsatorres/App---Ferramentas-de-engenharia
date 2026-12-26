@@ -1,13 +1,14 @@
 // A sugestão de fases de um quadro: antes e depois, e só muda com a confirmação.
 import { useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { proporFases, trafoIncompleto, type Proposta } from '../../modulos/quadros/fases';
+import { alvosDoTrafo } from '../../modulos/quadros/projeto';
+import { circuitoComTrafoIncompleto, proporFases, trafoIncompleto, type Proposta } from '../../modulos/quadros/fases';
 import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import { tensaoDoBarramento } from '../../modulos/quadros/resumo';
 import { formatar } from '../../nucleo/numeros';
 import { Dialogo } from '../Dialogo';
 import { aplicarFases } from './edicao';
-import { nomeDoQuadro, textoDasFases } from './rotulos';
+import { nomeDoCircuito, nomeDoQuadro, textoDasFases } from './rotulos';
 import type { Editar } from './useProjeto';
 
 export function Fases({ estudo, resultado, quadroId, editar }: {
@@ -17,10 +18,12 @@ export function Fases({ estudo, resultado, quadroId, editar }: {
   const [aberta, definirAberta] = useState<{ proposta: Proposta | null }>();
   const trafo = projeto.quadros.find((q) => q.id === quadroId)?.transformador;
   const porTerminar = projeto.circuitos.some((c) => c.quadroId === quadroId
-    && [c.id, ...c.cargas.map((x) => x.id)].some((id) => rascunhos[id]));
+    && [c.id, ...alvosDoTrafo(c.id), ...c.cargas.map((x) => x.id)].some((id) => rascunhos[id]));
   const incompleto = trafoIncompleto(projeto, quadroId);
+  const daCarga = circuitoComTrafoIncompleto(projeto, quadroId);
   const motivo = porTerminar ? 'Para sugerir fases, termine os campos em aberto dos circuitos deste quadro.'
     : incompleto ? `Complete ou corrija os dados do transformador do quadro ${nomeDoQuadro(incompleto)} antes de sugerir fases.`
+      : daCarga ? `Complete ou corrija os dados do transformador do ${nomeDoCircuito(daCarga).replace('Circuito', 'circuito')} antes de sugerir fases.`
       : resultado.quadros[quadroId].ib > 0 ? ''
         : 'Para sugerir fases é preciso ter a corrente do quadro: veja as pendências.';
   const proposta = aberta?.proposta;

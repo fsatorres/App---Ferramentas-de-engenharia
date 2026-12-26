@@ -1,7 +1,7 @@
 // Um projeto de quadros na tela: cabeçalho, situação e as três partes.
 import { useEffect, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { alvoDoSecundario, alvoDoTrafo } from '../../modulos/quadros/projeto';
+import { donoDoTrafo } from '../../modulos/quadros/projeto';
 import { fatoresSairamDosQuadros, situacaoDoProjeto } from '../../modulos/quadros/resumo';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo } from '../Campo';
@@ -78,14 +78,14 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
 
   function irPara(alvoId: string | null) {
     if (alvoId === null) return ver('demanda');
-    // O transformador e o trecho depois dele se abrem no alimentador do quadro.
-    const alvo = projeto.quadros.find((q) => q.transformador && [alvoDoTrafo(q.id), alvoDoSecundario(q.id)].includes(alvoId))?.id ?? alvoId;
+    // O transformador e o trecho depois dele se abrem no alimentador do quadro ou no circuito.
+    const alvo = donoDoTrafo(projeto, alvoId)?.id ?? alvoId;
     ver('quadros', projeto.circuitos.find((c) => c.id === alvo)?.quadroId ?? alvo);
     definirDetalhado(alvo);
     // Na consulta não há detalhe: o cartão do circuito vem à vista.
     if (!edita) {
       fazerDepois(() => () => [...document.querySelectorAll<HTMLElement>('li[data-alvo]')]
-        .find((li) => li.dataset.alvo === alvoId)?.scrollIntoView?.({ block: 'center' }));
+        .find((li) => li.dataset.alvo === alvo)?.scrollIntoView?.({ block: 'center' }));
     }
   }
 

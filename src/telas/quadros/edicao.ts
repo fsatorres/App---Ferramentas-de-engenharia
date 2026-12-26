@@ -6,7 +6,8 @@ import { METODOS } from '../../modulos/ampacidade/metodos';
 import {
   motivoDoRecomeco,
   alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, novoCircuito, tensoesDaEntrada, trechosDoProjeto,
-  type Circuito, type DadosDoUnifilar, type Dps, type Fase, type Projeto, type Quadro, type Transformador, type Trecho,
+  type Circuito, type DadosDoUnifilar, type Dps, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga, type Transformador,
+  type Trecho, alvosDoTrafo, donoDoTrafo,
 } from '../../modulos/quadros/projeto';
 import { comFases } from '../../modulos/quadros/fases';
 import { DO_PROJETO, DO_UNIFILAR, doUnifilar, ESPECIFICO } from '../../modulos/quadros/rascunhos';
@@ -69,8 +70,52 @@ const naLista = <T extends { id: string }>(itens: T[], id: string, mudar: (x: T)
   return novo === itens[i] ? itens : itens.map((x, j) => (j === i ? novo : x));
 };
 
-export const mudarCircuito = (id: string, parte: Partial<Circuito>): Mudanca => noProjeto((p) =>
-  ({ ...p, circuitos: naLista(p.circuitos, id, (c) => ({ ...c, ...parte })) }));
+// O que a mudança de fases faz no circuito com transformador: a ligação e o neutro que deixaram de servir são
+// acertados, e `aviso` diz o que mudou. `semTensao`: a tensão depois dele passou a ter outro sentido e é pedida de novo.
+export function acertarFases(c: Circuito, fases: Fase[]): { circuito: Circuito; aviso: string | null; semTensao: boolean } {
+  const novo: Circuito = { ...c, fases };
+  const t = c.transformador;
+  const trifasico = fases.length === 3;
+  const semTroca = { circuito: novo, aviso: null, semTensao: false };
+  if (!t || fases.length === c.fases.length || fases.length < 1 || fases.length > 3) return semTroca;
+  const trocou = trifasico === (t.ligacao === 'monofasico');
+  if (!trocou && trifasico) return semTroca;
+  const ligacao: LigacaoDaCarga = !trocou ? t.ligacao : !trifasico ? 'monofasico' : t.tipo === 'auto' ? 'estrela-estrela' : 'triangulo-estrela';
+  let depois = t.comNeutro;
+  if (trocou) depois = trifasico || fases.length === 1;
+  if (!trifasico && t.tipo === 'auto') depois = fases.length === 1;
+  const antes = ligacao === 'monofasico' ? fases.length === 1 : ligacao !== 'triangulo-estrela' && (c.comNeutro || depois);
+  const partes = [
+    ...(trocou ? [`a ligação do transformador passou a ${NOME_DA_LIGACAO[ligacao]}; informe de novo a tensão depois dele e confira a placa`] : []),
+    ...(antes !== c.comNeutro ? [`o circuito ${antes ? 'ganhou' : 'ficou sem'} neutro`] : []),
+    ...(depois !== t.comNeutro ? [`a carga ficou ${depois ? 'com' : 'sem'} neutro`] : []),
+  ];
+  return {
+    circuito: {
+      ...novo, comNeutro: antes,
+      transformador: { ...t, ligacao, comNeutro: depois, ...(trocou && { tensaoLinha: null, tensaoFase: null }) },
+    },
+    aviso: partes.length
+      ? `As fases do circuito ${c.numero.trim() || 'sem número'} mudaram: ${partes.map((x, i) => (i ? `${x[0].toUpperCase()}${x.slice(1)}` : x)).join('. ')}.`
+      : null,
+    semTensao: trocou,
+  };
+}
+const NOME_DA_LIGACAO: Record<LigacaoDaCarga, string> = {
+  'triangulo-estrela': 'triângulo-estrela', 'estrela-estrela': 'estrela-estrela', monofasico: 'monofásico',
+};
+
+const semTensaoDepois = (e: EstudoQuadros, donoId: string): EstudoQuadros =>
+  comRascunho(comRascunho(e, alvoDoTrafo(donoId), 'tensaoLinha', null), alvoDoTrafo(donoId), 'tensaoFase', null);
+
+export const mudarCircuito = (id: string, parte: Partial<Circuito>): Mudanca => (e) => {
+  const antes = e.projeto.circuitos.find((c) => c.id === id);
+  if (!antes) return e;
+  const novo = noProjeto((p) => ({
+    ...p, circuitos: naLista(p.circuitos, id, (c) => ({ ...(parte.fases ? acertarFases(c, parte.fases).circuito : c), ...parte })),
+  }))(e);
+  return parte.fases && acertarFases(antes, parte.fases).semTensao ? semTensaoDepois(novo, id) : novo;
+};
 
 export const mudarQuadro = (id: string, parte: Partial<Quadro>): Mudanca => noProjeto((p) =>
   ({ ...p, quadros: naLista(p.quadros, id, (q) => ({ ...q, ...parte })) }));
@@ -81,17 +126,26 @@ const conferidos = (antes: Trecho, t: Trecho): Trecho => (t.paralelosConferidos 
     || antes.instalacao?.metodo !== t.instalacao?.metodo || antes.instalacao?.agrupamento !== t.instalacao?.agrupamento)
   ? { ...t, paralelosConferidos: false } : t);
 
-// O quadro cujo trecho 2 é este alvo.
-const doSecundario = (p: Projeto, alvoId: string) => p.quadros.find((q) => q.transformador && alvoDoSecundario(q.id) === alvoId);
+// O quadro ou o circuito cujo trecho 2 é este alvo.
+const doSecundario = (p: Projeto, alvoId: string) => (alvoId === alvoDoSecundario(donoDoTrafo(p, alvoId)?.id ?? '')
+  ? donoDoTrafo(p, alvoId) : undefined);
+
+// O transformador de um quadro ou de um circuito, pelo id dele.
+function noTrafo(p: Projeto, donoId: string, mudar: (t: TrafoDaCarga) => TrafoDaCarga): Projeto {
+  const aplicar = <T extends { id: string; transformador?: Transformador | TrafoDaCarga }>(x: T): T =>
+    (x.transformador ? { ...x, transformador: mudar(x.transformador as TrafoDaCarga) } : x);
+  const quadros = naLista(p.quadros, donoId, aplicar);
+  const circuitos = naLista(p.circuitos, donoId, aplicar);
+  return quadros === p.quadros && circuitos === p.circuitos ? p : { ...p, quadros, circuitos };
+}
 
 // O trecho de um circuito, o alimentador de um quadro ou o trecho depois do transformador, pelo alvo dele.
 function noTrecho(p: Projeto, alvoId: string, mudar: (t: Trecho) => Trecho): Projeto {
   const aplicar = (t: Trecho) => conferidos(t, mudar(t));
   const comTrafo = doSecundario(p, alvoId);
+  if (comTrafo) return noTrafo(p, comTrafo.id, (t) => ({ ...t, secundario: aplicar(t.secundario) }));
   const circuitos = naLista(p.circuitos, alvoId, (c) => ({ ...c, trecho: aplicar(c.trecho) }));
-  const quadros = comTrafo
-    ? naLista(p.quadros, comTrafo.id, (q) => ({ ...q, transformador: { ...q.transformador!, secundario: aplicar(q.transformador!.secundario) } }))
-    : naLista(p.quadros, alvoId, (q) => ({ ...q, alimentador: aplicar(q.alimentador) }));
+  const quadros = naLista(p.quadros, alvoId, (q) => ({ ...q, alimentador: aplicar(q.alimentador) }));
   return circuitos === p.circuitos && quadros === p.quadros ? p : { ...p, circuitos, quadros };
 }
 
@@ -288,11 +342,17 @@ export const duplicarCircuito = (id: string, novoId: string = crypto.randomUUID(
   const i = e.projeto.circuitos.findIndex((c) => c.id === id);
   if (i < 0) return e;
   const original = e.projeto.circuitos[i];
-  const ids = new Map([[original.id, novoId], ...original.cargas.map((c) => [c.id, crypto.randomUUID()] as const)]);
+  const alvos = alvosDoTrafo(novoId);
+  const ids = new Map([
+    [original.id, novoId], ...alvosDoTrafo(original.id).map((alvo, k) => [alvo, alvos[k]] as const),
+    ...original.cargas.map((c) => [c.id, crypto.randomUUID()] as const),
+  ]);
   const copia: Circuito = {
     ...structuredClone(original), id: novoId, numero: novoCircuito(e.projeto, original.quadroId).numero,
     cargas: original.cargas.map((c) => ({ ...structuredClone(c), id: ids.get(c.id)! })),
   };
+  // O transformador da cópia é outro: o nome automático segue a numeração.
+  if (copia.transformador && /^TR\d+$/.test(copia.transformador.nome.trim())) copia.transformador.nome = proximoNome(e.projeto);
   let novo = noProjeto((p) => ({ ...p, circuitos: p.circuitos.toSpliced(i + 1, 0, copia) }))(e);
   for (const [de, para] of ids) {
     if (e.rascunhos[de]) novo = { ...novo, rascunhos: { ...novo.rascunhos, [para]: { ...e.rascunhos[de] } } };
@@ -308,7 +368,7 @@ export const excluirCircuito = (id: string): Mudanca => (e) => {
   const circuito = e.projeto.circuitos.find((c) => c.id === id);
   if (!circuito) return e;
   const novo = noProjeto((p) => ({ ...p, circuitos: p.circuitos.filter((c) => c.id !== id) }))(e);
-  return circuito.cargas.reduce((x, c) => semFatorDe(x, c.id), semRascunhosDe(novo, [id, ...circuito.cargas.map((c) => c.id)]));
+  return circuito.cargas.reduce((x, c) => semFatorDe(x, c.id), semRascunhosDe(novo, [id, ...alvosDoTrafo(id), ...circuito.cargas.map((c) => c.id)]));
 };
 
 // Os colados entram no fim do quadro, com ids novos: os dados na ordem de `ids`.
@@ -370,9 +430,14 @@ export const excluirQuadro = (id: string): Mudanca => (e) => {
 
 // ---- Transformador ----
 
+// Os nomes dos transformadores, de quadro e de circuito: a numeração “TR” é uma só.
+const nomesDosTrafos = (p: Projeto): string[] => [...p.quadros, ...p.circuitos].flatMap((x) => x.transformador?.nome.trim() ?? []);
+// O seguinte ao maior.
+const proximoNome = (p: Projeto) => `TR${Math.max(0, ...nomesDosTrafos(p).map((n) => Number(/^TR(\d+)$/.exec(n)?.[1] ?? 0))) + 1}`;
+
 // O recém-marcado: `TR` com o próximo número livre, placa vazia e o trecho 2 como o de um circuito novo.
 function novoTrafo(p: Projeto, quadroId: string): Transformador {
-  const nomes = new Set(p.quadros.map((q) => q.transformador?.nome.trim()));
+  const nomes = new Set(nomesDosTrafos(p));
   let n = 1;
   while (nomes.has(`TR${n}`)) n++;
   const entrada = tensoesDaEntrada(p, quadroId);
@@ -383,13 +448,55 @@ function novoTrafo(p: Projeto, quadroId: string): Transformador {
   };
 }
 
-export const marcarTrafo = (quadroId: string): Mudanca => noProjeto((p) => {
-  const quadros = naLista(p.quadros, quadroId, (q) => (q.transformador ? q : { ...q, transformador: novoTrafo(p, quadroId) }));
-  return quadros === p.quadros ? p : { ...p, quadros };
-});
+// Antes da carga de um circuito: a ligação sai das fases, a placa e a tensão ficam por informar, e o trecho 2 leva o
+// cabo e a instalação do trecho 1. O neutro do trecho 1 que a ligação não admite sai.
+function comTrafoDaCarga(p: Projeto, c: Circuito): Circuito {
+  const n = c.fases.length;
+  const ligacao: LigacaoDaCarga = n === 3 ? 'triangulo-estrela' : 'monofasico';
+  const { origemCabo, arranjo, tempCondutor, instalacao } = c.trecho;
+  return {
+    ...c, comNeutro: ligacao === 'monofasico' && n === 1,
+    transformador: {
+      nome: proximoNome(p), tipo: 'isolador', ligacao, tensaoLinha: null, tensaoFase: null, potencia: null, impedancia: null,
+      perdasVazio: null, perdasTotais: null, comNeutro: n !== 2,
+      secundario: { ...novoCircuito(p, c.quadroId).trecho, origemCabo, arranjo, tempCondutor, instalacao: structuredClone(instalacao) },
+    },
+  };
+}
+
+// O que marcar o transformador mudou no neutro do circuito.
+export function avisoDaMarcacao(c: Circuito): string | null {
+  const n = c.fases.length;
+  if (n === 1) return c.comNeutro ? null : 'O circuito ganhou neutro: o transformador monofásico ligado a uma fase precisa dele.';
+  if (!c.comNeutro) return null;
+  return `O neutro do circuito saiu: ${n === 3 ? 'no triângulo-estrela' : 'no transformador monofásico ligado a duas fases'}, `
+    + 'o trecho antes dele não leva neutro.';
+}
+
+// Antes de um quadro ou antes da carga de um circuito.
+export const marcarTrafo = (donoId: string): Mudanca => (e) => {
+  const circuito = e.projeto.circuitos.find((c) => c.id === donoId);
+  if (!circuito) {
+    return noProjeto((p) => {
+      const quadros = naLista(p.quadros, donoId, (q) => (q.transformador ? q : { ...q, transformador: novoTrafo(p, donoId) }));
+      return quadros === p.quadros ? p : { ...p, quadros };
+    })(e);
+  }
+  if (circuito.transformador) return e;
+  let novo = noProjeto((p) => ({ ...p, circuitos: naLista(p.circuitos, donoId, (c) => comTrafoDaCarga(p, c)) }))(e);
+  // A temperatura e a resistividade copiadas levam o que estiver por terminar nelas.
+  for (const campo of ['temperatura', 'resistividadeSolo', 'tempCondutor']) {
+    novo = comRascunho(novo, alvoDoSecundario(donoId), campo, e.rascunhos[donoId]?.[campo] ?? null);
+  }
+  return novo;
+};
 
 // Se há o que perder ao desmarcar: algo difere do recém-marcado, o nome inclusive, ou há texto por terminar.
+// No circuito, o que há a perder são os dados da placa.
+const DA_PLACA = ['tensaoLinha', 'tensaoFase', 'potencia', 'impedancia', 'perdasVazio', 'perdasTotais'] as const;
 export function trafoAlterado({ projeto: p, rascunhos }: EstudoQuadros, quadroId: string): boolean {
+  const daCarga = p.circuitos.find((c) => c.id === quadroId)?.transformador;
+  if (daCarga) return Boolean(rascunhos[alvoDoTrafo(quadroId)]) || DA_PLACA.some((campo) => daCarga[campo] !== null);
   const trafo = p.quadros.find((q) => q.id === quadroId)?.transformador;
   if (!trafo) return false;
   // O recém-marcado de agora, sem contar o nome deste entre os ocupados.
@@ -398,20 +505,32 @@ export function trafoAlterado({ projeto: p, rascunhos }: EstudoQuadros, quadroId
     || JSON.stringify(trafo) !== JSON.stringify(novoTrafo(semEste, quadroId));
 }
 
-export const retirarTrafo = (quadroId: string): Mudanca => (e) => semRascunhosDe(
-  noProjeto((p) => semRecomecoSemTrafo({ ...p, quadros: naLista(p.quadros, quadroId, ({ transformador: _, ...q }) => q) }))(e),
-  [alvoDoTrafo(quadroId), alvoDoSecundario(quadroId)],
+// `comNeutro`: o do circuito antes de marcar, para ele voltar ao que era.
+export const retirarTrafo = (donoId: string, comNeutro?: boolean): Mudanca => (e) => semRascunhosDe(
+  noProjeto((p) => (p.circuitos.some((c) => c.id === donoId)
+    ? { ...p, circuitos: naLista(p.circuitos, donoId, ({ transformador: _, ...c }) => ({ ...c, ...(comNeutro !== undefined && { comNeutro }) })) }
+    : semRecomecoSemTrafo({ ...p, quadros: naLista(p.quadros, donoId, ({ transformador: _, ...q }) => q) })))(e),
+  alvosDoTrafo(donoId),
 );
 
-export const mudarTrafo = (quadroId: string, parte: Partial<Transformador>): Mudanca => noProjeto((p) => ({
-  ...p, quadros: naLista(p.quadros, quadroId, (q) => (q.transformador ? { ...q, transformador: { ...q.transformador, ...parte } } : q)),
-}));
+export const mudarTrafo = (donoId: string, parte: Partial<TrafoDaCarga>): Mudanca => noProjeto((p) =>
+  noTrafo(p, donoId, (t) => ({ ...t, ...parte })));
 
-// O autotransformador é sempre em estrela; o isolador volta ao triângulo-estrela, o padrão.
-export const escolherTipoDoTrafo = (quadroId: string, tipo: Transformador['tipo']): Mudanca =>
-  mudarTrafo(quadroId, { tipo, ligacao: tipo === 'auto' ? 'estrela-estrela' : 'triangulo-estrela' });
+// O autotransformador é sempre em estrela; o isolador volta ao triângulo-estrela, o padrão. O monofásico continua.
+export const escolherTipoDoTrafo = (donoId: string, tipo: Transformador['tipo']): Mudanca => noProjeto((p) => noTrafo(p, donoId, (t) =>
+  ({ ...t, tipo, ligacao: t.ligacao === 'monofasico' ? 'monofasico' : tipo === 'auto' ? 'estrela-estrela' : 'triangulo-estrela' })));
+
+// Entre monofásico e trifásico a tensão depois do transformador muda de sentido: é pedida de novo.
+export const escolherLigacao = (donoId: string, ligacao: LigacaoDaCarga): Mudanca => (e) => {
+  const antes = [...e.projeto.quadros, ...e.projeto.circuitos].find((x) => x.id === donoId)?.transformador;
+  if (!antes) return e;
+  const trocou = (antes.ligacao === 'monofasico') !== (ligacao === 'monofasico');
+  const novo = mudarTrafo(donoId, { ligacao, ...(trocou && { tensaoLinha: null, tensaoFase: null }) })(e);
+  return trocou ? semTensaoDepois(novo, donoId) : novo;
+};
 
 export type CampoDoTrafo = 'tensaoLinha' | 'tensaoFase' | 'potencia' | 'impedancia' | 'perdasVazio' | 'perdasTotais';
+// `quadroId`: o do quadro ou o do circuito que tem o transformador.
 export const escreverNoTrafo = (quadroId: string, campo: CampoDoTrafo, texto: string): Mudanca => (e) =>
   escreverNumero(alvoDoTrafo(quadroId), campo, texto, (p, v) => mudarTrafo(quadroId, { [campo]: v })({ ...e, projeto: p }).projeto, true)(e);
 

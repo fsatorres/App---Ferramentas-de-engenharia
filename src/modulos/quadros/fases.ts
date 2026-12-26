@@ -39,6 +39,11 @@ export function trafoIncompleto(p: Projeto, quadroId: string): Quadro | undefine
   return p.quadros.find((q) => abaixo.has(q.id) && q.transformador && errosDoTrafo(q.transformador).length);
 }
 
+// O mesmo com o de um circuito, neste quadro ou abaixo dele.
+export function circuitoComTrafoIncompleto(p: Projeto, quadroId: string): Circuito | undefined {
+  return circuitosAbaixo(p, ordemDosQuadros(p) ?? [], quadroId).find((c) => errosDoTrafoDaCarga(c).length);
+}
+
 // id de cada circuito do quadro → fases. Os quadros abaixo ficam como estão.
 export function sugerirFases(recebido: Projeto, quadroId: string): Record<string, Fase[]> {
   const { projeto: p } = sanear(recebido);
@@ -50,7 +55,7 @@ export function sugerirFases(recebido: Projeto, quadroId: string): Record<string
   const todos = circuitosAbaixo(p, ordem, quadroId);
   const saida = demandaDoQuadro(p, quadro, todos);
   if (!saida.ok || !todos.every((c) => fasesValidas(c.fases)) || !tensoesDoQuadro(p, quadroId)) return atuais;
-  if (trafoIncompleto(p, quadroId) || todos.some((c) => errosDoTrafoDaCarga(c).length)) return atuais;
+  if (trafoIncompleto(p, quadroId) || circuitoComTrafoIncompleto(p, quadroId)) return atuais;
 
   const parcelas = todos.map((c) => ({
     circuito: c, ib: correnteDoCircuito(p, c),

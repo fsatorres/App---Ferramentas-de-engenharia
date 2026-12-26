@@ -2,17 +2,17 @@
 // seguinte (Shift+Enter, da anterior). Cada linha só se redesenha quando o que ela mostra muda.
 import { memo, useCallback, useMemo, useState, type FocusEvent } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { carregadosDe, type ResultadoProjeto, type ResultadoTrecho } from '../../modulos/quadros/calculo';
+import { carregadosDe, type ResultadoCircuito, type ResultadoProjeto } from '../../modulos/quadros/calculo';
 import { alimentadorComNeutro, type Circuito, type Fase, type Projeto } from '../../modulos/quadros/projeto';
 import {
-  cargasPorTerminar, correnteDe, dicasDeSecao, linhasDosQuadrosAbaixo, potenciaDoCircuito, secoesDoTrecho, situacaoDoTrecho,
+  cargasPorTerminar, correnteDe, dicasDeSecao, linhasDosQuadrosAbaixo, potenciaDoCircuito, secoesDoTrecho, situacaoDoCircuito, viaDoTrafo,
 } from '../../modulos/quadros/resumo';
 import { DICAS_DE_CARGA, type TipoCarga } from '../../modulos/quadros/tiposDeCarga';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import { Dialogo } from '../Dialogo';
 import { opcoesDeTipo, tabelaDoMotor } from './Cargas';
 import {
-  adicionarCircuito, duplicarCircuito, escreverCarga, escreverNoTrecho, excluirCircuito, moverCircuito, mudarCircuito,
+  acertarFases, adicionarCircuito, duplicarCircuito, escreverCarga, escreverNoTrecho, excluirCircuito, moverCircuito, mudarCircuito,
   mudarTrecho, tipoDaCarga,
 } from './edicao';
 import { CelulaNumero, teclar } from './Entradas';
@@ -28,11 +28,13 @@ type Linha = {
   disjuntores: number[];
   ib: string; secao: number | undefined; disjuntor: number | undefined; neutro: string; terra: string;
   queda: string; acumulada: string; classe: string; situacao: string; dica: string;
+  via: string | null; // com transformador antes da carga
   ampacidade: string | undefined;
   primeiro: boolean; ultimo: boolean; detalhado: boolean;
   editar: Editar;
   aoDetalhar: (id: string) => void;
   aoExcluir: (id: string) => void;
+  aoAvisar: (id: string, texto: string | null) => void;
 };
 
 const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
@@ -60,6 +62,7 @@ const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
       <th scope="row" className="fixa nome">
         <input type="text" autoComplete="off" {...rotulo('Nome')} value={c.nome}
           onChange={(e) => editar(mudarCircuito(id, { nome: e.target.value }))} />
+        {p.via && <span className="ajuda">{p.via}</span>}
       </th>
       <td>
         <select {...rotulo('Uso')} value={c.uso} onChange={(e) => editar(mudarCircuito(id, { uso: e.target.value as Circuito['uso'] }))}>
@@ -91,7 +94,11 @@ const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
       <td className="curta">{varias || motor ? (total ? formatar(total.fp, 2) : '–') : numeroDaCarga('fp', 'FP', null)}</td>
       <td className="fases">
         <select {...rotulo('Fases')} value={textoDasFases(c.fases)}
-          onChange={(e) => editar(mudarCircuito(id, { fases: [...e.target.value] as Fase[] }))}>
+          onChange={(e) => {
+            const fases = [...e.target.value] as Fase[];
+            p.aoAvisar(id, acertarFases(c, fases).aviso);
+            editar(mudarCircuito(id, { fases }));
+          }}>
           {!FASES_POSSIVEIS.includes(textoDasFases(c.fases)) && <option value={textoDasFases(c.fases)}>Escolha…</option>}
           {FASES_POSSIVEIS.map((f) => <option key={f}>{f}</option>)}
         </select>
@@ -190,17 +197,24 @@ function LinhaDoQuadroAbaixo({ q, ampacidade, detalhado, aoAbrir, aoDetalhar }: 
 }
 
 // O que a linha mostra do resultado, já em texto: é o que decide se ela se redesenha.
-function textos(p: Projeto, r: ResultadoTrecho) {
+function textos(p: Projeto, c: Circuito, r: ResultadoCircuito, rascunhos: EstudoQuadros['rascunhos']) {
   const d = r.dimensionado;
-  const { classe, texto } = situacaoDoTrecho(p, r);
+  // A situação é a do circuito inteiro, e a acumulada, a da carga.
+  const { classe, texto } = situacaoDoCircuito(p, r);
+  const chegada = r.secundario ?? r;
   return {
     ib: r.ib > 0 ? `${correnteDe(r)} A` : '–',
     secao: d?.secao, disjuntor: d?.in,
     neutro: d?.neutro == null ? '–' : paraCampo(d.neutro),
     terra: d ? paraCampo(d.terra) : '–',
     queda: d ? `${formatar(r.quedaPct, 2)}%` : '–',
-    acumulada: d && r.quedaAcumuladaPct ? `${formatar(r.quedaAcumuladaPct, 2)}%` : '–',
-    classe, situacao: texto, dica: r.pendencias.join('\n'),
+    acumulada: chegada.dimensionado && chegada.quedaAcumuladaPct ? `${formatar(chegada.quedaAcumuladaPct, 2)}%` : '–',
+    classe, situacao: texto,
+    dica: [
+      ...r.pendencias, ...(r.trafo?.pendencias ?? []).map((m) => `Transformador: ${m}`),
+      ...(r.secundario?.pendencias ?? []).map((m) => `Depois do transformador: ${m}`),
+    ].join('\n'),
+    via: c.transformador ? viaDoTrafo(p, c, rascunhos) : null,
   };
 }
 
@@ -217,9 +231,10 @@ function mostrarCampo({ target }: { target: EventTarget }) {
   }
 }
 
-export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado, aoDetalhar, aoAbrir }: {
+export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado, aoDetalhar, aoAbrir, aoAvisar }: {
   estudo: EstudoQuadros; resultado: ResultadoProjeto; quadroId: string; editar: Editar;
   detalhado: string | null; aoDetalhar: (id: string) => void; aoAbrir: (quadroId: string) => void;
+  aoAvisar: (id: string, texto: string | null) => void;
 }) {
   const { projeto, rascunhos } = estudo;
   const circuitos = projeto.circuitos.filter((c) => c.quadroId === quadroId);
@@ -259,7 +274,7 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
   // Só se pergunta por um circuito em que já se lançou algo.
   const excluir = useCallback((id: string) => editar((e) => {
     const c = e.projeto.circuitos.find((x) => x.id === id);
-    if (!c || (!c.cargas.length && !c.nome.trim())) return excluirCircuito(id)(e);
+    if (!c || (!c.cargas.length && !c.nome.trim() && !c.transformador)) return excluirCircuito(id)(e);
     definirExcluindo(c);
     return e;
   }), [editar]);
@@ -274,9 +289,9 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
           <tbody onKeyDown={teclar}>
             {circuitos.map((c, i) => (
               <LinhaDoCircuito key={c.id} circuito={c} doCircuito={rascunhos[c.id]} daCarga={rascunhos[c.cargas[0]?.id ?? '']}
-                semValor={semValor} secoes={secoes(c)} disjuntores={projeto.disjuntores} {...textos(projeto, resultado.circuitos[c.id])} ampacidade={ampacidades.get(c.id)}
+                semValor={semValor} secoes={secoes(c)} disjuntores={projeto.disjuntores} {...textos(projeto, c, resultado.circuitos[c.id], rascunhos)} ampacidade={ampacidades.get(c.id)}
                 primeiro={i === 0} ultimo={i === circuitos.length - 1} detalhado={detalhado === c.id}
-                editar={editar} aoDetalhar={aoDetalhar} aoExcluir={excluir} />
+                editar={editar} aoDetalhar={aoDetalhar} aoExcluir={excluir} aoAvisar={aoAvisar} />
             ))}
           </tbody>
           {abaixo.length > 0 && (
@@ -301,7 +316,10 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
               editar(excluirCircuito(excluindo.id));
             },
           }]}>
-          <p>Excluir o {nomeDoCircuito(excluindo).replace('Circuito', 'circuito')} e as cargas dele? Não há como desfazer.</p>
+          <p>
+            Excluir o {nomeDoCircuito(excluindo).replace('Circuito', 'circuito')} e as cargas dele
+            {excluindo.transformador && ', e o transformador dele'}? Não há como desfazer.
+          </p>
         </Dialogo>
       )}
     </>

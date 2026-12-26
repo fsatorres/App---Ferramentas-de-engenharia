@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { APARELHO_CELULAR, campo, montarExemploComTrafo, NOTEBOOK, semRolagemHorizontal } from './apoio';
 import { hospedar } from './servidor';
 
@@ -50,4 +50,76 @@ test('transformador: os dados dele abrem sem internet', async ({ page }) => {
   await page.getByRole('button', { name: /^Alimentador: cabo/ }).click();
   await page.getByLabel('Transformador antes deste quadro').check();
   await expect(campo(page, 'Perdas em vazio')).toBeVisible();
+});
+
+test('transformador antes da carga: o exemplo trifásico pela tela e a consulta no celular', async ({ page, browser }) => {
+  // As capturas só saem quando se pede a pasta.
+  const captura = async (alvo: Page, nome: string) => {
+    if (process.env.E2E_CAPTURAS) await alvo.screenshot({ path: `${process.env.E2E_CAPTURAS}/${nome}.png`, fullPage: true });
+  };
+  await page.setViewportSize(NOTEBOOK);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Novo estudo' }).click();
+  await page.getByRole('button', { name: 'Quadros e demanda' }).click();
+  await campo(page, 'Nome do projeto').fill('Edificação de teste');
+  await campo(page, 'Tensões (linha/fase)').selectOption('380/220');
+  await page.getByRole('button', { name: 'Quadros', exact: true }).click();
+  await page.getByRole('button', { name: /^Alimentador: cabo/ }).click();
+  await campo(page, 'Comprimento').fill('0,01');
+  await campo(page, 'Circuitos agrupados').fill('1');
+  await page.getByRole('button', { name: 'Fechar o detalhe' }).click();
+
+  await page.getByRole('button', { name: 'Adicionar circuito' }).click();
+  await campo(page, 'Nome, circuito 1').fill('Torno');
+  await campo(page, 'Potência, circuito 1').fill('10000');
+  await campo(page, 'Fases, circuito 1').selectOption('ABC');
+  await campo(page, 'Comprimento, circuito 1').fill('20');
+  await campo(page, 'Eletroduto, circuito 1').fill('E1');
+  await page.getByRole('button', { name: 'Detalhar circuito 1', exact: true }).click();
+  await page.getByLabel('Transformador antes da carga').check();
+  await expect(page.getByText(/^O neutro do circuito saiu/)).toBeVisible();
+  await captura(page, '1-recem-marcado-1366');
+  await campo(page, 'Tensão do secundário').selectOption('220/127');
+  await campo(page, 'Potência').fill('15');
+  await campo(page, 'Impedância').fill('4');
+  await campo(page, 'Perdas em vazio').fill('100');
+  await campo(page, 'Perdas totais').fill('450');
+  const antes = page.getByRole('region', { name: 'Do quadro ao transformador (380 V)' });
+  const depois = page.getByRole('region', { name: 'Do transformador à carga (220 V)' });
+  await depois.getByLabel('Comprimento', { exact: true }).fill('3');
+  await depois.getByLabel('Circuitos agrupados', { exact: true }).fill('1');
+
+  await expect(antes.getByText('17,06 A', { exact: true })).toBeVisible();
+  await expect(depois.getByText('28,53 A', { exact: true })).toBeVisible();
+  const queda = page.getByRole('region', { name: 'Queda de tensão do circuito' });
+  await expect(queda.getByText('2,48%', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Situação do projeto' })).toHaveText('ATENDE');
+  const linha = page.locator('tr[data-id]').first();
+  await expect(linha).toContainText('via TR1, 15 kVA, 380 V para 220 V');
+  await expect(linha).toContainText('17,06 A');
+  await expect(linha.getByRole('button', { name: /^ATENDE/ })).toBeVisible();
+  const daCarga = await queda.locator('dd').last().innerText();
+  await expect(linha.getByRole('cell', { name: daCarga, exact: true })).toBeVisible();
+  await semRolagemHorizontal(page);
+  if (process.env.E2E_CAPTURAS) {
+    await linha.evaluate((x) => x.scrollIntoView({ block: 'center' }));
+    await captura(page, '3-tabela-1366');
+    await page.setViewportSize({ width: 1366, height: 3200 });
+    await page.getByRole('region', { name: /^Detalhe: Circuito 1/ }).screenshot({ path: `${process.env.E2E_CAPTURAS}/2-detalhe-1366.png` });
+    await page.setViewportSize(NOTEBOOK);
+  }
+  await page.getByRole('button', { name: 'Salvar' }).click();
+
+  const contexto = await browser.newContext({ ...APARELHO_CELULAR, viewport: { width: 390, height: 844 }, storageState: await page.context().storageState({ indexedDB: true }) });
+  const celular = await contexto.newPage();
+  await celular.goto('/');
+  await celular.getByRole('button', { name: 'Quadros', exact: true }).click();
+  const cartao = celular.locator('li[data-alvo]').first();
+  await expect(cartao.getByText('Do quadro ao transformador (380 V)')).toBeVisible();
+  await expect(cartao.getByText('Do transformador à carga (220 V)')).toBeVisible();
+  await expect(cartao.getByText(/corrente 28,53 A/)).toBeVisible();
+  await expect(cartao.getByRole('textbox')).toHaveCount(0);
+  await semRolagemHorizontal(celular);
+  await captura(celular, '4-cartao-390');
+  await contexto.close();
 });

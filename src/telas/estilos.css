@@ -411,3 +411,4 @@ html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
   .impressao > div:last-child { break-after: auto; }
   .impressao svg { display: block; width: 100%; height: 100%; }
 }
+.queda-do-circuito { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

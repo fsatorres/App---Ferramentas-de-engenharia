@@ -98,6 +98,9 @@ function Instalacao({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar 
 
 const kw = (v: number) => (Number.isFinite(v) ? formatar(v, 2) : '–');
 const temTrafo = (p: Projeto) => p.quadros.some((q) => q.transformador);
+// O de dentro de um circuito também tem perdas, mas nele a contagem da queda não recomeça.
+const temTrafoDeCircuito = (p: Projeto) => p.circuitos.some((c) => c.transformador);
+const SO_DE_QUADRO = 'Vale só para transformador de quadro: o de um circuito não reinicia a contagem.';
 const SOMAR = 'Somar desde a origem (padrão)';
 const RECOMECAR = 'Recomeçar no secundário';
 
@@ -107,7 +110,8 @@ function QuedaNoTransformador({ estudo, editar }: { estudo: EstudoQuadros; edita
   return (
     <div className="grade larga">
       <Selecao rotulo="Queda de tensão depois do transformador" valor={motivo === undefined ? 'somar' : 'recomecar'}
-        ajuda="Use só se o tap do transformador compensar a queda até ele. A queda até o primário continua no limite total."
+        ajuda={['Use só se o tap do transformador compensar a queda até ele. A queda até o primário continua no limite total.',
+          ...(temTrafoDeCircuito(estudo.projeto) ? [SO_DE_QUADRO] : [])].join(' ')}
         opcoes={[['somar', SOMAR], ['recomecar', RECOMECAR]]}
         aoMudar={(v) => editar(escolherRecomeco(v === 'somar' ? null : ''))} />
       {motivo !== undefined && (
@@ -184,7 +188,7 @@ export function ResumoDaDemanda({ estudo, resultado, aoIr, consulta }: {
       <div><dt>Carga instalada</dt><dd>{d ? `${kw(d.instaladaKw)} kW` : '–'}</dd></div>
       <div><dt>Demanda</dt><dd>{d ? `${kw(d.demandaKw)} kW` : '–'}</dd></div>
       <div><dt>Demanda (FP 0,92)</dt><dd>{d ? `${kw(d.demandaKva)} kVA` : '–'}</dd></div>
-      {temTrafo(estudo.projeto) && (
+      {(temTrafo(estudo.projeto) || temTrafoDeCircuito(estudo.projeto)) && (
         <div><dt>Perdas nos transformadores, à parte</dt><dd>{resultado.perdas?.kw ? `${kw(resultado.perdas.kw)} kW` : '–'}</dd></div>
       )}
     </dl>
@@ -192,6 +196,7 @@ export function ResumoDaDemanda({ estudo, resultado, aoIr, consulta }: {
       <p className="ajuda">
         Queda de tensão depois do transformador: {estudo.projeto.recomecarNoTransformador === undefined ? SOMAR
           : `${RECOMECAR}. Motivo: ${estudo.projeto.recomecarNoTransformador.motivo.trim() || '–'}`}
+        {temTrafoDeCircuito(estudo.projeto) && `. ${SO_DE_QUADRO}`}
       </p>
     )}
     {!d && (

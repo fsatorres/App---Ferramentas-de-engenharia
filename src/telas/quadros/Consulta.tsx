@@ -2,7 +2,7 @@
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import {
-  cargasPorTerminar, correnteDe, linhasDosQuadrosAbaixo, potenciaDoCircuito, situacaoDoTrecho,
+  cargasPorTerminar, correnteDe, linhasDosQuadrosAbaixo, potenciaDoCircuito, situacaoDoCircuito, viaDoTrafo,
 } from '../../modulos/quadros/resumo';
 import { desdeOSecundario } from '../../modulos/quadros/projeto';
 import { formatar, paraCampo } from '../../nucleo/numeros';
@@ -42,7 +42,7 @@ export function ConsultaDosQuadros({ salvamento, estudo, resultado, quadroId, ao
       <h3 data-titulo-do-quadro="" tabIndex={-1}>Quadro {nomeDoQuadro(quadro)}</h3>
       <NumerosDoQuadro estudo={estudo} resultado={resultado} quadroId={quadroId} aoIr={aoIr} />
       {quadro.transformador && (
-        <DadosDoTransformador key={`trafo ${quadroId}`} salvamento={salvamento} quadro={quadro} estudo={estudo} resultado={resultado} />
+        <DadosDoTransformador key={`trafo ${quadroId}`} salvamento={salvamento} dono={quadro} estudo={estudo} resultado={resultado} />
       )}
       <FatoresDoQuadro key={quadroId} quadro={quadro} estudo={estudo} resultado={resultado} />
       <h3>Circuitos</h3>
@@ -51,7 +51,9 @@ export function ConsultaDosQuadros({ salvamento, estudo, resultado, quadroId, ao
         {circuitos.map((c) => {
           const r = resultado.circuitos[c.id];
           const d = r.dimensionado;
-          const situacao = situacaoDoTrecho(projeto, r);
+          const situacao = situacaoDoCircuito(projeto, r);
+          // Com transformador, os números de cada trecho vêm com a tensão dele, e não soltos no alto do cartão.
+          const comTrafo = Boolean(c.transformador);
           const potencia = potenciaDoCircuito(c, cargasPorTerminar(estudo.rascunhos));
           const { comprimento, eletroduto } = c.trecho;
           const porTerminar = estudo.rascunhos[c.id]?.comprimento !== undefined;
@@ -64,19 +66,26 @@ export function ConsultaDosQuadros({ salvamento, estudo, resultado, quadroId, ao
               <span>
                 {potencia ? `${formatar(potencia.w, 0)} W, FP ${formatar(potencia.fp, 2)}` : c.cargas.length ? 'potência –' : 'sem carga'}
                 {' '}· fases {textoDasFases(c.fases)}
-                {r.ib > 0 && ` · Ib ${correnteDe(r)} A`}
+                {!comTrafo && r.ib > 0 && ` · Ib ${correnteDe(r)} A`}
               </span>
+              {comTrafo ? (
+                <>
+                  <span>{viaDoTrafo(projeto, c, estudo.rascunhos)}</span>
+                  <DadosDoTransformador salvamento={salvamento} dono={c} estudo={estudo} resultado={resultado} />
+                </>
+              ) : (
               <span>
                 comprimento {comprimento === null || porTerminar ? '–' : paraCampo(comprimento)} m · eletroduto {eletroduto.trim() || '–'}
               </span>
-              {d && (
+              )}
+              {!comTrafo && d && (
                 <span>
                   {paraCampo(d.secao)} mm² · disjuntor {paraCampo(d.in)} A · neutro{' '}
                   {d.neutro === null ? '–' : `${paraCampo(d.neutro)} mm²`} · terra {paraCampo(d.terra)} mm² · queda{d.calculo.faseNeutro && ' (fase-neutro)'}{' '}
                   {formatar(r.quedaPct, 2)}%{r.quedaAcumuladaPct ? `, acumulada ${formatar(r.quedaAcumuladaPct, 2)}%${desdeOSecundario(projeto, c.quadroId)}` : ''}
                 </span>
               )}
-              {r.pendencias.map((m) => <span key={m} className="erro">{m}</span>)}
+              {!comTrafo && r.pendencias.map((m) => <span key={m} className="erro">{m}</span>)}
             </li>
           );
         })}

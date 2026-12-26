@@ -12,13 +12,14 @@ import { calcularDemanda, potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
 import { chaveDoEletroduto } from './eletrodutos';
 import {
-  alvoDoSecundario, alvoDoTrafo, cabosEmUso, chaveDeTexto, circuitosDoQuadro, donoDaTensao, motivoDoRecomeco, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, nomeDoTrafo,
-  ordemDosQuadros, reservasMinimas, tensoesDaEntrada, tensoesDoQuadro, trechosDoProjeto, type Circuito, type Projeto, type Quadro, type Trecho,
+  alvoDoTrafo, alvosDoTrafo, cabosEmUso, chaveDeTexto, circuitosDoQuadro, donoDaTensao, motivoDoRecomeco, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, nomeDoTrafo,
+  ordemDosQuadros, reservasMinimas, tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, trechosDoProjeto, type Circuito, type Projeto, type Quadro, type Trecho,
 } from './projeto';
 import { DO_PROJETO, DO_UNIFILAR, ESPERA_O_CAMPO, type Rascunhos } from './rascunhos';
 import { SOBRECARGA } from './rede';
 import { faltasDaCarga } from './sanear';
 import { pedeRendimento, type Atividade, type Carga } from './tiposDeCarga';
+import { entradaDoTrafo } from './trafoDoCircuito';
 
 // Como a atividade e a origem se escrevem na tela e no relatório.
 export const ATIVIDADES: Record<Atividade, string> = {
@@ -215,19 +216,45 @@ export function situacaoDoTransformador(p: Projeto, r: ResultadoProjeto, quadroI
 
 // O alimentador inteiro de um quadro, ou o circuito inteiro: com transformador, os dois trechos e ele. Nunca ATENDE só
 // pelo primeiro.
-const partesDe = (r: ResultadoQuadro | ResultadoCircuito) => [r, r.trafo ?? [], r.secundario ?? []].flat();
+type Alimentador = ResultadoQuadro | ResultadoCircuito;
+const partesDe = (r: Alimentador) => [r, r.trafo ?? [], r.secundario ?? []].flat();
 export const situacaoDoAlimentador = (p: ComOrigem, r: ResultadoQuadro): Situacao => situacaoDe(p, partesDe(r), r.dimensionado);
 export const situacaoDoCircuito = (p: ComOrigem, r: ResultadoCircuito): Situacao => situacaoDe(p, partesDe(r), r.dimensionado);
 
-// Um trecho no alimentador em que há mais que ele: o ATENDE dele não vale pelo conjunto, e diz isso.
-export function situacaoNoAlimentador(p: ComOrigem, alimentador: ResultadoQuadro, trecho: ResultadoTrecho): Situacao {
+// Um trecho no alimentador ou circuito em que há mais que ele: o ATENDE dele não vale pelo conjunto, e diz isso.
+export function situacaoNoAlimentador(p: ComOrigem, alimentador: Alimentador, trecho: ResultadoTrecho): Situacao {
   const s = situacaoDoTrecho(p, trecho);
-  return alimentador.trafo && s.classe === 'atende' && situacaoDoAlimentador(p, alimentador).classe !== 'atende'
+  return alimentador.trafo && s.classe === 'atende' && situacaoDe(p, partesDe(alimentador), alimentador.dimensionado).classe !== 'atende'
     ? { ...s, texto: 'ATENDE (só este trecho)' } : s;
 }
 
+// A reprovação pela queda é do circuito e sai uma vez só: o trecho reprovado sem texto próprio mostra o dele.
+export function motivoDoConjunto(circuito: ResultadoCircuito, trecho: ResultadoTrecho): string[] {
+  if (trecho.dimensionado?.atende !== false || trecho.pendencias.length) return [];
+  const dele = [...circuito.pendencias, ...(circuito.trafo?.pendencias ?? [])];
+  return dele.length ? dele : ['Reprovado pelo conjunto do circuito: veja os outros trechos.'];
+}
+
+// As tensões de linha antes e depois do transformador de um circuito: “380 V”; “– V” enquanto falta ou está por
+// terminar. No monofásico, a que há entre os dois condutores dele.
+export function tensoesDoCircuito(p: Projeto, c: Circuito, rascunhos: Rascunhos): { antes: string; depois: string } {
+  const quadro = doBarramento(p, c.quadroId, rascunhos);
+  const monofasico = c.transformador!.ligacao === 'monofasico' && (c.fases.length === 1 || c.fases.length === 2);
+  const entrada = quadro && monofasico ? entradaDoTrafo(c, quadro) : quadro;
+  const porTerminar = tensaoPorTerminar(rascunhos, c);
+  return { antes: `${linhaDe(entrada)} V`, depois: `${linhaDe(porTerminar ? null : tensaoDaCarga(p, c))} V` };
+}
+
+// “via TR1, 15 kVA, 380 V para 220 V”, na linha da tabela e no cartão do circuito.
+export function viaDoTrafo(p: Projeto, c: Circuito, rascunhos: Rascunhos): string {
+  const { nome, potencia } = c.transformador!;
+  const { antes, depois } = tensoesDoCircuito(p, c, rascunhos);
+  const kva = potencia === null || rascunhos[alvoDoTrafo(c.id)]?.potencia !== undefined ? '–' : paraCampo(potencia);
+  return `via ${nome.trim() || 'transformador'}, ${kva} kVA, ${antes} para ${depois}`;
+}
+
 // Do secundário do transformador que dá a tensão (sem ele, a do projeto) há texto por terminar: não se mostra a antiga.
-function tensaoPorTerminar(rascunhos: Rascunhos, dono: Quadro | null | undefined): boolean {
+function tensaoPorTerminar(rascunhos: Rascunhos, dono: { id: string } | null | undefined): boolean {
   const campos = rascunhos[dono ? alvoDoTrafo(dono.id) : DO_PROJETO];
   return campos?.tensaoLinha !== undefined || campos?.tensaoFase !== undefined;
 }
@@ -262,7 +289,7 @@ export function situacaoDoQuadro(p: Projeto, r: ResultadoProjeto, quadroId: stri
   const { quadros, circuitos } = subarvore(p, quadroId); // o próprio quadro vem primeiro
   const doQuadro = r.quadros[quadroId];
   const trechos = [
-    ...quadros.flatMap((id) => [r.quadros[id], r.quadros[id].trafo ?? [], r.quadros[id].secundario ?? []].flat()), ...circuitos.map((id) => r.circuitos[id]),
+    ...quadros.flatMap((id) => partesDe(r.quadros[id])), ...circuitos.flatMap((id) => partesDe(r.circuitos[id])),
   ];
   const situacao = situacaoDe(p, trechos, doQuadro.dimensionado);
   const ruim = situacao.classe === 'nao-atende' || situacao.classe === 'pendente';
@@ -294,12 +321,14 @@ export type SituacaoDoProjeto = {
 };
 
 export function situacaoDoProjeto(p: Projeto, r: ResultadoProjeto): SituacaoDoProjeto {
-  const naoAtendem = [
-    ...p.quadros.flatMap(({ id }) => [id, alvoDoTrafo(id), alvoDoSecundario(id)]), ...p.circuitos.map((c) => c.id),
-  ].filter((id) => {
+  const reprovados = [...p.quadros, ...p.circuitos].flatMap(({ id }) => [id, ...alvosDoTrafo(id)]).filter((id) => {
     const resultado = resultadoDoAlvo(p, r, id);
     return resultado && reprovado(p, resultado);
   });
+  // A queda reprova o circuito inteiro e é dita uma vez: o que é dele e não tem motivo próprio não se repete na lista.
+  const repetidos = p.circuitos.filter((c) => c.transformador && reprovados.includes(c.id))
+    .flatMap((c) => alvosDoTrafo(c.id).filter((id) => !resultadoDoAlvo(p, r, id)?.pendencias.length));
+  const naoAtendem = reprovados.filter((id) => !repetidos.includes(id));
   const incompleto = r.pendencias.some(({ alvoId, mensagem }) => alvoId === null || !naoAtendem.includes(alvoId)
     || faltaDado(resultadoDoAlvo(p, r, alvoId)!, mensagem));
   const texto = naoAtendem.length ? (incompleto ? 'NÃO ATENDE, COM PENDÊNCIAS' : 'NÃO ATENDE')
@@ -434,7 +463,7 @@ export function avisosDo(p: Projeto, r: ResultadoProjeto, rascunhos: Rascunhos =
   ];
   return [
     ...doProjeto.map((mensagem) => ({ alvoId: null, mensagem })),
-    ...[...p.quadros.flatMap(({ id, transformador: trafo }) => (trafo ? [id, alvoDoTrafo(id), alvoDoSecundario(id)] : [id])), ...p.circuitos.map((c) => c.id)]
+    ...[...p.quadros, ...p.circuitos].flatMap(({ id, transformador: trafo }) => (trafo ? [id, ...alvosDoTrafo(id)] : [id]))
       .flatMap((id) => (resultadoDoAlvo(p, r, id)?.avisos ?? []).map((mensagem) => ({ alvoId: id, mensagem }))),
     ...p.quadros.flatMap((q) => [avisoDoGeral(q, r), avisoDoBarramento(q, r, rascunhos), avisoDasReservas(p, q, rascunhos)]
       .flatMap((mensagem) => (mensagem ? [{ alvoId: q.id, mensagem }] : []))),
