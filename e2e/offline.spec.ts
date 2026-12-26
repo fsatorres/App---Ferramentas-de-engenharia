@@ -306,6 +306,8 @@ test('no celular o aviso não cobre o resultado nem os botões', async ({ page }
 });
 
 test('o modo de desenvolvimento não registra o service worker', async ({ page }) => {
+  // O `build` do começo deixa NODE_ENV em produção neste processo, e com ela o servidor de desenvolvimento se diz de produção.
+  process.env.NODE_ENV = 'development';
   const servidor = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
   try {
     await servidor.listen();

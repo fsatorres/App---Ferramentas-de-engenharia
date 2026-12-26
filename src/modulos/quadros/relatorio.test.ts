@@ -98,6 +98,7 @@ test('na memória, o que vem de conta sai com 6 algarismos significativos', asyn
 
 test('a conclusão sugerida de um projeto que atende diz o que não foi verificado', () => {
   const texto = conclusaoSugerida(estudoDeExemplo());
+  expect(texto).toContain('Todos os trechos dimensionados atendem aos critérios verificados: seção mínima');
   expect(texto).toContain('ATENDE');
   for (const parte of [AVISO_DIMENSIONAMENTO, 'partida de motores', 'eletroduto', 'harmônicas', 'categoria de atendimento']) {
     expect(texto).toContain(parte);

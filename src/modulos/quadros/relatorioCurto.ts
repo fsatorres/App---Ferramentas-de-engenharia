@@ -26,7 +26,7 @@ const tabela = (titulo: string, colunas: string[], linhas: string[][], proporcoe
 
 export const normasDoCurto = [
   'NBR 5410:2004: 5.3.5.5 (curto-circuito: interrupção e aquecimento), 6.3.4.3.2 (disparo) e Tabela 30 (k dos condutores)',
-  'IEC 60909: fatores de tensão em baixa tensão',
+  'IEC 60909: fatores de tensão em baixa tensão e fator KT dos transformadores',
 ];
 
 const MATERIAIS = { cobre: 'cobre', aluminio: 'alumínio' };
@@ -50,23 +50,29 @@ function dosCabos(cabos: Cabo[]): string[] {
 export function premissasDoCurto(p: Projeto, cabos: Cabo[]): string[] {
   const fonte = p.curto!.fonte;
   const daRede = fonte.modo === 'corrente'
-    ? 'Fonte informada só em kA: sem o ângulo, vale em cada verificação o caso mais desfavorável.'
+    ? 'Fonte informada só em kA: sem o ângulo, vale em cada verificação o caso mais desfavorável; na origem se supõe Z0 = Z1.'
     : fonte.potenciaDeCurto === null
       ? 'Sem a potência de curto-circuito da média tensão, a rede é considerada infinita; a Ik mínima pode ser menor que a mostrada.'
       : 'Rede de média tensão pela potência de curto-circuito informada, com R = 0,1 X.';
+  const comTrafo = fonte.modo === 'transformador' || [...p.quadros, ...p.circuitos].some((x) => x.transformador);
   return [
     'Curto-circuito: impedâncias somadas em R e X da fonte até cada ponto. Fatores de tensão da IEC 60909: 1,05 na Ik máxima e '
-      + '0,95 na mínima, conferidos em fontes secundárias, não no texto da norma.',
+      + '0,95 na mínima. Com a tensão abaixo de 95% da nominal, a Ik mínima cai na mesma proporção.',
+    ...(comTrafo ? ['Só na Ik máxima, a impedância de cada transformador é multiplicada por KT = 0,95 · 1,05 / (1 + 0,6 · xT), da IEC 60909, '
+      + 'com xT a reatância dele em pu.'] : []),
+    `${comTrafo ? 'O KT e os fatores de tensão foram conferidos' : 'Os fatores de tensão foram conferidos'} em fontes secundárias, não no texto da norma.`,
     'Ik máxima com os cabos a 20 °C. Ik mínima no fim da linha com o cabo dela na temperatura final de curto-circuito da isolação '
       + 'e os de cima na de serviço.',
     ...dosCabos(cabos),
     daRede,
+    ...(fonte.modo === 'transformador' && fonte.cabo ? ['O cabo do transformador da fonte até a origem só entra na impedância: não é verificado em capacidade, queda nem curto-circuito.'] : []),
     'Interrupção: capacidade do disjuntor igual ou maior que a Ik máxima no ponto dele. Disparo: Ik mínima no fim da linha igual ou '
       + 'maior que a corrente que garante o instantâneo; sem o valor do fabricante, 5, 10 ou 20 × In (curvas B, C e D), só até 125 A.',
     'Cabo: I²t do disjuntor até k²S². Com o disparo atendido, basta I² × 0,1 s caber, supondo a abertura em até 0,1 s. Sem o I²t, '
       + 'vale a conferência no catálogo, com a referência; sem ela, fica pendente.',
-    'Não entram na conta: o fator de correção KT do transformador (IEC 60909), a contribuição dos motores, a capacidade de '
+    'Geradores, geração solar e baterias não entram na conta, nem a contribuição dos motores. Não se verificam a capacidade de '
       + 'interrupção do polo neutro e as faltas entre um transformador e o disjuntor do secundário dele.',
+    'O aquecimento do condutor de proteção no curto-circuito não é verificado: a seção dele vem da Tabela 58 da NBR 5410.',
     `${BARRAMENTO_E_DPS} Também ficam fora a seletividade, a coordenação de retaguarda e a proteção contra choques.`,
   ];
 }

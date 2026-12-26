@@ -183,6 +183,9 @@ function resumoDoCurto({ r }: Contexto): string {
     + `${contar(atendem, 'atende', 'atendem')}, ${contar(naoAtendem, 'não atende', 'não atendem')} e ${contar(pendentes, 'está pendente', 'estão pendentes')}.`;
 }
 
+// As linhas que o app só aceita se a montagem cumprir o que ele não vê.
+const ressalvas = ({ r }: Contexto) => Object.values(r.curto?.semProtecao ?? {}).map((x) => `Ressalva: ${x[0].toLowerCase()}${x.slice(1)}`);
+
 function rascunho(c: Contexto): string {
   const { p, r } = c;
   const { texto, naoAtendem } = situacaoDoProjeto(p, r);
@@ -196,7 +199,7 @@ function rascunho(c: Contexto): string {
       // Com transformador, o circuito só está dimensionado com os dois trechos.
       + `${contar(p.circuitos.map((x) => r.circuitos[x.id]).filter((x) => x.dimensionado && (!x.secundario || x.secundario.dimensionado)).length,
         'circuito', 'circuitos')}.`,
-    texto === 'ATENDE' && 'Todos os trechos dimensionados atendem aos critérios verificados: seção mínima, capacidade de condução, '
+    texto === 'ATENDE' && `${ressalvas(c).length ? 'Com a ressalva abaixo, os' : 'Todos os'} trechos dimensionados atendem aos critérios verificados: seção mínima, capacidade de condução, `
       + 'coordenação entre corrente de projeto, disjuntor e capacidade do cabo, e queda de tensão'
       + `${temAlgumTrafo(c) ? ', além da capacidade de cada transformador' : ''}${r.curto ? ', e às verificações de curto-circuito' : ''}. Não cumprir a meta de queda `
       + 'dos alimentadores só gera aviso; o que se exige é o limite de cada circuito e o total.',
@@ -208,6 +211,7 @@ function rascunho(c: Contexto): string {
     avisos > 0 && `Há ${contar(avisos, 'aviso', 'avisos')} a conferir, em Pendências e avisos.`,
     recomecoDaQueda(c),
     r.curto && resumoDoCurto(c),
+    ...ressalvas(c),
     avisoDoDimensionamento(r.curto !== undefined),
     NAO_VERIFICADO,
   ].filter(Boolean).join('\n');
@@ -222,7 +226,7 @@ function conclusaoDe(c: Contexto): string {
   return [
     `Situação calculada: ${situacaoDoProjeto(c.p, c.r).texto}.`,
     escrita,
-    ...[recomecoDaQueda(c), c.r.curto ? resumoDoCurto(c) : '', avisoDoDimensionamento(c.r.curto !== undefined), NAO_VERIFICADO].filter((t) => t && !escrita.includes(t)),
+    ...[recomecoDaQueda(c), c.r.curto ? resumoDoCurto(c) : '', ...ressalvas(c), avisoDoDimensionamento(c.r.curto !== undefined), NAO_VERIFICADO].filter((t) => t && !escrita.includes(t)),
   ].join('\n');
 }
 

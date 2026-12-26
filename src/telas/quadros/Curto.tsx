@@ -127,7 +127,7 @@ function Fonte({ estudo, editar, catalogo }: Edicao & { catalogo: Cabo[] }) {
       {fonte.modo === 'corrente' ? (
         <div className="grade larga">
           {numero('maxima', 'Ik máxima na origem', 'kA', 'O maior curto no ponto de origem: confere a interrupção e o cabo.')}
-          {numero('minima', 'Ik mínima na origem', 'kA', 'O menor curto no ponto de origem: confere o disparo. Sem ela, ele fica pendente.')}
+          {numero('minima', 'Ik mínima na origem', 'kA', 'O menor curto no ponto de origem, contando o fase-neutro: confere o disparo. Sem o fase-neutro, o disparo pode sair otimista; em branco, fica pendente.')}
         </div>
       ) : (
         <>
@@ -293,6 +293,7 @@ function EditorDaLinha({ linha, estudo, editar }: Edicao & { linha: LinhaDeDisju
         Acrescentar faixa
       </button>
       <p className="ajuda">Disparo em branco: vale o múltiplo da curva (B 5, C 10, D 20 × In), só até 125 A.</p>
+      <p className="ajuda">Com retardo intencional, a verificação do cabo em 0,1 s não vale: verifique esse disjuntor à parte.</p>
       {perguntando && (
         <Confirmar titulo={perguntando.titulo} acao={perguntando.acao} aoCancelar={() => perguntar(null)} aoConfirmar={perguntando.fazer}>
           {perguntando.texto}
@@ -434,6 +435,7 @@ function Resultado({ estudo, resultado, editar, aoIr }: {
   // A linha aberta não some quando passa a atender.
   const vistos = grupos.map((g) => ({ ...g, linhas: g.linhas.filter(([alvo]) => !soFalhas || alvo === aberta || falha(alvo)) }))
     .filter((g) => g.linhas.length);
+  const avisos = [...Object.values(curto.semProtecao), ...curto.avisos];
   const pontos = [{ id: '', nome: 'Origem', ik: curto.origem }, ...ordem.map((q) => ({ id: q.id, nome: nomeDoQuadro(q), ik: curto.quadros[q.id] }))];
 
   return (
@@ -472,9 +474,9 @@ function Resultado({ estudo, resultado, editar, aoIr }: {
           </div>
         </Fragment>
       ))}
-      {curto.avisos.length > 0 && (
+      {avisos.length > 0 && (
         <div className="aviso">
-          <ul aria-label="Avisos do curto-circuito">{curto.avisos.map((m) => <li key={m}>{m}</li>)}</ul>
+          <ul aria-label="Avisos do curto-circuito">{avisos.map((m) => <li key={m}>{m}</li>)}</ul>
         </div>
       )}
     </>

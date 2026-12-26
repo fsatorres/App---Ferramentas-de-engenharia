@@ -1,5 +1,6 @@
 import { estudoQuadros, projetoComCurto } from '../../testes/quadros';
-import { dividirPorIn, excluirLinha, marcarEnergia, retirarDaLinha } from './edicao';
+import { calcularComRascunhos } from '../../modulos/quadros/rascunhos';
+import { dividirPorIn, escreverProprio, excluirLinha, marcarEnergia, retirarDaLinha } from './edicao';
 
 const estudo = () => estudoQuadros({ rascunhos: {}, projeto: projetoComCurto() });
 
@@ -17,6 +18,35 @@ test('excluir a linha tira o texto por terminar dela', () => {
   const e = estudo();
   e.rascunhos.curto = { 'disjuntores.l2.capacidades.0.ka': '1x', 'fonte.potencia': 'x' };
   expect(excluirLinha('l2')(e).rascunhos.curto).toEqual({ 'fonte.potencia': 'x' });
+});
+
+test('I²t próprio: com a tensão do quadro mudada, editar um campo apaga o outro, com o texto dele', () => {
+  const e = estudo();
+  const meu = (x: ReturnType<typeof estudo>) => x.projeto.curto!.particulares.c2;
+  const com = (energia: { ik: number; i2t: number; tensao: number }) => {
+    const x = estudo();
+    x.projeto.curto!.particulares.c2 = { energia };
+    x.rascunhos.c2 = { 'curto:ik': '2x', 'curto:ka': '3x' };
+    return x;
+  };
+  const guardada = { ik: 10, i2t: 30000, tensao: 380 };
+  expect(meu(escreverProprio('c2', 'i2t', '20000', 440)(com(guardada)))).toEqual({ energia: { ik: 0, i2t: 20000, tensao: 440 } });
+  expect(escreverProprio('c2', 'i2t', '20000', 440)(com(guardada)).rascunhos.c2).toEqual({ 'curto:ka': '3x' });
+  expect(meu(escreverProprio('c2', 'ik', '8', 220)(com(guardada)))).toEqual({ energia: { ik: 8, i2t: 0, tensao: 220 } });
+  expect(meu(escreverProprio('c2', 'i2t', '', 440)(com(guardada)))).toBeUndefined();
+  // Na mesma tensão, o outro fica.
+  expect(meu(escreverProprio('c2', 'i2t', '20000', 380)(com(guardada)))).toEqual({ energia: { ik: 10, i2t: 20000, tensao: 380 } });
+  // E fica pendente até se dizer o outro.
+  const depois = escreverProprio('c2', 'i2t', '20000', 380)(e.projeto.curto!.particulares.c2 ? com({ ...guardada, tensao: 220 }) : e);
+  expect(calcularComRascunhos(depois.projeto, {}).curto!.linhas.c2.cabo!.classe).toBe('pendente');
+});
+
+test('capacidade própria: só a própria edição a passa para a tensão nova', () => {
+  const x = estudo();
+  x.projeto.curto!.particulares.c2 = { capacidade: { ka: 10, tensao: 220 } };
+  expect(escreverProprio('c2', 'disparo', '100', 380)(x).projeto.curto!.particulares.c2.capacidade).toEqual({ ka: 10, tensao: 220 });
+  expect(calcularComRascunhos(x.projeto, {}).curto!.linhas.c2.interrupcao.classe).toBe('pendente');
+  expect(escreverProprio('c2', 'ka', '12', 380)(x).projeto.curto!.particulares.c2.capacidade).toEqual({ ka: 12, tensao: 380 });
 });
 
 test('tirar o I²t de uma faixa leva o texto por terminar dele, e só o dele', () => {

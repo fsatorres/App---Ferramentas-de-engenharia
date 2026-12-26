@@ -53,11 +53,11 @@ async function montar(page: Page) {
 
 async function conferir(page: Page) {
   const tabela = page.getByRole('table', { name: 'Curto-circuito nos quadros' });
-  await expect(tabela.getByRole('row', { name: /^Origem/ })).toContainText('6,84 kA');
-  await expect(tabela.getByRole('row', { name: /^QDG/ })).toContainText('6,42 kA');
+  await expect(tabela.getByRole('row', { name: /^Origem/ })).toContainText('6,99 kA');
+  await expect(tabela.getByRole('row', { name: /^QDG/ })).toContainText('6,55 kA');
   const c = linha(page, /^Circuito 1/);
   await expect(c).toContainText('325 A');
-  await expect(c).toContainText('NÃO ATENDE'); // o Easy9 de 6 kA não interrompe 6,42 kA
+  await expect(c).toContainText('NÃO ATENDE'); // o Easy9 de 6 kA não interrompe 6,55 kA
   await expect(page.getByRole('checkbox', { name: 'Só o que não atende ou está pendente' })).toBeChecked();
 }
 

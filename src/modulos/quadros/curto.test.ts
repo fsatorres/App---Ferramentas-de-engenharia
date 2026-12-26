@@ -1,9 +1,11 @@
 // Curto-circuito básico. Os valores de referência são os do projeto da etapa, conferidos fora do app.
 import { ORIGEM_PADRAO } from '../../catalogo/fabrica';
 import { numeroDoPasso } from '../../nucleo/numeros';
+import type { Cabo } from '../../nucleo/tipos';
 import { equacao } from '../../relatorio/equacao';
 import { carga, circuito, HEPR, projeto, projetoComCurto, quadro, trafoDaCarga, transformador, monofasico } from '../../testes/quadros';
 import { calcularProjeto } from './calculo';
+import { limitesDeCurto } from './impedancia';
 import { LINHAS_PRONTAS } from './linhasProntas';
 import { ondeNoEstudo } from './onde';
 import { nomeDoAlvo } from './projeto';
@@ -45,9 +47,9 @@ const particular = (dados: DisjuntorParticular, doCurto: Partial<Curto> = {}) =>
 describe('correntes de referência', () => {
   test('origem, quadro e fim do circuito', () => {
     const { curto: k, c } = dados(caso());
-    emA(k.origem.maxima, 6837.0);
+    emA(k.origem.maxima, 6988.9);
     expect(k.origem.tipo).toBe('trifásica');
-    emA(k.quadros.QDG.maxima, 6421.3); // a trifásica é de 6.304,9 A
+    emA(k.quadros.QDG.maxima, 6551.9); // a trifásica é de 6.433,2 A
     expect(k.quadros.QDG.tipo).toBe('duas fases-neutro');
     expect(c.noInicio).toEqual(k.quadros.QDG);
     emA(c.minimaNoFim, 324.9);
@@ -59,7 +61,7 @@ describe('correntes de referência', () => {
     const { curto: k } = dados(comTrafo());
     emA(k.linhas.QD2.minimaNoFim, 2821.3);
     expect(k.linhas.QD2.tipoDaMinima).toBe('fase-fase');
-    emA(k.quadros.QD2.maxima, 3375.7);
+    emA(k.quadros.QD2.maxima, 3440.9);
     expect(k.quadros.QD2.tipo).toBe('fase-neutro');
   });
 
@@ -67,15 +69,15 @@ describe('correntes de referência', () => {
     const { curto: k, c } = dados(caso({}, { fonte: { modo: 'corrente', maxima: 10, minima: 6 } }));
     emA(k.origem.maxima, 10000);
     emA(c.minimaNoFim, 314.3);
-    // Com a média tensão, a fase-neutro passa da trifásica (6.538,7 A, em impedancia.test.ts): a Z0 é só a do transformador.
+    // Com a média tensão, a fase-neutro passa da trifásica (6.677,5 A, em impedancia.test.ts): a Z0 é só a do transformador.
     const { origem } = dados(caso({}, { fonte: { ...FONTE, potenciaDeCurto: 100 } })).curto;
-    emA(origem.maxima, 6635.3);
+    emA(origem.maxima, 6778.2);
     expect(origem.tipo).toBe('fase-neutro');
   });
 
   test('o cabo entre a fonte e a origem entra na conta', () => {
     const k = dados(caso({}, { fonte: { ...FONTE, cabo: { origemCabo: ORIGEM_PADRAO, arranjo: null, secao: 70, neutro: 70, condutoresPorFase: 1, comprimento: 15 } } })).curto;
-    emA(k.origem.maxima, 6421.3);
+    emA(k.origem.maxima, 6551.9);
   });
 });
 
@@ -88,12 +90,12 @@ describe('duas fases ao neutro', () => {
 
   test('a que passa da trifásica: com 25 m de alimentador, o Easy9 de 6 kA não atende', () => {
     const { curto: k, c } = comAlimentador(25, { disjuntores: [linha('Easy9 6 kA')] });
-    emA(k.quadros.QDG.maxima, 6057.2); // trifásica: 5.970,4 A
+    emA(k.quadros.QDG.maxima, 6170.8); // trifásica: 6.084,6 A
     expect(c.noInicio.tipo).toBe('duas fases-neutro');
     expect(c.interrupcao.classe).toBe('nao-atende');
     expect(c.interrupcao.passos[0].referencia).toContain('Falta duas fases-neutro');
     expect(c.interrupcao.passos[0].valor).toBe(c.noInicio.maxima);
-    emA(comAlimentador(26).curto.quadros.QDG.maxima, 6020.3);
+    emA(comAlimentador(26).curto.quadros.QDG.maxima, 6132.3);
   });
 
   test('fonte só em kA: nunca abaixo do pior ângulo, e perto dele', () => {
@@ -112,45 +114,45 @@ describe('duas fases ao neutro', () => {
     const DO_NEUTRO = 'Corrente do neutro na falta de duas fases a ele';
 
     test('0,1 s', () => {
-      emA(Math.sqrt(c1(16, true).cabo!.passos.at(-1)!.valor / 0.1), 3826.7);
-      emA(Math.sqrt(c1(16, false).cabo!.passos.at(-1)!.valor / 0.1), 3375.7);
+      emA(Math.sqrt(c1(16, true).cabo!.passos.at(-1)!.valor / 0.1), 3902.0);
+      emA(Math.sqrt(c1(16, false).cabo!.passos.at(-1)!.valor / 0.1), 3440.9);
       // 10 mm² suportam 3.637 A por 0,1 s.
       expect([c1(10, false), c1(10, true)].map((x) => x.cabo!.classe)).toEqual(['atende', 'pendente']);
     });
 
     test('a interrupção continua com a Ik de fase', () => {
-      const c = c1(10, true, null, { capacidade: { ka: 3.4, tensao: 220 } });
-      emA(c.noInicio.maxima, 3375.7);
+      const c = c1(10, true, null, { capacidade: { ka: 3.45, tensao: 220 } });
+      emA(c.noInicio.maxima, 3440.9);
       expect(c.interrupcao.classe).toBe('atende');
     });
 
     test('o ponto do catálogo e o I²t próprio', () => {
-      const energia = { desde: 1, tensao: 440, pontos: [{ ik: 3.4, i2t: 1000 }, { ik: 4, i2t: 2e6 }] };
+      const energia = { desde: 1, tensao: 440, pontos: [{ ik: 3.45, i2t: 1000 }, { ik: 4, i2t: 2e6 }] };
       expect(c1(10, true, energia).cabo).toMatchObject({ classe: 'nao-atende', texto: expect.stringContaining('2.000.000') });
       const meu = (ik: number) => c1(10, true, null, { energia: { ik, i2t: 1000, tensao: 220 } }).cabo!;
-      expect(meu(3.82)).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('3,83 kA') });
-      expect(meu(3.83).classe).toBe('atende');
+      expect(meu(3.89)).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('3,90 kA') });
+      expect(meu(3.91).classe).toBe('atende');
     });
 
     test('a conferência guarda a corrente do cabo', () => {
       const { aConferir } = c1(10, true);
-      emA(aConferir!.ik, 3826.7);
+      emA(aConferir!.ik, 3902.0);
       const com = (ik: number) => c1(10, true, null, { conferido: { referencia: 'x', ...aConferir!, ik } }).cabo!.classe;
       expect([com(aConferir!.ik), com(3500)]).toEqual(['atende', 'pendente']);
-      emA(c1(10, false).aConferir!.ik, 3375.7);
+      emA(c1(10, false).aConferir!.ik, 3440.9);
     });
 
     test('num circuito de uma fase, o cabo leva a Ik de fase', () => {
       const p = comTrafo({ disjuntores: [{ ...TUDO, correntes: [{ de: 1, ate: 1000, disparo: null, energia: null }] }] });
       p.circuitos = [circuito('c1', 'QD2', 'A', [carga({ potencia: 500 })], { trecho: cabo({ comprimento: 5, secao: 10, disjuntor: 25 }) })];
       const { c1: c } = dados(p).curto.linhas;
-      emA(c.aConferir!.ik, 3375.7);
+      emA(c.aConferir!.ik, 3440.9);
       expect(c.aConferir!.ik).toBe(c.noInicio.maxima);
       expect(c.cabo!.passos.some((y) => y.titulo === DO_NEUTRO)).toBe(false);
     });
 
     test('a memória diz quando a do neutro mandou', () => {
-      for (const x of [c1(16, true), c1(10, true)]) emA(x.cabo!.passos.find((y) => y.titulo === DO_NEUTRO)?.valor, 3826.7);
+      for (const x of [c1(16, true), c1(10, true)]) emA(x.cabo!.passos.find((y) => y.titulo === DO_NEUTRO)?.valor, 3902.0);
       expect(c1(16, false).cabo!.passos.some((y) => y.titulo === DO_NEUTRO)).toBe(false);
       expect(dados(caso()).c.cabo!.passos.some((y) => y.titulo === DO_NEUTRO)).toBe(false);
     });
@@ -180,7 +182,7 @@ describe('valores de fora', () => {
   test('alimentador com dois condutores por fase', () => {
     const p = caso();
     p.quadros[0].alimentador = { ...p.quadros[0].alimentador, condutoresPorFase: 2, paralelosConferidos: true, disjuntor: 160 };
-    emA(dados(p).curto.quadros.QDG.maxima, 6665.4);
+    emA(dados(p).curto.quadros.QDG.maxima, 6808.5);
   });
 
   test('os trechos de cima à temperatura de serviço na mínima', () => {
@@ -199,12 +201,12 @@ describe('valores de fora', () => {
   });
 
   test.each<[string, string, boolean, Parameters<typeof trafoDaCarga>[0], number, number, string]>([
-    ['monofásico entre fases, com neutro', 'AB', false, { ligacao: 'monofasico', comNeutro: true }, 321.1, 256.7, 'fase-neutro'],
-    ['monofásico entre fases, sem neutro', 'AB', false, { ligacao: 'monofasico', comNeutro: false }, 321.1, 256.7, 'fase-fase'],
-    ['monofásico entre fase e neutro', 'A', true, { ligacao: 'monofasico', comNeutro: true }, 273.9, 216.1, 'fase-neutro'],
-    ['estrela-estrela com neutro', 'ABC', true, { ligacao: 'estrela-estrela', comNeutro: true }, 831.2, 415.8, 'fase-neutro'],
-    ['triângulo-estrela sem neutro', 'ABC', false, { ligacao: 'triangulo-estrela', comNeutro: false }, 818.6, 502.0, 'fase-fase'],
-    ['triângulo-estrela com neutro', 'ABC', false, { ligacao: 'triangulo-estrela', comNeutro: true }, 889.8, 502.0, 'fase-fase'],
+    ['monofásico entre fases, com neutro', 'AB', false, { ligacao: 'monofasico', comNeutro: true }, 326.6, 256.7, 'fase-neutro'],
+    ['monofásico entre fases, sem neutro', 'AB', false, { ligacao: 'monofasico', comNeutro: false }, 326.6, 256.7, 'fase-fase'],
+    ['monofásico entre fase e neutro', 'A', true, { ligacao: 'monofasico', comNeutro: true }, 277.9, 216.1, 'fase-neutro'],
+    ['estrela-estrela com neutro', 'ABC', true, { ligacao: 'estrela-estrela', comNeutro: true }, 846.2, 415.8, 'fase-neutro'],
+    ['triângulo-estrela sem neutro', 'ABC', false, { ligacao: 'triangulo-estrela', comNeutro: false }, 833.8, 502.0, 'fase-fase'],
+    ['triângulo-estrela com neutro', 'ABC', false, { ligacao: 'triangulo-estrela', comNeutro: true }, 907.7, 502.0, 'fase-fase'],
   ])('transformador de circuito: %s', (_, fases, comNeutro, trafo, maxima, minima, tipo) => {
     const t = trafo!.ligacao === 'monofasico' ? monofasico({ ...trafo, secundario: DEPOIS }) : trafoDaCarga({ ...trafo, secundario: DEPOIS });
     const { c, 'c:secundario': dois } = doCircuito(fases, comNeutro, t, EASY9);
@@ -364,7 +366,7 @@ describe('disparo', () => {
 describe('interrupção', () => {
   test('Easy9 de 6 kA no QDG não atende; a de 10 kA informada atende', () => {
     const { c, r } = dados(caso({}, { disjuntores: [linha('Easy9 6 kA')] }));
-    expect(c.interrupcao).toMatchObject({ classe: 'nao-atende', texto: expect.stringContaining('6,42') });
+    expect(c.interrupcao).toMatchObject({ classe: 'nao-atende', texto: expect.stringContaining('6,55') });
     expect(c.linha!.nome).toBe('Easy9 6 kA');
     expect(situacaoDoProjeto(caso({}, { disjuntores: [linha('Easy9 6 kA')] }), r).texto).toMatch(/^NÃO ATENDE/);
     expect(dados(caso({}, { ...particular({ capacidade: { ka: 10, tensao: 380 } }), disjuntores: [linha('Easy9 6 kA')] })).c.interrupcao.classe).toBe('atende');
@@ -430,15 +432,15 @@ describe('cabo', () => {
     const com = (outra: object) => dados(caso({}, { disjuntores: [{ ...TUDO, correntes: [{ de: 1, ate: 1000, disparo: null, energia: { ...energia, ...outra } }] }] })).c.cabo!;
     expect(com({}).passos[1].valor).toBe(80000);
     expect(com({ pontos: [{ ik: 6.2, i2t: 1 }] }).classe).toBe('pendente'); // acima do último
-    expect(com({ desde: 6.43 }).classe).toBe('pendente');
+    expect(com({ desde: 6.56 }).classe).toBe('pendente');
     expect(com({ tensao: 230 }).classe).toBe('pendente');
     expect(com({ pontos: [{ ik: 7, i2t: 82657 }] }).classe).toBe('nao-atende');
   });
 
   test('o I²t digitado só vale até a Ik dele', () => {
     const com = (ik: number) => dados(caso({}, particular({ energia: { ik, i2t: 20000, tensao: 380 } }))).c.cabo!;
-    expect(com(6.43).classe).toBe('atende');
-    expect(com(6.42)).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('6,42') });
+    expect(com(6.56).classe).toBe('atende');
+    expect(com(6.55)).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('6,55') });
   });
 
   test('a menor entre fase e neutro', () => {
@@ -476,6 +478,36 @@ describe('cabo', () => {
       ['outra tensão', { tensao: 220 }, /tensão/], ['tensão perdida', { tensao: undefined }, /tensão/], ['dados da linha perdidos', { dadosDaLinha: undefined }, /linha/], ['valores próprios perdidos', { proprios: undefined }, /próprios/],
     ])('deixa de valer: %s', (_, outra, motivo) => {
       expect(com(outra)).toMatchObject({ classe: 'pendente', texto: expect.stringMatching(motivo) });
+    });
+
+    // A mesma família, com o mesmo nome, e outro material ou outra isolação.
+    test.each<[string, number, Partial<Cabo>, Partial<Cabo>, boolean]>([
+      ['HEPR para PVC em 2,5 mm²', 2.5, { isolacao: 'HEPR' }, { isolacao: 'PVC' }, false],
+      ['cobre para alumínio em 16 mm²', 16, { material: 'cobre' }, { material: 'aluminio' }, false],
+      ['PVC para HEPR em 2,5 mm²', 2.5, { isolacao: 'PVC' }, { isolacao: 'HEPR' }, true],
+    ])('%s: vale só se o cabo de agora suporta ao menos o mesmo', (_, secao, antes, agora, vale) => {
+      const de = (cabo: Partial<Cabo>, meu: DisjuntorParticular = {}) => {
+        // 600 A de disparo: a de 16 mm² também depende da conferência.
+        const p = caso({ secao }, { disjuntores: [{ ...semEnergia, correntes: [{ de: 1, ate: 1000, disparo: 6000, energia: null }] }], ...particular(meu) });
+        p.cabos = p.cabos.map((c) => ({ ...c, ...cabo }));
+        return dados(p).c;
+      };
+      const { suporta, ...semEle } = de(antes).aConferir!;
+      expect(suporta).toBe((limitesDeCurto({ ...caso().cabos[0], isolacao: 'LSHF/A', secao, ...antes })!.k * secao) ** 2);
+      // O R a 20 °C do alimentador também muda com o material: com folga na corrente, só o cabo decide.
+      const cabo = de(agora, { conferido: { referencia: 'x', suporta, ...semEle, ik: semEle.ik * 1.01 } }).cabo!;
+      if (vale) expect(cabo.classe).toBe('atende');
+      else expect(cabo).toMatchObject({ classe: 'pendente', texto: expect.stringMatching(/o cabo suporta menos: [\d.]+ A²s, e o conferido, [\d.]+ A²s/) });
+      // De antes deste campo, ou com ele estragado: cai.
+      for (const sem of [semEle, { ...semEle, suporta: NaN }, { ...semEle, suporta: 0 }]) {
+        expect(de(antes, { conferido: { referencia: 'x', ...sem } }).cabo).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('falta a energia que o cabo conferido suporta') });
+      }
+    });
+
+    test('a Ik que subiu pouco sai com as casas que a separam da conferida', () => {
+      const { ik } = conferido();
+      const [, antes, agora] = /passou de ([\d,]+) para ([\d,]+) kA/.exec(com({ ik: ik * 0.9999 }).texto)!;
+      expect(antes).not.toBe(agora);
     });
 
     test('continua valendo se a Ik cai ou a seção sobe', () => {
@@ -567,6 +599,22 @@ describe('transformadores', () => {
     expect(dois).not.toHaveProperty('disparo');
     expect(avisosDo(p, r)).toContainEqual({ alvoId: 'QD2:secundario', mensagem: expect.stringContaining('5.3.5.3 a)') });
     expect(k.linhas).not.toHaveProperty('QD2:geral');
+    // Diz o quadro, o comprimento e as duas condições; continua aviso, não pendência.
+    const aviso = k.semProtecao['QD2:secundario'];
+    for (const dito of ['QD2', '5 m', 'risco de curto', 'combustíveis']) expect(aviso).toContain(dito);
+    expect(r.pendencias.join(' ')).not.toContain('5.3.5.3');
+    expect(dados(caso()).curto.semProtecao).toEqual({});
+  });
+
+  test('o KT de cada transformador no caminho sai na memória da Ik máxima, e não na da mínima', () => {
+    const { linhas } = dados(comTrafo()).curto;
+    const [maxima, minima] = [linhas.c1.interrupcao, linhas.c1.disparo!].map((v) => v.passos[0].referencia);
+    expect(maxima).toContain('KT (IEC 60909): 0,9783 no transformador da fonte; 0,9768 no transformador TR1');
+    expect(minima).not.toContain('KT');
+    expect(linhas.QD2.interrupcao.passos[0].referencia).toContain('KT (IEC 60909): 0,9783 no transformador da fonte');
+    const emKa = dados(comTrafo({ fonte: { modo: 'corrente', maxima: 10, minima: 6 } })).curto.linhas;
+    expect(emKa.QD2.interrupcao.passos[0].referencia).not.toContain('KT');
+    expect(emKa.c1.interrupcao.passos[0].referencia).toContain('KT (IEC 60909): 0,9768 no transformador TR1');
   });
 
   const noCircuito = (trafo: ReturnType<typeof trafoDaCarga>, fases = 'ABC', comNeutro = false) => {
@@ -776,6 +824,16 @@ describe('ligado e desligado', () => {
     expect(r.atende).toBe(true);
     expect(situacaoDoProjeto(p, r).texto).toBe('ATENDE');
     expect(situacaoDoQuadro(p, r, 'QDG').classe).toBe('atende');
+  });
+
+  test('avisos: o cabo até a origem não é verificado, e com origem em transformador ou gerador, o gerador pede conta à parte', () => {
+    const de = (dado: Partial<Curto>, origem: Projeto['origem'] = 'trafo-ou-gerador') => dados(caso({}, dado, { origem })).curto.avisos;
+    const cabo = { origemCabo: ORIGEM_PADRAO, arranjo: null, secao: 70, neutro: 70, condutoresPorFase: 1, comprimento: 5 };
+    expect(de({}).filter((x) => x.includes('até a origem'))).toEqual([]);
+    expect(de({ fonte: { ...FONTE, cabo } }).filter((x) => /até a origem.*capacidade, queda nem curto-circuito/.test(x))).toHaveLength(1);
+    expect(de({}).filter((x) => /para o transformador informado.*gerador.*disparo/.test(x))).toHaveLength(1);
+    expect(de({ fonte: { modo: 'corrente', maxima: 10, minima: 6 } }).filter((x) => /para a corrente informada.*gerador/.test(x))).toHaveLength(1);
+    expect(de({}, 'entrega-bt').join()).not.toContain('gerador');
   });
 
   test('avisos: k abaixo de 10 mm² e motores', () => {

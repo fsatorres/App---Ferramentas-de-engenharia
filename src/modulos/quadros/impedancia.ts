@@ -61,15 +61,20 @@ export function estender(rede: Rede, c: Condutores, comprimento: number, extremo
 
 // ---- Fonte e transformadores ----
 
-function daPlaca(placa: Placa, u: number): Z {
+// O KT da IEC 60909, com xT em pu da própria base. Só diminui a impedância: acima de 1, não se usa.
+export const fatorKT = (placa: Placa) =>
+  Math.min(1, (FATOR_DE_TENSAO.minima * FATOR_DE_TENSAO.maxima) / (1 + (0.6 * resistenciaEReatancia(placa).x) / 100));
+
+// Na máxima, já com o KT; na mínima, nunca.
+function daPlaca(placa: Placa, u: number, extremo: Extremo): Z {
   const { r, x } = resistenciaEReatancia(placa); // %
-  const base = u ** 2 / (placa.potencia * 1000) / 100;
+  const base = ((extremo === 'maxima' ? fatorKT(placa) : 1) * u ** 2) / (placa.potencia * 1000) / 100;
   return { w: 0, r: r * base, x: x * base };
 }
 
 // Triângulo-estrela, com a média tensão de `mva`; null: rede infinita.
-export function daMediaTensao(placa: Placa, mva: number | null, u: number): Rede {
-  const z = daPlaca(placa, u);
+export function daMediaTensao(placa: Placa, mva: number | null, u: number, extremo: Extremo): Rede {
+  const z = daPlaca(placa, u, extremo);
   const x = mva === null ? 0 : (1.1 * u ** 2) / (mva * 1e6) / Math.hypot(1, 0.1); // R = 0,1 X
   return { u, z1: somar(z, { w: 0, r: 0.1 * x, x }), z0: z };
 }
@@ -81,9 +86,9 @@ export function daCorrente(ka: number, u: number, extremo: Extremo): Rede {
 
 // `u`: a do secundário. `fases`: as do primário, que no monofásico dizem se ele está entre fase e neutro ou entre fases.
 // null: um monofásico sem retorno conhecido.
-export function passarPeloTrafo(rede: Rede, ligacao: LigacaoDaCarga, placa: Placa, u: number, fases: number): Rede | null {
+export function passarPeloTrafo(rede: Rede, ligacao: LigacaoDaCarga, placa: Placa, u: number, fases: number, extremo: Extremo): Rede | null {
   if ('laco' in rede) return null;
-  const z = daPlaca(placa, u);
+  const z = daPlaca(placa, u, extremo);
   if (ligacao === 'monofasico') {
     if (fases === 1 && !rede.z0) return null;
     const laco = fases === 1 ? vezes(1 / 3, somar(vezes(2, rede.z1), rede.z0!)) : vezes(2, rede.z1);

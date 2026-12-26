@@ -87,6 +87,14 @@ test('o geral que não interrompe é marcado junto da capacidade', () => {
   }
 });
 
+test('a linha do transformador ao quadro sai nas notas da folha dele', () => {
+  const p = projetoComCurto();
+  Object.assign(p.quadros[1], { transformador: transformador({ secundario: { ...p.quadros[1].alimentador, comprimento: 7 } }) });
+  const [qdg, qd1] = folhasDe(estudoCom(p));
+  expect(notas(qd1)).toMatch(/7 m entre o transformador.*QD1.*5\.3\.5\.3 a\)/);
+  expect(notas(qdg)).not.toContain('5.3.5.3');
+});
+
 test('quadro só de reserva com o geral fixo: “Int. –”, sem marca nem alerta', () => {
   const p = projetoComCurto();
   p.quadros.push({ ...quadro('QR', { paiId: 'QDG', geral: { corrente: 63 } }), alimentador: structuredClone(p.quadros[1].alimentador) });

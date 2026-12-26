@@ -865,10 +865,17 @@ export const desconferir = (alvo: string): Mudanca => mudarParticular(alvo, (d) 
 
 export type CampoProprio = 'ka' | 'disparo' | 'i2t' | 'ik';
 // `tensao`: a do quadro onde o disjuntor está, até onde a capacidade e o I²t informados valem.
-export const escreverProprio = (alvo: string, campo: CampoProprio, texto: string, tensao: number): Mudanca => (e) =>
-  escreverNumero(alvo, `${DO_CURTO}:${campo}`, texto, (p, v) => mudarParticular(alvo, (d) => {
+// O I²t e a Ik dele são de uma tensão só: se ela mudou, o que não se editou se apaga.
+export const escreverProprio = (alvo: string, campo: CampoProprio, texto: string, tensao: number): Mudanca => (e) => {
+  const guardada = e.projeto.curto?.particulares[alvo]?.energia;
+  const outro = campo === 'ik' ? 'i2t' : campo === 'i2t' ? 'ik' : null;
+  const mudou = outro !== null && guardada !== undefined && guardada.tensao !== tensao;
+  const novo = escreverNumero(alvo, `${DO_CURTO}:${campo}`, texto, (p, v) => mudarParticular(alvo, (d) => {
     if (campo === 'disparo') return { ...d, disparo: v ?? undefined };
     if (campo === 'ka') return { ...d, capacidade: v === null ? undefined : { ka: v, tensao } };
-    const energia = { ik: d.energia?.ik ?? 0, i2t: d.energia?.i2t ?? 0, tensao, [campo]: v ?? 0 };
+    const antes = mudou ? undefined : d.energia;
+    const energia = { ik: antes?.ik ?? 0, i2t: antes?.i2t ?? 0, tensao, [campo]: v ?? 0 };
     return { ...d, energia: energia.ik || energia.i2t ? energia : undefined };
   })({ ...e, projeto: p }).projeto, true)(e);
+  return mudou && novo.projeto !== e.projeto ? comRascunho(novo, alvo, `${DO_CURTO}:${outro}`, null) : novo;
+};

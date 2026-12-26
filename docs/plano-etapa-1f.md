@@ -23,11 +23,11 @@
 1. **Tensão:** 1,05 na Ik máxima e 0,95 na mínima, sobre a tensão nominal do trecho.
 2. **Z1 e Z0.** Cabo: Z1 = R + jX da fase; Z0 = Z1 + 3 Zn, com Zn a do neutro na seção dele; sem neutro, não há caminho fase-neutro. Condutores em paralelo dividem a impedância.
 3. **Correntes:** Ik3 = cUf/|Z1|; Ik2 = √3·cUf/|2 Z1|; Ik1 = 3cUf/|2 Z1 + Z0|; duas fases ao neutro, só na máxima: √3·cUf·|Z0 − k·Z1|/|Z1·(Z1 + 2·Z0)|, a maior entre k = a e k = a².
-4. **Transformador:** Z = R + jX da placa, com R das perdas em carga (totais menos em vazio), referida ao secundário. Z1 passa por ele com a relação de tensões ao quadrado, mais Z. Z0: no triângulo-estrela só a Z do transformador; na estrela-estrela e no autotransformador, a Z0 de cima, referida, mais Z, e exige neutro no trecho de cima. Sem esse neutro, a corrente fase-neutro fica pendente. Monofásico: o laço do primário (2 Z1 entre fases; (2 Z1 + Z0)/3 fase-neutro), referido ao secundário, mais Z.
+4. **Transformador:** Z = R + jX da placa, com R das perdas em carga (totais menos em vazio), referida ao secundário. Só na máxima, a Z de cada transformador (o da fonte, os de quadro e os de circuito, de qualquer ligação, também o monofásico) é multiplicada por KT = 0,95 · 1,05 / (1 + 0,6 · xT), da IEC 60909, com xT em pu da própria base e nunca acima de 1; a memória diz o usado. A fonte em kA e a rede de média tensão não levam o KT. Z1 passa por ele com a relação de tensões ao quadrado, mais Z. Z0: no triângulo-estrela só a Z do transformador; na estrela-estrela e no autotransformador, a Z0 de cima, referida, mais Z, e exige neutro no trecho de cima. Sem esse neutro, a corrente fase-neutro fica pendente. Monofásico: o laço do primário (2 Z1 entre fases; (2 Z1 + Z0)/3 fase-neutro), referido ao secundário, mais Z.
 5. **Temperatura dos cabos.** R corrigida pelo coeficiente do material (cobre 0,00393 e alumínio 0,00403, a 20 °C) a partir da temperatura do catálogo. Máxima: 20 °C. Mínima: no trecho verificado, a final de curto (160 °C; 140 °C em PVC acima de 300 mm²; 250 °C em EPR, HEPR e XLPE); nos de cima, a de serviço.
 6. **Ik máxima de um ponto:** a maior das que podem ocorrer nele. **Ik mínima no fim da linha:** a menor das possíveis com os condutores dela (com neutro, a fase-neutro também; duas ou mais fases, a fase-fase).
 7. **Fonte.** *Transformador:* placa, triângulo-estrela, com um cabo opcional até a origem e potência de curto da média tensão opcional (Zq = 1,1·U²/Sk, R = 0,1 X); sem ela, rede infinita, com aviso de que a mínima pode ser menor. *Corrente:* Ik máxima e mínima na origem, Z1 = Z0 = cUf/Ik. Sem ângulo: a impedância de um ponto é `w·e^(jθ) + B`, com w real; na máxima vale o menor módulo entre θ = 0° e θ = 90°; na mínima, w + |B|. Só a máxima: disparo pendente. Mínima maior que a máxima: erro.
-8. **Onde cada disjuntor é verificado.** Circuito: no quadro. Alimentador: no início dele, isto é, no quadro de cima ou na origem. Disjuntor geral de um quadro: no barramento dele, só interrupção. Trecho 2 de um circuito com transformador: na saída do transformador. Trecho 2 de um quadro com transformador: o disjuntor fica no fim da linha; só interrupção, com o aviso de que a linha entre o transformador e o quadro depende da condição do item 5.3.5.3 a) da NBR 5410.
+8. **Onde cada disjuntor é verificado.** Circuito: no quadro. Alimentador: no início dele, isto é, no quadro de cima ou na origem. Disjuntor geral de um quadro: no barramento dele, só interrupção. Trecho 2 de um circuito com transformador: na saída do transformador. Trecho 2 de um quadro com transformador: o disjuntor fica no fim da linha; só interrupção, com o aviso de que a linha entre o transformador e o quadro depende das duas condições do item 5.3.5.3 a) da NBR 5410 (risco mínimo de curto e distância de materiais combustíveis; o item não limita o comprimento). O aviso diz o quadro e o comprimento, na aba, na folha e no Word, e a conclusão do Word ressalva essas linhas.
 9. **Interrupção:** capacidade ≥ Ik máxima no ponto do disjuntor.
 10. **Disparo:** Ik mínima no fim ≥ corrente que garante o disparo instantâneo. Vale a da linha de disjuntores, em A, já com a tolerância; sem ela, o múltiplo da curva, 5 (B), 10 (C) ou 20 (D) × In, **só até 125 A**. Acima disso, sem o valor, pendente. Reprovado, dizer o comprimento máximo e o que resolve: a menor seção e, se o disparo veio da curva, outra curva.
 11. **Cabo:** k da Tabela 30: cobre 115, 103 (PVC acima de 300 mm²) e 143 (EPR, HEPR, XLPE); alumínio 76, 68 e 94. LSHF/A como PVC, com aviso (guia da Prysmian). S é a de um só condutor, a menor entre fase e neutro. I é a corrente no cabo, no início da linha: a maior entre a Ik máxima, que é de fase, e, com duas ou mais fases e neutro, a do neutro na falta de duas fases a ele, 3cUf/|Z1 + 2·Z0|. A interrupção usa só a de fase; um aviso no projeto diz que a capacidade do polo neutro não é verificada.
@@ -35,7 +35,7 @@
     - Senão, com I²t que valha para essa corrente e para a tensão: o do primeiro ponto com `ik` igual ou maior que ela, sem interpolar. Atende se I²t ≤ k²S²; acima, não atende. Corrente acima do último ponto ou abaixo de `desde`: o dado não vale.
     - Senão, com conferência válida: atende, com a referência citada. Senão, pendente.
     - Aviso, uma vez no projeto, de que o k abaixo de 10 mm² não está normalizado.
-12. **Conferência:** guarda a corrente no cabo, seção, neutro, cabo, In, curva, tensão, linha de disjuntores, os dados dela e os valores próprios do disjuntor. Deixa de valer, e volta a pendente dizendo por quê, se a corrente subir, a seção de fase ou neutro diminuir, a linha ganhar neutro, ou qualquer um dos outros mudar.
+12. **Conferência:** guarda a corrente no cabo, seção, neutro, k²S² suportado, cabo, In, curva, tensão, linha de disjuntores, os dados dela e os valores próprios do disjuntor. Deixa de valer, e volta a pendente dizendo por quê, se a corrente subir, a seção de fase ou neutro diminuir, a linha ganhar neutro, o k²S² de agora for menor que o guardado (mesma família com outro material ou isolação) ou não houver um guardado, ou qualquer um dos outros mudar.
 13. **Linhas de disjuntores:** uma linha serve a um disjuntor se a curva é uma das dela (ou ela não tem curva), se a tensão entre fases está coberta e se o In está em uma das faixas dela. Vale a primeira que serve, na ordem da lista, que o usuário muda; em cada disjuntor ele pode escolher outra ou digitar valores próprios, que prevalecem. O resultado e o relatório dizem a linha usada. Nenhuma: pendente. A conferência (regra 12) também cai se a linha mudar.
 
 **Linhas prontas.** Catálogo Easy9 da Schneider (p. 8 a 10), que não traz o I²t:
@@ -125,6 +125,7 @@ export type LinhaDeDisjuntor = {
 export type Conferencia = { // o que havia na hora; `aConferir` do resultado traz tudo, menos a referência
   referencia: string; ik: number; // a corrente no cabo, em A
   secao: number; neutro: number | null; origemCabo: string; in: number; curva: string; tensao: number; // entre fases
+  suporta?: number; // k²S², em A²s: o menor entre fase e neutro; sem ele, não vale
   linhaId: string | null; dadosDaLinha: string | null; proprios: string | null; // os dois últimos, só para comparar
 };
 export type DisjuntorParticular = {
@@ -154,6 +155,7 @@ export type ResultadoCurto = {
   origem: CurtoNoPonto; quadros: Record<string, CurtoNoPonto>;
   linhas: Record<string, CurtoNaLinha>; // pelo alvo, como em `particulares`
   pendencias: { alvoId: string | null; mensagem: string }[]; avisos: string[];
+  semProtecao: Record<string, string>; // pelo alvo, o aviso da linha de um transformador ao quadro
 };
 export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar?: PorTerminar): ResultadoCurto;
 // calculo.ts: ResultadoProjeto.curto?: ResultadoCurto; `pendencias` e `atende` já com ele
@@ -164,16 +166,16 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar?: Por
 
 | Ponto | Ik máxima | Ik mínima |
 |---|---|---|
-| Origem | 6.837,0 A, trifásica | |
-| QDG | 6.421 A, duas fases ao neutro (trifásica: 6.304,9; fase-neutro: 5.810,5) | |
+| Origem (KT 0,9783) | 6.988,9 A, trifásica | |
+| QDG | 6.551,9 A, duas fases ao neutro (trifásica: 6.433,2; fase-neutro: 5.918,1) | |
 | Fim do circuito F-N de 2,5 mm², 25 m | | 324,9 A |
 | O mesmo com 60 m | | 138,3 A |
 | TR1, 75 kVA, 4%, 1.400 W em carga, trecho 1 de 25 mm² e 30 m sem neutro | | 2.821,3 A, fase-fase, no fim do trecho 1 |
-| QD2 a 220/127 V, trecho 2 de 70 mm² e 5 m | 3.375,7 A, fase-neutro (trifásica: 3.019,5) | |
+| QD2 a 220/127 V, trecho 2 de 70 mm² e 5 m | 3.440,9 A, fase-neutro (trifásica: 3.077,1; KT do TR1: 0,9768) | |
 | Fonte de 10 kA e 6 kA, QDG | 9.827,9 A, duas fases ao neutro | 314,3 A no fim do circuito de 25 m |
-| Origem com 100 MVA na média tensão | 6.635,3 A, fase-neutro (trifásica: 6.538,7) | |
+| Origem com 100 MVA na média tensão | 6.778,2 A, fase-neutro (trifásica: 6.677,5) | |
 
-  C16, 2,5 mm²: disparo atende com 25 m e não com 60 m; comprimento máximo 51,7 m; B16, 104,3 m ± 0,2; 4 mm² com C16, 83,3 m ± 0,2; k²S² = 82.656 A²s. Linha Easy9 6 kA no QDG: não atende. NSXm F de 16 A no mesmo circuito: interrupção atende; disparo não (600 A); cabo de 2,5 mm² não (I²t de 110.000 A²s a 6,30 kA, no ponto de 7 kA), e de 4 mm² atende (k²S² = 211.600). NSX 200 A sem ajuste: 2.400 A. As tabelas de linhas prontas conferidas valor a valor. E cada regra de 7 a 13, com os cinco pontos de atenção.
+  C16, 2,5 mm²: disparo atende com 25 m e não com 60 m; comprimento máximo 51,7 m; B16, 104,3 m ± 0,2; 4 mm² com C16, 83,3 m ± 0,2; k²S² = 82.656 A²s. Linha Easy9 6 kA no QDG: não atende. NSXm F de 16 A no mesmo circuito: interrupção atende; disparo não (600 A); cabo de 2,5 mm² não (I²t de 110.000 A²s a 6,55 kA, no ponto de 7 kA), e de 4 mm² atende (k²S² = 211.600). NSX 200 A sem ajuste: 2.400 A. As tabelas de linhas prontas conferidas valor a valor. E cada regra de 7 a 13, com os cinco pontos de atenção.
 - [ ] **Passo 2:** rodar e ver falhar. **Passo 3:** implementar.
 - [ ] **Passo 4: conferência larga, no scratchpad, fora do commit, em cerca de um minuto:** (a) 1.000 projetos sorteados sem curto, e os mesmos com ele desligado, iguais aos da 48201a9; (b) 2.000 com curto, com transformadores de quadro e de circuito, contra uma solução nodal independente em números complexos, fase a fase, com as mesmas hipóteses: máxima nunca abaixo, mínima nunca acima, diferença típica abaixo de 0,1% quando o ângulo da fonte é conhecido; (c) ligar o curto não muda seção, disjuntor nem queda; (d) apagar um dado qualquer do curto nunca leva a "ATENDE".
 - [ ] **Passo 5:** `npm test`, `npm run build`, commit `Curto-circuito básico no cálculo`.
@@ -215,7 +217,7 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar?: Por
 
 - [ ] **Passo 1: testes que falham:**
   - folha: Ik máxima no barramento e capacidade de interrupção junto de cada disjuntor, só com o curto ligado, sem sobreposição;
-  - Word: seção de curto-circuito com a fonte, as hipóteses (fatores de tensão da IEC 60909, temperaturas, rede infinita, sem o fator KT e sem a contribuição de motores), correntes por quadro, as três verificações por linha, os disjuntores com a fonte dos dados, as conferências com a referência, a memória e os avisos (motores, DPS e barramento, k abaixo de 10 mm²);
+  - Word: seção de curto-circuito com a fonte, as hipóteses (fatores de tensão da IEC 60909, o fator KT, temperaturas, rede infinita, sem a contribuição de motores), correntes por quadro, as três verificações por linha, os disjuntores com a fonte dos dados, as conferências com a referência, a memória e os avisos (motores, DPS e barramento, k abaixo de 10 mm²);
   - os textos "não verifica curto-circuito, capacidade de interrupção" mudam só com o curto ligado: continuam fora a seletividade, a coordenação de retaguarda e a proteção contra choques;
   - conclusão e situação consideram o curto; desligado, folha e Word idênticos aos da 0.6.0;
   - versão 0.7.0.

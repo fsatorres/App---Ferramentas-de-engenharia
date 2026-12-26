@@ -214,7 +214,7 @@ const disjuntorParticular = objeto<DisjuntorParticular>({
   linhaId: opcional(texto), capacidade: opcional(objeto({ ka: numero, tensao: numero })), disparo: opcional(numero),
   energia: opcional(objeto({ ik: numero, i2t: numero, tensao: numero })),
   conferido: opcional(objeto<Conferencia>({
-    referencia: texto, ik: numero, secao: numero, neutro: ouNulo(numero), origemCabo: texto, in: numero, curva: texto, tensao: numero,
+    referencia: texto, ik: numero, secao: numero, neutro: ouNulo(numero), suporta: opcional(numero), origemCabo: texto, in: numero, curva: texto, tensao: numero,
     linhaId: ouNulo(texto), dadosDaLinha: ouNulo(texto), proprios: ouNulo(texto),
   })),
 });

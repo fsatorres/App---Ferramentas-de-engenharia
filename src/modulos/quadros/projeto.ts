@@ -119,6 +119,7 @@ export type LinhaDeDisjuntor = {
 // disjuntor está; `dadosDaLinha` e `proprios`: os da linha de disjuntores usada e os do disjuntor, só para comparar.
 export type Conferencia = {
   referencia: string; ik: number; secao: number; neutro: number | null; origemCabo: string; in: number; curva: string; tensao: number;
+  suporta?: number; // k²S², em A²s: o menor entre fase e neutro. Sem ele, a conferência não vale
   linhaId: string | null; dadosDaLinha: string | null; proprios: string | null;
 };
 export type DisjuntorParticular = {

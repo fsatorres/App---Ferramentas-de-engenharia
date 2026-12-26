@@ -2,7 +2,7 @@ import { gerarWord } from '../../relatorio/modelo';
 import { comEmissao } from '../../estudos/emissao';
 import { detalharDivergenciasQuadros, novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { carga, circuito, estudoQuadros, HEPR, projetoComCurto } from '../../testes/quadros';
+import { carga, circuito, estudoQuadros, HEPR, projetoComCurto, quadro, transformador } from '../../testes/quadros';
 import { abrirDocx } from '../../testes/word';
 import { formatar } from '../../nucleo/numeros';
 import { casasNoPonto, textoDaCorrente } from './curto';
@@ -259,6 +259,39 @@ test('as premissas dizem as temperaturas, o α e o k de cada isolação usada, e
   expect(texto).toContain('0,00393');
   expect(texto).not.toContain('0,00403'); // não há alumínio
   expect(texto.match(/fontes secundárias/g)).toHaveLength(1);
+});
+
+test('as premissas do KT, da tensão, da Z0, dos geradores, do condutor de proteção e do cabo até a origem', async () => {
+  const p = projetoComCurto();
+  const premissas = montarConteudo(estudoCom(p)).premissas.join('\n');
+  expect(premissas).toContain('KT = 0,95 · 1,05 / (1 + 0,6 · xT)');
+  expect(premissas).not.toMatch(/Não entram na conta:[^\n]*KT/);
+  expect(premissas).toMatch(/abaixo de 95% da nominal, a Ik mínima cai na mesma proporção/);
+  expect(premissas).toMatch(/Geradores, geração solar e baterias não entram na conta/);
+  expect(premissas).toMatch(/condutor de proteção.*Tabela 58/);
+  expect(premissas).toMatch(/cabo do transformador da fonte até a origem.*não é verificad/i);
+  p.curto!.fonte = { modo: 'corrente', maxima: 10, minima: 6 };
+  const emKa = montarConteudo(estudoCom(p)).premissas.join('\n');
+  expect(emKa).toContain('Z0 = Z1');
+  expect(emKa).not.toContain('até a origem');
+});
+
+test('a linha do transformador ao quadro: aviso no Word, e a conclusão ressalva em vez de dizer que todas atendem', async () => {
+  const p = projetoComCurto();
+  p.quadros.push(quadro('QD9', { paiId: 'QDG', alimentador: { ...p.quadros[1].alimentador },
+    transformador: transformador({ secundario: { ...p.quadros[1].alimentador, comprimento: 7, secao: 70, disjuntor: 125 } }) }));
+  p.circuitos.push(circuito('c9', 'QD9', 'ABC', [carga({ id: 'k9', potencia: 3000 })], { numero: '9', trecho: { ...p.circuitos[1].trecho, secao: 25 } }));
+  p.curto!.particulares['QD9:secundario'] = { capacidade: { ka: 50, tensao: 220 } };
+  p.curto!.particulares.QD9 = { linhaId: 'l2' };
+  const e = estudoCom(p, { textos: { objetivo: '', conclusao: '' } });
+  expect(calculo(e).curto!.linhas['QD9:secundario'].interrupcao.classe).toBe('atende');
+  const sugerida = conclusaoSugerida(e);
+  expect(sugerida).toMatch(/Ressalva: a linha de 7 m entre o transformador.* e o quadro QD9/);
+  expect(sugerida).not.toMatch(/^Todos os trechos dimensionados atendem/m);
+  const meu = estudoCom(p, { textos: { objetivo: '', conclusao: 'Está tudo certo.' } });
+  expect(montarConteudo(meu).conclusao).toContain('Ressalva: a linha de 7 m');
+  expect(tudo(await gerar(e))).toContain('5.3.5.3 a)');
+  expect(conclusaoSugerida(estudoCom(projetoComCurto()))).not.toContain('Ressalva');
 });
 
 test('a memória de cada linha vai com a das outras verificações', async () => {

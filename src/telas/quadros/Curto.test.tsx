@@ -4,7 +4,7 @@ import { banco } from '../../estudos/banco';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { LINHAS_PRONTAS } from '../../modulos/quadros/linhasProntas';
 import type { Curto, Projeto } from '../../modulos/quadros/projeto';
-import { corfio, estudoQuadros, projetoComCurto } from '../../testes/quadros';
+import { corfio, estudoQuadros, projetoComCurto, transformador } from '../../testes/quadros';
 import { limparBanco, simularCelular } from '../../testes/tela';
 import { App } from '../App';
 import { calcularProjeto } from '../../modulos/quadros/calculo';
@@ -402,6 +402,20 @@ test('faixa com vários In: avisa de que valor digitar e divide por In, sem copi
   expect(screen.queryByRole('button', { name: /^Dividir por In/ })).not.toBeInTheDocument();
   // A tabela continua a dizer o que a linha cobre.
   expect(within(screen.getByRole('table', { name: 'Linhas de disjuntores' })).getByRole('cell', { name: '6 a 63 A' })).toBeInTheDocument();
+});
+
+test('as ajudas dizem o que a Ik mínima precisa incluir e que o retardo intencional fica fora', async () => {
+  const usuario = await abrir(soEasy9((k) => { k.fonte = { modo: 'corrente', maxima: 10, minima: 6 }; }));
+  expect(screen.getByText(/menor curto.*fase-neutro.*disparo.*otimista/i)).toBeInTheDocument();
+  await editarLinha(usuario);
+  expect(disjuntores()).toHaveTextContent(/retardo intencional/);
+});
+
+test('a linha do transformador ao quadro aparece nos avisos da aba', async () => {
+  const e = estudoQuadros({ rascunhos: {}, projeto: projetoComCurto() });
+  Object.assign(e.projeto.quadros[1], { transformador: transformador({ secundario: { ...e.projeto.quadros[1].alimentador, comprimento: 7 } }) });
+  await abrir(e);
+  expect(screen.getByRole('list', { name: 'Avisos do curto-circuito' })).toHaveTextContent(/7 m entre o transformador.*QD1.*5\.3\.5\.3 a\)/);
 });
 
 test('cada faixa diz a que In serve; no limite entre duas, vale a do menor', async () => {

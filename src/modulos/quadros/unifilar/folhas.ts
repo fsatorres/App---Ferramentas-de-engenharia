@@ -385,6 +385,8 @@ function notasDo(c: Contexto, q: Quadro): Nota[] {
     abaixo.length ? `Quadros abaixo deste que não atendem, têm pendência ou não foram dimensionados: ${quais}.` : null,
     notaADistribuir(p),
   ].flatMap((texto) => (texto ? [{ texto, alerta: true }] : []));
+  const semProtecao = r.curto?.semProtecao[alvoDoSecundario(q.id)];
+  const daLinha = semProtecao ? [{ texto: semProtecao, alerta: true, linhas: 6 }] : [];
   const dono = contaDesde(p, q.id);
   const semRecomeco = p.circuitos.some((x) => x.quadroId === q.id && x.transformador)
     ? 'Nos circuitos com transformador, a contagem não recomeça neles. ' : '';
@@ -401,7 +403,7 @@ function notasDo(c: Contexto, q: Quadro): Nota[] {
   const doFim = r.curto
     ? [{ texto: DO_BARRAMENTO, alerta: false }, { texto: `${COM_CURTO} ${semDizer}`, alerta: false, linhas: 6 }]
     : [{ texto: `${NAO_VERIFICA} ${semDizer}`, alerta: false }];
-  return [...alertas, ...inteiras, ...recomeco, ...doFim];
+  return [...alertas, ...daLinha, ...inteiras, ...recomeco, ...doFim];
 }
 
 function dpsDo({ porTerminar }: Contexto, q: Quadro): string[] | null {
