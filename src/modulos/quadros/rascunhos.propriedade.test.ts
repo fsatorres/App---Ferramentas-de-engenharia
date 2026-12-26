@@ -118,7 +118,7 @@ test('o que atende com um campo por terminar atende igual com qualquer fim dele'
   }
   expect(falhas.slice(0, 5)).toEqual([]);
   expect(conferidos).toBeGreaterThan(300); // o teste não passa por ter tudo à espera
-}, 20000); // folga para a máquina ocupada: sozinho, leva 2 a 3 s
+});
 
 // O mesmo com um dado obrigatório em falta no projeto gravado, sem campo por terminar.
 function faltasDe(p: Projeto): { nome: string; tirar: (x: Projeto) => void; fins: ((x: Projeto) => void)[] }[] {
@@ -182,4 +182,4 @@ test('o que atende com um dado em falta atende igual com qualquer valor dele', (
   expect(falhas.slice(0, 5)).toEqual([]);
   expect(conferidos).toBeGreaterThan(300);
   expect(esperam).toBeGreaterThan(100);
-}, 30000);
+});

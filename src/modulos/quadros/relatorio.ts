@@ -30,6 +30,12 @@ export const OBJETIVO_SUGERIDO =
   'Levantar a relação de carga e a demanda da instalação e dimensionar os alimentadores e os circuitos dos quadros em '
   + 'baixa tensão: seção dos condutores, proteção contra sobrecarga e queda de tensão.';
 
+const OBJETIVO_COM_CURTO =
+  'Levantar a relação de carga e a demanda da instalação e dimensionar os alimentadores e os circuitos dos quadros em '
+  + 'baixa tensão: seção dos condutores, proteção contra sobrecarga e queda de tensão. Verificar o curto-circuito: correntes, '
+  + 'capacidade de interrupção e disparo dos disjuntores e aquecimento dos cabos.';
+export const objetivoSugerido = (p: Projeto) => (p.curto?.ligado === true ? OBJETIVO_COM_CURTO : OBJETIVO_SUGERIDO);
+
 const NAO_VERIFICADO =
   'Também não foram verificados: partida de motores, dimensionamento do eletroduto, harmônicas e categoria de '
   + 'atendimento da concessionária.';
@@ -893,6 +899,8 @@ function memoria(c: Contexto, completa: boolean): Bloco[] {
       : parte ? situacaoNoAlimentador(p, r.circuitos[dono.circuito.id], t).texto : situacaoDoTrecho(p, t).texto;
     const acumulado = 'circuito' in dono && parte === 'depois' ? acumuladaNaCarga(c, dono.circuito) : t.quedaAcumuladaPct ? acumulada(p, t) : '–';
     const curto = memoriaDaLinha(t.curto);
+    // O que o curto reprova ou deixa pendente já sai com ele, logo acima.
+    const resto = t.pendencias.filter((m) => !verificacoesDe(t.curto).some((v) => v.texto === m));
     return {
       titulo,
       passos: [...('quadro' in dono ? [passoDoIb(c, dono.quadro), ...passosDaMemoria(d, true)]
@@ -905,7 +913,7 @@ function memoria(c: Contexto, completa: boolean): Bloco[] {
         `Queda do trecho de ${quedaDoTrecho(t)}%; acumulada ${acumulado === '–' ? 'não calculada' : `de ${acumulado}%`}.`,
         ...(parte === 'antes' ? ['A corrente antes do transformador leva as perdas dele.'] : []),
         ...curto.textos,
-        `Situação: ${situacao}${t.pendencias.length ? ` (${t.pendencias.join(' ').replace(/\.$/, '')})` : ''}.`,
+        `Situação: ${situacao}${resto.length ? ` (${resto.join(' ').replace(/\.$/, '')})` : ''}.`,
       ].join('\n'),
     };
   };
@@ -1041,7 +1049,7 @@ function premissas(c: Contexto): string[] {
     ...(temTrafo(c) ? [...PREMISSAS_DO_TRAFO, FORA_DO_TRAFO(r.curto !== undefined)] : []),
     // Sem transformador entre quadros, vão também as duas que servem aos de circuito.
     ...(comTrafoNoCircuito(c).length ? [...PREMISSAS_DO_TRAFO_NO_CIRCUITO, ...(temTrafo(c) ? [] : [...PREMISSAS_DO_TRAFO.slice(2), FORA_DO_TRAFO(r.curto !== undefined)])] : []),
-    ...(r.curto ? premissasDoCurto(p) : []),
+    ...(r.curto ? premissasDoCurto(p, cabosUsados(c)) : []),
   ];
 }
 
@@ -1053,7 +1061,7 @@ export function montarConteudo(
   const c = contexto(e, resultado);
   return {
     titulo: 'Quadros e demanda em baixa tensão',
-    objetivo: e.textos.objetivo.trim() || OBJETIVO_SUGERIDO,
+    objetivo: e.textos.objetivo.trim() || objetivoSugerido(e.projeto),
     normas: normas(c),
     premissas: premissas(c),
     secoes: [

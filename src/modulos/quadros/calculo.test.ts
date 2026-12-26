@@ -900,7 +900,7 @@ test('campo ausente, null ou de outro tipo: pendência legível, sem exceção',
   // Sem o tipo, a carga ficaria fora da demanda; sem a unidade, W valeria como VA.
   expect(sem((p) => { p.circuitos[0].cargas[0].tipo = nada; }).circuitos.C1.pendencias.join()).toMatch(/tipo da carga/);
   expect(sem((p) => { p.circuitos[0].cargas[0].unidade = nada; }).circuitos.C1.pendencias.join()).toMatch(/unidade/);
-}, 30000);
+});
 
 // Sorteio com semente fixa (mulberry32).
 function sorteio(semente: number) {
@@ -1132,7 +1132,7 @@ test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', 
   expect(conferidos).toBeGreaterThan(500);
   expect(porCargas).toBeGreaterThan(100);
   expect(bifasicos).toBeGreaterThan(100);
-}, 30_000); // 600 projetos: com a suíte toda em paralelo, passa dos 5 s
+});
 
 test('80 circuitos: rápido o bastante para calcular a cada tecla', () => {
   const p = projeto({

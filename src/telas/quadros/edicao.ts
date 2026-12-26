@@ -809,6 +809,19 @@ export const marcarEnergia = (id: string, faixa: number, tem: boolean): Mudanca 
   semCampos(mudarLinha(id, (l) => noCaminho(l, ['correntes', String(faixa), 'energia'], () => (tem ? { desde: 0, tensao: 0, pontos: [] } : null)))(e),
     DO_CURTO, `${DA_LINHA(id)}correntes.${faixa}.energia.`);
 
+// Apagada, a fonte é o mesmo que ausente.
+export const escreverFonteDoI2t = (id: string, faixa: number, fonte: string): Mudanca =>
+  mudarLinha(id, (l) => noCaminho(l, ['correntes', String(faixa), 'energia'], (v) => {
+    const { fonte: _, ...energia } = v as NonNullable<FaixaDeCorrente['energia']>;
+    return fonte ? { ...energia, fonte } : energia;
+  }));
+
+// Os In que a faixa serve: os da série e os limites dela, menos os que uma faixa anterior já serve.
+export const inDaFaixa = ({ correntes }: LinhaDeDisjuntor, faixa: number, serie: number[]): number[] => {
+  const { de, ate } = correntes[faixa];
+  return de > 0 && ate >= de ? [...new Set([de, ate, ...serie])].filter((x) => correntes.findIndex((f) => f.de > 0 && x >= f.de && x <= f.ate) === faixa).sort((a, b) => a - b) : [];
+};
+
 // Os In da série que ficam dentro da faixa: onde ela se parte.
 export const cortesDaFaixa = ({ de, ate }: FaixaDeCorrente, serie: number[]): number[] =>
   (de > 0 && ate > de ? [...new Set(serie.filter((x) => x > de && x < ate))].sort((a, b) => a - b) : []);

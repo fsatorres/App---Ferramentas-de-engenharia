@@ -1,6 +1,6 @@
 // A aba do curto-circuito: ligar o cálculo, a fonte, as linhas de disjuntores e o resultado. Sem `editar`, é a consulta
 // do celular. As linhas prontas dos catálogos só entram no app por aqui.
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto } from '../../modulos/quadros/calculo';
 import { alvosDoQuadro, casasNoPonto, textoDaCorrente, textoDoConferido, type CurtoNaLinha, type Verificacao } from '../../modulos/quadros/curto';
@@ -17,7 +17,7 @@ import { Dialogo } from '../Dialogo';
 import { SeletorFamilia } from '../SeletorCabo';
 import { classeDoCurto, LinhaAberta, ResumoDoCurto, Veredito } from './CurtoDaLinha';
 import {
-  acrescentarLinha, acrescentarNaLinha, cortesDaFaixa, dividirPorIn, escolherCaboDaFonte, escreverNaFonte, escreverNaLinha, escreverNoCaboDaFonte, excluirLinha, ligarCurto,
+  acrescentarLinha, acrescentarNaLinha, cortesDaFaixa, dividirPorIn, escolherCaboDaFonte, escreverFonteDoI2t, escreverNaFonte, escreverNaLinha, escreverNoCaboDaFonte, excluirLinha, inDaFaixa, ligarCurto,
   marcarCaboDaFonte, marcarEnergia, moverLinha, mudarCaboDaFonte, mudarLinha, retirarDaLinha, temAutomatico, trocarFonte, type CampoDaFonte,
 } from './edicao';
 import { CampoNumero, Marca } from './Entradas';
@@ -175,6 +175,9 @@ function celulasDaLinha({ curvas, capacidades, correntes }: LinhaDeDisjuntor) {
   };
 }
 
+const paraOsDisjuntores = (ins: number[]) => (ins.length === 1 ? `Para o disjuntor de ${paraCampo(ins[0])} A.`
+  : `Para os disjuntores de ${paraCampo(ins[0])} ${ins.length === 2 ? 'e' : 'a'} ${paraCampo(ins.at(-1)!)} A.`);
+
 function EditorDaLinha({ linha, estudo, editar }: Edicao & { linha: LinhaDeDisjuntor }) {
   const { id } = linha;
   const rascunhos = estudo.rascunhos[DO_CURTO];
@@ -182,10 +185,17 @@ function EditorDaLinha({ linha, estudo, editar }: Edicao & { linha: LinhaDeDisju
     <CampoNumero rotulo={rotulo} valor={valor} zeroVazio rascunho={rascunhos?.[`disjuntores.${id}.${caminho}`]}
       aoEscrever={(t) => editar(escreverNaLinha(id, caminho, t))} />
   );
+  // Quais I²t estão abertos, pela faixa. Começa aberto o que não tem o que ver fechado; depois é a pessoa quem abre e fecha.
+  const [abertas, definirAbertas] = useState(() => linha.correntes.map((x) => x.energia !== null && !x.energia.pontos.length));
+  const trocarAbertas = (i: number, tirar: number, ...novas: boolean[]) => definirAbertas((antes) => {
+    const todas = linha.correntes.map((_, j) => antes[j] ?? false);
+    todas.splice(i, tirar, ...novas);
+    return todas;
+  });
   const mudar = (parte: Partial<LinhaDeDisjuntor>) => editar(mudarLinha(id, (l) => ({ ...l, ...parte })));
   const [perguntando, perguntar] = useState<{ titulo: string; acao: string; texto: string; fazer: () => void } | null>(null);
-  const retirar = (caminho: string, i: number, rotulo: string) => (
-    <button type="button" onClick={() => editar(retirarDaLinha(id, caminho, i))}>{rotulo}</button>
+  const retirar = (caminho: string, i: number, rotulo: string, junto?: () => void) => (
+    <button type="button" onClick={() => { junto?.(); editar(retirarDaLinha(id, caminho, i)); }}>{rotulo}</button>
   );
   return (
     <div className="editor-da-linha">
@@ -218,29 +228,35 @@ function EditorDaLinha({ linha, estudo, editar }: Edicao & { linha: LinhaDeDisju
         const n = i + 1;
         const caminho = `correntes.${i}`;
         const { energia } = x;
+        const cortes = cortesDaFaixa(x, estudo.projeto.disjuntores);
+        const serve = inDaFaixa(linha, i, estudo.projeto.disjuntores);
+        const temI2t = energia !== null && (energia.pontos.length > 0 || Boolean(energia.fonte?.trim()) || energia.desde > 0 || energia.tensao > 0
+          || porTerminar(estudo, `disjuntores.${id}.${caminho}.energia.`));
+        const apaga = `O I²t da faixa ${n}, com a fonte e os limites dele, será apagado.`;
         return (
           <div className="faixa-da-linha" key={i}>
             <div className="item-da-linha">
               {numero(`${caminho}.de`, `In de (A), faixa ${n}`, x.de)}
               {numero(`${caminho}.ate`, `In até (A), faixa ${n}`, x.ate)}
               {numero(`${caminho}.disparo`, `Disparo (A), faixa ${n}`, x.disparo)}
-              {retirar('correntes', i, `Excluir faixa ${n}`)}
+              {retirar('correntes', i, `Excluir faixa ${n}`, () => trocarAbertas(i, 1))}
             </div>
+            {serve.length > 0 && <p className="ajuda">{paraOsDisjuntores(serve)}</p>}
             <Marca rotulo={`Tem I²t, faixa ${n}`} marcada={energia !== null}
               aoMudar={(tem) => {
-                const fazer = () => editar(marcarEnergia(id, i, tem));
-                if (tem || !energia!.pontos.length) fazer();
-                else perguntar({ titulo: 'Retirar o I²t', acao: 'Retirar', texto: `Os pontos do I²t da faixa ${n} serão apagados.`, fazer });
+                const fazer = () => { trocarAbertas(i, 1, tem); editar(marcarEnergia(id, i, tem)); };
+                if (tem || !temI2t) fazer();
+                else perguntar({ titulo: 'Retirar o I²t', acao: 'Retirar', texto: apaga, fazer });
               }} />
-            {x.de > 0 && x.ate > x.de && (energia || cortesDaFaixa(x, estudo.projeto.disjuntores).length > 0) && <p className="ajuda">Digite os valores do maior In desta faixa.</p>}
-            {cortesDaFaixa(x, estudo.projeto.disjuntores).length > 0 && (() => {
+            {serve.length > 1 && (energia || cortes.length > 0) && <p className="ajuda">Digite os valores do maior In desta faixa.</p>}
+            {cortes.length > 0 && (() => {
               const emAberto = ['de', 'ate', 'disparo'].some((c) => rascunhos?.[`disjuntores.${id}.${caminho}.${c}`] !== undefined);
-              const fazer = () => editar(dividirPorIn(id, i));
+              const fazer = () => { trocarAbertas(i, 1, ...Array<boolean>(cortes.length + 1).fill(false)); editar(dividirPorIn(id, i)); };
               return (
                 <>
                   <button type="button" aria-label={`Dividir por In, faixa ${n}`} disabled={emAberto}
-                    onClick={() => (energia?.pontos.length
-                      ? perguntar({ titulo: 'Dividir por In', acao: 'Dividir', texto: `Os pontos do I²t da faixa ${n} serão apagados.`, fazer })
+                    onClick={() => (temI2t
+                      ? perguntar({ titulo: 'Dividir por In', acao: 'Dividir', texto: apaga, fazer })
                       : fazer())}>
                     Dividir por In
                   </button>
@@ -249,12 +265,10 @@ function EditorDaLinha({ linha, estudo, editar }: Edicao & { linha: LinhaDeDisju
               );
             })()}
             {energia && (
-              <Recolhivel abertaNoComeco={!energia.pontos.length}
-                resumo={`I²t da faixa ${n}: ${energia.pontos.length} ${energia.pontos.length === 1 ? 'ponto' : 'pontos'}`}>
+              <details open={abertas[i] ?? false} onToggle={(e) => { if (e.currentTarget.open !== (abertas[i] ?? false)) trocarAbertas(i, 1, e.currentTarget.open); }}>
+                <summary>{`I²t da faixa ${n}: ${energia.pontos.length} ${energia.pontos.length === 1 ? 'ponto' : 'pontos'}`}</summary>
                 <Campo rotulo={`Fonte do I²t, faixa ${n}`} valor={energia.fonte ?? ''} ajuda="Catálogo e página de onde saíram os pontos."
-                  aoMudar={(fonte) => editar(mudarLinha(id, (l) => ({
-                    ...l, correntes: l.correntes.map((f, j) => (j === i ? { ...f, energia: { ...f.energia!, fonte } } : f)),
-                  })))} />
+                  aoMudar={(fonte) => editar(escreverFonteDoI2t(id, i, fonte))} />
                 <div className="item-da-linha">
                   {numero(`${caminho}.energia.desde`, `Vale a partir de (kA), faixa ${n}`, energia.desde)}
                   {numero(`${caminho}.energia.tensao`, `I²t até (V), faixa ${n}`, energia.tensao)}
@@ -269,7 +283,7 @@ function EditorDaLinha({ linha, estudo, editar }: Edicao & { linha: LinhaDeDisju
                 <button type="button" onClick={() => editar(acrescentarNaLinha(id, `${caminho}.energia.pontos`, { ik: 0, i2t: 0 }))}>
                   Acrescentar ponto, faixa {n}
                 </button>
-              </Recolhivel>
+              </details>
             )}
           </div>
         );
@@ -285,17 +299,6 @@ function EditorDaLinha({ linha, estudo, editar }: Edicao & { linha: LinhaDeDisju
         </Confirmar>
       )}
     </div>
-  );
-}
-
-// Começa aberta quando não há o que ver fechada, e depois é a pessoa quem abre e fecha.
-function Recolhivel({ abertaNoComeco, resumo, children }: { abertaNoComeco: boolean; resumo: string; children: ReactNode }) {
-  const [aberta, abrir] = useState(abertaNoComeco);
-  return (
-    <details open={aberta} onToggle={(e) => abrir(e.currentTarget.open)}>
-      <summary>{resumo}</summary>
-      {children}
-    </details>
   );
 }
 

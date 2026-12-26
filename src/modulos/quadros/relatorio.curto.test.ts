@@ -2,13 +2,14 @@ import { gerarWord } from '../../relatorio/modelo';
 import { comEmissao } from '../../estudos/emissao';
 import { detalharDivergenciasQuadros, novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { carga, circuito, estudoQuadros, projetoComCurto } from '../../testes/quadros';
+import { carga, circuito, estudoQuadros, HEPR, projetoComCurto } from '../../testes/quadros';
 import { abrirDocx } from '../../testes/word';
+import { formatar } from '../../nucleo/numeros';
 import { casasNoPonto, textoDaCorrente } from './curto';
 import { LINHAS_PRONTAS } from './linhasProntas';
 import type { Projeto } from './projeto';
 import { calcularComRascunhos, sugerirSecoes } from './rascunhos';
-import { conclusaoSugerida, montarConteudo, resumoDosResultados } from './relatorio';
+import { conclusaoSugerida, montarConteudo, OBJETIVO_SUGERIDO, resumoDosResultados } from './relatorio';
 
 const PERFIL = { responsavel: 'Responsável fictício', registro: 'CREA 0', logotipo: null };
 const gerar = async (e: EstudoQuadros, opcoes = {}) => {
@@ -113,14 +114,151 @@ test('as conferências saem com a referência e com o que foi conferido', async 
   const { conferido } = e.projeto.curto!.particulares.c1;
   const d = await gerar(e);
   const [conferencias] = tabelaCom(d, 'Linha', 'Referência do catálogo');
-  expect(conferencias[1]).toEqual([
-    'QDG, Circuito 1 “Tomadas”', 'Catálogo fictício, p. 3', textoDaCorrente(conferido!.ik), '4 (neutro 4)', '16',
+  const ik = textoDaCorrente(conferido!.ik);
+  expect(conferencias.map((l) => l.slice(0, 7))).toEqual([
+    ['Linha', 'Referência do catálogo', 'Ik no cabo', 'Ik conferida (até)', 'Seção (mm²)', 'Seção conferida (a partir de)', 'In (A)'],
+    ['QDG, Circuito 1 “Tomadas”', 'Catálogo fictício, p. 3', ik, ik, '4 (neutro 4)', '4 (neutro 4)', '16'],
   ]);
   // Vencida, não é citada como conferida: o motivo sai na linha.
   e.projeto.curto!.particulares.c1.conferido!.secao = 6;
   const vencida = await gerar(e);
   expect(tabelaCom(vencida, 'Referência do catálogo')).toEqual([]);
   expect(tudo(vencida)).toContain('A conferência do cabo no catálogo não vale mais');
+});
+
+test('com a seção maior e a corrente menor depois da conferência, a tabela separa o que há do que foi conferido', async () => {
+  const e = estudoCom(projetoComCurto());
+  const antes = e.projeto.curto!.particulares.c1.conferido!.ik;
+  e.projeto.circuitos[0].trecho.secao = 6;
+  Object.assign(e.projeto.curto!.fonte, { potencia: 112.5 });
+  const agora = calculo(e).curto!.linhas.c1.aConferir!.ik;
+  expect(agora).toBeLessThan(antes * 0.95);
+  const [conferencias] = tabelaCom(await gerar(e), 'Linha', 'Referência do catálogo');
+  expect(conferencias[1].slice(2, 7)).toEqual([textoDaCorrente(agora), textoDaCorrente(antes), '6 (neutro 6)', '4 (neutro 4)', '16']);
+});
+
+// Cada passo como o Word o recebe: a fórmula, a conta, o resultado com a unidade e a referência.
+type NoWord = { conta: string[]; referencia: string };
+async function passosNoWord(p: Projeto, ondeComeca: string): Promise<Record<string, NoWord>> {
+  const { paragrafos } = await gerar(estudoCom(p), { memoriaCompleta: true });
+  const inicio = paragrafos.findIndex((x) => x.estilo === 'Heading2' && x.texto.includes(ondeComeca));
+  const fim = paragrafos.findIndex((x, i) => i > inicio && /^Heading[12]$/.test(x.estilo));
+  const passos: Record<string, NoWord> = {};
+  let ultimo = '';
+  for (const { estilo, texto, conta } of paragrafos.slice(inicio + 1, fim)) {
+    if (estilo === 'Formula') (passos[ultimo] ??= { conta: [], referencia: '' }).conta.push(conta);
+    else if (estilo === 'Nota' && passos[ultimo]) passos[ultimo].referencia = texto;
+    else ultimo = texto;
+  }
+  return passos;
+}
+
+describe('a memória que o Word recebe', () => {
+  const semEspaco = (x: NoWord) => x.conta.map((t) => t.replaceAll(' ', ''));
+
+  test('todo passo do curto tem fórmula, conta, resultado e unidade', async () => {
+    for (const onde of ['Alimentador de QDG', 'Tomadas”', 'Forno”', 'antes do transformador TR1', 'depois do transformador TR1', 'disjuntor geral']) {
+      const passos = await passosNoWord(projetoComCurto(), onde);
+      const doCurto = Object.entries(passos).filter(([t]) => /^(Ik |Impedância máxima|Disparo|Comprimento máximo|Energia|I²t|Corrente do neutro)/.test(t));
+      expect(doCurto.length, onde).toBeGreaterThan(0);
+      for (const [titulo, { conta }] of doCurto) {
+        expect(conta, `${onde}: ${titulo}`).toHaveLength(3);
+        for (const linha of conta) expect(linha, `${onde}: ${titulo}`).toContain('=');
+        expect(conta[2], `${onde}: ${titulo}`).toMatch(/=\s?[\d.,]+ (A²s|A|m|Ω)$/);
+      }
+    }
+  });
+
+  test('k²S² também com o cabo conferido, e o comprimento máximo com a conta de onde sai', async () => {
+    const passos = await passosNoWord(projetoComCurto(), 'Tomadas”');
+    expect(semEspaco(passos['Energia que o cabo suporta'])).toEqual(['Ecabo=k²·S²', 'Ecabo=115²·4²', 'Ecabo=211.600A²s']);
+    const lmax = passos['Comprimento máximo pelo disparo'];
+    const { comprimentoMaximo } = calculo(estudoCom(projetoComCurto())).curto!.linhas.c1;
+    expect(semEspaco(lmax)[2]).toMatch(/^Lmax=[\d,]+m$/);
+    expect(Number(semEspaco(lmax)[2].slice(5, -1).replace(',', '.'))).toBeCloseTo(Math.floor(comprimentoMaximo! * 10) / 10, 6);
+    // A conta escrita dá o resultado escrito.
+    const n = (t: string) => Number(t.replaceAll('.', '').replace(',', '.'));
+    const [z, r, x] = [/Zmax²|Zmax/.test(lmax.conta[0]) ? n(semEspaco(passos['Impedância máxima para o disparo'])[2].replace(/^Zmax=|Ω$/g, '')) : NaN,
+      n(/R = (\d+,?\d*)/.exec(lmax.referencia)![1]), n(/X = (\d+,?\d*)/.exec(lmax.referencia)![1])];
+    const [dr, dx] = [n(/r = (\d+,?\d*)/.exec(lmax.referencia)![1]) / 1000, n(/x = (\d+,?\d*)/.exec(lmax.referencia)![1]) / 1000];
+    expect(Math.hypot(r + dr * comprimentoMaximo!, x + dx * comprimentoMaximo!) / z).toBeCloseTo(1, 4);
+  });
+
+  test('o disparo do catálogo sai em A; o I²t, com o ponto usado', async () => {
+    const depois = await passosNoWord(projetoComCurto(), 'depois do transformador TR1');
+    expect(semEspaco(depois['Disparo instantâneo'])[2]).toBe('Id=200A');
+    const p = projetoComCurto();
+    p.curto!.particulares.c1 = { linhaId: 'l2' };
+    Object.assign(p.circuitos[0].trecho, { secao: 2.5 });
+    const passos = await passosNoWord(p, 'Tomadas”');
+    const doDisjuntor = passos['I²t do disjuntor'];
+    expect(semEspaco(doDisjuntor)).toEqual(['Edisj=I²t(Ik)', 'Edisj=I²t(20kA)', 'Edisj=40.000A²s']);
+    expect(doDisjuntor.referencia).toContain('Ponto usado: 20 kA');
+  });
+
+  test('a energia em 0,1 s', async () => {
+    const p = projetoComCurto();
+    p.curto!.disjuntores = [p.curto!.disjuntores[0]];
+    p.curto!.particulares = {};
+    p.circuitos[1].trecho.secao = 25;
+    const { conta } = (await passosNoWord(p, 'Forno”'))['Energia em 0,1 s'];
+    expect(conta[0].replaceAll(' ', '')).toBe('E=I²·t');
+    expect(conta[1].replaceAll(' ', '')).toMatch(/^E=[\d.,]+²·0,1$/);
+    expect(conta[2]).toMatch(/A²s$/);
+  });
+
+  test('o R e o X do cabo da linha, por km e na temperatura usada', async () => {
+    const p = projetoComCurto();
+    const { referencia } = (await passosNoWord(p, 'Tomadas”'))['Ik mínima no fim da linha'];
+    const doCabo = p.cabos.find((c) => c.secao === 4 && c.arranjo === '3 condutores em trifólio')!;
+    const r = doCabo.r * (1 + 0.00393 * (160 - 20)) / (1 + 0.00393 * (doCabo.tempRef - 20));
+    expect(referencia).toContain(`Cabo da linha a 160 °C: R = ${formatar(r, 4)} e X = ${formatar(doCabo.x, 4)} Ω/km`);
+  });
+});
+
+test('a citação do catálogo sai uma vez, na tabela: na memória, só o nome da linha', async () => {
+  const p = projetoComCurto();
+  p.curto!.disjuntores[1].correntes[0].energia!.fonte = ' Catálogo fictício, p. 1 ';
+  const d = await gerar(estudoCom(p), { memoriaCompleta: true });
+  const memoria = d.paragrafos.slice(d.paragrafos.findIndex((x) => x.estilo === 'Heading1' && x.texto.includes('Memória de cálculo'))).map((x) => x.texto).join('\n');
+  expect(memoria).not.toContain('Catálogo fictício, p. 1');
+  expect(memoria).toContain('Linha B, ver a tabela de disjuntores');
+  expect(tabelaCom(d, 'Linha de disjuntores', 'Fonte', 'Fonte do I²t')[0][2].slice(4)).toEqual(['Catálogo fictício, p. 1', 'a mesma']);
+});
+
+test('na memória, a situação não repete o que o curto já disse acima dela', async () => {
+  const e = estudoCom(comProblemas());
+  const { paragrafos } = await gerar(e, { memoriaCompleta: true });
+  const { texto } = calculo(e).curto!.linhas.c1.interrupcao;
+  expect(paragrafos.filter((x) => x.texto === `Curto-circuito, interrupção: ${texto}`)).toHaveLength(1);
+  const situacoes = paragrafos.filter((x) => x.texto.startsWith('Situação: '));
+  expect(situacoes.map((x) => x.texto)).toContainEqual(expect.stringMatching(/^Situação: NÃO ATENDE/));
+  expect(situacoes.filter((x) => x.texto.includes(texto.replace(/\.$/, '')))).toEqual([]);
+});
+
+test('o objetivo sugerido cita o curto só com ele ligado; o do usuário não muda', () => {
+  const p = projetoComCurto();
+  const textos = { objetivo: '', conclusao: '' };
+  const { objetivo } = montarConteudo(estudoCom(p, { textos }));
+  for (const dito of ['curto-circuito', 'correntes', 'capacidade de interrupção', 'disparo', 'aquecimento dos cabos']) expect(objetivo).toContain(dito);
+  const meu = estudoCom(p);
+  meu.textos.objetivo = 'Meu objetivo.';
+  expect(montarConteudo(meu).objetivo).toBe('Meu objetivo.');
+  p.curto!.ligado = false;
+  expect(montarConteudo(estudoCom(p, { textos })).objetivo).toBe(OBJETIVO_SUGERIDO);
+});
+
+test('as premissas dizem as temperaturas, o α e o k de cada isolação usada, e as fontes secundárias uma vez', async () => {
+  const p = projetoComCurto();
+  p.circuitos[1].trecho.origemCabo = HEPR;
+  p.circuitos[1].trecho.arranjo = null;
+  const d = await gerar(estudoCom(p));
+  const texto = tudo(d);
+  expect(texto).toMatch(/LSHF\/A, cobre: 70 °C em serviço e 160 °C no curto-circuito, k = 115/);
+  expect(texto).toMatch(/HEPR, cobre: 90 °C em serviço e 250 °C no curto-circuito, k = 143/);
+  expect(texto).toContain('0,00393');
+  expect(texto).not.toContain('0,00403'); // não há alumínio
+  expect(texto.match(/fontes secundárias/g)).toHaveLength(1);
 });
 
 test('a memória de cada linha vai com a das outras verificações', async () => {

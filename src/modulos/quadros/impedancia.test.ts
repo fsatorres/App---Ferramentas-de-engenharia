@@ -92,7 +92,7 @@ test('a resistência na temperatura pedida', () => {
 
 test('o comprimento que dá a corrente, conferido de volta', () => {
   const linha = (l: number) => faltasDe(estender(QDG, condutores(2.5, 2.5), l, 'minima', 'curto'), { fases: 1, neutro: true })![0];
-  const l = comprimentoPara(160, linha(0), linha(1))!;
+  const l = comprimentoPara(160, linha(0), linha(1))!.metros;
   expect(correnteDaFalta(linha(l), 'minima')).toBeCloseTo(160, 6);
   expect(comprimentoPara(1e6, linha(0), linha(1))).toBeNull();
   expect(piorFalta(faltasDe(QDG, { fases: 3, neutro: true })!, 'minima').falta.tipo).toBe('fase-fase');

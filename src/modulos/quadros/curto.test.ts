@@ -996,13 +996,15 @@ describe('textos curtos: a fonte uma vez e sem casas a mais', () => {
   const c16 = (meu: DisjuntorParticular = {}) => dados(caso({}, { disjuntores: [linha('Easy9 6 kA')], particulares: { c: meu } })).c;
   const textos = (c: ReturnType<typeof c16>) => [c.interrupcao, c.disparo!, c.cabo!].map((v) => v.texto).join(' ');
 
-  test('nos motivos, só o nome da linha; a fonte completa fica na memória e na linha usada', () => {
+  test('nos motivos e na memória, só o nome da linha; a fonte completa fica na linha usada', () => {
     const c = dados(caso({}, { disjuntores: [linha('ComPacT NSXm E')] })).c;
     expect(textos(c)).toContain('(ComPacT NSXm E)');
     expect(textos(c)).not.toContain('catálogo');
     expect(c.linha!.fonte).toContain('Schneider, catálogo ComPacT');
     for (const v of [c.interrupcao, c.disparo!, c.cabo!]) {
-      expect(v.passos.map((x) => x.referencia).join(' ')).toContain('ComPacT NSXm E, Schneider, catálogo ComPacT');
+      const referencias = v.passos.map((x) => x.referencia).join(' ').toLowerCase();
+      expect(referencias).toContain('compact nsxm e, ver a tabela de disjuntores');
+      expect(referencias).not.toContain('schneider');
     }
   });
 
@@ -1045,11 +1047,9 @@ describe('I²t por corrente nominal e a fonte dele', () => {
     expect(com(20).cabo).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('não o traz') });
   });
 
-  test('a fonte do I²t vai na memória quando é outra; em branco, diz que não foi informada, sem mudar o veredito', () => {
+  test('a fonte do I²t sai com a linha usada, não na memória; em branco, sem mudar o veredito', () => {
     const referencias = (energia: NonNullable<typeof PONTOS & { fonte?: string }>) => com(16, energia).cabo!.passos.map((x) => x.referencia).join(' ');
-    expect(referencias(PONTOS)).toContain('Easy9 6 kA, Schneider, catálogo Easy9, p. 8 a 10; fonte do I²t não informada');
-    expect(referencias({ ...PONTOS, fonte: 'Curva X' })).toContain('; fonte do I²t: Curva X');
-    expect(referencias({ ...PONTOS, fonte: 'Schneider, catálogo Easy9, p. 8 a 10' })).not.toContain('fonte do I²t');
+    for (const x of [PONTOS, { ...PONTOS, fonte: 'Curva X' }]) expect(referencias(x)).not.toMatch(/fonte do I²t|Curva X|Schneider/);
     expect(com(16).linha).toMatchObject({ fonteDoI2t: '' });
     expect(com(16, { ...PONTOS, fonte: ' Curva X ' } as never).linha).toMatchObject({ fonteDoI2t: 'Curva X' });
     expect(com(16).cabo!.texto).not.toContain('fonte');

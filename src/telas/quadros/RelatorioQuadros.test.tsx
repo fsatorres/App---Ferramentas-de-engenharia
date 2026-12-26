@@ -44,7 +44,7 @@ async function emitir(usuario: Awaited<ReturnType<typeof abrir>>, descricao: str
   const conferi = within(dialogo()).queryByRole('checkbox');
   if (conferi) await usuario.click(conferi);
   await usuario.click(within(dialogo()).getByRole('button', { name: 'Gerar' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(), { timeout: 10_000 });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 }
 
 // O relatório é carregado só ao abrir a aba.

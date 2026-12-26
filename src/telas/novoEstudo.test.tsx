@@ -15,12 +15,12 @@ test.each([['Quadros e demanda', 'Nome do projeto'], ['Queda de tensão', 'Nome 
   'novo estudo (%s): o que se digita até a tela mudar não renomeia o anterior', async (tipo, rotulo) => {
     const usuario = userEvent.setup();
     render(<App />);
-    await screen.findByLabelText('Nome do projeto', {}, { timeout: 5000 });
+    await screen.findByLabelText('Nome do projeto');
     await usuario.click(screen.getByRole('button', { name: 'Novo estudo' }));
     // Sem esperar nada: a tela ainda é a do anterior.
     fireEvent.click(screen.getByRole('button', { name: tipo }));
     fireEvent.change(campo('Nome do projeto'), { target: { value: 'RENOMEADO' } });
-    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>(rotulo).value).not.toMatch(/Antigo|RENOMEADO/), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>(rotulo).value).not.toMatch(/Antigo|RENOMEADO/));
     await new Promise((pronto) => setTimeout(pronto, 800)); // o salvamento automático já teria gravado
     expect((await banco.estudos.get('antigo'))!.nome).toBe('Antigo');
   });

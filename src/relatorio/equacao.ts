@@ -1,8 +1,8 @@
 import {
-  MathFraction, MathFunction, MathRadical, MathRoundBrackets, MathRun, MathSubScript, type MathComponent,
+  MathFraction, MathFunction, MathRadical, MathRoundBrackets, MathRun, MathSubScript, MathSuperScript, type MathComponent,
 } from 'docx';
 
-// Converte a notação linear dos passos (= + - · / parênteses √ cos sen) em equação nativa do Word.
+// Converte a notação linear dos passos (= + - · / ² parênteses √ cos sen) em equação nativa do Word.
 // A barra vira fração; os parênteses que ela torna desnecessários saem.
 
 // Nomes de funções e índices vão em letra reta, como manda a notação.
@@ -11,7 +11,7 @@ const reto = (text: string) => new MathRun({ text, style: 'plain' });
 // 0: átomo, grupo ou fração; 2: produto; 3: soma. `dentro` é o conteúdo de um grupo entre parênteses.
 type No = { c: MathComponent[]; nivel: 0 | 1 | 2 | 3; dentro?: No };
 
-const TOKEN = /\s*(\d+(?:\.\d{3})*(?:,\d+)?|\p{L}+%?|[=+\-·/()√])/uy;
+const TOKEN = /\s*(\d+(?:\.\d{3})*(?:,\d+)?|\p{L}+%?|[=+\-·/()√²])/uy;
 const NUMERO = /^\d/;
 const NOME = /^\p{L}/u;
 const FUNCOES = new Set(['cos', 'sen', 'sin', 'tan', 'log', 'ln']);
@@ -41,6 +41,13 @@ function analisar(tokens: string[]): MathComponent[] {
   };
 
   function fator(): No {
+    const base = simples();
+    if (ver() !== '²') return base;
+    ler();
+    return { c: [new MathSuperScript({ children: base.c, superScript: [new MathRun('2')] })], nivel: 0 };
+  }
+
+  function simples(): No {
     const t = ler();
     if (t === '(') {
       const dentro = soma();

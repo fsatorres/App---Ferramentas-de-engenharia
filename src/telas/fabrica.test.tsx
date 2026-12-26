@@ -180,7 +180,7 @@ describe('importar um backup com cabos', () => {
     expect(await screen.findByText('Backup importado.', {}, DEMORA)).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(await banco.cabos.count()).toBe(2366);
-  }, 20000);
+  });
 
   test('diz quantos cabos diferem, quais são e o que cada escolha faz', async () => {
     const texto = await backupDeFabrica();
@@ -197,7 +197,7 @@ describe('importar um backup com cabos', () => {
       '“Manter ambos” conserva os valores deste aparelho nesses cabos e não traz os do arquivo',
     );
     expect(dialogo).toHaveTextContent('“Substituir” usa os do arquivo');
-  }, 20000);
+  });
 
   test('com estudo que coincide, os cabos diferentes também aparecem', async () => {
     await banco.estudos.put(estudo());
@@ -207,7 +207,7 @@ describe('importar um backup com cabos', () => {
     const dialogo = await screen.findByRole('dialog', {}, DEMORA);
     expect(dialogo).toHaveTextContent('1 estudo do arquivo já existe');
     expect(dialogo).toHaveTextContent('1 cabo do arquivo tem valores diferentes dos deste aparelho');
-  }, 20000);
+  });
 
   test('cabo alterado em origem, arranjo ou seção não conta como valor diferente', async () => {
     const texto = await backupDeFabrica();
@@ -217,7 +217,7 @@ describe('importar um backup com cabos', () => {
     const dialogo = await screen.findByRole('dialog', {}, DEMORA);
     expect(dialogo).not.toHaveTextContent('valores diferentes');
     expect(dialogo).toHaveTextContent('1 cabo do arquivo e o correspondente deste aparelho diferem em origem, material, isolação, arranjo ou seção');
-  }, 20000);
+  });
 
   // Segura o primeiro carregamento, com o backup já escolhido.
   async function comCargaPendente(terminar: () => Promise<unknown>) {
@@ -244,13 +244,13 @@ describe('importar um backup com cabos', () => {
   test('escolhido antes de os cabos chegarem, espera por eles e pergunta', async () => {
     await comCargaPendente(async () => {});
     expect(await screen.findByRole('dialog', {}, DEMORA)).toHaveTextContent('valores diferentes');
-  }, 20000);
+  });
 
   test('se o carregamento falhar, a importação segue', async () => {
     await comCargaPendente(async () => { throw new Error('Sem rede.'); });
     expect(await screen.findByText('Backup importado.', {}, DEMORA)).toBeInTheDocument();
     expect(await banco.cabos.count()).toBe(2366);
-  }, 20000);
+  });
 });
 
 test('o aviso de falha no carregamento some depois de restaurar os cabos', async () => {

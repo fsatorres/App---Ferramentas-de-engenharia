@@ -38,6 +38,23 @@ test('gravarTudo grava o pendente, tenta de novo o que falhou e diz se ficou tud
   expect(s.current.falhas).toEqual([]);
 });
 
+test('tentar de novo com uma gravação mais nova a caminho não regrava a que tinha falhado', async () => {
+  const gravadas: string[] = [];
+  let concluir!: () => void;
+  const salvar = vi.spyOn(estudos, 'salvarEstudo').mockRejectedValueOnce(new Error('disco cheio'));
+  const s = montar();
+  act(() => s.current.agendar(estudo({ nome: 'velha' })));
+  await act(async () => { await s.current.descarregar(); });
+  salvar.mockImplementationOnce((e) => new Promise((ok) => { concluir = () => { gravadas.push(e.nome); ok(e); }; }));
+  act(() => s.current.agendar(estudo({ nome: 'nova' })));
+  act(() => void s.current.descarregar()); // o relógio disparou: a nova está a caminho do banco
+  salvar.mockImplementation(async (e) => { gravadas.push(e.nome); return e; });
+  let resposta: boolean | undefined;
+  act(() => void s.current.gravarTudo().then((r) => { resposta = r; }));
+  await act(async () => concluir());
+  expect([resposta, gravadas.at(-1), gravadas.includes('velha')]).toEqual([true, 'nova', false]);
+});
+
 test('estudo de uma versão mais nova: avisa, não guarda a edição para depois e não impede a atualização', async () => {
   vi.spyOn(estudos, 'salvarEstudo').mockRejectedValue(new estudos.EstudoMaisNovo('X'));
   const s = montar();

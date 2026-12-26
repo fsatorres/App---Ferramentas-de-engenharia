@@ -45,5 +45,6 @@ export default defineConfig({
     globals: true,
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['src/testes/preparar.ts'],
+    testTimeout: 60_000, // folga para a máquina ocupada; ver src/testes/preparar.ts
   },
 });

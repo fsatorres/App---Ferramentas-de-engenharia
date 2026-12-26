@@ -43,11 +43,12 @@ export const naTemperatura = ({ r, tempRef, material }: Cabo, graus: number) =>
 
 // Por km de um conjunto. Com mais de um cabo na seção, o resultado do dimensionamento não diz qual: vale a menor R e a menor X
 // na máxima, e as maiores na mínima.
-function porKm(cabos: Cabo[], extremo: Extremo, qual: Temperatura, servico: number): Z {
+export function porKm(cabos: Cabo[], extremo: Extremo, qual: Temperatura, servico: number): Z {
   const pior = extremo === 'maxima' ? Math.min : Math.max;
-  const graus = (c: Cabo) => (qual === 'fria' ? 20 : qual === 'servico' ? servico : Math.max(servico, limitesDeCurto(c)?.temperatura ?? NaN));
-  return { w: 0, r: pior(...cabos.map((c) => naTemperatura(c, graus(c)))), x: pior(...cabos.map((c) => c.x)) };
+  return { w: 0, r: pior(...cabos.map((c) => naTemperatura(c, graus(c, qual, servico)))), x: pior(...cabos.map((c) => c.x)) };
 }
+export const graus = (c: Cabo, qual: Temperatura, servico: number) =>
+  (qual === 'fria' ? 20 : qual === 'servico' ? servico : Math.max(servico, limitesDeCurto(c)?.temperatura ?? NaN));
 
 // Mais um trecho de cabo, em m. Sem neutro, o caminho fase-neutro acaba aqui.
 export function estender(rede: Rede, c: Condutores, comprimento: number, extremo: Extremo, qual: Temperatura): Rede {
@@ -155,12 +156,13 @@ export function piorFalta<F extends Falta | FaltaDupla>(faltas: F[], extremo: Ex
 }
 
 // O comprimento, em m, até o qual a mínima não fica abaixo de `corrente`: `noInicio` e `comUmMetro` são a mesma falta com 0 m e
-// com 1 m de linha. null: nem no início ela chega lá.
-export function comprimentoPara(corrente: number, noInicio: Falta, comUmMetro: Falta): number | null {
+// com 1 m de linha. null: nem no início ela chega lá. Com ele, o que a memória escreve: |R + jX + L · (dr + j·dx)| = `livre`.
+export type Alcance = { metros: number; livre: number; r: number; x: number; dr: number; dx: number; a: number; b: number };
+export function comprimentoPara(corrente: number, noInicio: Falta, comUmMetro: Falta): Alcance | null {
   const { w, r, x } = noInicio.z;
-  const livre = (FATOR_DE_TENSAO.minima * noInicio.tensao) / corrente - w; // |B + L·d| ≤ livre
+  const livre = (FATOR_DE_TENSAO.minima * noInicio.tensao) / corrente - w;
   if (!(livre >= Math.hypot(r, x))) return null;
   const [dr, dx] = [comUmMetro.z.r - r, comUmMetro.z.x - x];
   const [a, b] = [dr ** 2 + dx ** 2, r * dr + x * dx];
-  return (Math.sqrt(b ** 2 + a * (livre ** 2 - r ** 2 - x ** 2)) - b) / a;
+  return { metros: (Math.sqrt(b ** 2 + a * (livre ** 2 - r ** 2 - x ** 2)) - b) / a, livre, r, x, dr, dx, a, b };
 }

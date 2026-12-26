@@ -59,6 +59,11 @@ export function useEstudoAberto() {
   const pedido = useRef(0);
   // Já se pediu outro estudo: o da tela não muda mais. O que se digitar nele até a troca não é dele.
   const saindo = useRef(false);
+  const [abrindo, definirAbrindo] = useState(false); // o mesmo, para a tela desativar os campos
+  const sair = useCallback((vai: boolean) => {
+    saindo.current = vai;
+    definirAbrindo(vai);
+  }, []);
   // Com que resultados a conclusão foi escrita, por estudo. Só nesta sessão: não vai para o arquivo.
   const conclusaoEscrita = useRef(new Map<string, { texto: string; resumo: string }>());
   const [erroAbertura, definirErroAbertura] = useState('');
@@ -76,16 +81,16 @@ export function useEstudoAberto() {
       const estudo = achado ?? (await novoDo());
       if (meu !== pedido.current) return;
       if (achado) conhecer(achado);
-      saindo.current = false;
+      sair(false);
       definirErroAbertura('');
       zerar();
       mostrar(montar(estudo, !achado));
     } catch (erro) {
       if (meu !== pedido.current) return; // já se pediu outro estudo
-      saindo.current = false;
+      sair(false);
       definirErroAbertura(`Não foi possível abrir os dados guardados neste navegador. ${mensagemDe(erro)}`);
     }
-  }, [conhecer, mostrar, zerar]);
+  }, [conhecer, mostrar, sair, zerar]);
 
   const maisRecente = useCallback(async () => {
     const [primeiro] = await listarEstudos();
@@ -202,12 +207,12 @@ export function useEstudoAberto() {
   // Grava o pendente antes de trocar; o último pedido é o que vale, mesmo que seja ficar onde está.
   const trocar = useCallback(async (id: string | null, buscar: () => Promise<Estudo | undefined>, novoDo?: () => Promise<Estudo>) => {
     const meu = ++pedido.current;
-    saindo.current = id === null || atual.current?.estudo.id !== id;
+    sair(id === null || atual.current?.estudo.id !== id);
     await descarregar();
     if (meu !== pedido.current) return;
     if (id !== null && atual.current?.estudo.id === id) definirErroAbertura('');
     else await carregar(buscar, novoDo);
-  }, [descarregar, carregar]);
+  }, [descarregar, carregar, sair]);
 
   const abrir = useCallback((id: string) => trocar(id, () => ler(id)), [trocar, ler]);
 
@@ -287,7 +292,7 @@ export function useEstudoAberto() {
 
   return {
     estudo: aberto?.estudo, cenarioId: aberto?.cenarioId, campos: aberto?.campos,
-    erroAbertura, salvamento, mudarCampos, mudarQuadros, mudarMeta, mudarTextos, gravarEmissao, escolherCenario,
+    erroAbertura, abrindo, salvamento, mudarCampos, mudarQuadros, mudarMeta, mudarTextos, gravarEmissao, escolherCenario,
     renomearCenario, conclusaoEscrita,
     compararComSalva, abrirSalva, guardarComoCopia,
     adicionarCenario, excluirCenario, abrir, novo, excluir, recarregar, salvar, atualizarPerfil,

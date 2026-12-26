@@ -95,6 +95,11 @@ fieldset {
   display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; padding: 12px;
   background: var(--cartao); border: 1px solid var(--borda); border-radius: 8px;
 }
+/* Só desativa os campos: não é um grupo que se veja. */
+fieldset.tela { display: contents; }
+/* A troca costuma ser imediata: a mensagem só aparece se demorar. */
+.abrindo { margin: 0; color: var(--suave); animation: aparecer 0s 0.2s backwards; }
+@keyframes aparecer { from { visibility: hidden; position: absolute; } }
 legend { float: left; width: 100%; padding: 0; font-weight: 700; }
 legend + * { clear: both; }
 details > summary { min-height: var(--toque); display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--acento); font-weight: 600; }
@@ -272,8 +277,8 @@ td.acoes button + button { margin-left: 6px; }
   nav button { justify-content: flex-start; border-bottom: 0; border-left: 3px solid transparent; padding: 4px 8px; font-size: 0.9rem; }
   nav button[aria-current="page"] { border-left-color: var(--acento); }
   main { overflow: hidden; }
-  main > .pagina, main > p { overflow-y: auto; min-height: 0; }
-  main > .pagina > * { flex-shrink: 0; }
+  main > .pagina, main > p, .tela > .pagina, .tela > p { overflow-y: auto; min-height: 0; }
+  main > .pagina > *, .tela > .pagina > * { flex-shrink: 0; }
   .editor { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: minmax(0, 1fr); gap: 14px; }
   .entradas, .resultados { overflow-y: auto; min-height: 0; padding: 0 4px 16px; }
   .resultados { display: flex; flex-direction: column; gap: 10px; }

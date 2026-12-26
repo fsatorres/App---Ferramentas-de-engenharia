@@ -280,7 +280,7 @@ test('correntes e quedas nunca abaixo das calculadas com fasores, em qualquer gr
   expect(total.semTrafo).toBeGreaterThan(20);
   expect(total.trechos).toBeGreaterThan(1500);
   expect(total.acumuladas).toBeGreaterThan(400);
-}, 30000);
+});
 
 test('o mesmo com transformadores também dentro dos circuitos', () => {
   const falhas: Falha[] = [];
@@ -294,7 +294,7 @@ test('o mesmo com transformadores também dentro dos circuitos', () => {
   expect(falhas.slice(0, 8)).toEqual([]);
   expect(trechos).toBeGreaterThan(700);
   expect(triangulos).toBeGreaterThan(300);
-}, 30000);
+});
 
 test('um triângulo-estrela num circuito, ao lado de cargas desequilibradas', () => {
   const falhas: Falha[] = [];

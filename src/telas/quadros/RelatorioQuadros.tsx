@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { normalizarRevisao } from '../../estudos/emissao';
 import { detalharDivergenciasQuadros, VERSAO_DA_QUEDA, VERSAO_DAS_DUAS_FASES, type DivergenciaQuadros } from '../../estudos/emissaoQuadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { conclusaoSugerida, OBJETIVO_SUGERIDO, resumoDosResultados, situacaoDoProjeto } from '../../modulos/quadros/relatorio';
+import { conclusaoSugerida, objetivoSugerido, resumoDosResultados, situacaoDoProjeto } from '../../modulos/quadros/relatorio';
 import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import { PainelRelatorio } from '../Relatorio';
 import type { EstudoAberto } from '../useEstudoAberto';
@@ -95,7 +95,7 @@ export function RelatorioQuadros({ aberto, estudo, resultado, aoFalhar }: {
     <PainelRelatorio aberto={aberto} estudo={estudo} aoFalhar={aoFalhar} modelo={{
       rascunho: conclusaoSugerida(estudo),
       resumo: () => resumoDosResultados(estudo),
-      objetivo: OBJETIVO_SUGERIDO,
+      objetivo: objetivoSugerido(estudo.projeto),
       semRascunho: '',
       antesDoRascunho: 'Em branco, sai este rascunho:',
       conferir: () => {

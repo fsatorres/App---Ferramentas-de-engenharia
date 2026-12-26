@@ -27,7 +27,7 @@ export async function abrirApp() {
   const saida = render(<App />);
   await screen.findByRole('heading', { name: 'Entradas' });
   // No notebook, o relatório chega depois.
-  await waitFor(() => expect(screen.queryByText('Carregando o relatório…')).not.toBeInTheDocument(), { timeout: 5000 });
+  await waitFor(() => expect(screen.queryByText('Carregando o relatório…')).not.toBeInTheDocument());
   return { usuario, ...saida };
 }
 

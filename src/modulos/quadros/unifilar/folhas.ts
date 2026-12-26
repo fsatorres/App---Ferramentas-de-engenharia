@@ -306,10 +306,11 @@ function entradaDo(c: Contexto, q: Quadro): Entrada {
 
 function doGeral(c: Contexto, q: Quadro): NonNullable<Entrada['geralInterrupcao']> {
   const alvo = alvoDoGeral(q.id);
-  const classe = c.r.curto!.linhas[alvo]?.interrupcao.classe;
+  // Sem linha no curto, só há cargas de reserva: não há o que verificar.
+  const classe = c.r.curto!.linhas[alvo]?.interrupcao.classe ?? 'atende';
   return {
     texto: interrupcaoDe(c, alvo)!, alerta: classe !== 'atende',
-    ...(classe !== 'atende' && { marca: MARCAS[classe ?? 'pendente']! }),
+    ...(classe !== 'atende' && { marca: MARCAS[classe]! }),
   };
 }
 

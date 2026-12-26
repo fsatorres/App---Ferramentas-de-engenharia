@@ -433,7 +433,7 @@ describe('excluir', () => {
     await usuario.click(await screen.findByRole('button', { name: /^Excluir Atual/ }));
     await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Excluir' }));
     await escrever(usuario, 'Comprimento', '76'); // ainda na tela enquanto exclui
-    await waitFor(async () => expect(await gravados()).toEqual([]), { timeout: 2000 });
+    await waitFor(async () => expect(await gravados()).toEqual([]));
     await pausa(700);
     expect(await gravados()).toEqual([]);
     expect(localStorage.length).toBe(0);
@@ -451,19 +451,50 @@ describe('leituras fora de ordem', () => {
     vi.spyOn(banco.estudos, 'get').mockImplementation(((id: string) =>
       id === 'velho' ? lenta.promessa : ler(id)) as never);
     await saida.usuario.click(screen.getByRole('button', { name: /^Abrir Velho/ }));
-    await saida.usuario.click(screen.getByRole('button', { name: /^Abrir Atual/ }));
-    return lenta;
+    return { lenta, usuario: saida.usuario };
   }
+  const voltar = async (usuario: Usuario) => usuario.click(screen.getByRole('button', { name: /^Abrir Atual/ }));
+
+  test('enquanto o outro estudo abre, os campos ficam desativados e a tela diz “Abrindo…”', async () => {
+    const { lenta } = await doisEstudos();
+    expect(await screen.findByText('Abrindo…')).toBeInTheDocument();
+    expect(campo('Comprimento')).toBeDisabled();
+    lenta.resolver(await banco.estudos.where('id').equals('velho').first());
+    await waitFor(() => expect(campo('Nome do estudo').value).toBe('Velho'));
+    expect(campo('Comprimento')).toBeEnabled();
+    expect(screen.queryByText('Abrindo…')).not.toBeInTheDocument();
+  });
+
+  test('voltar ao estudo atual com o outro a caminho: os campos voltam, e o que se digita é gravado nele', async () => {
+    const { usuario } = await doisEstudos();
+    await voltar(usuario);
+    expect(campo('Comprimento')).toBeEnabled();
+    await escrever(usuario, 'Comprimento', '75');
+    await waitFor(async () => expect(comoQueda((await gravados()).find((e) => e.id === 'atual')!).cenarios[0].entrada?.comprimento).toBe(75));
+  });
+
+  test('a abertura falha: voltando ao estudo atual, o que se digita é gravado', async () => {
+    const { lenta, usuario } = await doisEstudos();
+    lenta.rejeitar(new Error('falhou'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('falhou');
+    expect(screen.queryByText('Abrindo…')).not.toBeInTheDocument();
+    await voltar(usuario);
+    await waitFor(() => expect(campo('Comprimento')).toBeEnabled());
+    await escrever(usuario, 'Comprimento', '75');
+    await waitFor(async () => expect(comoQueda((await gravados()).find((e) => e.id === 'atual')!).cenarios[0].entrada?.comprimento).toBe(75));
+  });
 
   test('voltar ao estudo atual cancela a abertura em curso', async () => {
-    const lenta = await doisEstudos();
+    const { lenta, usuario } = await doisEstudos();
+    await voltar(usuario);
     lenta.resolver(await banco.estudos.where('id').equals('velho').first());
     await pausa(100);
     expect(campo('Nome do estudo').value).toBe('Atual');
   });
 
   test('o erro de uma abertura já abandonada não aparece', async () => {
-    const lenta = await doisEstudos();
+    const { lenta, usuario } = await doisEstudos();
+    await voltar(usuario);
     lenta.rejeitar(new Error('falhou'));
     await pausa(100);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

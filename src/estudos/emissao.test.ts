@@ -169,6 +169,19 @@ describe('projeto de quadros', () => {
     return { alimentadores: d.filter((x) => x.quedaCorrigida).map((x) => x.alvoId), duasFases: d.filter((x) => x.duasFasesCorrigida).map((x) => x.alvoId) };
   };
 
+  test('a nota da 0.6.0 pede mudança na queda do próprio circuito, não só na acumulada', () => {
+    const mudou = (campo: 'QDG' | 'todos') => {
+      const e = comDuasFases();
+      e.emissoes[0].versaoApp = '0.5.0';
+      // O alimentador ficou mais comprido: todas as acumuladas sobem o mesmo.
+      if (campo === 'QDG') e.projeto.quadros[0].alimentador.comprimento = 25;
+      else e.projeto.circuitos[0].trecho.comprimento = 25;
+      return detalharDivergenciasQuadros(e).filter((x) => x.campos.includes('quedaAcumuladaPct')).map((x) => [x.alvoId, x.duasFasesCorrigida]);
+    };
+    expect(mudou('QDG')).toEqual(['QDG', 'misto', 'igual', 'semNeutro', 'tri'].map((id) => [id, undefined]));
+    expect(mudou('todos')).toEqual([['misto', true]]);
+  });
+
   test.each([
     ['0.4.2', ['QDG'], ['QDG'], []],
     ['0.4.2', ['misto'], [], ['misto']],
@@ -177,7 +190,7 @@ describe('projeto de quadros', () => {
     ['0.5.0', ['QDG'], [], []],
     ['0.5.0', ['igual', 'semNeutro', 'tri'], [], []],
     ['0.4.2', ['igual', 'semNeutro', 'tri'], [], []],
-    ['0.4.2', ['QDG', 'misto', 'igual'], ['QDG'], ['misto']],
+    ['0.4.2', ['QDG', 'misto', 'igual'], ['QDG'], []], // só a do alimentador, que todas acumulam
     ['0.6.0', ['QDG', 'misto'], [], []],
   ])('emitido na %s com a queda mudada em %j: correção dos alimentadores em %j e das duas fases em %j', (versao, mudados, alimentadores, duasFases) => {
     expect(notas(versao, mudados)).toEqual({ alimentadores, duasFases });

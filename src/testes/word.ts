@@ -24,6 +24,7 @@ export function linear(no: Element): string {
       case 'm:d': return `(${linear(um(f, 'm:e'))})`;
       case 'm:rad': return `√${linear(um(f, 'm:e'))}`;
       case 'm:func': return `${linear(um(f, 'm:fName'))} ${linear(um(f, 'm:e'))}`;
+      case 'm:sSup': return `${linear(um(f, 'm:e'))}²`;
       case 'm:sSub': return `${linear(um(f, 'm:e'))}${linear(um(f, 'm:sub'))}`;
       default: return '';
     }
@@ -51,6 +52,7 @@ export async function abrirDocx(blob: Blob) {
   const paragrafos = [...documento.getElementsByTagName('w:p')].map((p) => ({
     estilo: p.getElementsByTagName('w:pStyle')[0]?.getAttribute('w:val') ?? '',
     texto: textoDe(p),
+    conta: [...p.getElementsByTagName('m:oMath')].map(linear).join(''), // com os índices e os expoentes
   }));
   return {
     arquivos, texto, xml, documento, paragrafos,

@@ -1,11 +1,14 @@
 // A parte do curto-circuito no relatório Word. Nenhuma conta nem veredito aqui: tudo vem de `r.curto` e do projeto.
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { formatar, paraCampo } from '../../nucleo/numeros';
-import type { Passo } from '../../nucleo/tipos';
+import type { Cabo, Passo } from '../../nucleo/tipos';
 import type { Bloco, Tabela } from '../../relatorio/modelo';
 import {
   alvosDoQuadro, capacidadeEm, casasNoPonto, serve, textoDaCorrente, textoDoConferido, verificacoesDe, type CurtoNaLinha, type ResultadoCurto, type Verificacao,
 } from './curto';
+import { ALFA } from '../queda-tensao/calculo';
+import { classeDaIsolacao } from '../ampacidade/calculo';
+import { limitesDeCurto } from './impedancia';
 import { circuitosAbaixo, nomeDoAlvo, nomeDoQuadro, type LinhaDeDisjuntor, type Projeto, type Quadro } from './projeto';
 import { DO_CURTO, doCurto, sugerirSecoes, type ResultadoNaTela } from './rascunhos';
 
@@ -23,10 +26,28 @@ const tabela = (titulo: string, colunas: string[], linhas: string[][], proporcoe
 
 export const normasDoCurto = [
   'NBR 5410:2004: 5.3.5.5 (curto-circuito: interrupção e aquecimento), 6.3.4.3.2 (disparo) e Tabela 30 (k dos condutores)',
-  'IEC 60909: fatores de tensão 1,05 e 0,95 em baixa tensão (conferidos em fontes secundárias, não no texto da norma)',
+  'IEC 60909: fatores de tensão em baixa tensão',
 ];
 
-export function premissasDoCurto(p: Projeto): string[] {
+const MATERIAIS = { cobre: 'cobre', aluminio: 'alumínio' };
+
+// As temperaturas e o k de cada isolação usada, como a conta os toma.
+function dosCabos(cabos: Cabo[]): string[] {
+  const deCada = new Map(cabos.flatMap((c) => {
+    const limites = limitesDeCurto(c);
+    const servico = classeDaIsolacao(c.isolacao);
+    if (!limites || servico === null) return [];
+    const nome = `${c.isolacao.trim()}, ${MATERIAIS[c.material]}${limites.temperatura === 140 ? ' acima de 300 mm²' : ''}`;
+    return [[nome, `${nome}: ${servico} °C em serviço e ${limites.temperatura} °C no curto-circuito, k = ${limites.k}`] as const];
+  }));
+  if (!deCada.size) return [];
+  const alfas = (['cobre', 'aluminio'] as const).filter((m) => cabos.some((c) => c.material === m)).map((m) => `${paraCampo(ALFA[m])} (${MATERIAIS[m]})`);
+  return [`Cabos no curto-circuito: ${[...deCada.values()].join('; ')}. Vale a temperatura informada para o condutor, se for maior que a de serviço. `
+    + `Resistência corrigida com α, por °C a partir de 20 °C, de ${alfas.join(' e ')}.`];
+}
+
+// `cabos`: os usados no projeto.
+export function premissasDoCurto(p: Projeto, cabos: Cabo[]): string[] {
   const fonte = p.curto!.fonte;
   const daRede = fonte.modo === 'corrente'
     ? 'Fonte informada só em kA: sem o ângulo, vale em cada verificação o caso mais desfavorável.'
@@ -38,6 +59,7 @@ export function premissasDoCurto(p: Projeto): string[] {
       + '0,95 na mínima, conferidos em fontes secundárias, não no texto da norma.',
     'Ik máxima com os cabos a 20 °C. Ik mínima no fim da linha com o cabo dela na temperatura final de curto-circuito da isolação '
       + 'e os de cima na de serviço.',
+    ...dosCabos(cabos),
     daRede,
     'Interrupção: capacidade do disjuntor igual ou maior que a Ik máxima no ponto dele. Disparo: Ik mínima no fim da linha igual ou '
       + 'maior que a corrente que garante o instantâneo; sem o valor do fabricante, 5, 10 ou 20 × In (curvas B, C e D), só até 125 A.',
@@ -104,7 +126,7 @@ function linhasUsadas({ p }: DoCurto, curto: ResultadoCurto): Bloco[] {
     const comI2t = !energias.length ? 'não informado' : energias.length === faixas.length ? 'informado' : 'em parte';
     return [[
       linha.nome.trim() || 'linha sem nome', capacidades.join('; '), disparos.join('; '), comI2t, linha.fonte.trim() || 'não informada',
-      unicos(energias.map((x) => x.fonte?.trim() || 'fonte do I²t não informada')).join('; ') || '–',
+      unicos(energias.map(({ fonte }) => (!fonte?.trim() ? 'fonte do I²t não informada' : fonte.trim() === linha.fonte.trim() ? 'a mesma' : fonte.trim()))).join('; ') || '–',
     ]];
   });
   return linhas.length ? [tabela('Linhas de disjuntores usadas',
@@ -131,16 +153,20 @@ function proprios({ e, p }: DoCurto, curto: ResultadoCurto): Bloco[] {
     ['Linha', 'Linha escolhida', 'Capacidade própria', 'Disparo próprio', 'I²t próprio'], linhas, [30, 17, 17, 12, 24])] : [];
 }
 
-// Só as que valem, com o que foi conferido. A que deixou de valer aparece no motivo da linha.
+// Só as que valem: o que a linha tem hoje e, à parte, o que foi conferido. A que deixou de valer aparece no motivo da linha.
 function conferencias({ p }: DoCurto, curto: ResultadoCurto): Bloco[] {
   const linhas = Object.entries(curto.linhas).flatMap(([alvo, x]) => {
     const c = x.conferido ? p.curto!.particulares[alvo]?.conferido : undefined;
     if (!c) return [];
-    const secao = `${paraCampo(c.secao)}${c.neutro === null ? '' : ` (neutro ${paraCampo(c.neutro)})`}`;
-    return [[nomeDoAlvo(p, alvo), c.referencia.trim(), textoDaCorrente(c.ik), secao, paraCampo(c.in)]];
+    const { ik, secao, neutro, in: corrente } = x.aConferir!;
+    const secoes = (fase: number, doNeutro: number | null) => `${paraCampo(fase)}${doNeutro === null ? '' : ` (neutro ${paraCampo(doNeutro)})`}`;
+    return [[
+      nomeDoAlvo(p, alvo), c.referencia.trim(), textoDaCorrente(ik), textoDaCorrente(c.ik), secoes(secao, neutro), secoes(c.secao, c.neutro), paraCampo(corrente),
+    ]];
   });
   return linhas.length ? [
-    tabela('Cabos conferidos no catálogo do fabricante', ['Linha', 'Referência do catálogo', 'Ik no cabo', 'Seção (mm²)', 'In (A)'], linhas, [30, 34, 12, 16, 8]),
+    tabela('Cabos conferidos no catálogo do fabricante', ['Linha', 'Referência do catálogo', 'Ik no cabo', 'Ik conferida (até)', 'Seção (mm²)', 'Seção conferida (a partir de)', 'In (A)'],
+      linhas, [23, 25, 10, 12, 12, 12, 6]),
   ] : [];
 }
 

@@ -36,7 +36,7 @@ async function abrir(e: EstudoQuadros, aba: string | null = 'Curto-circuito') {
 }
 // O que está gravado, depois do salvamento automático.
 const gravado = async (conferir: (e: EstudoQuadros) => void) =>
-  waitFor(async () => conferir(await banco.estudos.get('curto') as EstudoQuadros), { timeout: 3000 });
+  waitFor(async () => conferir(await banco.estudos.get('curto') as EstudoQuadros));
 const campo = (rotulo: string) => screen.getByLabelText<HTMLInputElement>(rotulo, { exact: true });
 // A linha do resultado, pelo botão que a abre; aberta, o que interessa está no grupo "Detalhe de ...", embaixo dela.
 const botaoDaLinha = (nome: RegExp) => screen.getByRole('button', { name: nome, expanded: false });
@@ -402,6 +402,57 @@ test('faixa com vários In: avisa de que valor digitar e divide por In, sem copi
   expect(screen.queryByRole('button', { name: /^Dividir por In/ })).not.toBeInTheDocument();
   // A tabela continua a dizer o que a linha cobre.
   expect(within(screen.getByRole('table', { name: 'Linhas de disjuntores' })).getByRole('cell', { name: '6 a 63 A' })).toBeInTheDocument();
+});
+
+test('cada faixa diz a que In serve; no limite entre duas, vale a do menor', async () => {
+  const usuario = await abrir(soEasy9());
+  await editarLinha(usuario);
+  expect(disjuntores()).toHaveTextContent('Para os disjuntores de 6 a 63 A.');
+  await clicar(usuario, 'Dividir por In, faixa 1');
+  const ditos = screen.getAllByText(/^Para (o disjuntor|os disjuntores) de/).map((x) => x.textContent);
+  expect(ditos).toEqual(['Para os disjuntores de 6 e 10 A.', ...[16, 20, 25, 32, 40, 50, 63].map((x) => `Para o disjuntor de ${x} A.`)]);
+});
+
+test.each<[string, (k: Curto) => void, Record<string, string>?]>([
+  ['fonte', (k) => { k.disjuntores[0].correntes[0].energia = { desde: 0, tensao: 0, pontos: [], fonte: 'Curva X' }; }],
+  ['limites', (k) => { k.disjuntores[0].correntes[0].energia = { desde: 3, tensao: 0, pontos: [] }; }],
+  ['rascunho', (k) => { k.disjuntores[0].correntes[0].energia = { desde: 0, tensao: 0, pontos: [] }; }, { 'disjuntores.e9.correntes.0.energia.desde': '3x' }],
+])('dividir por In e tirar o I²t perguntam quando há %s dele', async (_, mudar, rascunho) => {
+  const e = soEasy9(mudar);
+  if (rascunho) e.rascunhos = { curto: rascunho };
+  const usuario = await abrir(e);
+  await editarLinha(usuario);
+  await marcar(usuario, 'Tem I²t, faixa 1');
+  await confirmar(usuario, 'Retirar o I²t', 'Cancelar');
+  await clicar(usuario, 'Dividir por In, faixa 1');
+  await confirmar(usuario, 'Dividir por In', 'Dividir');
+  expect(screen.getByLabelText('In de (A), faixa 8')).toBeInTheDocument();
+});
+
+test('fonte do I²t apagada é o mesmo que ausente', async () => {
+  const energia = { desde: 0.1, tensao: 440, pontos: [{ ik: 20, i2t: 20000 }] };
+  const usuario = await abrir(soEasy9((k) => { k.disjuntores[0].correntes[0].energia = structuredClone(energia); }));
+  await editarLinha(usuario);
+  await usuario.type(campo('Fonte do I²t, faixa 1'), 'X');
+  await gravado((e) => expect(e.projeto.curto!.disjuntores[0].correntes[0].energia!.fonte).toBe('X'));
+  await usuario.clear(campo('Fonte do I²t, faixa 1'));
+  await gravado((e) => expect(e.projeto.curto!.disjuntores[0].correntes[0].energia).toStrictEqual(energia));
+});
+
+test('excluir uma faixa não passa o aberto ou fechado dela para a seguinte', async () => {
+  const usuario = await abrir(soEasy9((k) => {
+    const com = (de: number, ate: number) => ({ de, ate, disparo: null, energia: { desde: 0.1, tensao: 440, pontos: [{ ik: 20, i2t: 20000 }] } });
+    k.disjuntores[0].correntes = [com(6, 10), com(10, 16), com(16, 63)];
+  }));
+  await editarLinha(usuario);
+  const estados = () => [1, 2, 3].flatMap((n) => screen.queryByText(new RegExp(`^I²t da faixa ${n}:`))?.closest('details')!.open ?? []);
+  expect(estados()).toEqual([false, false, false]);
+  await usuario.click(screen.getByText(/^I²t da faixa 2:/));
+  await waitFor(() => expect(estados()).toEqual([false, true, false]));
+  await clicar(usuario, 'Excluir faixa 1');
+  await waitFor(() => expect(estados()).toEqual([true, false]));
+  await clicar(usuario, 'Excluir faixa 1');
+  await waitFor(() => expect(estados()).toEqual([false]));
 });
 
 test('a fonte do I²t tem campo próprio; em branco, o detalhe diz que não foi informada', async () => {

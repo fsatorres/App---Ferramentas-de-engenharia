@@ -122,6 +122,13 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
   const misturados = new Set(anterior(ultima.versaoApp, VERSAO_DAS_DUAS_FASES)
     ? e.projeto.circuitos.filter((c) => !c.transformador && c.comNeutro && c.fases.length === 2 && formasDoCircuito(e.projeto, c).length > 1)
       .map((c) => c.id) : []);
+  // Com o mesmo aumento no quadro dele, a queda do próprio circuito não mudou. A emissão só traz as acumuladas.
+  const mudouAPropria = (alvoId: string, emitida: number, atual: number) => {
+    const { quadroId } = e.projeto.circuitos.find((c) => c.id === alvoId)!;
+    const noQuadro = (de: Pick<EmissaoQuadros, 'resultados'>) =>
+      (de.resultados.find((x) => x.alvoId === alvoDoSecundario(quadroId)) ?? de.resultados.find((x) => x.alvoId === quadroId))?.quedaAcumuladaPct ?? 0;
+    return Math.abs((atual - noQuadro(agora)) - (emitida - noQuadro(ultima))) > 1e-6;
+  };
   const comGeralNovo = new Set(anterior(ultima.versaoApp, VERSAO_DO_GERAL)
     ? e.projeto.quadros.filter((q) => geralDoQuadro(q, calculado.quadros[q.id])).map((q) => q.id) : []);
   const [antes, depois] = [ultima, agora].map(({ trafos = [], trafosDosCircuitos = [] }) =>
@@ -171,7 +178,7 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
         ...comCurto(noCurto.de(alvoId)), situacao: situacao(emitido.atende, atual.atende),
         ...(comGeralNovo.has(alvoId) && { geralNovo: true as const }),
         ...(outraQueda && quedaAntiga && alimentadores.has(alvoId) && { quedaCorrigida: true as const }),
-        ...(outraQueda && misturados.has(alvoId) && { duasFasesCorrigida: true as const }),
+        ...(outraQueda && misturados.has(alvoId) && mudouAPropria(alvoId, emitido.quedaAcumuladaPct, atual.quedaAcumuladaPct) && { duasFasesCorrigida: true as const }),
       };
     }),
     // O disjuntor geral não é um trecho: só o curto-circuito o verifica. O de um quadro incluído ou excluído vai com ele.

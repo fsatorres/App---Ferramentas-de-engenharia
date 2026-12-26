@@ -318,7 +318,9 @@ export function App() {
             <button type="button" onClick={() => void fazerBackup()}>Fazer backup agora</button>
           </div>
         )}
-        {tela === 'estudo' && editor()}
+        {/* Já se pediu outro estudo: o que se digitasse neste não ficaria em lugar nenhum. */}
+        {tela === 'estudo' && aberto.abrindo && <p className="abrindo" role="status">Abrindo…</p>}
+        {tela === 'estudo' && <fieldset className="tela" disabled={aberto.abrindo}>{editor()}</fieldset>}
         {tela === 'estudos' && lista}
         {tela === 'catalogo' && <AbaCatalogo cabos={catalogo ?? []} aoRestaurar={fabrica.restaurados} salvamento={salvamento} />}
         {tela === 'config' && <AbaConfiguracoes key={importacoes} salvamento={salvamento} />}

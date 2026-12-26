@@ -87,6 +87,17 @@ test('o geral que não interrompe é marcado junto da capacidade', () => {
   }
 });
 
+test('quadro só de reserva com o geral fixo: “Int. –”, sem marca nem alerta', () => {
+  const p = projetoComCurto();
+  p.quadros.push({ ...quadro('QR', { paiId: 'QDG', geral: { corrente: 63 } }), alimentador: structuredClone(p.quadros[1].alimentador) });
+  p.circuitos.push(circuito('r', 'QR', 'A', [carga({ reserva: true })], { trecho: structuredClone(p.circuitos[0].trecho) }));
+  const e = estudoCom(p);
+  const folha = folhasDe(e).find((f) => f.entrada?.geral === '3P 63 A')!;
+  expect(calcularComRascunhos(p, {}).curto!.linhas).not.toHaveProperty('QR:geral');
+  expect(folha.entrada!.geralInterrupcao).toEqual({ texto: 'Int. –', alerta: false });
+  expect(textos(desenharFolha(folha))).not.toContain('PENDENTE');
+});
+
 test('sem capacidade ou sem Ik: “–”, nunca ATENDE', () => {
   const p = projetoComCurto();
   p.curto!.disjuntores = [];

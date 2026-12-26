@@ -10,8 +10,8 @@ import { chaveDoEletroduto } from './eletrodutos';
 import { secaoDoNeutro, type Dimensionado } from './dimensionamento';
 import { carregadosDe, familiaDoTrecho, indexarCabos } from './familias';
 import {
-  comprimentoPara, correnteNoNeutro, daCorrente, daMediaTensao, estender, FATOR_DE_TENSAO, faltasDe, faltasNaMaxima, limitesDeCurto, modulo, passarPeloTrafo, piorFalta,
-  type Condutor, type Condutores, type Extremo, type Falta, type FaltaDupla, type Rede, type TipoDeCurto,
+  comprimentoPara, correnteNoNeutro, daCorrente, daMediaTensao, estender, FATOR_DE_TENSAO, faltasDe, faltasNaMaxima, graus, limitesDeCurto, modulo, passarPeloTrafo, piorFalta, porKm,
+  type Alcance, type Condutor, type Condutores, type Extremo, type Falta, type FaltaDupla, type Rede, type TipoDeCurto,
 } from './impedancia';
 import {
   alimentadorComNeutro, alvoDoGeral, alvoDoSecundario, alvoDoTrafo, chaveDeTexto, circuitosAbaixo, geralDoQuadro, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, nomeDoTrafo, ordemDosQuadros,
@@ -101,10 +101,9 @@ const mm2 = (secao: number) => `${paraCampo(secao)} mm²`;
 // O curto pode chegar danificado: o que não é lista ou texto vale como vazio.
 const daLista = <T,>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : []);
 const escrito = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-// Nos motivos vai só o nome da linha; a citação completa fica na memória.
+// Nos motivos e na memória vai só o nome da linha; o catálogo fica na tabela de disjuntores.
 const nomear = ({ nome }: Pick<LinhaDeDisjuntor, 'nome'>) => escrito(nome) || 'linha sem nome';
-const citar = (l: Pick<LinhaDeDisjuntor, 'nome' | 'fonte'>) => [nomear(l), escrito(l.fonte)].filter(Boolean).join(', ');
-const daLinha = (l: LinhaDeDisjuntor) => ({ de: nomear(l), fonte: citar(l) });
+const daLinha = (l: LinhaDeDisjuntor) => ({ de: nomear(l), fonte: `${nomear(l)}, ver a tabela de disjuntores` });
 
 type SeHouver<T> = T | { falta: string };
 const falta = <T extends object>(x: SeHouver<T>): x is { falta: string } => 'falta' in x;
@@ -127,6 +126,9 @@ const noPonto = (c: SeHouver<Corrente>): CurtoNoPonto => (falta(c) ? { maxima: n
 
 // ---- Memória ----
 
+// A tensão da falta já vem multiplicada pelo que ela pede; na conta escrita, U é a do ponto.
+const tensaoEntreFases = (tensao: number, de: Falta['de']) => (de === 'Z1' ? tensao * Math.sqrt(3) : de === '2 · Z1 + Z0' ? tensao / Math.sqrt(3) : tensao);
+
 function passoDaIk(titulo: string, { ik, pior }: Corrente, extremo: Extremo): Passo {
   const c = FATOR_DE_TENSAO[extremo];
   const { tipo, tensao } = pior;
@@ -142,7 +144,7 @@ function passoDaIk(titulo: string, { ik, pior }: Corrente, extremo: Extremo): Pa
     };
   }
   const { z, de } = pior;
-  const [u, zcc] = [de === 'Z1' ? tensao * Math.sqrt(3) : de === '2 · Z1 + Z0' ? tensao / Math.sqrt(3) : tensao, modulo(z, extremo)];
+  const [u, zcc] = [tensaoEntreFases(tensao, de), modulo(z, extremo)];
   const conta = (letra: string, tensaoDita: string, impedancia: string) => (de === 'Z1' ? `Ik = ${letra} · ${tensaoDita} / (√3 · ${impedancia})`
     : `Ik = ${de === '2 · Z1 + Z0' ? '√3 · ' : ''}${letra} · ${tensaoDita} / ${impedancia}`);
   return {
@@ -161,6 +163,42 @@ const passoDoNeutro = ({ tensao, z1, z0 }: FaltaDupla, valor: number): Passo => 
     referencia: `Maior que a Ik máxima, é a que verifica o cabo. Zcc: módulo de Z1 + 2 · Z0, em Ω; ${escrita('Z1', z1)}; ${escrita('Z0', z0)}`,
   };
 };
+
+// Um passo que não sai de fórmula nenhuma, mas de um valor dado: ainda assim, com a unidade.
+const deOnde = (fonte: string) => (fonte === PROPRIO ? 'valor informado' : 'valor da linha de disjuntores');
+
+// O R e o X do cabo de uma linha, na temperatura final de curto-circuito, que é a da Ik mínima.
+function escreverOCabo({ fase, neutro, porFase, servico }: Condutores): string {
+  const de = (cabos: Cabo[]) => {
+    const { r, x } = porKm(cabos, 'minima', 'curto', servico);
+    return `R = ${formatar(r, 4)} e X = ${formatar(x, 4)} Ω/km`;
+  };
+  const outro = neutro && de(neutro) !== de(fase) ? `; neutro, ${de(neutro)}` : '';
+  return `Cabo da linha a ${paraCampo(Math.max(...fase.map((c) => graus(c, 'curto', servico))))} °C: ${de(fase)}${outro}${porFase > 1 ? `, cada um dos ${porFase} em paralelo` : ''}`;
+}
+
+// De onde sai o comprimento máximo: a impedância que ainda dá a corrente do disparo e, no cabo, os metros que faltam até ela.
+function passosDoComprimento({ metros, livre, r, x, dr, dx, a, b }: Alcance, { tensao, z, de, tipo }: Falta, corrente: number): Passo[] {
+  const c = FATOR_DE_TENSAO.minima;
+  const u = tensaoEntreFases(tensao, de);
+  const conta = (letra: string, tensaoDita: string, id: string, daFonte: string) => `Zmax = ${de === '2 · Z1 + Z0' ? '√3 · ' : ''}${letra} · ${tensaoDita} / `
+    + `${de === 'Z1' ? `(√3 · ${id})` : id}${z.w ? ` - ${daFonte}` : ''}`;
+  const porKm1000 = (v: number) => computado(v * 1000);
+  return [
+    {
+      titulo: 'Impedância máxima para o disparo', formula: conta('c', 'U', 'Id', 'Zf'),
+      substituicao: conta(formatar(c, 2), computado(u), paraCampo(corrente), computado(z.w)), valor: livre, unidade: 'Ω', casas: 5,
+      referencia: `Falta ${tipo}: a de ${de}${z.w ? '; Zf é a da fonte, no ângulo mais desfavorável' : ''}`,
+    },
+    {
+      titulo: 'Comprimento máximo pelo disparo', formula: 'Lmax = (√(b² + a · (Zmax² - R² - X²)) - b) / a',
+      substituicao: `Lmax = (√(${computado(b)}² + ${computado(a)} · (${computado(livre)}² - ${computado(r)}² - ${computado(x)}²)) - ${computado(b)}) / ${computado(a)}`,
+      valor: metros, unidade: 'm', paraBaixo: true,
+      referencia: `Resolve |R + jX + L · (r + jx)| = Zmax, com a = r² + x² e b = R · r + X · x. Até o início da linha, R = ${computado(r)} e X = ${computado(x)}, em Ω; `
+        + `na linha, r = ${porKm1000(dr)} e x = ${porKm1000(dx)}, em Ω/km (em a e b, por metro)`,
+    },
+  ];
+}
 
 // ---- Disjuntores ----
 
@@ -256,9 +294,7 @@ function energiaDe(curto: Curto, d: Disjuntor, achada: SeHouver<Achada>, ik: num
   const pontos = daLista(energia.pontos);
   if (!pontos.every(valida)) return { falta: `o da ${nome.slice(2)} está incompleto` };
   const ponto = pontos.filter((x) => cabe(ka, x.ik)).reduce<PontoDeEnergia | null>((a, b) => (a && a.ik <= b.ik ? a : b), null);
-  const doI2t = escrito(energia.fonte);
-  const fonte = !doI2t ? `${citar(linha)}; fonte do I²t não informada` : doI2t === escrito(linha.fonte) ? citar(linha) : `${citar(linha)}; fonte do I²t: ${doI2t}`;
-  return ponto ? { ...ponto, de: nomear(linha), fonte } : { falta: `o da ${nome.slice(2)} não chega aos ${ditos} no cabo` };
+  return ponto ? { ...ponto, ...daLinha(linha) } : { falta: `o da ${nome.slice(2)} não chega aos ${ditos} no cabo` };
 }
 
 // O que a conferência guarda da linha usada, para saber se mudou.
@@ -612,9 +648,13 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
     const { c, trecho, condutor, d, limites } = f;
     const minima = limites ? noFimCom(f, c) : { falta: foraDaTabela(f) };
     const garantia = disparoDe(curto, d, f.achada);
+    const doFim = (x: Corrente): Passo => {
+      const passo = passoDaIk('Ik mínima no fim da linha', x, 'minima');
+      return { ...passo, referencia: `${passo.referencia}. ${escreverOCabo(c)}` };
+    };
     if (falta(minima) || falta(garantia)) {
       const v = pendente(limites && falta(garantia) ? garantia.falta : (minima as { falta: string }).falta,
-        falta(minima) ? [] : [passoDaIk('Ik mínima no fim da linha', minima, 'minima')]);
+        falta(minima) ? [] : [doFim(minima)]);
       if (limites && !falta(garantia)) f.daEspera.add(v);
       return { v, minima, sugestoes: [] };
     }
@@ -622,23 +662,21 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
     const { rede } = f.inicio.minima as { rede: Rede };
     // No início, só as faltas que estes condutores permitem.
     const comUm = faltasDe(estender(rede, c, 1, 'minima', 'curto'), condutor)!;
-    const comprimentos = faltasDe(rede, condutor)!.map((x, i) => comprimentoPara(corrente, x, comUm[i]));
-    const comprimentoMaximo = comprimentos.every((x) => x !== null) ? Math.min(...comprimentos) : undefined;
+    const comprimentos = faltasDe(rede, condutor)!.map((x, i) => ({ x, alcance: comprimentoPara(corrente, x, comUm[i]) }));
+    const menor = comprimentos.reduce((a, b) => (!a.alcance || (b.alcance && a.alcance.metros <= b.alcance.metros) ? a : b));
+    const comprimentoMaximo = menor.alcance?.metros;
     const atende = cabe(corrente, minima.ik);
     const [daIk, doDisparo] = casasDoVeredito(minima.ik, corrente, atende, casasEmA);
     const texto = `Ik mínima de ${formatar(minima.ik, daIk)} A no fim da linha, ${atende ? 'maior ou igual aos' : 'menor que os'} `
       + `${formatar(corrente, doDisparo)} A que garantem o disparo instantâneo (${de}).`;
     const passos: Passo[] = [
-      { ...passoDaIk('Ik mínima no fim da linha', minima, 'minima'), casas: daIk, limite: corrente, comparacao: texto },
+      { ...doFim(minima), casas: daIk, limite: corrente, comparacao: texto },
       {
-        titulo: 'Disparo instantâneo', formula: daCurva ? 'Id = m · In' : 'Id',
+        titulo: 'Disparo instantâneo', formula: daCurva ? 'Id = m · In' : `Id = ${deOnde(fonte)}`,
         substituicao: daCurva ? `Id = ${MULTIPLOS[d.curva]} · ${paraCampo(d.in)}` : `Id = ${paraCampo(corrente)}`, valor: corrente, unidade: 'A', casas: doDisparo,
         referencia: fonte,
       },
-      ...(comprimentoMaximo === undefined ? [] : [{
-        titulo: 'Comprimento máximo pelo disparo', formula: 'Ik(Lmax) = Id', substituicao: `Ik(Lmax) = ${paraCampo(corrente)}`,
-        valor: comprimentoMaximo, unidade: 'm', paraBaixo: true,
-      }]),
+      ...(menor.alcance ? passosDoComprimento(menor.alcance, menor.x, corrente) : []),
     ];
     const v: Verificacao = { classe: atende ? 'atende' : 'nao-atende', texto, passos };
     const resto = { v, minima, ...(comprimentoMaximo !== undefined && { comprimentoMaximo }), ...(daIk > casasEmA(minima.ik) && { casas: daIk + 3 }) };
@@ -690,7 +728,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
     energiaNaoNormalizada ||= secao < 10;
     comLshf ||= f.c.fase[0].isolacao.trim().toUpperCase() === 'LSHF/A';
     const passos: Passo[] = [...(doNeutro ? [passoDoNeutro(dupla as FaltaDupla, noNeutro)] : []), {
-      titulo: 'Energia que o cabo suporta', formula: 'k² · S²', substituicao: `${paraCampo(k)}² · ${paraCampo(secao)}²`, valor: suporta, unidade: 'A²s', casas: 0,
+      titulo: 'Energia que o cabo suporta', formula: 'Ecabo = k² · S²', substituicao: `Ecabo = ${paraCampo(k)}² · ${paraCampo(secao)}²`, valor: suporta, unidade: 'A²s', casas: 0,
       referencia: 'NBR 5410, Tabela 30; S é a de um só condutor, a menor entre fase e neutro',
     }];
     const comparar = (energia: number, titulo: string, de: string, passo: Passo): Verificacao => {
@@ -705,14 +743,16 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
     const em100ms = correnteNoCabo ** 2 * TEMPO;
     if (disparou && cabe(em100ms, suporta)) {
       return { aConferir, v: comparar(em100ms, 'Energia em 0,1 s', 'disparo instantâneo', {
-        titulo: 'Energia em 0,1 s', formula: 'I² · t', substituicao: `${computado(correnteNoCabo)}² · 0,1`, valor: em100ms, unidade: 'A²s',
+        titulo: 'Energia em 0,1 s', formula: 'E = I² · t', substituicao: `E = ${computado(correnteNoCabo)}² · 0,1`, valor: em100ms, unidade: 'A²s',
         referencia: `Supõe o disparo instantâneo concluído em até 0,1 s; I é ${doNeutro ? 'a corrente do neutro, maior que a Ik máxima,' : 'a Ik máxima'} no início da linha`,
       }) };
     }
     const energia = energiaDe(curto, d, achada, correnteNoCabo);
     if (!falta(energia)) {
       const v = comparar(energia.i2t, 'I²t do disjuntor', energia.de, {
-        titulo: 'I²t do disjuntor', formula: 'I²t', substituicao: `I²t em ${paraCampo(energia.ik)} kA`, valor: energia.i2t, unidade: 'A²s', referencia: energia.fonte,
+        titulo: 'I²t do disjuntor', formula: 'Edisj = I²t(Ik)', substituicao: `Edisj = I²t(${paraCampo(energia.ik)} kA)`, valor: energia.i2t, unidade: 'A²s',
+        referencia: `Ponto usado: ${paraCampo(energia.ik)} kA, o ${energia.fonte === PROPRIO ? 'informado' : 'primeiro'} que cobre os ${emKa(correnteNoCabo)} kA no cabo. `
+          + `${energia.fonte[0].toUpperCase()}${energia.fonte.slice(1)}`,
       });
       if (v.classe === 'atende') return { v, aConferir };
       return { v, aConferir, secao: () => {

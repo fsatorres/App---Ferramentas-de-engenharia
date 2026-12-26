@@ -93,6 +93,8 @@ export function useSalvamento() {
     }
     const versao = ++ultima.current;
     versoes.current.set(estudo.id, versao);
+    // A que falhou antes já não vale: "tentar de novo" com esta a caminho a poria por cima.
+    if (naoGravados.current.has(estudo.id)) naoGravados.current.set(estudo.id, estudo);
     const vigente = () => versoes.current.get(estudo.id) === versao;
     const semFalha = (lista: Falha[]) => lista.filter((f) => f.id !== estudo.id);
     try {
