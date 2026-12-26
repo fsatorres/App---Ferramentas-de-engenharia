@@ -8,7 +8,7 @@ import {
 } from './projeto';
 import type { Carga } from './tiposDeCarga';
 import {
-  comPerdas, correnteNominal, correntesPorLinha, emQualquerGrupo, erroDasTensoes, errosDaPlaca, ESPELHO, naSequenciaInversa, parcelasNoPrimario, perdas,
+  comPerdas, correnteNominal, correntesPorLinha, emQualquerGrupo, equilibrada, erroDasTensoes, errosDaPlaca, ESPELHO, naSequenciaInversa, parcelasNoPrimario, perdas,
   perdasNoCarregamento, piorQueda, resistenciaEReatancia, type Elemento, type Parcela, type Placa, type PorFase, type Queda, type Tensoes,
 } from './transformador';
 
@@ -108,6 +108,7 @@ export const cargasDoQuadro = (p: Projeto, ordem: Quadro[], quadroId: string, te
   return temTriangulo ? { direta, inversa: parcelasDoQuadro(p, ordem, quadroId, (c) => naSequenciaInversa([parcelaDe(c)])[0]) } : nasDuas(direta);
 };
 const comElas = ({ direta, inversa }: Cargas, outras: Elemento[]): Cargas => ({ direta: [...direta, ...outras], inversa: [...inversa, ...outras] });
+const somarCargas = (a: Cargas, b: Cargas): Cargas => ({ direta: [...a.direta, ...b.direta], inversa: [...a.inversa, ...b.inversa] });
 
 // ---- Perdas ----
 
@@ -202,14 +203,30 @@ export type Ligado = {
   daTabela: Cargas; // o mesmo, sem fatores alterados
   fp: number;
   chave: string; // de um circuito sozinho: os de mesma chave só diferem na corrente
+  propria?: number; // de um circuito sozinho: a corrente dele no próprio quadro, sem o que os transformadores parados somam
+  semGrupo?: true; // passou por um triângulo-estrela e ainda não se somou a nada que faça o grupo de ligação importar
 };
 export const maiorCorrente = (linhas: PorFase) => Math.max(...Object.values(linhas));
+
+// O caso com mais cargas de FP 1, `kw` ao todo, ligadas ao lado dele, na tensão `t`: aí as linhas em que ele entra contam.
+export function acrescentar(x: Ligado, outras: Cargas, kw: number, t: Tensoes): Ligado {
+  const girar = x.semGrupo && !outras.direta.every(equilibrada);
+  const juntar = (c: Cargas) => somarCargas(girar ? { direta: emQualquerGrupo(c.direta), inversa: emQualquerGrupo(c.inversa) } : c, outras);
+  const cargas = juntar(x.cargas);
+  return {
+    ...x, cargas, daTabela: x.daTabela === x.cargas ? cargas : juntar(x.daTabela), fp: fpComPerdas(x.cargas.direta, x.fp, { kw, kvar: 0 }, t),
+    ...(girar && { semGrupo: undefined }),
+  };
+}
 
 const noPrimarioDo = (q: Quadro, primario: Tensoes, secundario: Tensoes) => (x: Ligado): Ligado => {
   const lado = (parcelas: Parcela[]) => parcelasNoPrimario(parcelas, q.transformador!.ligacao, primario, secundario);
   const passar = ({ direta, inversa }: Cargas): Cargas => ({ direta: lado(direta), inversa: lado(inversa) });
   const cargas = passar(x.cargas);
-  return { ...x, cargas, daTabela: x.daTabela === x.cargas ? cargas : passar(x.daTabela), chave: `${x.chave}>${q.id}` };
+  return {
+    ...x, cargas, daTabela: x.daTabela === x.cargas ? cargas : passar(x.daTabela), chave: `${x.chave}>${q.id}`,
+    ...(q.transformador!.ligacao === 'triangulo-estrela' && { semGrupo: true as const }),
+  };
 };
 
 // As quedas de cada caso, nas duas sequências: com cargas entre fases a queda muda com ela.

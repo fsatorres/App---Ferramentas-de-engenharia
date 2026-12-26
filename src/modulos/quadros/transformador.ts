@@ -72,7 +72,7 @@ const girar = (parcelas: Parcela[]) => trocar(parcelas, { A: 'B', B: 'C', C: 'A'
 // Na sequência A-C-B, a tensão da fase B está onde a conta põe a da C, e vice-versa: trocam-se os nomes.
 export const ESPELHO: Record<Fase, Fase> = { A: 'A', B: 'C', C: 'B' };
 export const naSequenciaInversa = (parcelas: Parcela[]) => trocar(parcelas, ESPELHO);
-const equilibrada = (x: Parcela): boolean => ('opcoes' in x ? x.opcoes.every((o) => o.every(equilibrada)) : x.fases.length === 3);
+export const equilibrada = (x: Parcela): boolean => ('opcoes' in x ? x.opcoes.every((o) => o.every(equilibrada)) : x.fases.length === 3);
 
 // O grupo do triângulo-estrela (Dyn1, Dyn11...) diz que linhas alimentam cada fase, e o app não o pede. Sozinho, o
 // transformador dá os mesmos valores em qualquer grupo; somado a outras cargas, não: ficam as três posições.

@@ -4,9 +4,10 @@ import type { Erro, Passo } from '../../nucleo/tipos';
 import { TOLERANCIA } from '../queda-tensao/calculo';
 import { potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
-import type { Circuito, Projeto } from './projeto';
+import { tensoesDoQuadro, type Circuito, type Projeto, type Quadro } from './projeto';
 import {
-  ativas, correnteDe, errosDoTrafo, formasDoCircuito, kvaDe, parcelaDoCircuito, passosDaPlaca, SOBRECARGA, somarPerdas, type NoTrafo, type Potencia,
+  ativas, cargasDoQuadro, correnteDe, errosDoTrafo, formasDoCircuito, kvaDe, parcelaDoCircuito, passosDaPlaca, SOBRECARGA, somarPerdas,
+  type Cargas, type NoTrafo, type Potencia,
 } from './rede';
 import type { Carga } from './tiposDeCarga';
 import {
@@ -35,7 +36,11 @@ export function errosDoTrafoDaCarga({ fases, comNeutro, transformador: trafo }: 
       recusar('comNeutro', 'No triângulo-estrela, o trecho antes do transformador não leva neutro: tire o neutro do circuito.');
     }
   }
-  if (combina && trafo.tipo === 'auto' && trafo.comNeutro && !comNeutro) {
+  if (combina && trafo.tipo === 'auto' && n === 2 && trafo.comNeutro) {
+    recusar('comNeutro', 'O autotransformador monofásico ligado a duas fases não dá neutro à carga: tire o neutro da carga ou use uma fase.');
+  } else if (combina && trafo.tipo === 'auto' && n === 1 && !trafo.comNeutro) {
+    recusar('comNeutro', 'No autotransformador monofásico ligado a uma fase, um dos dois condutores da carga é o neutro: marque o neutro na carga.');
+  } else if (combina && trafo.tipo === 'auto' && trafo.comNeutro && !comNeutro) {
     recusar('comNeutro', 'O neutro do autotransformador é comum aos dois lados: com neutro na carga, o trecho antes dele também precisa do neutro. '
       + 'Ponha-o no circuito ou tire o da carga.');
   }
@@ -57,6 +62,24 @@ const perdasCom = ({ transformador }: Circuito, kva: number): Potencia => {
 // aos totais mostrados e à comparação em kVA, e não se somam outra vez à corrente.
 export const perdasDosCircuitos = (circuitos: Circuito[], fator?: (c: Carga) => number, vezes = 1): Potencia =>
   somarPerdas(circuitos.filter((c) => c.transformador).map((c) => perdasCom(c, potenciaDasCargas(c, fator).kva * vezes)));
+
+// Os transformadores destes circuitos com as cargas desligadas, vistos do barramento do quadro: só as perdas em vazio, nas
+// fases de cada circuito. Supõe conferidos os transformadores, estes e os de quadro no caminho.
+export function emVazio(p: Projeto, ordem: Quadro[], quadroId: string, temTriangulo: boolean, circuitos: Circuito[]): { cargas: Cargas; kw: number } {
+  const juntos = new Map<string, { c: Circuito; kw: number }>(); // os do mesmo quadro e das mesmas fases, num só
+  for (const c of circuitos) {
+    const kw = c.transformador ? c.transformador.perdasVazio! / 1000 : 0;
+    const chave = JSON.stringify([c.quadroId, [...c.fases].sort()]);
+    if (kw > 0) juntos.set(chave, { c, kw: kw + (juntos.get(chave)?.kw ?? 0) });
+  }
+  const grupos = [...juntos.values()];
+  const kwDe = new Map(grupos.map(({ c, kw }) => [c, kw]));
+  const parcelaDe = (c: Circuito): Elemento =>
+    ({ corrente: correnteDe(tensoesDoQuadro(p, c.quadroId)!, kwDe.get(c)!, c.fases.length), fases: c.fases, atraso: 0 });
+  return {
+    cargas: cargasDoQuadro({ ...p, circuitos: grupos.map((x) => x.c) }, ordem, quadroId, temTriangulo, parcelaDe), kw: soma(grupos.map((x) => x.kw)),
+  };
+}
 
 // O que elas acrescentam aos kW e aos kVA das cargas, para o FP de quem os alimenta; por unidade de `vezes`.
 export function acrescimoDasPerdas(circuitos: Circuito[], fator: (c: Carga) => number, vezes: number): { kw: number; kva: number } {

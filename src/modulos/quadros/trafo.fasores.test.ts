@@ -85,9 +85,10 @@ function porNosCircuitos(circuitos: Circuito[], r: () => number) {
   }
 }
 
-// As correntes de um circuito, na tensão nominal do quadro. O transformador nele é a carga somada às perdas.
+// As correntes de um circuito, na tensão nominal do quadro. O transformador nele é a carga somada às perdas: desligada a carga,
+// ele continua energizado, com as em vazio.
 function doCircuito(c: Circuito, linha: number, fase: number, entreFases: boolean, inversa: boolean, vezes: number): Tres {
-  if (c.transformador && vezes > 0) {
+  if (c.transformador) {
     const { potencia, impedancia, perdasVazio, perdasTotais } = c.transformador;
     const [w, q] = [Math.cos, Math.sin].map((f) => c.cargas.reduce((s, x) => s + x.potencia * vezes * f(Math.acos(x.fp)), 0));
     const quadrado = (Math.hypot(w, q) / (potencia! * 1000)) ** 2;
@@ -95,7 +96,7 @@ function doCircuito(c: Circuito, linha: number, fase: number, entreFases: boolea
     const [ativa, reativa] = [w + perdasVazio! + (perdasTotais! - perdasVazio!) * quadrado,
       q + Math.sqrt(Math.max(0, impedancia! ** 2 - rPct ** 2)) * 10 * potencia! * quadrado];
     const total = Math.hypot(ativa, reativa);
-    return doCircuito({ ...c, transformador: undefined, cargas: [carga({ potencia: total, unidade: 'VA', fp: ativa / total })] }, linha, fase, entreFases, inversa, 1);
+    return doCircuito({ ...c, transformador: undefined, cargas: [carga({ potencia: total, unidade: 'VA', fp: total ? ativa / total : 1 })] }, linha, fase, entreFases, inversa, 1);
   }
   return c.cargas.map((x): Tres => {
     const [va, atraso] = [x.potencia * vezes, Math.acos(x.fp)];

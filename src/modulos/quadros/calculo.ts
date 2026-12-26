@@ -14,14 +14,14 @@ import {
   ordemDosQuadros, tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Circuito, type Fase, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from './projeto';
 import {
-  ativas, avisosDoTrafo, cargasDoQuadro, correnteDe, correnteDoCircuito, errosDoTrafo, fpComPerdas, linhasComPerdas, maiorCorrente, nasDuas,
+  acrescentar, ativas, avisosDoTrafo, cargasDoQuadro, correnteDe, correnteDoCircuito, errosDoTrafo, fpComPerdas, linhasComPerdas, maiorCorrente, nasDuas,
   causaDe, parcelaDoCircuito, passarPeloTrafo, perdasComAsCargas, perdasComoCarga, SEM_PERDAS, SOBRECARGA, somaDasCargas, somarPerdas, type Candidato, type Cargas, type CausaDoIb, type Ligado,
   type NoTrafo, type Potencia,
 } from './rede';
 import { faltasDaCarga, sanear } from './sanear';
 import { ROTULOS_DE_CARGA, type Ajuste, type Carga, type TipoCarga } from './tiposDeCarga';
 import {
-  acrescimoDasPerdas, depoisDoTrafo, dividirQueda, entradaDoTrafo, errosDoTrafoDaCarga, passarPelaCarga, perdasDosCircuitos, reprovacaoDoConjunto,
+  acrescimoDasPerdas, depoisDoTrafo, dividirQueda, emVazio, entradaDoTrafo, errosDoTrafoDaCarga, passarPelaCarga, perdasDosCircuitos, reprovacaoDoConjunto,
   type NoTrafoDaCarga, type Parte,
 } from './trafoDoCircuito';
 import { correntesPorLinha, erroDasTensoes, fasesValidas, type PorFase, type Tensoes } from './transformador';
@@ -324,6 +324,47 @@ type NivelDoCircuito = {
   semPerdas: boolean; // as perdas dele não se conhecem, nem a corrente que os quadros acima recebem
 };
 
+const FORA_DA_CONTA = 'A corrente do circuito está fora do que dá para calcular: confira as cargas.';
+
+// O circuito com transformador, menos o que só tem reservas. `aceitas`: há cargas, e servem para a conta.
+function casoComTrafo(
+  p: Projeto, c: Circuito, trafo: TrafoDaCarga,
+  { cargas, aceitas, uso, tensoes, carregados, carregadosDepois, errosDele, doTrafo }: {
+    cargas: Carga[]; aceitas: boolean; uso: Pedido['uso']; tensoes: Tensoes | null; carregados: Caso['carregados']; carregadosDepois: Caso['carregados'];
+    errosDele: Erro[]; doTrafo: string[];
+  },
+  indice: Indice, porTerminar: PorTerminar, pendencias: string[], avisos: string[],
+): NivelDoCircuito {
+  const n = c.fases.length;
+  const semPerdas = errosDele.length > 0;
+  const daCarga = tensaoDaCarga(p, c);
+  const finito = ({ ib, fp }: { ib: number; fp: number }) => positivo(ib) && positivo(fp);
+  const calculado = aceitas && tensoes && daCarga && !semPerdas ? passarPelaCarga(p, c, tensoes, daCarga) : undefined;
+  const noTrafo = calculado && finito(calculado.antes) && finito(calculado.depois) && Number.isFinite(calculado.queda.v) ? calculado : undefined;
+  if (calculado && !noTrafo) pendencias.push(FORA_DA_CONTA);
+  if (cargas.length && doTrafo.length) pendencias.push(DADOS_DO_TRAFO);
+  const monofasico = trafo.ligacao === 'monofasico';
+  // Sem os dados da placa, o trecho 2 ainda tem a corrente das cargas.
+  const depois = aceitas && daCarga && !errosDele.some((e) => e.campo === 'ligacao') ? depoisDoTrafo(c, daCarga) : undefined;
+  const deUm = { uso, limiteRigido: true, doConjunto: true } as const;
+  const eletricos = {
+    antes: noTrafo ? {
+      ...deUm, ...noTrafo.antes, sistema: n === 1 ? 'mono' : n === 2 ? 'bi' : 'tri', tensao: n === 1 ? tensoes!.fase : tensoes!.linha, comNeutro: c.comNeutro,
+    } as const : null,
+    depois: depois && finito(depois) ? {
+      // Dois condutores, com neutro ou não: a conta é a mesma.
+      ...deUm, ...depois, sistema: !monofasico ? 'tri' : trafo.comNeutro ? 'mono' : 'bi', tensao: daCarga!.linha, comNeutro: trafo.comNeutro,
+    } as const : null,
+  };
+  return {
+    caso: montarCaso(p, c.id, porTerminar, c.trecho, carregados, eletricos.antes, indice, pendencias, avisos),
+    secundario: montarCaso(p, alvoDoSecundario(c.id), porTerminar, trafo.secundario, carregadosDepois, eletricos.depois, indice,
+      !eletricos.depois && (pendencias.length || doTrafo.length) ? ['Corrente não calculada: veja as pendências do circuito e do transformador.'] : [],
+      eletricos.depois && !monofasico ? avisosDeDesequilibrio(daCarga!, 3, trafo.comNeutro, cargas) : []),
+    noTrafo, doTrafo: [...doTrafo, ...(noTrafo?.sobrecarga ?? [])], semPerdas,
+  };
+}
+
 function casoDoCircuito(
   p: Projeto, c: Circuito, errosDasCargas: string[], indice: Indice, porTerminar: PorTerminar,
 ): NivelDoCircuito {
@@ -368,35 +409,10 @@ function casoDoCircuito(
   if (cargas.length && !tensoes) pendencias.push(...semTensao(p, c.quadroId, c.id, porTerminar));
   const aceitas = cargas.length > 0 && !errosDasCargas.length && !cargas.some(digitando);
   const uso = soIluminacao ? c.uso : 'forca';
-  const FORA_DA_CONTA = 'A corrente do circuito está fora do que dá para calcular: confira as cargas.';
 
   if (trafo) {
-    const daCarga = tensaoDaCarga(p, c);
-    const finito = ({ ib, fp }: { ib: number; fp: number }) => positivo(ib) && positivo(fp);
-    const calculado = aceitas && validas && tensoes && daCarga && !semPerdas ? passarPelaCarga(p, c, tensoes, daCarga) : undefined;
-    const noTrafo = calculado && finito(calculado.antes) && finito(calculado.depois) && Number.isFinite(calculado.queda.v) ? calculado : undefined;
-    if (calculado && !noTrafo) pendencias.push(FORA_DA_CONTA);
-    if (cargas.length && doTrafo.length) pendencias.push(DADOS_DO_TRAFO);
-    const monofasico = trafo.ligacao === 'monofasico';
-    // Sem os dados da placa, o trecho 2 ainda tem a corrente das cargas.
-    const depois = aceitas && daCarga && !errosDele.some((e) => e.campo === 'ligacao') ? depoisDoTrafo(c, daCarga) : undefined;
-    const deUm = { uso, limiteRigido: true, doConjunto: true } as const;
-    const eletricos = {
-      antes: noTrafo ? {
-        ...deUm, ...noTrafo.antes, sistema: n === 1 ? 'mono' : n === 2 ? 'bi' : 'tri', tensao: n === 1 ? tensoes!.fase : tensoes!.linha, comNeutro: c.comNeutro,
-      } as const : null,
-      depois: depois && finito(depois) ? {
-        // Dois condutores, com neutro ou não: a conta é a mesma.
-        ...deUm, ...depois, sistema: !monofasico ? 'tri' : trafo.comNeutro ? 'mono' : 'bi', tensao: daCarga!.linha, comNeutro: trafo.comNeutro,
-      } as const : null,
-    };
-    return {
-      caso: montarCaso(p, c.id, porTerminar, c.trecho, carregados, eletricos.antes, indice, pendencias, avisos),
-      secundario: montarCaso(p, alvoDoSecundario(c.id), porTerminar, trafo.secundario, carregadosDepois!, eletricos.depois, indice,
-        !eletricos.depois && (pendencias.length || doTrafo.length) ? ['Corrente não calculada: veja as pendências do circuito e do transformador.'] : [],
-        eletricos.depois && !monofasico ? avisosDeDesequilibrio(daCarga!, 3, trafo.comNeutro, cargas) : []),
-      noTrafo, doTrafo: [...doTrafo, ...(noTrafo?.sobrecarga ?? [])], semPerdas,
-    };
+    return casoComTrafo(p, c, trafo, { cargas, aceitas, uso, tensoes, carregados, carregadosDepois: carregadosDepois!, errosDele, doTrafo },
+      indice, porTerminar, pendencias, avisos);
   }
 
   let eletrico: Eletrico | null = null;
@@ -430,19 +446,52 @@ function avisarReducao(avisos: string[], doFator: string[], ib: number, daTabela
 }
 
 // Mesmas fases e mesmos ângulos: basta o de maior corrente. Serve só a casos de um circuito, iguais nas fases que ligam.
-function maioresCasos(casos: Ligado[]): Ligado[] {
-  const maiores = new Map<string, { caso: Ligado; corrente: number }>();
+// `comParados`: há transformadores de circuito em vazio ao lado, os mesmos para todos os de uma chave. Uma carga em outra
+// fase pode aliviar, pelo neutro, a queda da fase deles: fica também o de menor corrente, e os outros estão entre os dois.
+function maioresCasos(casos: Ligado[], comParados: boolean): Ligado[] {
+  const extremos = new Map<string, { maior: Ligado; menor: Ligado }>();
   for (const caso of casos) {
-    const corrente = maiorCorrente(correntesPorLinha(caso.cargas.direta, true));
-    const outro = maiores.get(caso.chave);
-    if (!outro || corrente > outro.corrente) maiores.set(caso.chave, { caso, corrente });
+    const atual = extremos.get(caso.chave) ?? { maior: caso, menor: caso };
+    extremos.set(caso.chave, {
+      maior: caso.propria! > atual.maior.propria! ? caso : atual.maior, menor: caso.propria! < atual.menor.propria! ? caso : atual.menor,
+    });
   }
-  return [...maiores.values()].map((x) => x.caso);
+  return [...extremos.values()].flatMap(({ maior, menor }) => (comParados && menor !== maior ? [maior, menor] : [maior]));
+}
+
+// Os casos que vieram de cada ramo de um quadro, com os transformadores de circuito dos outros ramos, que seguem
+// energizados. O ramo é um circuito do quadro ou um quadro logo abaixo, que já somou os dele. Sem transformador, os mesmos.
+function comOsParados(p: Projeto, ordem: Quadro[], q: Quadro, { sozinhos, demandas, perdas, temTriangulo, ...resto }: Abaixo): Abaixo {
+  const comTrafo = circuitosAbaixo(p, ordem, q.id).filter((c) => c.transformador);
+  const reduzidos = maioresCasos(sozinhos, comTrafo.length > 0);
+  const tensoes = tensoesDoQuadro(p, q.id);
+  // Sem as perdas de algum transformador, nada disto entra em conta nenhuma.
+  if (!comTrafo.length || !perdas || !tensoes) return { ...resto, sozinhos: reduzidos, demandas, perdas, temTriangulo };
+  const quadroDe = new Map(p.circuitos.map((c) => [c.id, c.quadroId]));
+  const paiDe = new Map(ordem.map((x) => [x.id, x.paiId]));
+  const ramoDe = (quadroId: string): string => (paiDe.get(quadroId) === q.id ? quadroId : ramoDe(paiDe.get(quadroId)!));
+  const feitos = new Map<string, ReturnType<typeof emVazio>>();
+  const somar = (x: Ligado): Ligado => {
+    const { tipo, id } = x.de!;
+    const quadroId = tipo === 'circuito' ? quadroDe.get(id)! : id;
+    // Num quadro de baixo, o ramo inteiro já está contado; aqui, só o próprio circuito.
+    const ramo = quadroId === q.id ? null : ramoDe(quadroId);
+    const chave = JSON.stringify([ramo, ramo === null && comTrafo.some((c) => c.id === id) ? id : null]);
+    let parados = feitos.get(chave);
+    if (!parados) {
+      const contados = new Set(ramo === null ? [id] : circuitosAbaixo(p, ordem, ramo).map((c) => c.id));
+      parados = emVazio(p, ordem, q.id, temTriangulo, comTrafo.filter((c) => !contados.has(c.id)));
+      feitos.set(chave, parados);
+    }
+    return parados.kw > 0 ? acrescentar(x, parados.cargas, parados.kw, tensoes) : x;
+  };
+  return { ...resto, sozinhos: reduzidos.map(somar), demandas: demandas.map(somar), perdas, temTriangulo };
 }
 
 // O que pode estar ligado abaixo de um quadro, visto do barramento dele: cada circuito sozinho e a demanda de cada
-// quadro abaixo. `perdas`: as dos transformadores de quadro abaixo, pelo quadro de cada um; null: a de algum, de quadro ou
-// de circuito, não se conhece. As dos de circuito já estão nas cargas (`parcelaDoCircuito`).
+// quadro abaixo, sempre com os transformadores dos outros circuitos em vazio (`comOsParados`). `perdas`: as dos
+// transformadores de quadro abaixo, pelo quadro de cada um; null: a de algum, de quadro ou de circuito, não se conhece.
+// As dos de circuito já estão nas cargas.
 type PerdasPorTrafo = ReadonlyMap<string, Potencia>;
 const somaDasPerdas = (x: PerdasPorTrafo) => somarPerdas([...x.values()]);
 type Abaixo = { sozinhos: Ligado[]; demandas: Ligado[]; perdas: PerdasPorTrafo | null; temTrafo: boolean; temTriangulo: boolean };
@@ -456,7 +505,9 @@ function circuitoSozinho(p: Projeto, c: Circuito, { ib, fp }: Caso): Ligado[] {
   return [{
     de: { tipo: 'circuito', id: c.id },
     nome: `só com o circuito ${[c.numero.trim(), c.nome.trim() && `“${c.nome.trim()}”`].filter(Boolean).join(' ') || 'sem nome'} ligado`,
-    cargas, daTabela: cargas, fp, chave: `${FASES.filter((f) => c.fases.includes(f)).join('')} ${angulos}`,
+    cargas, daTabela: cargas, fp, propria: maiorCorrente(correntesPorLinha(cargas.direta, true)),
+    // O que tem transformador não o leva em vazio, como os outros levam: não se compara com eles.
+    chave: `${FASES.filter((f) => c.fases.includes(f)).join('')} ${angulos}${c.transformador ? ` ${c.id}` : ''}`,
   }];
 }
 
@@ -855,7 +906,7 @@ function calcularTrechos(
     if (doCadaCircuito.get(c.id)!.semPerdas) doQuadro.perdas = null;
   }
   for (const q of [...ordem].reverse()) {
-    const deste = { ...abaixo.get(q.id)!, sozinhos: maioresCasos(abaixo.get(q.id)!.sozinhos) };
+    const deste = comOsParados(p, ordem, q, abaixo.get(q.id)!);
     const pisos = { alterado: piso.get(q.id) ?? 0, daTabela: pisoDaTabela.get(q.id) ?? 0 };
     // Os mesmos que fizeram o piso, na ordem em que o relatório os lista.
     const direto = (tipo: 'circuito' | 'quadro', id: string, corrente: number): Candidato => ({ corrente, causa: { tipo, id, sozinho: false } });

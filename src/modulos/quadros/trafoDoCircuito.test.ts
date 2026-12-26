@@ -185,7 +185,8 @@ describe('o que não atende ou fica pendente', () => {
     ['monofásico em duas fases com neutro', mono('AB', { comNeutro: true }), 'duas fases não usa o neutro'],
     ['monofásico em uma fase sem neutro', mono('A', { comNeutro: false }), 'precisa do neutro'],
     ['auto com neutro só na carga', tri({}, { tipo: 'auto', ligacao: 'estrela-estrela', comNeutro: true }), 'também precisa do neutro'],
-    ['auto monofásico com neutro só na carga', mono('AB', {}, { tipo: 'auto', comNeutro: true }), 'também precisa do neutro'],
+    ['auto monofásico em duas fases com neutro na carga', mono('AB', {}, { tipo: 'auto', comNeutro: true }), 'tire o neutro da carga ou use uma fase'],
+    ['auto monofásico em uma fase, carga sem neutro', mono('A', {}, { tipo: 'auto', comNeutro: false }), 'marque o neutro na carga'],
     ['auto em triângulo', tri({}, { tipo: 'auto' }), 'ligado em estrela'],
     ['ligação desconhecida', tri({}, { ligacao: 'outra' as 'monofasico' }), 'Escolha a ligação'],
     ['tensão do secundário', tri({}, { tensaoLinha: null }), 'tensões de linha e de fase'],
@@ -350,6 +351,81 @@ describe('seções automáticas', () => {
     const r = calcularProjeto(com([tri()], { quedaInicialPct: 3 }));
     expect(mensagens(r, 'c1')).toEqual([expect.stringContaining('acima do limite de 1,')]);
     expect(r.circuitos.c1.avisos.join()).toContain('com 4% ele atenderia');
+  });
+});
+
+describe('ligados com a carga desligada', () => {
+  const meio = { ajuste: { fator: 0.5, motivo: 'Uso', daTabela: null } };
+  const parado = (id: string, quadroId = 'QDG', dados: Parameters<typeof trafoDaCarga>[0] = {}) => circuito(id, quadroId, 'ABC', [carga()], {
+    comNeutro: false, transformador: trafoDaCarga({ potencia: 30, perdasVazio: 200, perdasTotais: 900, ...dados }),
+  });
+  const parados = (n: number, quadroId?: string) => Array.from({ length: n }, (_, i) => parado(`t${i}`, quadroId));
+  const forno = (quadroId = 'QDG') => circuito('forno', quadroId, 'ABC', [carga({ potencia: 16300, unidade: 'VA' })]);
+  const COM_TUDO = 17300 / Math.sqrt(3) / 380; // o forno e 5 · 200 W
+
+  test('só com os fatores das tabelas: o motor sozinho e os quatro em vazio', () => {
+    const p = com([circuito('M', 'QDG', 'ABC', [carga({ tipo: 'motor-tri', cv: '20' })]),
+      ...parados(4).map((c) => ({ ...c, cargas: [carga({ tipo: 'motor-tri', cv: '1' })] }))]);
+    const { QDG } = calcularProjeto(p).quadros;
+    expect(QDG.ib).toBeGreaterThanOrEqual(32.49);
+    expect(QDG.dimensionado!.in).toBeGreaterThan(32);
+    expect(QDG.causaDoIb).toEqual({ tipo: 'circuito', id: 'M', sozinho: true });
+  });
+
+  test('fator alterado: vale o forno sozinho com os cinco em vazio', () => {
+    const r = calcularProjeto(com([forno(), ...parados(5)], { quadros: [quadro('QDG', meio)] }));
+    expect(r.quadros.QDG.ib).toBeCloseTo(COM_TUDO, 6);
+    expect(r.quadros.QDG.ib).toBeGreaterThan(26.28);
+    expect(r.quadros.QDG.dimensionado!.in).toBeGreaterThan(26.28);
+    expect(r.quadros.QDG.causaDoIb).toEqual({ tipo: 'circuito', id: 'forno', sozinho: true });
+  });
+
+  test('num quadro irmão, com ou sem transformador de quadro, e no quadro de cima', () => {
+    const placa = { potencia: 100, perdasVazio: 0, perdasTotais: 0, tensaoLinha: 380, tensaoFase: 220 };
+    for (const [doForno, deles, transformado] of [['Q1', 'Q2', false], ['Q1', 'Q2', true], ['Q1', 'QDG', false], ['QDG', 'Q2', true]] as const) {
+      const quadros = [quadro('QDG', meio), quadro('Q1', { ...meio, paiId: 'QDG' }),
+        quadro('Q2', { ...meio, paiId: 'QDG', ...(transformado && { transformador: transformador(placa) }) })];
+      const { QDG } = calcularProjeto(com([forno(doForno), ...parados(5, deles)], { quadros })).quadros;
+      expect(QDG.ib, `${doForno} ${deles}`).toBeGreaterThanOrEqual(COM_TUDO * (1 - 1e-9));
+      expect(QDG.ib, `${doForno} ${deles}`).toBeLessThan(COM_TUDO * 1.001);
+    }
+  });
+
+  test('carregamento e queda interna do transformador de quadro', () => {
+    const quadros = [quadro('QDG'), quadro('Q1', { ...meio, paiId: 'QDG', transformador: transformador({ potencia: 16.6, perdasVazio: 100, perdasTotais: 300 }) })];
+    const de = (circuitos: Circuito[]) => calcularProjeto(com(circuitos, { quadros }));
+    const r = de([forno('Q1'), ...parados(5, 'Q1')]);
+    const { trafo } = r.quadros.Q1;
+    expect(trafo!.carregamentoPct).toBeGreaterThanOrEqual(104.2);
+    expect(mensagens(r, alvoDoTrafo('Q1')).join()).toContain('Transformador sobrecarregado');
+    expect(r.atende).toBe(false);
+    expect(trafo!.quedaPct).toBeCloseTo(de([forno('Q1')]).quadros.Q1.trafo!.quedaPct * (17.3 / 16.3), 6);
+  });
+
+  test('um monofásico em vazio só aumenta as fases dele', () => {
+    const ib = (fases: string, perdasVazio: number) => calcularProjeto(com([
+      circuito('c1', 'QDG', 'A', [carga({ potencia: 5000 })]), mono(fases, { comNeutro: fases.length === 1, cargas: [carga({ potencia: 1 })] }, { perdasVazio }, 'm'),
+    ], { quadros: [quadro('QDG', meio)] })).quadros.QDG.ib;
+    expect(ib('B', 100)).toBeCloseTo(5000 / 220, 6);
+    expect(ib('BC', 100)).toBeCloseTo(5000 / 220, 6);
+    expect(ib('A', 100)).toBeCloseTo(5100 / 220, 6);
+    expect(ib('AB', 100)).toBeCloseTo(5000 / 220 + 100 / 380, 6);
+  });
+
+  test('o circuito com transformador não esconde o parecido sem ele', () => {
+    // Sozinho, c2 pede mais que c1; com os outros em vazio, c1 leva 1000 W a mais e c2, nada.
+    const c2 = circuito('c2', 'QDG', 'ABC', [carga({ potencia: 9950 })],
+      { comNeutro: false, transformador: trafoDaCarga({ potencia: 30, impedancia: 0, perdasVazio: 1000, perdasTotais: 1000 }) });
+    const { QDG } = calcularProjeto(com([circuito('c1', 'QDG', 'ABC', [carga({ potencia: 10900 })]), c2], { quadros: [quadro('QDG', meio)] })).quadros;
+    expect(QDG.ib).toBeCloseTo(11900 / Math.sqrt(3) / 380, 6);
+  });
+
+  test('fator 0 no quadro não apaga as perdas em vazio', () => {
+    const quadros = [quadro('QDG', { ajuste: { fator: 0, motivo: 'Uso', daTabela: null } })];
+    const { QDG } = calcularProjeto(com([forno(), ...parados(5)], { quadros })).quadros;
+    expect(QDG.perdasAbaixo!.kw).toBeCloseTo(1, 9);
+    expect(QDG.correntePorFase.A).toBeCloseTo(1000 / Math.sqrt(3) / 380, 6);
+    expect(QDG.ib).toBeCloseTo(COM_TUDO, 6);
   });
 });
 
