@@ -3,7 +3,7 @@
 import type { ResultadoProjeto, ResultadoTrecho } from '../modulos/quadros/calculo';
 import { alvoDoSecundario, alvoDoTrafo, nomeDaChegada, nomeDoTrafo, type Projeto } from '../modulos/quadros/projeto';
 import { calcularComRascunhos } from '../modulos/quadros/rascunhos';
-import { geralDoQuadro, quedaReprovaOCircuito, situacaoDoCircuito } from '../modulos/quadros/resumo';
+import { geralDoQuadro, situacaoDoCircuito } from '../modulos/quadros/resumo';
 import { cabecalho } from './emissao';
 import type { EmissaoQuadros, EstudoQuadros } from './tipos';
 import { trafosDe, trafosDosCircuitosDe, type SecundarioEmitido, type TrafoDaCargaEmitido, type TrafoEmitido } from './trafoEmitido';
@@ -33,10 +33,11 @@ function resultadosDosQuadros(
       const nome = escrito.trim() || `Circuito ${numero}`.trim();
       const trecho = r.circuitos[id];
       if (!trecho.secundario) return [{ id, nome, trecho }];
-      // O circuito é o conjunto; e a queda que o reprova também reprova o trecho 2, que não a diz.
+      // O circuito é um conjunto só: nenhuma parte dele atende sozinha.
+      const atende = situacaoDoCircuito(p, trecho).classe === 'atende';
       return [
-        { id, nome, trecho, atende: situacaoDoCircuito(p, trecho).classe === 'atende' },
-        { id: alvoDoSecundario(id), nome: `${nome}, depois do transformador`, trecho: trecho.secundario, ...(quedaReprovaOCircuito(p, trecho) && { atende: false }) },
+        { id, nome, trecho, atende },
+        { id: alvoDoSecundario(id), nome: `${nome}, depois do transformador`, trecho: trecho.secundario, atende },
       ];
     }),
   ];

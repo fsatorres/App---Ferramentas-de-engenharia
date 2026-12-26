@@ -292,11 +292,24 @@ const emissaoQuadros: Leitor<EmissaoQuadros> = (v, c) => {
   return x;
 };
 
-export const estudoQuadros = objeto<EstudoQuadros>({
+const formaDoEstudo = objeto<EstudoQuadros>({
   id, modulo: um('quadros'), nome: texto, cliente: texto, local: texto, responsavel: texto,
   registro: texto, art: texto, revisao: texto, criadoEm: data, alteradoEm: data, versaoApp: texto,
   projeto, rascunhos: mapa(textos), textos: textosDoEstudo, emissoes: lista(emissaoQuadros),
 });
+// O trecho 2 de um circuito não se emite sem o transformador dele. O de um quadro não se confere: a 0.5.0 o aceitava.
+export const estudoQuadros: Leitor<EstudoQuadros> = (v, c) => {
+  const e = formaDoEstudo(v, c);
+  const deQuadros = new Set(e.projeto.quadros.map((q) => alvoDoSecundario(q.id)));
+  e.emissoes.forEach(({ resultados, trafos = [], trafosDosCircuitos = [] }, i) => {
+    const comTrafo = new Set([...trafos.map((t) => t.quadroId), ...trafosDosCircuitos.map((t) => t.circuitoId)].map(alvoDoSecundario));
+    resultados.forEach(({ alvoId }, j) => {
+      if (!alvoId.endsWith(alvoDoSecundario('')) || comTrafo.has(alvoId) || deQuadros.has(alvoId)) return;
+      recusar(`${c && `${c}.`}emissoes[${i}].resultados[${j}].alvoId`, 'falta o transformador do circuito');
+    });
+  });
+  return e;
+};
 
 export const ultimoLimite = objeto<UltimoLimite>({ limitePct: texto, limiteReferencia: texto });
 

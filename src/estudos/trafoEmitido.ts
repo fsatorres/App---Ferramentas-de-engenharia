@@ -4,7 +4,7 @@ import {
   alvoDoSecundario, alvoDoTrafo, donoDaTensao, tensoesDaEntrada, tensoesDoQuadro, type Projeto, type TrafoDaCarga, type Transformador, type Trecho,
 } from '../modulos/quadros/projeto';
 import { DO_PROJETO, type Rascunhos } from '../modulos/quadros/rascunhos';
-import { cargasPorTerminar, potenciaDoCircuito, quedaAcimaDoTotal, quedaReprovaOCircuito } from '../modulos/quadros/resumo';
+import { cargasPorTerminar, potenciaDoCircuito, quedaAcimaDoTotal, situacaoDoCircuito } from '../modulos/quadros/resumo';
 import { entradaDoTrafo } from '../modulos/quadros/trafoDoCircuito';
 import type { Tensoes } from '../modulos/quadros/transformador';
 
@@ -21,7 +21,7 @@ export type TrafoEmitido = Omit<Transformador, 'secundario'> & DaConta & { quadr
   // Ausentes nas revisões de antes deles, que não os comparam.
   & { demandaKva?: number; tensaoFaseNoPrimario?: number | null };
 
-// O de um circuito. `atende` é falso também quando a queda reprova o circuito, que é um conjunto só.
+// O de um circuito. `atende` é o do circuito inteiro, que é um conjunto só.
 export type TrafoDaCargaEmitido = Omit<TrafoDaCarga, 'secundario'> & DaConta & {
   circuitoId: string;
   cargaKva: number; // 0: sem carga ligada, ou com alguma incompleta
@@ -71,7 +71,7 @@ export function trafosDosCircuitosDe(p: Projeto, rascunhos: Rascunhos, r: Result
     if (!c.transformador) return [];
     const { secundario, ...placa } = c.transformador;
     const doCircuito = r.circuitos[c.id];
-    const { carregamentoPct, quedaPct, quedaAcumuladaPct, perdas, pendencias } = doCircuito.trafo!;
+    const { carregamentoPct, quedaPct, quedaAcumuladaPct, perdas } = doCircuito.trafo!;
     const potencia = potenciaDoCircuito(c, semValor);
     const dono = donoDaTensao(p, c.quadroId);
     const daRede = rascunhos[dono ? alvoDoTrafo(dono.id) : DO_PROJETO];
@@ -79,7 +79,7 @@ export function trafosDosCircuitosDe(p: Projeto, rascunhos: Rascunhos, r: Result
     return [{
       circuitoId: c.id, ...escritos(placa, rascunhos[alvoDoTrafo(c.id)]),
       carregamentoPct, quedaPct, quedaAcumuladaPct, perdas,
-      atende: carregamentoPct > 0 && pendencias.length === 0 && !quedaReprovaOCircuito(p, doCircuito),
+      atende: situacaoDoCircuito(p, doCircuito).classe === 'atende',
       cargaKva: potencia ? potencia.w / 1000 / potencia.fp : 0,
       tensaoNoPrimario: tensoes && entradaDoTrafo(c, tensoes),
       secundario: doSecundario(secundario, rascunhos[alvoDoSecundario(c.id)]),

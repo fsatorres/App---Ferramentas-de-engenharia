@@ -218,9 +218,6 @@ export function situacaoDoTransformador(p: Projeto, r: ResultadoProjeto, quadroI
 const partesDe = (r: ResultadoQuadro | ResultadoCircuito) => [r, r.trafo ?? [], r.secundario ?? []].flat();
 export const situacaoDoAlimentador = (p: ComOrigem, r: ResultadoQuadro): Situacao => situacaoDe(p, partesDe(r), r.dimensionado);
 export const situacaoDoCircuito = (p: ComOrigem, r: ResultadoCircuito): Situacao => situacaoDe(p, partesDe(r), r.dimensionado);
-// A reprovação pela queda é do circuito inteiro, mas só um dos trechos a diz nas pendências.
-export const quedaReprovaOCircuito = (p: ComOrigem, r: ResultadoCircuito): boolean =>
-  partesDe(r).some((x) => quedaAcimaDoTotal(p, x) || ('dimensionado' in x && x.dimensionado?.calculo.atendeQueda === false));
 
 // Um trecho no alimentador em que há mais que ele: o ATENDE dele não vale pelo conjunto, e diz isso.
 export function situacaoNoAlimentador(p: ComOrigem, alimentador: ResultadoQuadro, trecho: ResultadoTrecho): Situacao {

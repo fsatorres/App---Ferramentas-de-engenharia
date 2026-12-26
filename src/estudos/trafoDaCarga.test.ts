@@ -212,6 +212,44 @@ describe('leitor estrito: recusado antes de gravar, dizendo o circuito e o campo
     expect(JSON.stringify(lido)).not.toMatch(/[a-z][A-Z]|\[/);
   });
 
+  test('na revisão emitida, o circuito é dito pelo nome, e não pela posição na lista', () => {
+    const erro = (mudar: (x: Solto) => void) => {
+      const e = structuredClone(emitir(semEmissao(), true));
+      mudar(e.emissoes[0]);
+      return (lerArquivo(arquivo(e)) as { mensagem: string }).mensagem;
+    };
+    // Emitido só com o segundo na lista, a posição enganaria.
+    expect(erro((x) => { x.trafosDosCircuitos.shift(); x.trafosDosCircuitos[0].potencia = '5'; }))
+      .toContain('revisão emitida 1, transformador do circuito “Forno”: potência (');
+    expect(erro((x) => { x.trafosDosCircuitos[1].secundario.comprimento = '5'; }))
+      .toContain('revisão emitida 1, transformador do circuito “Forno”, depois do transformador: comprimento (');
+    expect(erro((x) => { x.trafosDosCircuitos[0].circuitoId = 'outro'; })).toContain('revisão emitida 1, transformador de circuito 1 “TR1”: circuito (');
+    expect(erro((x) => { x.resultados = null; x.trafosDosCircuitos[0].potencia = '5'; })).toContain('revisão emitida 1: resultados (');
+    for (const [campo, nome] of [['neutroDepois', 'neutro depois do transformador'], ['isolacaoDepois', 'isolação depois do transformador'], ['quedaInterna', 'queda interna no desenho']]) {
+      expect(erro((x) => { x.unifilar.circuitos[0][campo] = {}; })).toContain(`circuito 1 “Torno”: ${nome} (`);
+      expect(erro((x) => { x.unifilar.quadros[0][campo] = {}; })).toContain(`quadro 1 “QDG”: ${nome} (`);
+    }
+  });
+
+  test('trecho 2 de circuito emitido sem o transformador: recusado, também com o circuito já excluído', () => {
+    const ORFAO = 'revisão emitida 1, resultado 3 “Torno, depois do transformador”: identificação (falta o transformador do circuito)';
+    const semTrafo = (mudar: (e: Solto) => void = () => {}) => {
+      const e: Solto = structuredClone(emitir(semEmissao()));
+      e.emissoes[0].trafosDosCircuitos.shift();
+      mudar(e);
+      return lerArquivo(arquivo(e));
+    };
+    expect(semTrafo()).toMatchObject({ ok: false, mensagem: expect.stringContaining(ORFAO) });
+    expect(semTrafo((e) => { delete e.emissoes[0].trafosDosCircuitos; })).toMatchObject({ ok: false, mensagem: expect.stringContaining(ORFAO) });
+    expect(semTrafo((e) => { e.projeto.circuitos.shift(); })).toMatchObject({ ok: false, mensagem: expect.stringContaining(ORFAO) });
+  });
+
+  test('o de um quadro continua lido como na 0.5.0, que não o conferia', () => {
+    const e: Solto = structuredClone(emitir(estudoQuadros({ projeto: projetoComTrafo(), rascunhos: {}, emissoes: [] })));
+    delete e.emissoes[0].trafos;
+    expect(lerArquivo(arquivo(e, 7)).ok).toBe(true);
+  });
+
   test('um arquivo da versão 9 pede atualização', () => {
     expect(lerArquivo(arquivo(semEmissao(), 9))).toEqual({ ok: false, mensagem: 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.' });
   });
@@ -315,14 +353,14 @@ describe('o que mudou desde a emissão', () => {
     expect(doAlvo(e, 'c1')!.campos).toContain('secao');
   });
 
-  test('mudar a carga acusa a potência dela, o carregamento e as correntes; a sobrecarga reprova o circuito e o transformador', () => {
+  test('mudar a carga acusa a potência dela, o carregamento e as correntes; a sobrecarga reprova o circuito inteiro', () => {
     const e = emitir(semEmissao());
     e.projeto.circuitos[0].cargas[0].potencia = 11000;
     expect(doAlvo(e, 'c1:trafo')!.campos).toEqual(expect.arrayContaining(['cargaKva', 'carregamentoPct', 'quedaPct', 'perdas']));
     for (const alvo of ['c1', 'c1:secundario']) expect(doAlvo(e, alvo)!.campos).toContain('ib');
     expect(deixouDeAtender(e)).toEqual([]);
     e.projeto.circuitos[0].cargas[0].potencia = 15000;
-    expect(deixouDeAtender(e)).toEqual([null, 'c1', 'c1:trafo']);
+    expect(deixouDeAtender(e)).toEqual([null, 'c1', 'c1:secundario', 'c1:trafo']);
   });
 
   test('o FP da carga, com os mesmos kVA, acusa pela queda', () => {
@@ -398,5 +436,39 @@ describe('queda que reprova', () => {
     e.projeto.circuitos[0].trecho.secao = 16;
     expect(doAlvo(e, 'c1')).toMatchObject({ campos: expect.arrayContaining(['secao', 'quedaAcumuladaPct']), situacao: null });
     expect(passouAAtender(e)).toEqual([]);
+  });
+});
+
+// O transformador e o trecho 2 só passam a atender com o circuito inteiro.
+describe('“Passou a atender” só com o circuito inteiro', () => {
+  const c1 = (e: EstudoQuadros) => e.projeto.circuitos[0];
+  const DO_C1 = ['c1', 'c1:secundario', 'c1:trafo'];
+  test.each<[string, (e: EstudoQuadros) => void, (e: EstudoQuadros) => void, string]>([
+    ['corrigida a sobrecarga, o disjuntor do trecho 2 ainda reprova', (e) => { trafo(e).potencia = 9; trafo(e).secundario.disjuntor = 10; }, (e) => { trafo(e).potencia = 15; }, 'c1:trafo'],
+    ['corrigida a sobrecarga, o disjuntor do trecho 1 ainda reprova', (e) => { trafo(e).potencia = 9; c1(e).trecho.disjuntor = 6; }, (e) => { trafo(e).potencia = 15; }, 'c1:trafo'],
+    // Impedância e perdas baixas: a queda não reprova, só a sobrecarga.
+    ['corrigido o disjuntor do trecho 2, a sobrecarga permanece', (e) => { Object.assign(trafo(e), { potencia: 9, impedancia: 2, perdasVazio: 50, perdasTotais: 150 }); trafo(e).secundario.disjuntor = 10; }, (e) => { trafo(e).secundario.disjuntor = null; }, 'c1:secundario'],
+    ['corrigida a sobrecarga, falta um dado do trecho 2', (e) => { trafo(e).potencia = 9; }, (e) => { trafo(e).potencia = 15; trafo(e).secundario.comprimento = null; }, 'c1:trafo'],
+    ['corrigida a sobrecarga, há campo por terminar', (e) => { trafo(e).potencia = 9; }, (e) => { trafo(e).potencia = 15; e.rascunhos = { c1: { comprimento: '1,' } }; }, 'c1:trafo'],
+  ])('%s', (_, antes, depois, mudado) => {
+    const e = emitir(semEmissao(antes));
+    expect(e.emissoes[0].resultados.filter((x) => DO_C1.includes(x.alvoId)).map((x) => x.atende)).toEqual([false, false]);
+    expect(e.emissoes[0].trafosDosCircuitos!.map((x) => x.atende)).toEqual([false, true]);
+    depois(e);
+    expect(doAlvo(e, mudado)!.campos.length).toBeGreaterThan(0);
+    expect(passouAAtender(e).filter((id) => id === null || DO_C1.includes(id))).toEqual([]);
+  });
+
+  test('corrigido tudo, o circuito e as partes dele passam a atender', () => {
+    const e = emitir(semEmissao((x) => { trafo(x).potencia = 9; trafo(x).secundario.disjuntor = 10; }));
+    trafo(e).potencia = 15;
+    trafo(e).secundario.disjuntor = null;
+    expect(passouAAtender(e).filter((id) => id === null || DO_C1.includes(id))).toEqual([null, ...DO_C1]);
+  });
+
+  test('de um que atende, o que piora é dito', () => {
+    const e = emitir(semEmissao());
+    trafo(e).secundario.disjuntor = 10;
+    expect(deixouDeAtender(e)).toEqual(expect.arrayContaining([null, 'c1', 'c1:secundario']));
   });
 });

@@ -31,7 +31,8 @@ export const CAMPOS: Record<string, string> = {
   perdasVazio: 'perdas em vazio', perdasTotais: 'perdas totais', recomecarNoTransformador: 'recomeço da queda no transformador',
   trafos: 'transformadores', trafosDosCircuitos: 'transformadores dos circuitos', circuitoId: 'circuito', cargaKva: 'potência das cargas',
   tensaoNoPrimario: 'tensão no primário', carregamentoPct: 'carregamento', quedaPct: 'queda interna', perdas: 'perdas do transformador',
-  secaoFixada: 'seção', disjuntorFixado: 'disjuntor',
+  secaoFixada: 'seção', disjuntorFixado: 'disjuntor', quedaInterna: 'queda interna no desenho',
+  neutroDepois: 'neutro depois do transformador', isolacaoDepois: 'isolação depois do transformador',
 };
 // Listas de campos com nome próprio dentro do quadro: o nome vai antes do campo.
 const BLOCOS = ['alimentador', 'transformador', 'secundario'];
@@ -46,17 +47,30 @@ const ITENS: Record<string, string> = {
   trafosDosCircuitos: 'transformador de circuito',
 };
 
+// O transformador emitido de um circuito é chamado pelo circuito, que está nos resultados da mesma revisão.
+function circuitoEmitido(revisao: unknown, item: unknown): string {
+  const { resultados } = (revisao ?? {}) as { resultados?: unknown };
+  const { circuitoId } = (item ?? {}) as { circuitoId?: unknown };
+  return escrito(Array.isArray(resultados) ? resultados.find((r) => r?.alvoId === circuitoId)?.nome : '');
+}
+
 const escrito = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
 // 'projeto.circuitos[2].cargas[0].potencia' → 'circuito 3 “Chuveiro”, carga 1: potência'. O estudo pode estar danificado.
 export function ondeNoEstudo(estudo: unknown, caminho: string): string {
   const partes: string[] = [];
   let atual = estudo;
+  let daLista: unknown; // quem tem a lista em que se entrou
   let anterior = '';
   let campo = '';
   for (const [, nome, indice] of caminho.matchAll(/([^.[\]]+)|\[(\d+)\]/g)) {
+    if (nome) daLista = atual;
     atual = (atual as Record<string, unknown> | null | undefined)?.[nome ?? indice];
-    if (indice !== undefined) {
+    const doCircuito = indice !== undefined && anterior === 'trafosDosCircuitos' && circuitoEmitido(daLista, atual);
+    if (doCircuito) {
+      partes.push(`transformador do circuito “${doCircuito}”`);
+      campo = '';
+    } else if (indice !== undefined) {
       const item = atual as { nome?: unknown; numero?: unknown } | null | undefined;
       // O circuito é chamado pelo número que o usuário deu; sem ele, e nos demais, vale a posição.
       const numero = (anterior === 'circuitos' && escrito(item?.numero)) || Number(indice) + 1;
