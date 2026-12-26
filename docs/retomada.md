@@ -8,7 +8,7 @@ Atualizado em 26/12/2026. Ramo atual: `etapa-1d`, que contém os anteriores. O `
 
 **Versão 0.5.0 (1f4ee73), publicada em 26/12/2026 (gh-pages b5f990c), em teste pelo usuário.** Transformador entre quadros. 2.180 testes e 43 no Chrome. Compilada em `app-nova-versao-0.5.0`, ao lado do repositório.
 
-**Próximo:** transformador para carga específica (parte B, com plano próprio); depois curto-circuito básico, queda em média tensão e, por último, o diagrama de blocos com a geração solar e o quadro CC.
+**Em construção, no ramo `etapa-1e`:** transformador para carga específica ([plano](plano-etapa-1e.md)); depois curto-circuito básico, queda em média tensão e, por último, o diagrama de blocos com a geração solar e o quadro CC.
 
 ## Etapa 1, entrega 4: transformador entre quadros
 Plano: [plano-etapa-1d.md](plano-etapa-1d.md). Projeto: [projeto-etapa-1d.md](projeto-etapa-1d.md).
