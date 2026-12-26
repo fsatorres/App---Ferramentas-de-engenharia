@@ -1,6 +1,6 @@
 # Ponto de retomada
 
-Atualizado em 26/12/2026. Ramo atual: `etapa-1d`, que contém os anteriores. O `main` vai até a 0.4.1; juntar versões novas depois que o usuário testar e aprovar.
+Atualizado em 26/12/2026. Ramo atual: `etapa-1e`, que contém os anteriores. O `main` vai até a 0.4.1; juntar versões novas depois que o usuário testar e aprovar.
 
 **Site publicado:** https://fsatorres.github.io/App---Ferramentas-de-engenharia/, versão 0.5.0, ramo `gh-pages` (só o `dist` e `.nojekyll`). O repositório é público: conferir o conteúdo antes de cada envio. Publicar versão nova só com a confirmação do usuário. Em http://localhost:4173 ainda está a 0.4.1.
 
@@ -8,7 +8,32 @@ Atualizado em 26/12/2026. Ramo atual: `etapa-1d`, que contém os anteriores. O `
 
 **Versão 0.5.0 (1f4ee73), publicada em 26/12/2026 (gh-pages b5f990c), em teste pelo usuário.** Transformador entre quadros. 2.180 testes e 43 no Chrome. Compilada em `app-nova-versao-0.5.0`, ao lado do repositório.
 
-**Em construção, no ramo `etapa-1e`:** transformador para carga específica ([plano](plano-etapa-1e.md)); depois curto-circuito básico, queda em média tensão e, por último, o diagrama de blocos com a geração solar e o quadro CC.
+**Versão 0.6.0 (9e657f9), pronta em 26/12/2026, NÃO publicada: espera a confirmação do usuário.** Transformador para carga específica, dentro de um circuito ([plano](plano-etapa-1e.md)). 2.471 testes e 44 no Chrome; revisão final sem achado crítico ou importante. Compilada em `app-nova-versao-0.6.0`, ao lado do repositório.
+
+**Espera decisão do usuário, erro que já está na 0.5.0 e continua na 0.6.0:** queda do próprio circuito de duas fases com neutro, com cargas de fatores de potência diferentes, até 5,7% (relativo) abaixo da real. Exemplo: 220/127 V, AB com neutro, 100 m, 70 mm², 22.930 VA com FP 1 e 677 VA com FP 0,5: o app dá 3,905%, o real é 4,056%. Correção: uma entrada em `casosDeCarga` por forma de `formasDoCircuito` (`calculo.ts`). Muda resultados de projetos sem transformador.
+
+**Depois:** curto-circuito básico, queda em média tensão e, por último, o diagrama de blocos com a geração solar e o quadro CC.
+
+## Etapa 1, entrega 5: transformador para carga específica
+Plano: [plano-etapa-1e.md](plano-etapa-1e.md). Projeto: [projeto-etapa-1d.md](projeto-etapa-1d.md), parte B.
+
+### Decisões tomadas na construção
+- Os 4% do circuito somam trecho 1, queda interna e trecho 2; se sobra menos do total, vale o que sobra, e a folha, o Word e as telas dizem de onde vem o limite. Recomeçar a contagem não vale para circuito.
+- Circuito de duas fases com neutro e transformador é recusado como pendência.
+- Outros circuitos desligados: os transformadores deles continuam com as perdas em vazio.
+- Ao trocar fases, ligação ou tipo, o app anota campo a campo o que mudou sozinho e avisa até "Entendi". Tensão meio digitada é descartada com aviso e fica por preencher.
+- Desmarcar o transformador pede confirmação se há dado na placa ou no trecho 2.
+- Coluna "Queda" da tabela: a do circuito inteiro.
+- Na folha, circuito ou entrada de quadro reprovado e por terminar sai "NÃO ATENDE, PENDENTE" (antes, só "PENDENTE"), também sem transformador.
+- "Passou a atender", depois de emitir, só quando o circuito inteiro atende.
+- Projeto com transformador em circuito usa a versão 8 do arquivo. A 0.5.0 e as anteriores se recusam a abrir, sem alterar nada.
+
+### Pendências menores
+- "Novo estudo" e nome digitado em até uns 60 ms: renomeia o estudo anterior. Reproduzido por automação, igual na 0.5.0. **Corrigir na próxima versão.**
+- Pacote principal em 645 de 650 kB: dividir o código antes do próximo módulo. `calculo.ts` está grande.
+- Teste "colar do Excel" depende do tempo e pode falhar com a máquina carregada; no app nada foi achado.
+- Só parte das cargas ligada: a queda real pode passar da mostrada em até uns 0,43 ponto percentual (já existia).
+- No desenho do Word, a marca "NÃO ATENDE, PENDENTE NO QUADRO" pode, raramente, encostar no nome do quadro.
 
 ## Etapa 1, entrega 4: transformador entre quadros
 Plano: [plano-etapa-1d.md](plano-etapa-1d.md). Projeto: [projeto-etapa-1d.md](projeto-etapa-1d.md).
@@ -24,7 +49,6 @@ Plano: [plano-etapa-1d.md](plano-etapa-1d.md). Projeto: [projeto-etapa-1d.md](pr
 - Neutro reduzido: a queda do alimentador pode sair até 0,03 ponto percentual abaixo da exata (já existia; nenhum ATENDE errado em 12 mil projetos).
 - A mesma queda pode aparecer como 0,335 no trecho e 0,33 na acumulada.
 - "Verificações" poderia lembrar a opção de recomeçar quando a queda reprova.
-- Teste automático na 0.4.3: digitar o nome logo depois de "Novo estudo" renomeou o estudo anterior, uma vez. **Investigar.**
 - Motivo de recomeçar com mais de 10 linhas sai cortado na folha e inteiro no Word.
 - Não testados: iPhone, Firefox, impressão real e as páginas no Word.
 
