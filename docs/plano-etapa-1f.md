@@ -29,22 +29,54 @@
 7. **Fonte.** *Transformador:* placa, triângulo-estrela, com um cabo opcional até a origem e potência de curto da média tensão opcional (Zq = 1,1·U²/Sk, R = 0,1 X); sem ela, rede infinita, com aviso de que a mínima pode ser menor. *Corrente:* Ik máxima e mínima na origem, Z1 = Z0 = cUf/Ik. Sem ângulo: a impedância de um ponto é `w·e^(jθ) + B`, com w real; na máxima vale o menor módulo entre θ = 0° e θ = 90°; na mínima, w + |B|. Só a máxima: disparo pendente. Mínima maior que a máxima: erro.
 8. **Onde cada disjuntor é verificado.** Circuito: no quadro. Alimentador: no início dele, isto é, no quadro de cima ou na origem. Disjuntor geral de um quadro: no barramento dele, só interrupção. Trecho 2 de um circuito com transformador: na saída do transformador. Trecho 2 de um quadro com transformador: o disjuntor fica no fim da linha; só interrupção, com o aviso de que a linha entre o transformador e o quadro depende da condição do item 5.3.5.3 a) da NBR 5410.
 9. **Interrupção:** capacidade ≥ Ik máxima no ponto do disjuntor.
-10. **Disparo:** Ik mínima no fim ≥ múltiplo × In: 5 (B), 10 (C), 20 (D), ou o ajuste informado. Reprovado, dizer o comprimento máximo e, se houver, a curva e a menor seção que resolvem.
+10. **Disparo:** Ik mínima no fim ≥ corrente que garante o disparo instantâneo. Vale a da linha de disjuntores, em A, já com a tolerância; sem ela, o múltiplo da curva, 5 (B), 10 (C) ou 20 (D) × In, **só até 125 A**. Acima disso, sem o valor, pendente. Reprovado, dizer o comprimento máximo e o que resolve: a menor seção e, se o disparo veio da curva, outra curva.
 11. **Cabo:** k da Tabela 30: cobre 115, 103 (PVC acima de 300 mm²) e 143 (EPR, HEPR, XLPE); alumínio 76, 68 e 94. LSHF/A como PVC, com aviso (guia da Prysmian). S é a de um só condutor, a menor entre fase e neutro. I é a Ik máxima no início da linha.
     - I²·0,1 ≤ k²S² **e disparo aprovado**: atende, sem catálogo.
-    - Senão, com I²t informado que valha até a Ik daquele ponto: atende se I²t ≤ k²S²; acima, não atende.
+    - Senão, com I²t que valha naquela Ik: o do primeiro ponto com `ik` igual ou maior que ela, sem interpolar. Atende se I²t ≤ k²S²; acima, não atende. Ik acima do último ponto ou abaixo de `desde`: o dado não vale.
     - Senão, com conferência válida: atende, com a referência citada. Senão, pendente.
     - Aviso, uma vez no projeto, de que o k abaixo de 10 mm² não está normalizado.
 12. **Conferência:** guarda Ik, seção, neutro, In e curva da hora. Deixa de valer, e volta a pendente dizendo por quê, se a Ik subir, a seção de fase ou neutro diminuir, ou o cabo, o In ou a curva mudarem.
-13. **Tabela de disjuntores:** a linha vale para In entre `de` e `ate`, na curva e com tensão de linha até `tensao`. Duas linhas que servem: erro que diz quais. Nenhuma: pendente. O valor particular de um disjuntor prevalece.
+13. **Linhas de disjuntores:** uma linha serve a um disjuntor se a curva é uma das dela (ou ela não tem curva), se a tensão entre fases está coberta e se o In está em uma das faixas dela. Vale a primeira que serve, na ordem da lista, que o usuário muda; em cada disjuntor ele pode escolher outra ou digitar valores próprios, que prevalecem. O resultado e o relatório dizem a linha usada. Nenhuma: pendente. A conferência (regra 12) também cai se a linha mudar.
 
-**Linhas prontas, do catálogo Easy9 da Schneider** (p. 8 a 10; sem I²t, que ele não traz):
+**Linhas prontas.** Catálogo Easy9 da Schneider (p. 8 a 10), que não traz o I²t:
 
 | Linha | In | Curva | Até 230 V entre fases | Até 400 V |
 |---|---|---|---|---|
 | Easy9 3 kA | 6 a 63 A | B e C | 5 kA | 3 kA |
 | Easy9 6 kA | 6 a 63 A | C | 10 kA | 6 kA |
 | Easy9 70 a 125 A | 70 a 125 A | C | 4,5 kA | 4,5 kA |
+
+Catálogo ComPacT NSX e NSXm 2026 da Schneider, disparador TM-D, sem curva B, C ou D. Icu em kA (p. A-2, A-6 e A-8):
+
+| Linha | In (A) | Até 240 V | Até 415 V | Até 440 V |
+|---|---|---|---|---|
+| NSXm E, B, F | 16, 25, 32, 40, 50, 63, 80, 100, 125, 160 | 25, 50, 85 | 16, 25, 36 | 10, 20, 35 |
+| NSX B, F, N (100 a 250) | os mesmos, mais 200 e 250 | 40, 85, 90 | 25, 36, 50 | 20, 35, 50 |
+| NSX F, N (400 e 630) | 400, 630 | 40, 85 | 36, 50 | 30, 42 |
+
+Disparo magnético (p. B-5 e B-7), com os 20% de tolerância já somados, em A. De 200 A em diante é ajustável de 5 a 10 × In: vale o máximo, 12 × In, até o usuário informar o ajuste.
+
+| In | 16 | 25 | 32 | 40 | 50 | 63 | 80 | 100 | 125 | 160 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| NSXm | 600 | 720 | 720 | 720 | 720 | 960 | 1200 | 1500 | 1500 | 1500 |
+| NSX | 228 | 360 | 480 | 600 | 600 | 600 | 768 | 960 | 1500 | 1500 |
+
+I²t em 10³ A²s, lido das curvas (p. H-42 e H-44) e arredondado para cima com 3% de folga. NSXm até 440 V, NSX até 415 V: em 440 V, as linhas NSX ficam sem I²t. O primeiro ponto de cada uma é o `desde`.
+
+| Ik (kA) | 3 | 4 | 5 | 6 | 7 | 8 | 10 | 15 | 20 | 25 | 36 | 50 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| NSXm 16 | 43 | 69 | 92 | 110 | 110 | 120 | 120 | 130 | 140 | 140 | 150 | – |
+| NSXm 25 | 61 | 96 | 130 | 140 | 150 | 160 | 180 | 210 | 220 | 230 | 250 | – |
+| NSXm 32 | 71 | 110 | 140 | 160 | 170 | 180 | 210 | 240 | 260 | 280 | 300 | – |
+| NSXm 40 a 63 | 83 | 120 | 150 | 170 | 190 | 200 | 230 | 270 | 300 | 320 | 360 | – |
+| NSXm 80 a 160 | 110 | 140 | 160 | 190 | 210 | 230 | 270 | 360 | 410 | 430 | 450 | – |
+| NSX 16 | 180 | 250 | 270 | 280 | 280 | 280 | 280 | 290 | 290 | 290 | 300 | 300 |
+| NSX 25 | 180 | 250 | 300 | 340 | 350 | 350 | 360 | 380 | 390 | 400 | 410 | 410 |
+| NSX 32 | 180 | 250 | 300 | 340 | 380 | 400 | 410 | 420 | 430 | 440 | 460 | 460 |
+| NSX 40 a 100 | 180 | 250 | 300 | 340 | 380 | 410 | 460 | 550 | 600 | 620 | 640 | 650 |
+| NSX 125 a 250 | – | – | 380 | 440 | 480 | 520 | 580 | 640 | 670 | 690 | 710 | 730 |
+| NSX 400 | – | – | – | 750 | 1100 | 1300 | 1700 | 2100 | 2100 | 2100 | 2100 | 2100 |
+| NSX 630 | – | – | – | – | – | – | 2000 | 2900 | 3000 | 3100 | 3100 | 3200 |
 
 ## Pontos de atenção
 1. Transformador triângulo-estrela: a fase-neutro no secundário passa da trifásica; usar só a trifásica subestima a interrupção (tarefa 2).
@@ -68,7 +100,7 @@
 
 ### Task 2: cálculo
 
-**Arquivos:** criar `src/modulos/quadros/impedancia.ts` (números complexos, cabos, transformadores e fonte) e `src/modulos/quadros/curto.ts` (percurso e verificações); mudar `projeto.ts`, `calculo.ts`, `resumo.ts`, `onde.ts` e o que a conta pedir, com testes.
+**Arquivos:** criar `src/modulos/quadros/impedancia.ts` (números complexos, cabos, transformadores e fonte), `src/modulos/quadros/linhasProntas.ts` e `src/modulos/quadros/curto.ts` (percurso e verificações); mudar `projeto.ts`, `calculo.ts`, `resumo.ts`, `onde.ts` e o que a conta pedir, com testes.
 
 **Produz:**
 ```ts
@@ -78,21 +110,29 @@ export type FonteDeCurto =
       potenciaDeCurto: number | null; // MVA, na média tensão; null: rede infinita
       cabo: { origemCabo: string; arranjo: string | null; secao: number | null; neutro: number | null; condutoresPorFase: number; comprimento: number | null } | null }
   | { modo: 'corrente'; maxima: number | null; minima: number | null }; // kA
-export type LinhaDeDisjuntor = {
-  id: string; nome: string; de: number; ate: number; curva: 'B' | 'C' | 'D' | null; // null: qualquer
-  tensao: number; capacidade: number | null; // V entre fases; kA
-  i2t: number | null; i2tAte: number | null; // A²s, e a Ik, em kA, até a qual ele vale
-  ajuste: number | null; // múltiplo de In do disparo instantâneo; null: o da curva
+export type PontoDeEnergia = { ik: number; i2t: number }; // kA e A²s, em ordem crescente de Ik
+export type FaixaDeCorrente = {
+  de: number; ate: number; // In, em A
+  disparo: number | null; // A, já com a tolerância; null: o múltiplo da curva
+  energia: { desde: number; pontos: PontoDeEnergia[]; tensao: number } | null; // vale de `desde` kA ao último ponto, até `tensao` V entre fases
 };
-export type DisjuntorParticular = Partial<Pick<LinhaDeDisjuntor, 'capacidade' | 'i2t' | 'i2tAte' | 'ajuste'>> & {
-  conferido?: { referencia: string; ik: number; secao: number; neutro: number | null; origemCabo: string; in: number; curva: string };
+export type LinhaDeDisjuntor = {
+  id: string; nome: string; fonte: string; // o catálogo citado; '' quando digitada sem ele
+  curvas: ('B' | 'C' | 'D')[] | null; // null: não tem curva, e serve a qualquer uma
+  capacidades: { ate: number; ka: number }[]; // V entre fases, em ordem crescente
+  correntes: FaixaDeCorrente[];
+};
+export type DisjuntorParticular = {
+  linhaId?: string; // outra linha que não a primeira que serve
+  capacidade?: number; disparo?: number; energia?: PontoDeEnergia; // valores próprios; a energia vale até a `ik` dela
+  conferido?: { referencia: string; ik: number; secao: number; neutro: number | null; origemCabo: string; in: number; curva: string; linhaId: string | null };
 };
 export type Curto = {
   ligado: boolean; fonte: FonteDeCurto; disjuntores: LinhaDeDisjuntor[];
   particulares: Record<string, DisjuntorParticular>; // pelo alvo do trecho; o geral de um quadro, `alvoDoGeral(id)`
 };
 export type Projeto = { /* como hoje */ curto?: Curto };
-export const LINHAS_PRONTAS: { nome: string; fonte: string; linhas: Omit<LinhaDeDisjuntor, 'id'>[] }[];
+// linhasProntas.ts, carregado sob demanda pela tela: export const LINHAS_PRONTAS: Omit<LinhaDeDisjuntor, 'id'>[];
 
 // curto.ts
 export type Verificacao = { classe: 'atende' | 'nao-atende' | 'pendente'; texto: string; passos: Passo[] };
@@ -125,7 +165,7 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar?: Por
 | Fonte de 10 kA e 6 kA, QDG | 9.323,4 A | 314,3 A no fim do circuito de 25 m |
 | Origem com 100 MVA na média tensão | 6.538,7 A | |
 
-  C16, 2,5 mm²: disparo atende com 25 m e não com 60 m; comprimento máximo 51,7 m; B16, 104,3 m ± 0,2; 4 mm² com C16, 83,3 m ± 0,2; k²S² = 82.656 A²s. Linha de 6 kA no QDG: não atende. E cada regra de 7 a 13, com os cinco pontos de atenção.
+  C16, 2,5 mm²: disparo atende com 25 m e não com 60 m; comprimento máximo 51,7 m; B16, 104,3 m ± 0,2; 4 mm² com C16, 83,3 m ± 0,2; k²S² = 82.656 A²s. Linha Easy9 6 kA no QDG: não atende. NSXm F de 16 A no mesmo circuito: interrupção atende; disparo não (600 A); cabo de 2,5 mm² não (I²t de 110.000 A²s a 6,30 kA, no ponto de 7 kA), e de 4 mm² atende (k²S² = 211.600). NSX 200 A sem ajuste: 2.400 A. As tabelas de linhas prontas conferidas valor a valor. E cada regra de 7 a 13, com os cinco pontos de atenção.
 - [ ] **Passo 2:** rodar e ver falhar. **Passo 3:** implementar.
 - [ ] **Passo 4: conferência larga, no scratchpad, fora do commit, em cerca de um minuto:** (a) 1.000 projetos sorteados sem curto, e os mesmos com ele desligado, iguais aos da 48201a9; (b) 2.000 com curto, com transformadores de quadro e de circuito, contra uma solução nodal independente em números complexos, fase a fase, com as mesmas hipóteses: máxima nunca abaixo, mínima nunca acima, diferença típica abaixo de 0,1% quando o ângulo da fonte é conhecido; (c) ligar o curto não muda seção, disjuntor nem queda; (d) apagar um dado qualquer do curto nunca leva a "ATENDE".
 - [ ] **Passo 5:** `npm test`, `npm run build`, commit `Curto-circuito básico no cálculo`.
@@ -152,9 +192,9 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar?: Por
 - [ ] **Passo 1: testes que falham.** Aba **"Curto-circuito"**, entre "Quadros" e "Unifilar", sob demanda:
   - caixa "Verificar curto-circuito", desligada; desligar guarda os dados;
   - fonte nos dois modos, com os campos do projeto de referência e o que cada um significa em uma linha;
-  - tabela de disjuntores com incluir, excluir e **"Preencher com"** as linhas prontas, que não duplica nem apaga o que o usuário digitou; diz que o I²t precisa vir do fabricante;
+  - linhas de disjuntores em lista ordenada, com **"Acrescentar"** uma pronta ou uma própria, mudar a ordem, editar e excluir; a pronta não se duplica; diz quais têm I²t e que o das demais precisa vir do fabricante;
   - resultado: por quadro, Ik máxima e tipo; por linha, Ik máxima, Ik mínima e as três verificações, com o motivo e as sugestões; clique abre o circuito;
-  - em cada linha pendente pelo I²t, o valor particular ou "Conferido no catálogo", que só aceita com a referência escrita; conferência vencida diz por quê.
+  - em cada linha pendente pelo I²t, a escolha de outra linha, o valor próprio ou "Conferido no catálogo", que só aceita com a referência escrita; conferência vencida diz por quê.
 - [ ] **Passo 2:** no detalhe do trecho, um bloco com as três verificações e a memória; na tabela de circuitos, a situação já as inclui, sem coluna nova; em "Verificações", os itens levam à aba certa. No celular, a consulta mostra as Ik e as verificações, sem editar.
 - [ ] **Passo 3:** e2e com o exemplo do projeto de referência, em 1366x768 e 390x844, sem rolagem horizontal da página, capturas em `scratchpad\telas-curto`.
 - [ ] **Passo 4:** `npm test`, `npm run build`, os e2e dos quadros, commit `Telas do curto-circuito`.

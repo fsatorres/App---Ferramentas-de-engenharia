@@ -24,7 +24,11 @@ O app não supõe valores. A NDU 001 pede disjuntor de entrada com pelo menos 5 
 
 **2. Disjuntores do projeto:** uma tabela curta, por faixa de corrente e curva, com a capacidade de interrupção (kA) e o I²t do catálogo (A²s). Você preenche uma vez e ela vale para todos; dá para mudar em um disjuntor específico.
 
-O app já traz, para preencher com um clique, as capacidades de interrupção da linha Easy9 da Schneider, do catálogo enviado em 26/12/2026: 3 kA (5 kA em 220 V), 6 kA (10 kA em 220 V) e, de 70 a 125 A, 4,5 kA. O catálogo não traz o I²t.
+O app já traz, para acrescentar com um clique, linhas dos catálogos da Schneider enviados em 26/12/2026:
+- **Easy9:** capacidade de interrupção; o catálogo não traz o I²t.
+- **ComPacT NSXm e NSX, de 16 a 630 A:** capacidade de interrupção, disparo magnético e I²t, lido das curvas e arredondado para cima.
+
+Se mais de uma linha serve a um disjuntor, vale a primeira da sua lista, e você pode trocar em cada um.
 
 **3. Resultado:** uma linha por quadro e por circuito, com Ik máxima, Ik mínima e as três verificações.
 
@@ -40,7 +44,7 @@ Os fatores 1,05 e 0,95 são os da IEC 60909 para baixa tensão com tolerância d
 ## Verificações
 **Interrupção.** Capacidade menor que a Ik máxima **não atende**. A norma admite exceção com outro disjuntor a montante coordenado, mas isso depende do fabricante e fica fora.
 
-**Disparo.** Corrente que garante o disparo instantâneo: 5 x In na curva B, 10 x In na C e 20 x In na D. Disjuntor ajustável aceita o valor do ajuste. Abaixo disso, **não atende** (P). O app mostra o comprimento máximo e o que resolveria: outra curva ou outra seção.
+**Disparo.** Corrente que garante o disparo instantâneo: 5 x In na curva B, 10 x In na C e 20 x In na D. Nos de caixa moldada vale o disparo do catálogo, que não segue essas curvas: num NSXm de 16 A são 600 A, com a tolerância. Disjuntor ajustável aceita o valor do ajuste; sem ele, vale o máximo. Abaixo disso, **não atende** (P). O app mostra o comprimento máximo e o que resolveria: outra curva ou outra seção.
 
 **Cabo.** k da Tabela 30: cobre 115 (PVC até 300 mm²), 103 (PVC acima de 300) e 143 (EPR/XLPE); alumínio 76, 68 e 94. A LSHF/A não está na Tabela 30: uso o valor do guia da Prysmian, igual ao do PVC, com aviso.
 - Se I² x 0,1 s já couber em k²S², **atende** sem catálogo, supondo que o disparo instantâneo ocorra em até 0,1 s.
