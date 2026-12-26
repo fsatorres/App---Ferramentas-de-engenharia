@@ -92,11 +92,91 @@ test('autotransformador fixa a ligação; "Outra" tensão abre os campos; desmar
   await waitFor(async () => expect('transformador' in (await gravado()).projeto.quadros[1]).toBe(false));
 });
 
-test('transformador sobrecarregado não atende em lugar nenhum', async () => {
-  await abrirAlimentador(pronto((e) => { e.projeto.quadros[1].transformador!.potencia = 45; }));
-  expect(screen.getAllByText(/^Transformador sobrecarregado/).length).toBeGreaterThan(0);
-  expect(screen.getByRole('status', { name: 'Situação do projeto' })).toHaveTextContent('NÃO ATENDE');
-  expect(bloco('Detalhe: Alimentador de QD2').getAllByText(/NÃO ATENDE/).length).toBeGreaterThan(0);
+const sobrecarregado = () => pronto((e) => { e.projeto.quadros[1].transformador!.potencia = 45; });
+const situacaoDe = (onde: ReturnType<typeof within>, titulo: string) => onde.getByRole('heading', { name: titulo }).nextElementSibling!;
+
+test('transformador sobrecarregado: NÃO ATENDE em cada lugar, e o trecho que atende diz que é só ele', async () => {
+  await abrirAlimentador(sobrecarregado());
+  const detalhe = bloco('Detalhe: Alimentador de QD2');
+  expect(situacaoDe(detalhe, 'Alimentador de QD2')).toHaveTextContent(/^NÃO ATENDE$/);
+  expect(screen.getByRole('button', { name: /^└ QD2/ })).toHaveTextContent('NÃO ATENDE');
+  expect(screen.getByRole('button', { name: /^QDG/ })).toHaveTextContent('NÃO ATENDE');
+  expect(screen.getByRole('status', { name: 'Situação do projeto' })).toHaveTextContent(/^NÃO ATENDE, COM PENDÊNCIAS$/); // o circuito fica sem queda para usar
+  expect(situacaoDe(bloco('Antes do transformador (380 V)'), 'Antes do transformador (380 V)')).toHaveTextContent('ATENDE (só este trecho)');
+  expect(situacaoDe(bloco('Depois do transformador (220 V)'), 'Depois do transformador (220 V)')).toHaveTextContent(/^NÃO ATENDE$/);
+});
+
+test('com transformador, a memória de cada trecho vem recolhida', async () => {
+  await abrirAlimentador();
+  const memorias = screen.getAllByText('Memória de cálculo', { selector: 'summary' });
+  expect(memorias).toHaveLength(2);
+  for (const m of memorias) expect(m.closest('details')).not.toHaveAttribute('open');
+});
+
+const linhaDoQd2 = () => document.querySelector<HTMLElement>('tr[data-id="QD2"]')!;
+
+test('no quadro de cima, a linha do quadro com transformador diz o lado dos números', async () => {
+  const usuario = await abrir();
+  await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
+  expect(linhaDoQd2()).toHaveTextContent('antes do transformador TR1 (380 V)');
+  expect(linhaDoQd2()).toHaveTextContent(/\d,\d\d% no primário/);
+});
+
+test.each([
+  ['o transformador', (e: EstudoQuadros) => { e.projeto.quadros[1].transformador!.potencia = 45; }],
+  ['o trecho depois dele', (e: EstudoQuadros) => { e.projeto.quadros[1].transformador!.secundario.secao = 10; }],
+])('com %s reprovado, a linha de cima não diz “no quadro” e abre o alimentador', async (_, estragar) => {
+  const usuario = await abrir(pronto(estragar));
+  await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
+  const botao = within(linhaDoQd2()).getByRole('button', { name: /detalhar o alimentador de QD2/ });
+  expect(botao).not.toHaveTextContent('no quadro');
+  await usuario.click(botao);
+  expect(await screen.findByRole('region', { name: 'Detalhe: Alimentador de QD2' })).toBeInTheDocument();
+});
+
+test('no celular, o cartão do quadro de cima também diz o lado, e o trecho que atende diz que é só ele', async () => {
+  simularCelular();
+  const usuario = await abrir(sobrecarregado());
+  await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
+  const cartao = screen.getByText('Quadro QD2', { selector: 'strong' }).closest('li')!;
+  expect(cartao).toHaveTextContent('antes do transformador TR1 (380 V)');
+  expect(cartao).toHaveTextContent(/acumulada \d,\d\d% no primário/);
+  expect(cartao).not.toHaveTextContent('no quadro');
+  expect(cartao).toHaveTextContent('Transformador sobrecarregado');
+  await usuario.click(screen.getByRole('button', { name: /^└ QD2/ }));
+  const dados = within(await screen.findByRole('group', { name: 'Transformador antes do quadro: TR1' }));
+  expect(dados.getByText('Antes do transformador (380 V)').nextElementSibling).toHaveTextContent('ATENDE (só este trecho)');
+});
+
+test('no celular, o que está por terminar mostra “–”, nunca o último valor', async () => {
+  simularCelular();
+  const usuario = await abrir(pronto((e) => {
+    e.rascunhos = {
+      'QD2:trafo': { potencia: '7,', tensaoLinha: '2x' }, 'QD2:secundario': { comprimento: '5,' }, QD2: { comprimento: '3,' },
+    };
+  }));
+  await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
+  await usuario.click(screen.getByRole('button', { name: /^└ QD2 · – V/ }));
+  const dados = within(await screen.findByRole('group', { name: 'Transformador antes do quadro: TR1' }));
+  expect(valor(dados, 'Potência')).toHaveTextContent(/^–$/);
+  expect(valor(dados, 'Secundário')).toHaveTextContent(/^–$/);
+  expect(valor(dados, 'Impedância')).toHaveTextContent('4 %');
+  expect(dados.getByText('Antes do transformador (380 V)').parentElement!.nextElementSibling).toHaveTextContent(/^comprimento –/);
+  expect(dados.getByText('Depois do transformador (– V)').parentElement!.nextElementSibling).toHaveTextContent(/^comprimento –/);
+  expect(screen.getByRole('option', { name: /QD2 · – V/ })).toBeInTheDocument();
+});
+
+test('no notebook, a tensão por terminar também vira “– V” no título do trecho e ao lado do nome', async () => {
+  await abrirAlimentador(pronto((e) => { e.rascunhos = { 'QD2:trafo': { tensaoFase: '1,' } }; }));
+  expect(screen.getByRole('region', { name: 'Depois do transformador (– V)' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^└ QD2 · – V/ })).toBeInTheDocument();
+});
+
+test('nas verificações, o trecho 1 é o de antes do transformador', async () => {
+  const usuario = await abrir(pronto((e) => { e.projeto.quadros[1].alimentador.comprimento = null; }));
+  await usuario.click(screen.getByRole('button', { name: 'Verificações' }));
+  expect(screen.getAllByRole('button', { name: 'Ir para Quadro QD2, antes do transformador' })[0]).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Ir para Quadro QD2' })).not.toBeInTheDocument();
 });
 
 test('Cargas e demanda: perdas à parte, coluna de perdas e a opção de recomeçar com motivo', async () => {

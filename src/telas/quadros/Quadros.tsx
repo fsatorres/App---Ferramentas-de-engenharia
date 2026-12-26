@@ -3,7 +3,7 @@ import { useId, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { fatorDaTabela } from '../../modulos/quadros/calculo';
 import type { Projeto, Quadro } from '../../modulos/quadros/projeto';
-import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
+import type { Rascunhos, ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import {
   cargasPorTerminar, casas, correnteDe, instaladaNoQuadro, nomesDosQuadros, notaADistribuir, quadrosPorNivel, situacaoDoQuadro, subarvore,
   tensaoDaEntrada, tensaoDoBarramento, tensoesAoLado,
@@ -25,12 +25,12 @@ import { nomeDoQuadro } from './rotulos';
 import { TabelaCircuitos } from './TabelaCircuitos';
 import type { Editar } from './useProjeto';
 
-export function ArvoreDeQuadros({ projeto, resultado, escolhido, aoEscolher }: {
-  projeto: Projeto; resultado: ResultadoNaTela; escolhido: string; aoEscolher: (id: string) => void;
+export function ArvoreDeQuadros({ projeto, rascunhos, resultado, escolhido, aoEscolher }: {
+  projeto: Projeto; rascunhos: Rascunhos; resultado: ResultadoNaTela; escolhido: string; aoEscolher: (id: string) => void;
 }) {
   const nota = notaADistribuir(projeto);
   const nomes = nomesDosQuadros(projeto);
-  const tensao = tensoesAoLado(projeto);
+  const tensao = tensoesAoLado(projeto, rascunhos);
   return (
     <>
       <ul className="arvore" aria-label="Quadros">
@@ -63,13 +63,13 @@ export function ArvoreDeQuadros({ projeto, resultado, escolhido, aoEscolher }: {
 }
 
 // Parada no alto enquanto a página rola: escolher outro quadro, ou voltar ao de cima, sem procurar a árvore.
-export function BarraDoQuadro({ projeto, quadroId, aoAbrir, aoVoltar }: {
-  projeto: Projeto; quadroId: string; aoAbrir: (id: string) => void; aoVoltar: (id: string) => void;
+export function BarraDoQuadro({ projeto, rascunhos, quadroId, aoAbrir, aoVoltar }: {
+  projeto: Projeto; rascunhos: Rascunhos; quadroId: string; aoAbrir: (id: string) => void; aoVoltar: (id: string) => void;
 }) {
   const id = useId();
   const paiId = projeto.quadros.find((q) => q.id === quadroId)!.paiId;
   const nomes = nomesDosQuadros(projeto);
-  const tensao = tensoesAoLado(projeto);
+  const tensao = tensoesAoLado(projeto, rascunhos);
   return (
     <div className={tensao(quadroId) ? 'barra-do-quadro com-tensao' : 'barra-do-quadro'}>
       <label htmlFor={id}>Quadro</label>
@@ -99,8 +99,8 @@ export function NumerosDoQuadro({ estudo, resultado, quadroId, aoIr }: {
   const trafo = projeto.quadros.find((q) => q.id === quadroId)!.transformador;
   const fasesDe = (x: typeof fase | undefined, tem: boolean) => (x && tem ? `${formatar(x.A, 1)} / ${formatar(x.B, 1)} / ${formatar(x.C, 1)}` : '–');
   // Com transformador, cada corrente vai com o lado e a tensão dele: nunca a do primário ao lado das fases do secundário.
-  const antes = `antes do transformador (${tensaoDaEntrada(projeto, quadroId)})`;
-  const depois = `depois do transformador (${tensaoDoBarramento(projeto, quadroId)})`;
+  const antes = `antes do transformador (${tensaoDaEntrada(projeto, quadroId, rascunhos)})`;
+  const depois = `depois do transformador (${tensaoDoBarramento(projeto, quadroId, rascunhos)})`;
   const noBarramento = (r.secundario?.ib ?? 0) > 0;
   return (
     <>
@@ -238,7 +238,7 @@ export function Quadros({ salvamento, estudo, resultado, catalogo, editar, quadr
     || projeto.quadros.some((q) => q.id === detalhado && q.paiId === quadroId);
   return (
     <>
-      <ArvoreDeQuadros projeto={projeto} resultado={resultado} escolhido={quadroId} aoEscolher={aoEscolher} />
+      <ArvoreDeQuadros projeto={projeto} rascunhos={estudo.rascunhos} resultado={resultado} escolhido={quadroId} aoEscolher={aoEscolher} />
       <DadosDoQuadro key={quadroId} quadro={quadro} estudo={estudo} resultado={resultado} editar={editar}
         aoDetalhar={aoDetalhar} aoAbrir={aoAbrir} aoIr={aoIr} />
       <h3>Circuitos de {nomeDoQuadro(quadro)}</h3>

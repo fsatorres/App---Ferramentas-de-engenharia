@@ -43,7 +43,7 @@ export function Fases({ estudo, resultado, quadroId, editar }: {
             },
           }] : []}>
           <div className="fases">
-            {trafo && <p className="ajuda">Correntes depois do transformador ({tensaoDoBarramento(projeto, quadroId)}).</p>}
+            {trafo && <p className="ajuda">Correntes depois do transformador ({tensaoDoBarramento(projeto, quadroId, rascunhos)}).</p>}
             {!proposta && <p>Há circuito sem fases válidas: escolha as fases antes.</p>}
             {proposta && !muda && <p>A distribuição atual fica como está: não há troca que a melhore.</p>}
             {proposta && muda && (

@@ -209,7 +209,7 @@ export function DemandaPorQuadro({ estudo, resultado, aoAbrir }: {
   if (p.quadros.length < 2) return null;
   const semValor = cargasPorTerminar(rascunhos);
   const nomes = nomesDosQuadros(p);
-  const tensao = tensoesAoLado(p);
+  const tensao = tensoesAoLado(p, rascunhos);
   const comPerdas = temTrafo(p);
   return (
     <>
@@ -242,7 +242,7 @@ export function DemandaPorQuadro({ estudo, resultado, aoAbrir }: {
                   <td>{demanda ? kw(demanda.demandaKva) : '–'}</td>
                   <td>
                     {ib > 0 ? `${correnteDe(resultado.quadros[q.id])} A` : '–'}
-                    {ib > 0 && tensao(q.id) && ` em ${tensaoDaEntrada(p, q.id)}`}
+                    {ib > 0 && tensao(q.id) && ` em ${tensaoDaEntrada(p, q.id, rascunhos)}`}
                   </td>
                   {comPerdas && <td>{trafo?.perdas.kw ? kw(trafo.perdas.kw) : '–'}</td>}
                 </tr>

@@ -371,7 +371,7 @@ html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
 /* Nome de quadro e de eletroduto compridos não alargam a coluna: saem cortados, inteiros na dica. */
 .circuitos .cortado { display: inline-block; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .circuitos .nome .cortado { max-width: 124px; }
-.circuitos .nome .aviso { display: block; white-space: normal; font-weight: 400; }
+.circuitos .nome .aviso, .circuitos .nome .ajuda { display: block; white-space: normal; font-weight: 400; }
 .circuitos .fim small { display: block; font-weight: 400; }
 .circuitos .fim button { flex-direction: column; gap: 0; }
 .circuitos td.acoes button + button { margin-left: 4px; }

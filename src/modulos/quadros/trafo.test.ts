@@ -276,7 +276,7 @@ describe('o que não atende ou falta', () => {
     expect(mensagens(r, 'QD2:trafo')).toEqual(['Transformador sobrecarregado: demanda de 48,91 kVA, com a reserva para crescimento, acima da potência de 46,00 kVA.']);
     expect(r.atende).toBe(false);
     expect(situacaoDoProjeto(p, r)).toEqual({ texto: 'NÃO ATENDE', naoAtendem: ['QD2:trafo'] });
-    expect(situacaoDoQuadro(p, r, 'QD2')).toMatchObject({ classe: 'nao-atende', texto: 'NÃO ATENDE', onde: 'no quadro' });
+    expect(situacaoDoQuadro(p, r, 'QD2')).toMatchObject({ classe: 'nao-atende', texto: 'NÃO ATENDE', onde: null }); // o que falha é o alimentador dele
     expect(situacaoDoQuadro(p, r, 'QDG').classe).toBe('nao-atende');
     p.quadros[1].transformador!.potencia = 50;
     expect(calcularProjeto(p).atende).toBe(true);

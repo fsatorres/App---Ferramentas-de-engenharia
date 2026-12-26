@@ -2,9 +2,9 @@
 // e os dois trechos vêm junto.
 import { useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import type { ResultadoProjeto, ResultadoTrafo, ResultadoTrecho } from '../../modulos/quadros/calculo';
-import { alvoDoTrafo, tensoesDaEntrada, type Projeto, type Quadro, type Transformador, type Trecho } from '../../modulos/quadros/projeto';
-import { casas, porFase, situacaoDoTrecho, tensaoDaEntrada, tensaoDoBarramento } from '../../modulos/quadros/resumo';
+import type { ResultadoProjeto, ResultadoQuadro, ResultadoTrafo, ResultadoTrecho } from '../../modulos/quadros/calculo';
+import { alvoDoSecundario, alvoDoTrafo, tensoesDaEntrada, type Projeto, type Quadro, type Transformador, type Trecho } from '../../modulos/quadros/projeto';
+import { casas, porFase, situacaoNoAlimentador, tensaoDaEntrada, tensaoDoBarramento } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import { Campo, Selecao } from '../Campo';
 import { escolherTipoDoTrafo, escreverNoTrafo, mudarTrafo, type CampoDoTrafo } from './edicao';
@@ -79,9 +79,11 @@ function Placa({ quadro, estudo, editar }: { quadro: Quadro; estudo: EstudoQuadr
 }
 
 // Um trecho em poucas linhas, para a consulta.
-function ResumoDoTrecho({ titulo, trecho, r, projeto }: { titulo: string; trecho: Trecho; r: ResultadoTrecho; projeto: Projeto }) {
+function ResumoDoTrecho({ titulo, trecho, r, alimentador, porTerminar, projeto }: {
+  titulo: string; trecho: Trecho; r: ResultadoTrecho; alimentador: ResultadoQuadro; porTerminar: boolean; projeto: Projeto;
+}) {
   const d = r.dimensionado;
-  const situacao = situacaoDoTrecho(projeto, r);
+  const situacao = situacaoNoAlimentador(projeto, alimentador, r);
   return (
     <div className="formulario">
       <div className="cabecalho">
@@ -89,7 +91,7 @@ function ResumoDoTrecho({ titulo, trecho, r, projeto }: { titulo: string; trecho
         <span className={`situacao-trecho ${situacao.classe}`}>{situacao.texto}</span>
       </div>
       <span className="ajuda">
-        comprimento {escrito(trecho.comprimento, 'm')}
+        comprimento {escrito(porTerminar ? null : trecho.comprimento, 'm')}
         {d && ` · ${porFase(trecho, d.secao)} mm² · disjuntor ${paraCampo(d.in)} A · corrente ${formatar(r.ib, 2)} A · neutro `
           + `${d.neutro === null ? '–' : `${porFase(trecho, d.neutro)} mm²`} · terra ${porFase(trecho, d.terra)} mm² · queda ${formatar(r.quedaPct, 2)}%`}
         {d && r.quedaAcumuladaPct ? `, acumulada ${formatar(r.quedaAcumuladaPct, 2)}%` : ''}
@@ -107,9 +109,13 @@ export function DadosDoTransformador({ quadro, estudo, resultado, editar }: {
   const { id } = quadro;
   const t = quadro.transformador!;
   const r = resultado.quadros[id];
-  const antes = tensaoDaEntrada(projeto, id);
-  const depois = tensaoDoBarramento(projeto, id);
-  const entrada = tensoesDaEntrada(projeto, id);
+  const { rascunhos } = estudo;
+  const antes = tensaoDaEntrada(projeto, id, rascunhos);
+  const depois = tensaoDoBarramento(projeto, id, rascunhos);
+  const entrada = antes === '– V' ? null : tensoesDaEntrada(projeto, id);
+  // Na consulta, o campo com texto por terminar mostra “–”, nunca o último valor gravado.
+  const daPlaca = (campo: CampoDoTrafo) => (rascunhos[alvoDoTrafo(id)]?.[campo] !== undefined ? null : t[campo]);
+  const semComprimento = (alvo: string) => rascunhos[alvo]?.comprimento !== undefined;
   const calculo = <Resultado trafo={r.trafo!} entrada={antes} saida={depois} />;
   return (
     <fieldset>
@@ -125,16 +131,18 @@ export function DadosDoTransformador({ quadro, estudo, resultado, editar }: {
             <div><dt>Nome</dt><dd>{t.nome.trim() || '–'}</dd></div>
             <div><dt>Tipo</dt><dd>{TIPOS[t.tipo] ?? '–'}</dd></div>
             <div><dt>Ligação</dt><dd>{LIGACOES[t.ligacao] ?? '–'}</dd></div>
-            <div><dt>Potência</dt><dd>{escrito(t.potencia, 'kVA')}</dd></div>
+            <div><dt>Potência</dt><dd>{escrito(daPlaca('potencia'), 'kVA')}</dd></div>
             <div><dt>Primário</dt><dd>{par(entrada?.linha ?? null, entrada?.fase ?? null)}</dd></div>
-            <div><dt>Secundário</dt><dd>{par(t.tensaoLinha, t.tensaoFase)}</dd></div>
-            <div><dt>Impedância</dt><dd>{escrito(t.impedancia, '%')}</dd></div>
-            <div><dt>Perdas em vazio</dt><dd>{escrito(t.perdasVazio, 'W')}</dd></div>
-            <div><dt>Perdas totais</dt><dd>{escrito(t.perdasTotais, 'W')}</dd></div>
+            <div><dt>Secundário</dt><dd>{par(daPlaca('tensaoLinha'), daPlaca('tensaoFase'))}</dd></div>
+            <div><dt>Impedância</dt><dd>{escrito(daPlaca('impedancia'), '%')}</dd></div>
+            <div><dt>Perdas em vazio</dt><dd>{escrito(daPlaca('perdasVazio'), 'W')}</dd></div>
+            <div><dt>Perdas totais</dt><dd>{escrito(daPlaca('perdasTotais'), 'W')}</dd></div>
           </dl>
           {calculo}
-          <ResumoDoTrecho titulo={`Antes do transformador (${antes})`} trecho={quadro.alimentador} r={r} projeto={projeto} />
-          <ResumoDoTrecho titulo={`Depois do transformador (${depois})`} trecho={t.secundario} r={r.secundario!} projeto={projeto} />
+          <ResumoDoTrecho titulo={`Antes do transformador (${antes})`} trecho={quadro.alimentador} r={r} alimentador={r}
+            porTerminar={semComprimento(id)} projeto={projeto} />
+          <ResumoDoTrecho titulo={`Depois do transformador (${depois})`} trecho={t.secundario} r={r.secundario!} alimentador={r}
+            porTerminar={semComprimento(alvoDoSecundario(id))} projeto={projeto} />
         </>
       )}
     </fieldset>

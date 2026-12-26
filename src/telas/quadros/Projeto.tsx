@@ -139,7 +139,7 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
         ))}
       </div>
 
-      {(aba === 'quadros' || aba === 'unifilar') && <BarraDoQuadro projeto={projeto} quadroId={quadroId} aoAbrir={abrirQuadro} aoVoltar={voltarPara} />}
+      {(aba === 'quadros' || aba === 'unifilar') && <BarraDoQuadro projeto={projeto} rascunhos={estudo.rascunhos} quadroId={quadroId} aoAbrir={abrirQuadro} aoVoltar={voltarPara} />}
 
       {aba === 'demanda' && (edita
         ? <Demanda estudo={estudo} resultado={resultado} editar={editar} aoIr={irPara} aoAbrir={abrirQuadro} />

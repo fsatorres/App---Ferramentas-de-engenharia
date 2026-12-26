@@ -375,12 +375,14 @@ export const marcarTrafo = (quadroId: string): Mudanca => noProjeto((p) => {
   return quadros === p.quadros ? p : { ...p, quadros };
 });
 
-// Se há o que perder ao desmarcar: algo difere do recém-marcado, fora o nome, ou há texto por terminar.
+// Se há o que perder ao desmarcar: algo difere do recém-marcado, o nome inclusive, ou há texto por terminar.
 export function trafoAlterado({ projeto: p, rascunhos }: EstudoQuadros, quadroId: string): boolean {
   const trafo = p.quadros.find((q) => q.id === quadroId)?.transformador;
   if (!trafo) return false;
-  const semNome = (t: Transformador) => JSON.stringify({ ...t, nome: '' });
-  return Boolean(rascunhos[alvoDoTrafo(quadroId)] || rascunhos[alvoDoSecundario(quadroId)]) || semNome(trafo) !== semNome(novoTrafo(p, quadroId));
+  // O recém-marcado de agora, sem contar o nome deste entre os ocupados.
+  const semEste = { ...p, quadros: p.quadros.map((q) => (q.id === quadroId ? { ...q, transformador: undefined } : q)) };
+  return Boolean(rascunhos[alvoDoTrafo(quadroId)] || rascunhos[alvoDoSecundario(quadroId)])
+    || JSON.stringify(trafo) !== JSON.stringify(novoTrafo(semEste, quadroId));
 }
 
 export const retirarTrafo = (quadroId: string): Mudanca => (e) => semRascunhosDe(

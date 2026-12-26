@@ -154,6 +154,7 @@ function LinhaDoQuadroAbaixo({ q, ampacidade, detalhado, aoAbrir, aoDetalhar }: 
           <span className="cortado">Quadro {q.nome}</span>
         </button>
         {q.motivo && <span className="aviso">{q.motivo}</span>}
+        {q.antes && <span className="ajuda">{q.antes}</span>}
       </th>
       <td />
       <td />

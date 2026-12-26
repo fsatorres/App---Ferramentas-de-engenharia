@@ -165,7 +165,7 @@ export function Unifilar({ estudo, resultado, quadroId, aoEscolher, editar, aoAb
 
   return (
     <>
-      <ArvoreDeQuadros projeto={projeto} resultado={resultado} escolhido={quadroId} aoEscolher={aoEscolher} />
+      <ArvoreDeQuadros projeto={projeto} rascunhos={rascunhos} resultado={resultado} escolhido={quadroId} aoEscolher={aoEscolher} />
       <h3 data-titulo-do-quadro="" tabIndex={-1}>Unifilar do quadro {nomesNaTela.get(quadroId)}</h3>
       {editar && (
         <Marca rotulo="Mostrar o medidor na entrada" marcada={!projeto.semMedidor}

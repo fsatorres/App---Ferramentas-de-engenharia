@@ -12,10 +12,10 @@ import { calcularDemanda, potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
 import { chaveDoEletroduto } from './eletrodutos';
 import {
-  alvoDoSecundario, alvoDoTrafo, cabosEmUso, chaveDeTexto, circuitosDoQuadro, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, ordemDosQuadros,
-  reservasMinimas, tensoesDaEntrada, tensoesDoQuadro, trechosDoProjeto, type Circuito, type Projeto, type Quadro, type Trecho,
+  alvoDoSecundario, alvoDoTrafo, cabosEmUso, chaveDeTexto, circuitosDoQuadro, donoDaTensao, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, nomeDoTrafo,
+  ordemDosQuadros, reservasMinimas, tensoesDaEntrada, tensoesDoQuadro, trechosDoProjeto, type Circuito, type Projeto, type Quadro, type Trecho,
 } from './projeto';
-import { DO_UNIFILAR, ESPERA_O_CAMPO, type Rascunhos } from './rascunhos';
+import { DO_PROJETO, DO_UNIFILAR, ESPERA_O_CAMPO, type Rascunhos } from './rascunhos';
 import { SOBRECARGA } from './rede';
 import { faltasDaCarga } from './sanear';
 import { pedeRendimento, type Atividade, type Carga } from './tiposDeCarga';
@@ -198,16 +198,35 @@ export const situacaoDoTrecho = (p: ComOrigem, r: ResultadoTrecho): Situacao => 
 export const situacaoDoAlimentador = (p: ComOrigem, r: ResultadoQuadro): Situacao =>
   situacaoDe(p, [r, r.trafo ?? [], r.secundario ?? []].flat(), r.dimensionado);
 
+// Um trecho no alimentador em que há mais que ele: o ATENDE dele não vale pelo conjunto, e diz isso.
+export function situacaoNoAlimentador(p: ComOrigem, alimentador: ResultadoQuadro, trecho: ResultadoTrecho): Situacao {
+  const s = situacaoDoTrecho(p, trecho);
+  return alimentador.trafo && s.classe === 'atende' && situacaoDoAlimentador(p, alimentador).classe !== 'atende'
+    ? { ...s, texto: 'ATENDE (só este trecho)' } : s;
+}
+
+// Do secundário do transformador que dá a tensão (sem ele, a do projeto) há texto por terminar: não se mostra a antiga.
+function tensaoPorTerminar(rascunhos: Rascunhos, dono: Quadro | null | undefined): boolean {
+  const campos = rascunhos[dono ? alvoDoTrafo(dono.id) : DO_PROJETO];
+  return campos?.tensaoLinha !== undefined || campos?.tensaoFase !== undefined;
+}
+const doBarramento = (p: Projeto, quadroId: string, rascunhos: Rascunhos) =>
+  (tensaoPorTerminar(rascunhos, donoDaTensao(p, quadroId)) ? null : tensoesDoQuadro(p, quadroId));
+
 // A tensão de linha de um lado do transformador, no título dele: “380 V”; “– V” enquanto falta.
-export const tensaoDaEntrada = (p: Projeto, quadroId: string) => `${linhaDe(tensoesDaEntrada(p, quadroId))} V`;
-export const tensaoDoBarramento = (p: Projeto, quadroId: string) => `${linhaDe(tensoesDoQuadro(p, quadroId))} V`;
+export function tensaoDaEntrada(p: Projeto, quadroId: string, rascunhos: Rascunhos): string {
+  const paiId = p.quadros.find((q) => q.id === quadroId)?.paiId;
+  const porTerminar = tensaoPorTerminar(rascunhos, paiId ? donoDaTensao(p, paiId) : null);
+  return `${linhaDe(porTerminar ? null : tensoesDaEntrada(p, quadroId))} V`;
+}
+export const tensaoDoBarramento = (p: Projeto, quadroId: string, rascunhos: Rascunhos) => `${linhaDe(doBarramento(p, quadroId, rascunhos))} V`;
 const linhaDe = (t: { linha: number } | null) => (t ? paraCampo(t.linha) : '–');
 
 // O que vai ao lado do nome de cada quadro: a tensão do barramento, só quando o projeto tem mais de uma.
-export function tensoesAoLado(p: Projeto): (quadroId: string) => string {
+export function tensoesAoLado(p: Projeto, rascunhos: Rascunhos): (quadroId: string) => string {
   const par = (linha: number, fase: number) => `${paraCampo(linha)}/${paraCampo(fase)} V`;
   const deCada = new Map(p.quadros.map((q) => {
-    const t = tensoesDoQuadro(p, q.id);
+    const t = doBarramento(p, q.id, rascunhos);
     return [q.id, t ? par(t.linha, t.fase) : '– V'];
   }));
   const varias = new Set([...deCada.values(), par(p.tensaoLinha, p.tensaoFase)]).size > 1;
@@ -224,7 +243,7 @@ export function situacaoDoQuadro(p: Projeto, r: ResultadoProjeto, quadroId: stri
   ];
   const situacao = situacaoDe(p, trechos, doQuadro.dimensionado);
   const ruim = situacao.classe === 'nao-atende' || situacao.classe === 'pendente';
-  return { ...situacao, onde: ruim && situacaoDoTrecho(p, doQuadro).classe === 'atende' ? 'no quadro' : null };
+  return { ...situacao, onde: ruim && situacaoDoAlimentador(p, doQuadro).classe === 'atende' ? 'no quadro' : null };
 }
 
 // Como os números de um trecho se escrevem, no relatório e no unifilar. “–” é o que não foi calculado.
@@ -349,6 +368,8 @@ export function linhasDosQuadrosAbaixo(p: Projeto, r: ResultadoProjeto, quadroId
     const instalada = potenciaDoQuadro(p, q.id, semValor);
     return {
       id: q.id, nome: nomes.get(q.id)!, motivo: motivoForaDaDemanda(p, q.id),
+      // Com transformador, os números da linha são do primário, na tensão deste quadro de cima.
+      antes: q.transformador ? `antes do ${nomeDoTrafo(q)} (${tensaoDaEntrada(p, q.id, rascunhos)})` : null,
       potencia: instalada && { w: instalada.kw * 1000, fp: instalada.fp },
       comprimento: comprimento === null || rascunhos[q.id]?.comprimento !== undefined ? '–' : paraCampo(comprimento),
       eletroduto: eletroduto.trim(),
@@ -358,9 +379,9 @@ export function linhasDosQuadrosAbaixo(p: Projeto, r: ResultadoProjeto, quadroId
       neutro: d?.neutro == null ? '–' : porFase(q.alimentador, d.neutro),
       terra: d ? porFase(q.alimentador, d.terra) : '–',
       queda: d ? `${quedaDoTrecho(t)}%` : '–',
-      acumulada: d && t.quedaAcumuladaPct ? `${acumulada(p, t)}%` : '–',
+      acumulada: d && t.quedaAcumuladaPct ? `${acumulada(p, t)}%${q.transformador ? ' no primário' : ''}` : '–',
       faseNeutro: d?.calculo.faseNeutro ?? false,
-      pendencias: t.pendencias,
+      pendencias: [...new Set([t, t.trafo, t.secundario].flatMap((x) => x?.pendencias ?? []))],
       ...(({ classe, texto, onde }) => ({ classe, situacao: texto, onde }))(situacaoDoQuadro(p, r, q.id)),
     };
   });

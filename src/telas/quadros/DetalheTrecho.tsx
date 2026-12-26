@@ -10,7 +10,7 @@ import {
 } from '../../modulos/quadros/projeto';
 import {
   avisoDoGeral, dicasDeSecao, geralDoQuadro, notaADistribuir, passosDaMemoria, passosDosMotores, secoesDoTrecho, situacaoDoAlimentador,
-  situacaoDoTrecho, tensaoDaEntrada, tensaoDoBarramento,
+  situacaoDoTrecho, situacaoNoAlimentador, tensaoDaEntrada, tensaoDoBarramento,
 } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
@@ -219,14 +219,15 @@ function NeutroReduzido({ marcado, aoMudar }: { marcado: boolean; aoMudar: (redu
 }
 
 // O que é de um trecho: pendências, cabo e proteção, instalação, resultado e memória.
-function DoTrecho({ alvoId, trecho, r, carregados, fases, circuito, estudo, catalogo, editar, nota, antes, depois, ajudaDoDisjuntor, semNeutro }: {
+function DoTrecho({ alvoId, trecho, r, carregados, fases, circuito, estudo, catalogo, editar, nota, antes, depois, ajudaDoDisjuntor, semNeutro, recolhida }: {
   alvoId: string; trecho: Trecho; r: ResultadoTrecho; carregados: 2 | 3 | 4; fases: number; circuito?: Circuito;
   estudo: EstudoQuadros; catalogo: Cabo[]; editar: Editar;
-  nota?: string | null; antes?: ReactNode; depois?: ReactNode; ajudaDoDisjuntor?: string; semNeutro?: boolean;
+  nota?: string | null; antes?: ReactNode; depois?: ReactNode; ajudaDoDisjuntor?: string; semNeutro?: boolean; recolhida?: boolean;
 }) {
   const { projeto } = estudo;
   const d = r.dimensionado;
   const sugestao = d?.sugestao;
+  const memoria = () => <Memoria passos={[...(circuito ? passosDosMotores(circuito) : []), ...passosDaMemoria(d!, !circuito)]} />;
   const reduzivel = fases === 3 && !semNeutro && (trecho.neutroReduzido || (d !== null && d.secao > 25));
 
   return (
@@ -270,8 +271,8 @@ function DoTrecho({ alvoId, trecho, r, carregados, fases, circuito, estudo, cata
             <div><dt>Queda acumulada</dt><dd>{r.quedaAcumuladaPct ? `${formatar(r.quedaAcumuladaPct, 2)}%` : '–'}</dd></div>
           </dl>
           <p className="ajuda">{!circuito && d.criterio === 'queda' ? 'A seção foi aumentada para a queda acumulada não chegar ao total.' : CRITERIOS[d.criterio]}</p>
-          <h3>Memória de cálculo</h3>
-          <Memoria passos={[...(circuito ? passosDosMotores(circuito) : []), ...passosDaMemoria(d, !circuito)]} />
+          {/* Dois trechos no mesmo detalhe: recolhida, a memória do primeiro não esconde o segundo. */}
+          {recolhida ? <details><summary>Memória de cálculo</summary>{memoria()}</details> : <><h3>Memória de cálculo</h3>{memoria()}</>}
         </>
       )}
     </>
@@ -336,7 +337,9 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
     <section className="detalhe" aria-label={titulo}>
       <div className="cabecalho">
         <h3>{titulo}</h3>
-        <span className={`situacao-trecho ${situacaoDoTrecho(projeto, rl).classe}`}>{situacaoDoTrecho(projeto, rl).texto}</span>
+        <span className={`situacao-trecho ${situacaoDoTrecho(projeto, rl).classe}`}>
+          {situacaoNoAlimentador(projeto, resultado.quadros[alvoId], rl).texto}
+        </span>
       </div>
       {conteudo}
     </section>
@@ -355,11 +358,11 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
         <>
           {nota && <p className="aviso">{nota}</p>}
           <DadosDoTransformador key={`trafo ${quadro.id}`} quadro={quadro} estudo={estudo} resultado={resultado} editar={editar} />
-          {lado(`Antes do transformador (${tensaoDaEntrada(projeto, quadro.id)})`, r, (
-            <DoTrecho {...comum} alvoId={alvoId} trecho={trecho} r={r} carregados={carregados} fases={fases} semNeutro={semNeutro} />
+          {lado(`Antes do transformador (${tensaoDaEntrada(projeto, quadro.id, estudo.rascunhos)})`, r, (
+            <DoTrecho {...comum} alvoId={alvoId} trecho={trecho} r={r} carregados={carregados} fases={fases} semNeutro={semNeutro} recolhida />
           ))}
-          {lado(`Depois do transformador (${tensaoDoBarramento(projeto, quadro.id)})`, doSecundario.r, (
-            <DoTrecho {...comum} alvoId={doSecundario.alvo} trecho={doSecundario.trecho} r={doSecundario.r} fases={3}
+          {lado(`Depois do transformador (${tensaoDoBarramento(projeto, quadro.id, estudo.rascunhos)})`, doSecundario.r, (
+            <DoTrecho {...comum} recolhida alvoId={doSecundario.alvo} trecho={doSecundario.trecho} r={doSecundario.r} fases={3}
               carregados={carregadosDe(3, true, doSecundario.trecho.neutroCarregado)}
               ajudaDoDisjuntor="É o disjuntor geral do quadro: não pode ser retirado." />
           ))}

@@ -37,7 +37,7 @@ export function ConsultaDosQuadros({ salvamento, estudo, resultado, quadroId, ao
   const abaixo = linhasDosQuadrosAbaixo(projeto, resultado, quadroId, estudo.rascunhos);
   return (
     <>
-      <ArvoreDeQuadros projeto={projeto} resultado={resultado} escolhido={quadroId} aoEscolher={aoEscolher} />
+      <ArvoreDeQuadros projeto={projeto} rascunhos={estudo.rascunhos} resultado={resultado} escolhido={quadroId} aoEscolher={aoEscolher} />
       <h3 data-titulo-do-quadro="" tabIndex={-1}>Quadro {nomeDoQuadro(quadro)}</h3>
       <NumerosDoQuadro estudo={estudo} resultado={resultado} quadroId={quadroId} aoIr={aoIr} />
       {quadro.transformador && (
@@ -86,6 +86,7 @@ export function ConsultaDosQuadros({ salvamento, estudo, resultado, quadroId, ao
               <span className={`situacao-trecho ${q.classe}`}>{[q.situacao, q.onde].filter(Boolean).join(' ')}</span>
             </div>
             {q.motivo && <span className="aviso">{q.motivo}</span>}
+            {q.antes && <span className="ajuda">{q.antes}</span>}
             <span>
               {q.potencia ? `${formatar(q.potencia.w, 0)} W, FP ${formatar(q.potencia.fp, 2)}` : 'potência –'} · fases ABC
               {q.ib !== '–' && ` · Ib ${q.ib}`}

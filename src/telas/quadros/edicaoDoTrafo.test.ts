@@ -4,7 +4,7 @@ import { calcularComRascunhos } from '../../modulos/quadros/rascunhos';
 import { carga, circuito, corfio, estudoQuadros, HEPR, projeto, projetoComTrafo, quadro } from '../../testes/quadros';
 import {
   duplicarCircuito, enxugar, escolherFamilia, escolherRecomeco, escolherTipoDoTrafo, escreverNoTrafo, escreverNoTrecho, excluirQuadro,
-  marcarTrafo, mudarQuadro, retirarTrafo, trafoAlterado, trechoDe,
+  marcarTrafo, mudarQuadro, mudarTrafo, retirarTrafo, trafoAlterado, trechoDe,
 } from './edicao';
 
 const sem = (dados = {}): EstudoQuadros => estudoQuadros({
@@ -74,6 +74,7 @@ test('há o que confirmar só quando algo foi preenchido', () => {
   expect(trafoAlterado(escreverNoTrecho(SEC, 'comprimento', '5')(novo), 'QD1')).toBe(true);
   expect(trafoAlterado(escreverNoTrecho(SEC, 'comprimento', '5,')(novo), 'QD1')).toBe(true);
   expect(trafoAlterado(escolherTipoDoTrafo('QD1', 'auto')(novo), 'QD1')).toBe(true);
+  expect(trafoAlterado(mudarTrafo('QD1', { nome: 'Trafo da ala B' })(novo), 'QD1')).toBe(true);
 });
 
 test('desmarcar volta o alimentador ao que era, sem rascunho nem pendência do trecho 2', async () => {
