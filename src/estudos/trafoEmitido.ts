@@ -4,6 +4,7 @@ import {
   alvoDoSecundario, alvoDoTrafo, donoDaTensao, tensoesDaEntrada, type Projeto, type Transformador, type Trecho,
 } from '../modulos/quadros/projeto';
 import { DO_PROJETO, type Rascunhos } from '../modulos/quadros/rascunhos';
+import { quedaAcimaDoTotal } from '../modulos/quadros/resumo';
 
 type Instalacao = Trecho['instalacao'];
 type PodemFaltar = 'temperatura' | 'resistividadeSolo' | 'disposicao' | 'distancia';
@@ -41,12 +42,14 @@ export const trafosDe = (p: Projeto, rascunhos: Rascunhos, r: ResultadoProjeto):
   const { secundario, ...placa } = q.transformador;
   const { trafo, demanda, perdasAbaixo } = r.quadros[q.id];
   const { carregamentoPct, quedaPct, quedaAcumuladaPct, perdas, pendencias } = trafo!;
+  // Como a tela e o Word: a queda até a saída acima do total reprova, mesmo sem pendência nele.
+  const atende = carregamentoPct > 0 && pendencias.length === 0 && !quedaAcimaDoTotal(p, trafo!);
   // A tensão do primário é a do projeto ou a do secundário do transformador acima.
   const acima = q.paiId === null ? null : donoDaTensao(p, q.paiId);
   const porTerminar = rascunhos[acima ? alvoDoTrafo(acima.id) : DO_PROJETO]?.tensaoFase !== undefined;
   return [{
     quadroId: q.id, ...escritos(placa, rascunhos[alvoDoTrafo(q.id)]),
-    carregamentoPct, quedaPct, quedaAcumuladaPct, perdas, atende: carregamentoPct > 0 && pendencias.length === 0,
+    carregamentoPct, quedaPct, quedaAcumuladaPct, perdas, atende,
     demandaKva: carregamentoPct > 0 && demanda ? demandaNoTrafo(q, demanda, perdasAbaixo) : 0,
     tensaoFaseNoPrimario: porTerminar ? null : tensoesDaEntrada(p, q.id)?.fase ?? null,
     secundario: doSecundario(secundario, rascunhos[alvoDoSecundario(q.id)]),

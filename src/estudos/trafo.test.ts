@@ -446,3 +446,29 @@ test('mudar o motivo do recomeço é apontado na revisão emitida com ele', () =
   e.projeto.recomecarNoTransformador = { motivo: 'Tap ajustado' };
   expect(detalharDivergenciasQuadros(e)[0].campos).toContain('recomecarNoTransformador');
 });
+
+// 900 m de 25 mm² antes do transformador: a queda até a saída dele passa do total.
+const comQueda = (e: EstudoQuadros) => Object.assign(e.projeto.quadros[1].alimentador, { comprimento: 900, secao: 25 });
+const situacaoDoTrafo = (e: EstudoQuadros) => doAlvo(e, 'QD2:trafo')?.situacao;
+
+test('queda que reprova continua reprovando sem a sobrecarga: nada passa a atender', () => {
+  const e = emitir(semEmissao((x) => { comQueda(x); trafo(x).potencia = 30; }));
+  trafo(e).potencia = 75;
+  expect(e.emissoes[0].trafos![0].atende).toBe(false);
+  expect(situacaoDoTrafo(e)).toBeFalsy();
+});
+
+test('da reprovação pela queda à sobrecarga, nada deixa de atender', () => {
+  const e = emitir(semEmissao(comQueda));
+  trafo(e).potencia = 30;
+  expect(situacaoDoTrafo(e)).toBeFalsy();
+});
+
+test('o que atendia e passa a reprovar pela queda deixa de atender; recomeçando no secundário, não reprova', () => {
+  const e = emitir(semEmissao());
+  expect(e.emissoes[0].trafos![0].atende).toBe(true);
+  comQueda(e);
+  expect(situacaoDoTrafo(e)).toEqual({ emitida: true, atual: false });
+  e.projeto.recomecarNoTransformador = { motivo: 'Tap' };
+  expect(emitir(e).emissoes.at(-1)!.trafos![0].atende).toBe(true);
+});

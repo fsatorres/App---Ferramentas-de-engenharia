@@ -18,7 +18,7 @@ import { DetalheTrecho } from './AbasSobDemanda';
 import { Colar } from './Colar';
 import { DadosDoUnifilar } from './DadosDoUnifilar';
 import { OQueImpede, Parcelas } from './Demanda';
-import { adicionarQuadro, escreverNumero, excluirQuadro, mudarQuadro } from './edicao';
+import { adicionarQuadro, AVISO_DO_MOTIVO, escreverNumero, excluirQuadro, levaOMotivo, mudarQuadro } from './edicao';
 import { CampoNumero } from './Entradas';
 import { Fases } from './Fases';
 import { nomeDoQuadro } from './rotulos';
@@ -220,7 +220,9 @@ function DadosDoQuadro({ quadro, estudo, resultado, editar, aoDetalhar, aoAbrir,
               editar(excluirQuadro(id));
             },
           }]}>
-          <p>Excluir o quadro {nome}? {vaoJunto(fora.circuitos.length, abaixo)}Não há como desfazer.</p>
+          <p>Excluir o quadro {nome}? {vaoJunto(fora.circuitos.length, abaixo)}Não há como desfazer.
+            {levaOMotivo(projeto, fora.quadros) && AVISO_DO_MOTIVO}
+          </p>
         </Dialogo>
       )}
     </fieldset>

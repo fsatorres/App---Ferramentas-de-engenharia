@@ -4,6 +4,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import { classeDaIsolacao, sugerirTipo, type Instalacao } from '../../modulos/ampacidade/calculo';
 import { METODOS } from '../../modulos/ampacidade/metodos';
 import {
+  motivoDoRecomeco,
   alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, novoCircuito, tensoesDaEntrada, trechosDoProjeto,
   type Circuito, type DadosDoUnifilar, type Dps, type Fase, type Projeto, type Quadro, type Transformador, type Trecho,
 } from '../../modulos/quadros/projeto';
@@ -351,6 +352,11 @@ function semRecomecoSemTrafo(p: Projeto): Projeto {
   const { recomecarNoTransformador: _, ...resto } = p;
   return resto;
 }
+
+// Se tirar o transformador destes quadros apaga também um motivo escrito de recomeçar a queda.
+export const levaOMotivo = (p: Projeto, quadros: string[]): boolean =>
+  motivoDoRecomeco(p) !== null && p.quadros.every((q) => !q.transformador || quadros.includes(q.id));
+export const AVISO_DO_MOTIVO = ' O motivo de recomeçar a queda também será apagado.';
 
 // Leva o que está abaixo. O projeto nunca fica sem quadro.
 export const excluirQuadro = (id: string): Mudanca => (e) => {

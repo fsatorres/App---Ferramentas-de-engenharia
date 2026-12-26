@@ -167,11 +167,11 @@ export type Situacao = { classe: 'atende' | 'nao-atende' | 'pendente' | 'sem'; t
 
 // O quadro cuja queda acumulada passa do total admitido: não atende, mesmo com o alimentador dimensionado.
 type ComOrigem = Pick<Projeto, 'origem'>;
-const acimaDoTotal = (p: ComOrigem, r: { quedaAcumuladaPct: number }) => r.quedaAcumuladaPct > QUEDA_TOTAL[p.origem] * (1 + 1e-9);
+export const quedaAcimaDoTotal = (p: ComOrigem, r: { quedaAcumuladaPct: number }) => r.quedaAcumuladaPct > QUEDA_TOTAL[p.origem] * (1 + 1e-9);
 const sobrecarregado = (r: ResultadoTrafo) => r.pendencias.some((m) => m.startsWith(SOBRECARGA));
 // O transformador é reprovado pela sobrecarga ou pela queda até a saída dele, que o trecho depois só aumentaria.
 const reprovado = (p: ComOrigem, r: ResultadoTrecho | ResultadoTrafo) => ('dimensionado' in r
-  ? r.dimensionado?.atende === false || acimaDoTotal(p, r) : sobrecarregado(r) || acimaDoTotal(p, r));
+  ? r.dimensionado?.atende === false || quedaAcimaDoTotal(p, r) : sobrecarregado(r) || quedaAcimaDoTotal(p, r));
 
 // Pendência que não é a própria reprovação: falta um dado, e o resultado está incompleto.
 const faltaDado = (r: ResultadoTrecho | ResultadoTrafo, mensagem: string) => ('dimensionado' in r
@@ -203,7 +203,7 @@ export function situacaoDoTransformador(p: Projeto, r: ResultadoProjeto, quadroI
   const s = situacaoDe(p, [trafo], null);
   if (sobrecarregado(trafo)) return s;
   const total = QUEDA_TOTAL[p.origem];
-  if (acimaDoTotal(p, trafo)) {
+  if (quedaAcimaDoTotal(p, trafo)) {
     const par = parComparado(trafo.quedaAcumuladaPct, total, TOLERANCIA);
     return { classe: 'nao-atende', texto: `NÃO ATENDE: queda acumulada de ${par.a}% na saída, acima do total de ${formatar(total, 0)}%` };
   }

@@ -28,7 +28,7 @@ import { TabelaDeCargas } from './Cargas';
 import { DadosDoTransformador } from './DadosDoTransformador';
 import {
   atualizarFamilia, caboDesatualizado, escolherFamilia, escolherGeral, escreverNoTrecho, escreverObservacao, marcarTrafo, mudarCircuito,
-  mudarInstalacao, mudarTrecho, retirarTrafo, temAutomatico, trafoAlterado,
+  AVISO_DO_MOTIVO, levaOMotivo, mudarInstalacao, mudarTrecho, retirarTrafo, temAutomatico, trafoAlterado,
 } from './edicao';
 import { CampoNumero, Marca } from './Entradas';
 import { FASES_POSSIVEIS, nomeDoCircuito, nomeDoQuadro, textoDasFases } from './rotulos';
@@ -284,13 +284,12 @@ function TemTransformador({ quadro, estudo, editar }: { quadro: Quadro; estudo: 
   const [perguntando, definir] = useState(false);
   const { id, transformador: trafo } = quadro;
   // O último transformador leva o motivo de recomeçar a queda.
-  const levaOMotivo = Boolean(estudo.projeto.recomecarNoTransformador?.motivo.trim())
-    && !estudo.projeto.quadros.some((q) => q.id !== id && q.transformador);
+  const comOMotivo = levaOMotivo(estudo.projeto, [id]);
   return (
     <>
       <Marca rotulo="Transformador antes deste quadro" marcada={Boolean(trafo)} aoMudar={(marcado) => {
         if (marcado) editar(marcarTrafo(id));
-        else if (trafoAlterado(estudo, id) || levaOMotivo) definir(true);
+        else if (trafoAlterado(estudo, id) || comOMotivo) definir(true);
         else editar(retirarTrafo(id));
       }} />
       {perguntando && (
@@ -302,7 +301,7 @@ function TemTransformador({ quadro, estudo, editar }: { quadro: Quadro; estudo: 
               editar(retirarTrafo(id));
             },
           }]}>
-          <p>Retirar o transformador antes deste quadro? Os dados dele e do trecho depois dele serão apagados.{levaOMotivo && ' O motivo de recomeçar a queda também será apagado.'} Não há como desfazer.</p>
+          <p>Retirar o transformador antes deste quadro? Os dados dele e do trecho depois dele serão apagados.{comOMotivo && AVISO_DO_MOTIVO} Não há como desfazer.</p>
         </Dialogo>
       )}
     </>

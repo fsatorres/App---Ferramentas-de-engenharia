@@ -249,8 +249,8 @@ test('nas verificações, o que é do quadro inteiro fica com o nome simples do 
 
 test('a opção de recomeçar tem a ajuda dela; no celular, os cartões dizem de onde a queda se conta', async () => {
   await abrir();
-  expect(screen.getByText('Use só se o tap do transformador compensar a queda até ele. A queda até o primário continua no limite total.'))
-    .toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Queda de tensão depois do transformador' }))
+    .toHaveAccessibleDescription('Use só se o tap do transformador compensar a queda até ele. A queda até o primário continua no limite total.');
 });
 
 test('no celular, o cartão do circuito diz “desde o secundário do TR1”; o do quadro de baixo também, e o de cima não', async () => {
@@ -275,4 +275,14 @@ test('retirar o transformador com o motivo escrito pede confirmação, mesmo sem
   await usuario.click(marca());
   await usuario.click(marca());
   expect(screen.getByRole('dialog')).toHaveTextContent('O motivo de recomeçar a queda também será apagado.');
+});
+
+test.each([['Tap ajustado', true], ['', false]])('excluir o quadro do último transformador com o motivo “%s”', async (motivo, avisa) => {
+  const usuario = await abrir(pronto((e) => { e.projeto.recomecarNoTransformador = { motivo }; }));
+  await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
+  await usuario.selectOptions(screen.getByRole('combobox', { name: 'Quadro' }), 'QD2');
+  await usuario.click(screen.getByRole('button', { name: 'Excluir quadro' }));
+  const frase = 'O motivo de recomeçar a queda também será apagado.';
+  if (avisa) expect(screen.getByRole('dialog')).toHaveTextContent(frase);
+  else expect(screen.getByRole('dialog')).not.toHaveTextContent(frase);
 });
