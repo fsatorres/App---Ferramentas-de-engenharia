@@ -352,7 +352,7 @@ function avisarReducao(avisos: string[], doFator: string[], ib: number, daTabela
   else avisos.push(frase);
 }
 
-// Mesmas fases e mesmo FP: basta o de maior corrente. Serve só a casos de um circuito, iguais nas fases que ligam.
+// Mesmas fases e mesmos ângulos: basta o de maior corrente. Serve só a casos de um circuito, iguais nas fases que ligam.
 function maioresCasos(casos: Ligado[]): Ligado[] {
   const maiores = new Map<string, { caso: Ligado; corrente: number }>();
   for (const caso of casos) {
@@ -369,12 +369,13 @@ type Abaixo = { sozinhos: Ligado[]; demandas: Ligado[]; perdas: Potencia | null;
 
 function circuitoSozinho(p: Projeto, c: Circuito, { ib, fp }: Caso): Ligado[] {
   if (!(ib > 0)) return [];
-  const parcelas = [parcelaDoCircuito(p, c)];
-  // Entre duas fases, com e sem neutro, a queda até um transformador não é a mesma.
-  const duasComNeutro = c.fases.length === 2 && c.comNeutro && p.quadros.some((q) => q.trafo) ? ' N' : '';
+  const parcela = parcelaDoCircuito(p, c);
+  const parcelas = [parcela];
+  // Os ângulos de todas as opções: duas fases com e sem neutro, ou cargas de FP diferentes, não caem o mesmo.
+  const angulos = ('opcoes' in parcela ? parcela.opcoes.flat() : [parcela]).map((x) => ('atraso' in x ? x.atraso : '')).join(' ');
   return [{
     nome: `só com o circuito ${[c.numero.trim(), c.nome.trim() && `“${c.nome.trim()}”`].filter(Boolean).join(' ') || 'sem nome'} ligado`,
-    parcelas, daTabela: parcelas, fp, chave: `${FASES.filter((f) => c.fases.includes(f)).join('')}${duasComNeutro} ${fp}`,
+    parcelas, daTabela: parcelas, fp, chave: `${FASES.filter((f) => c.fases.includes(f)).join('')} ${angulos}`,
   }];
 }
 
@@ -404,17 +405,17 @@ type NivelDoQuadro = {
 
 // Um trecho de três fases. `casos`: tudo o que pode estar ligado abaixo, com a demanda primeiro; `perdas`: as dos
 // transformadores daqui para baixo; `linhas`: as correntes de um caso, com elas.
-function eletricoDoAlimentador({ ib, tensoes, casos, perdas, comNeutro, trianguloAbaixo, porCarga, linhas }: {
-  ib: number; tensoes: Tensoes; casos: Ligado[]; perdas: Potencia; comNeutro: boolean; trianguloAbaixo: boolean; porCarga: boolean;
+function eletricoDoAlimentador({ ib, tensoes, casos, perdas, comNeutro, trianguloAbaixo, linhas }: {
+  ib: number; tensoes: Tensoes; casos: Ligado[]; perdas: Potencia; comNeutro: boolean; trianguloAbaixo: boolean;
   linhas: (x: Ligado) => Record<Fase, number>;
 }): Eletrico {
   const fpDe = ({ parcelas, fp }: Ligado) => fpComPerdas(parcelas, fp, perdas, tensoes);
   return {
     uso: 'forca', sistema: 'tri', tensao: tensoes.linha, ib, fp: fpDe(casos[0]), comNeutro, limiteRigido: false,
     ...(comNeutro && { casosDeCarga: casos.map((x) => ({ nome: x.nome, correntes: linhas(x), fp: fpDe(x) })) }),
-    // A conta de sempre supõe o mesmo FP nas fases e cada corrente no ângulo da sua. Onde não basta, entra a soma carga a
-    // carga: acima de um triângulo-estrela, no trecho sem neutro e no trecho 2.
-    ...((porCarga || trianguloAbaixo) && { soma: somaDasCargas(casos, perdas, tensoes, { semNeutro: !comNeutro, trianguloAbaixo }) }),
+    // A conta por fase supõe o mesmo FP nas três e cada corrente no ângulo da sua. Com cargas entre fases ou FPs diferentes
+    // ficaria abaixo da real: vale a maior entre ela e a soma carga a carga.
+    soma: somaDasCargas(casos, perdas, tensoes, { semNeutro: !comNeutro, trianguloAbaixo }),
   };
 }
 
@@ -517,7 +518,7 @@ function casoDoQuadro(
       // A demanda supõe cargas desligadas; um circuito que fique ligado sozinho pode desequilibrar mais.
       const casos = [demanda, ...abaixo.sozinhos, ...abaixo.demandas];
       eletrico = eletricoDoAlimentador({
-        ib, tensoes, casos, perdas, comNeutro: true, trianguloAbaixo: abaixo.temTriangulo, porCarga: Boolean(trafo),
+        ib, tensoes, casos, perdas, comNeutro: true, trianguloAbaixo: abaixo.temTriangulo,
         linhas: (x) => correntesPorLinha([...x.parcelas, ...debaixo], false),
       });
       // O que os alimentadores acima veem deste quadro.
@@ -541,7 +542,7 @@ function casoDoQuadro(
             const daqui = perdasComoCarga(perdas, entrada);
             doPrimario = eletricoDoAlimentador({
               ib: passou.ib, tensoes: entrada, casos: passou.casos, perdas: totais, comNeutro: !semNeutro, trianguloAbaixo: abaixo.temTriangulo,
-              porCarga: semNeutro, linhas: (x) => linhasComPerdas([...x.parcelas, ...daqui], false, passou.perdas, entrada),
+              linhas: (x) => linhasComPerdas([...x.parcelas, ...daqui], false, passou.perdas, entrada),
             });
             acima = paraCima(totais, demandasAcima(passou.casos), passou.ib, passou.ib);
             doTrafo.push(...sobrecargas(q, saida.demanda, perdas, passou, ib));

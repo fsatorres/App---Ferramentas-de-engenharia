@@ -54,7 +54,7 @@ Dimensionamento:
 - Alimentador nunca abaixo do maior circuito ou quadro logo abaixo, mesmo com fator próprio.
 
 Queda:
-- Alimentador: pior fase, com a corrente do neutro, para a demanda provável e para cada circuito sozinho. **Não cobre todos os circuitos de uma fase ligados com as outras desligadas.**
+- Alimentador: a maior entre a conta por fase, com o mesmo FP nas três, e a soma carga a carga na tensão mais prejudicada (desde a 0.4.3), com a corrente do neutro, para a demanda provável e para cada circuito sozinho. **Não cobre todos os circuitos de uma fase ligados com as outras desligadas.**
 - Duas fases com neutro: queda entre fase e neutro, cargas divididas por igual. Três fases: carga equilibrada, com aviso quando a quantidade não é múltipla de 3.
 - Só alimentação trifásica em estrela; tensões de linha e de fase com até 1% de diferença. 220/110 V bifásico rural fica fora.
 

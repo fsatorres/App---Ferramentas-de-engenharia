@@ -99,6 +99,25 @@ describe('projeto de quadros', () => {
     expect(emissao.resultados[4]).toMatchObject({ secao: 0, in: 0, iz: 0, atende: false });
   });
 
+  test('emitido na 0.4.2 com a queda do alimentador menor que a real: diverge a queda, dele e dos circuitos; só trifásico, nada', () => {
+    const emitidoAntes = (fases: string[]) => {
+      const e = base();
+      e.projeto.quadros = [quadro('QDG', { alimentador: { comprimento: 15 } })];
+      e.projeto.circuitos = fases.map((f, i) => circuito(`c${i}`, 'QDG', f, [carga({ id: `k${i}`, tipo: 'especifico', potencia: 5500, unidade: 'W', fp: 1 })]));
+      return emitir(e);
+    };
+    const e = emitidoAntes(['AB', 'AB', 'C']);
+    e.emissoes[0].versaoApp = '0.4.2';
+    for (const x of e.emissoes[0].resultados) x.quedaAcumuladaPct -= 0.3; // o que a conta por fase deixava de fora
+    expect(detalharDivergenciasQuadros(e).map((d) => [d.alvoId, d.campos, d.situacao]))
+      .toEqual(['QDG', 'c0', 'c1', 'c2'].map((id) => [id, ['quedaAcumuladaPct'], null]));
+    const trifasico = emitidoAntes(['ABC', 'ABC']);
+    // O valor que a 0.4.2 dava: √3 · I · L · R sobre 220 V.
+    const { ib, dimensionado } = calcularProjeto(trifasico.projeto).quadros.QDG;
+    trifasico.emissoes[0].resultados[0].quedaAcumuladaPct = Math.sqrt(3) * ib * 0.015 * dimensionado!.calculo.rCorrigido / 220 * 100;
+    expect(detalharDivergenciasQuadros(trifasico)).toEqual([]);
+  });
+
   test('sem emissão, ou sem mudança, nada diverge', () => {
     expect(detalharDivergenciasQuadros(base())).toEqual([]);
     expect(depois(() => {})).toEqual([]);

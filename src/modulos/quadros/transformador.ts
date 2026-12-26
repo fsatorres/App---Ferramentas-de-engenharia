@@ -66,9 +66,12 @@ export const parcelasNoPrimario = (parcelas: Parcela[], ligacao: Ligacao, primar
     ? [{ opcoes: x.opcoes.map((o) => parcelasNoPrimario(o, ligacao, primario, secundario)) }]
     : elementosNoPrimario(x, ligacao, primario, secundario)));
 
-const SEGUINTE: Record<Fase, Fase> = { A: 'B', B: 'C', C: 'A' };
-const girar = (parcelas: Parcela[]): Parcela[] => parcelas.map((x) => ('opcoes' in x ? { opcoes: x.opcoes.map(girar) }
-  : { ...x, fases: x.fases.map((f) => SEGUINTE[f]) }));
+const trocar = (parcelas: Parcela[], por: Record<Fase, Fase>): Parcela[] => parcelas.map((x) => ('opcoes' in x
+  ? { opcoes: x.opcoes.map((o) => trocar(o, por)) } : { ...x, fases: x.fases.map((f) => por[f]) }));
+const girar = (parcelas: Parcela[]) => trocar(parcelas, { A: 'B', B: 'C', C: 'A' });
+// Na sequência A-C-B, a tensão da fase B está onde a conta põe a da C, e vice-versa: trocam-se os nomes.
+export const ESPELHO: Record<Fase, Fase> = { A: 'A', B: 'C', C: 'B' };
+export const naSequenciaInversa = (parcelas: Parcela[]) => trocar(parcelas, ESPELHO);
 const equilibrada = (x: Parcela): boolean => ('opcoes' in x ? x.opcoes.every((o) => o.every(equilibrada)) : x.fases.length === 3);
 
 // O grupo do triângulo-estrela (Dyn1, Dyn11...) diz que linhas alimentam cada fase, e o app não o pede. Sozinho, o
@@ -180,19 +183,20 @@ function somar(projetadas: Projetada[], tensao: number, z: Impedancia, neutro: n
   }
   return total;
 }
-const maior = (quedas: Queda[]) => quedas.reduce((a, b) => (b.v > a.v ? b : a));
+const maior = <Q extends Queda>(quedas: Q[]) => quedas.reduce((a, b) => (b.v > a.v ? b : a));
 
 type Opcoes = {
   trianguloAbaixo: boolean; // há um triângulo-estrela em qualquer nível abaixo, e a queda vai ser somada à dele
   neutro?: number; // impedância do condutor neutro em relação à da fase; sem ele, só a das fases
 };
+export type PiorQueda = Queda & { fases: Fase[]; neutro: boolean }; // a tensão: entre fases, ou de fase, com ou sem a parcela do neutro
 // A pior das tensões, referida à de fase. As contas que não dependem da impedância se fazem uma vez só.
-export function piorQueda(parcelas: Parcela[]): (z: Impedancia, opcoes: Opcoes) => Queda {
+export function piorQueda(parcelas: Parcela[]): (z: Impedancia, opcoes: Opcoes) => PiorQueda {
   const projetadas = parcelas.map(projetar);
   return (z, { trianguloAbaixo, neutro = 0 }) => {
-    const em = (grupo: number, escala = 1) => FASES.map((_, i) => {
+    const em = (grupo: number, escala = 1) => FASES.map((f, i): PiorQueda => {
       const { v, ativa, reativa } = somar(projetadas, grupo + i, z, neutro);
-      return { v: v * escala, ativa: ativa * escala, reativa: reativa * escala };
+      return { v: v * escala, ativa: ativa * escala, reativa: reativa * escala, fases: grupo === GRUPOS.linha ? LINHAS[f] : [f], neutro: grupo === GRUPOS.fase };
     });
     return maior([...em(GRUPOS.fase), ...em(GRUPOS.linha, 1 / Math.sqrt(3)), ...(trianguloAbaixo ? em(GRUPOS.semNeutro) : [])]);
   };

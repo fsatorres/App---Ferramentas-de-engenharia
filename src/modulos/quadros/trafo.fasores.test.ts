@@ -1,4 +1,4 @@
-// Projetos sorteados com transformadores, conferidos por uma conta com fasores que não usa nada do cálculo: só as
+// Projetos sorteados, com e sem transformadores, conferidos por uma conta com fasores que não usa nada do cálculo: só as
 // cargas, os dados da placa e os cabos escolhidos.
 import { carga, circuito, projeto, quadro, transformador } from '../../testes/quadros';
 import { calcularProjeto, type ResultadoTrecho } from './calculo';
@@ -34,7 +34,7 @@ const pior = (v: Tres, linha: number) => 100 * Math.max(...[0, 1, 2].flatMap((i)
   1 - modulo(v[i]) / (linha / Math.sqrt(3)), 1 - modulo(menos(v[i], v[depois(i)])) / linha,
 ]));
 
-type Sorteado = { p: Projeto; grupo: Record<string, number>; entreFases: Record<string, boolean>; misto: boolean };
+type Sorteado = { p: Projeto; grupo: Record<string, number>; entreFases: Record<string, boolean> };
 function sortear(semente: number): Sorteado {
   const r = sorteio(semente);
   const um = <T,>(lista: readonly T[]): T => lista[Math.floor(r() * lista.length)];
@@ -62,7 +62,7 @@ function sortear(semente: number): Sorteado {
     return circuito(`${q.id}-${i}`, q.id, fases, cargas, { ...(fases.length === 2 && { comNeutro: r() < 0.5 }) });
   }));
   return {
-    p: projeto({ tensaoLinha: 380, tensaoFase: 220, quadros, circuitos, origem: 'trafo-ou-gerador' }), misto,
+    p: projeto({ tensaoLinha: 380, tensaoFase: 220, quadros, circuitos, origem: 'trafo-ou-gerador' }),
     grupo: Object.fromEntries(quadros.map((q) => [q.id, Math.floor(r() * 3)])),
     entreFases: Object.fromEntries(circuitos.map((c) => [c.id, r() < 0.5])),
   };
@@ -86,8 +86,8 @@ function doCircuito(c: Circuito, linha: number, fase: number, entreFases: boolea
 
 type Falha = { semente: number; onde: string; app: number; real: number };
 
-function conferir(semente: number): { falhas: Falha[]; trechos: number; acumuladas: number } {
-  const { p, grupo, entreFases, misto } = sortear(semente);
+function conferir(semente: number): { falhas: Falha[]; trechos: number; acumuladas: number; semTrafo: boolean } {
+  const { p, grupo, entreFases } = sortear(semente);
   const r = calcularProjeto(p);
   const falhas: Falha[] = [];
   let [trechos, acumuladas] = [0, 0];
@@ -97,7 +97,6 @@ function conferir(semente: number): { falhas: Falha[]; trechos: number; acumulad
   const tensaoDe = (q: Quadro): { linha: number; fase: number } => (q.trafo ? { linha: q.trafo.tensaoLinha!, fase: q.trafo.tensaoFase! }
     : q.paiId === null ? { linha: p.tensaoLinha, fase: p.tensaoFase } : tensaoDe(p.quadros.find((x) => x.id === q.paiId)!));
   const filhos = (id: string) => p.quadros.filter((q) => q.paiId === id);
-  const trianguloEm = (q: Quadro): boolean => q.trafo?.ligacao === 'triangulo-estrela' || filhos(q.id).some(trianguloEm);
 
   // Do secundário para o primário. A fase k do secundário é alimentada pelo par (k + g, k + g + 1) do primário.
   const passar = (i: Tres, a: number, delta: boolean, g: number): Tres => {
@@ -143,22 +142,19 @@ function conferir(semente: number): { falhas: Falha[]; trechos: number; acumulad
     const { trafo } = q;
     const delta = trafo?.ligacao === 'triangulo-estrela';
     naoAbaixo(`${q.id} ib`, doQuadro.ib, Math.max(...primario[q.id].map(modulo)));
-    // O alimentador com neutro e sem triângulo-estrela abaixo usa a conta de sempre, que supõe o mesmo FP nas três fases e
-    // cada corrente no ângulo da sua: só se confere quando é assim.
-    const simples = !misto && p.circuitos.every((c) => c.fases.length !== 2);
     let v: Tres | null = null;
-    const trecho = (onde: string, x: ResultadoTrecho, dados: Trecho, i: Tres, linha: number, confere: boolean, comNeutro: boolean, antes: Tres | null) => {
+    const trecho = (onde: string, x: ResultadoTrecho, dados: Trecho, i: Tres, linha: number, comNeutro: boolean, antes: Tres | null) => {
       if (!x.dimensionado) return null;
       trechos++;
-      if (confere) naoAbaixo(`${onde} queda`, x.quedaPct, pior(cair(equilibrado(linha / Math.sqrt(3)), i, dados, x, comNeutro), linha));
-      return antes && confere ? cair(antes, i, dados, x, comNeutro) : null;
+      naoAbaixo(`${onde} queda`, x.quedaPct, pior(cair(equilibrado(linha / Math.sqrt(3)), i, dados, x, comNeutro), linha));
+      return antes && cair(antes, i, dados, x, comNeutro);
     };
     const acumulada = (onde: string, valor: number, linha: number) => {
       if (!v || !valor) return;
       acumuladas++;
       naoAbaixo(`${onde} acumulada`, valor, pior(v, linha));
     };
-    v = trecho(`${q.id} trecho 1`, doQuadro, q.alimentador, primario[q.id], entrada.linha, simples || trianguloEm(q), !delta, chega);
+    v = trecho(`${q.id} trecho 1`, doQuadro, q.alimentador, primario[q.id], entrada.linha, !delta, chega);
     acumulada(`${q.id} trecho 1`, doQuadro.quedaAcumuladaPct, entrada.linha);
     if (trafo) {
       naoAbaixo(`${q.id} secundário ib`, doQuadro.secundario!.ib, Math.max(...barra[q.id].map(modulo)));
@@ -177,7 +173,7 @@ function conferir(semente: number): { falhas: Falha[]; trechos: number; acumulad
         v = interna(vazio);
         acumulada(`${q.id} transformador`, doQuadro.trafo!.quedaAcumuladaPct, t.linha);
       }
-      v = trecho(`${q.id} trecho 2`, doQuadro.secundario!, trafo.secundario, barra[q.id], t.linha, true, true, v);
+      v = trecho(`${q.id} trecho 2`, doQuadro.secundario!, trafo.secundario, barra[q.id], t.linha, true, v);
       acumulada(`${q.id} trecho 2`, doQuadro.secundario!.quedaAcumuladaPct, t.linha);
     }
     for (const filho of filhos(q.id)) descer(filho, v);
@@ -185,20 +181,21 @@ function conferir(semente: number): { falhas: Falha[]; trechos: number; acumulad
   const [raiz] = p.quadros;
   subir(raiz);
   descer(raiz, equilibrado(p.tensaoLinha / Math.sqrt(3)));
-  return { falhas, trechos, acumuladas };
+  return { falhas, trechos, acumuladas, semTrafo: !p.quadros.some((q) => q.trafo) };
 }
 
-// Fora daqui: a queda do alimentador com neutro e sem triângulo-estrela abaixo, com cargas entre fases ou FPs diferentes.
 test('correntes e quedas nunca abaixo das calculadas com fasores, em qualquer grupo de ligação', () => {
-  const total = { trechos: 0, acumuladas: 0 };
+  const total = { trechos: 0, acumuladas: 0, semTrafo: 0 };
   const falhas: Falha[] = [];
   for (let semente = 1; semente <= 400; semente++) {
     const x = conferir(semente);
     falhas.push(...x.falhas);
     total.trechos += x.trechos;
+    total.semTrafo += Number(x.semTrafo);
     total.acumuladas += x.acumuladas;
   }
   expect(falhas.slice(0, 8)).toEqual([]);
+  expect(total.semTrafo).toBeGreaterThan(20);
   expect(total.trechos).toBeGreaterThan(1500);
   expect(total.acumuladas).toBeGreaterThan(400);
 }, 30000);

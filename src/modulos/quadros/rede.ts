@@ -6,8 +6,8 @@ import { potenciaDaCarga } from './demanda';
 import { tensoesDaEntrada, tensoesDoQuadro, type Circuito, type Fase, type Projeto, type Quadro, type Transformador } from './projeto';
 import type { Carga } from './tiposDeCarga';
 import {
-  comPerdas, correnteNominal, correntesPorLinha, emQualquerGrupo, erroDasTensoes, errosDaPlaca, parcelasNoPrimario, perdas, piorQueda,
-  resistenciaEReatancia, type Elemento, type Parcela, type Placa, type PorFase, type Queda, type Tensoes,
+  comPerdas, correnteNominal, correntesPorLinha, emQualquerGrupo, erroDasTensoes, errosDaPlaca, ESPELHO, naSequenciaInversa, parcelasNoPrimario, perdas,
+  piorQueda, resistenciaEReatancia, type Elemento, type Parcela, type Placa, type PorFase, type Queda, type Tensoes,
 } from './transformador';
 
 const soma = (valores: number[]) => valores.reduce((total, v) => total + v, 0);
@@ -33,8 +33,7 @@ export function correnteDoCircuito(p: Projeto, c: Circuito, fatores?: Record<str
 // - cargas de FP diferentes: a soma dos kVA, que dá a corrente, ou a soma com os ângulos, que dá a queda.
 export function parcelaDoCircuito(p: Projeto, c: Circuito, fatores?: Record<string, number>, vezes = 1): Parcela {
   const corrente = correnteDoCircuito(p, c, fatores) * vezes;
-  // Sem transformador no projeto, os ângulos não servem a nada.
-  if (!(corrente > 0) || !p.quadros.some((q) => q.trafo)) return { corrente, fases: c.fases, atraso: 0 };
+  if (!(corrente > 0)) return { corrente, fases: c.fases, atraso: 0 };
   const potencias = ativas(c.cargas).map((x) => ({ ...potenciaDaCarga(x), f: fatores ? fatores[x.id] : 1 }));
   const kva = soma(potencias.map((x) => x.kva * x.f));
   const kw = soma(potencias.map((x) => x.kw * x.f));
@@ -144,12 +143,21 @@ const noPrimarioDo = (q: Quadro, primario: Tensoes, secundario: Tensoes) => (x: 
 export function somaDasCargas(
   ligados: Ligado[], perdasAbaixo: Potencia, t: Tensoes, { semNeutro, trianguloAbaixo }: { semNeutro: boolean; trianguloAbaixo: boolean },
 ): SomaDasCargas {
-  const casos = ligados.map(({ nome, parcelas }) => ({ nome, queda: piorQueda([...parcelas, ...perdasComoCarga(perdasAbaixo, t)]) }));
+  // A sequência das fases não se conhece, e com cargas entre fases a queda muda com ela: contam as duas.
+  const casos = ligados.flatMap(({ nome, parcelas }) => {
+    const todas = [...parcelas, ...perdasComoCarga(perdasAbaixo, t)];
+    return [{ nome, inversa: false, queda: piorQueda(todas) }, { nome, inversa: true, queda: piorQueda(naSequenciaInversa(todas)) }];
+  });
   return {
     pior: (z, neutro) => {
-      const quedas = casos.map(({ nome, queda }) => ({ nome, ...queda(z, { trianguloAbaixo, neutro }) }));
-      const { nome, ativa, reativa } = quedas.reduce((a, b) => (b.v > a.v * (1 + TOLERANCIA) ? b : a));
-      return { nome, ativa: ativa * Math.sqrt(3), reativa: reativa * Math.sqrt(3) };
+      const quedas = casos.map(({ nome, inversa, queda }) => ({ nome, inversa, ...queda(z, { trianguloAbaixo, neutro }) }));
+      const { nome, inversa, ativa, reativa, fases, neutro: comNeutro } = quedas.reduce((a, b) => (b.v > a.v * (1 + TOLERANCIA) ? b : a));
+      const faseNeutro = comNeutro && !semNeutro;
+      const escala = faseNeutro ? 1 : Math.sqrt(3);
+      return {
+        nome, ativa: ativa * escala, reativa: reativa * escala, faseNeutro, sequencia: inversa ? 'A-C-B' : 'A-B-C',
+        fases: fases.map((f) => (inversa ? ESPELHO[f] : f)).sort().join('-'),
+      };
     },
     ...(semNeutro && { semNeutro: true as const }),
   };

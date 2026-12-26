@@ -31,13 +31,13 @@ describe('projeto do roteiro', () => {
     expect(f.entrada).toMatchObject({
       origem: 'Rede', tensoes: '380/220 V · 3F+N+T', medidor: true, cabo: '3×6 (6) + T 6 mm²', disjuntor: '3P 32 A C', disjuntorEm: null, marca: null,
     });
-    expect(f.entrada!.detalhes).toEqual(['PVC 70 °C · 15 m', 'queda 0,76%']);
+    expect(f.entrada!.detalhes).toEqual(['PVC 70 °C · 15 m', 'queda 1,09%']);
     expect(f.saidas.filter((s) => s.tipo === 'reserva')).toHaveLength(2);
     expect([f.dps, f.barramento]).toEqual([null, null]);
   });
 
   test('cada circuito, no desenho e na tabela', () => {
-    expect(f.linhas.map((l) => l.celulas[COLUNAS.indexOf('ΔV acum. (%)')])).toEqual(['2,08', '2,74', '2,24', '2,50', '1,62']);
+    expect(f.linhas.map((l) => l.celulas[COLUNAS.indexOf('ΔV acum. (%)')])).toEqual(['2,41', '3,07', '2,57', '2,83', '1,95']);
     expect(f.saidas.slice(0, 5).map((s) => [s.fases, s.disjuntor, s.numero, s.cabo, s.destino])).toEqual([
       ['A', '1P 10 A C', '1', '1×1,5 (1,5) + T 1,5 mm²', 'Iluminação'],
       ['C', '1P 10 A C', '2', '1×2,5 (2,5) + T 2,5 mm²', 'Tomadas'],
@@ -46,7 +46,7 @@ describe('projeto do roteiro', () => {
       ['ABC', '3P 10 A C', '5', '3×2,5 (2,5) + T 2,5 mm²', 'Bomba'],
     ]);
     expect(f.linhas[0].celulas).toEqual(['1', 'Iluminação', '1.000', '0,92', 'A', '220', '4,94', '1,5', '1,5', '1,5', 'PVC', '2', 'B1', '10',
-      '20', '2,08', '4,94', '', '']);
+      '20', '2,41', '4,94', '', '']);
     // A potência do motor é a elétrica: 3680 W no eixo / 0,85.
     expect(celula(f, 'bomba', 'Pot. (W)')).toBe('4.329');
   });

@@ -24,10 +24,12 @@ export type Entrada = {
 
 // Correntes que podem ocorrer juntas nas três fases, com o mesmo FP; `nome` diz qual: "com a demanda".
 export type CasoDeCarga = { nome: string; correntes: Record<'A' | 'B' | 'C', number>; fp: number };
-// A queda somada carga a carga, com o ângulo de cada uma: r · ativa + x · reativa, em V entre fases com r e x em Ω.
+// A queda somada carga a carga, com o ângulo de cada uma, na tensão mais prejudicada: r · ativa + x · reativa, em V com
+// r e x em Ω. `faseNeutro`: a tensão é a de fase; senão, entre fases, ou de uma fase posta na base da de linha.
 export type SomaDasCargas = {
   // `neutro`: como em `desequilibrio`; 0, sem ele.
-  pior: (z: { r: number; x: number }, neutro: number) => { nome: string; ativa: number; reativa: number };
+  pior: (z: { r: number; x: number }, neutro: number) =>
+    { nome: string; ativa: number; reativa: number; fases: string; sequencia: string; faseNeutro: boolean };
   semNeutro?: true; // o trecho não leva neutro: vale só a soma
 };
 // O que só o projeto de quadros informa; não faz parte da entrada gravada.
@@ -232,14 +234,16 @@ function quedaNaFase(
 
 function quedaSomada(e: Entrada, r: number, { soma, desequilibrio }: Complemento, conta: Escrita['conta']) {
   const n = e.condutoresPorFase;
-  const { nome, ativa, reativa } = soma!.pior({ r: r / n, x: e.cabo.x / n }, soma!.semNeutro ? 0 : desequilibrio?.neutro ?? 1);
+  const { nome, ativa, reativa, fases, sequencia, faseNeutro } = soma!.pior({ r: r / n, x: e.cabo.x / n }, soma!.semNeutro ? 0 : desequilibrio?.neutro ?? 1);
   const divisor = n > 1 ? ' / n' : '';
+  const tensao = faseNeutro ? `entre a fase ${fases} e o neutro` : fases.includes('-') ? `entre as fases ${fases}` : `da fase ${fases}, vezes √3`;
   return {
-    v: (e.comprimento / 1000) * (r / n * ativa + e.cabo.x / n * reativa),
+    quedaV: (e.comprimento / 1000) * (r / n * ativa + e.cabo.x / n * reativa), faseNeutro,
     textos: () => ({
       formula: `ΔV = (L / 1000) · (R${divisor} · Ia + X${divisor} · Ir)`,
       substituicao: `ΔV = (${dado(e.comprimento, 2)} / 1000) · (${conta(r, 4)}${n > 1 ? ` / ${n}` : ''} · ${conta(ativa, 2)} + ${dado(e.cabo.x, 4)}${n > 1 ? ` / ${n}` : ''} · ${conta(reativa, 2)})`,
-      referencia: `Soma carga a carga, com o ângulo de cada uma, na tensão mais prejudicada, ${nome}; Ia e Ir: partes ativa e reativa, em relação à tensão entre fases`,
+      referencia: `Tensão ${tensao}, a mais prejudicada, ${nome}, na sequência de fases ${sequencia}. Ia e Ir: soma, carga a carga, das partes da corrente em fase e em quadratura com `
+        + `essa tensão${faseNeutro ? ', com o retorno pelo neutro' : ''}; a carga que a elevaria ${faseNeutro ? 'só conta no neutro' : 'fica de fora'}`,
     }),
   };
 }
@@ -266,14 +270,16 @@ export function calcular(e: Entrada, complemento: Complemento = {}): { ok: true;
   // A desequilibrada se compara com a tensão de fase; nunca vale menos que a da corrente de projeto nas três fases.
   const { conta, entrada } = escrita(complemento.calculados);
   const porFase = (tri || e.sistema === 'bi') && complemento.desequilibrio ? quedaDesequilibrada(e, rCorrigido, complemento.desequilibrio, conta) : undefined;
-  const desequilibrada = porFase && porFase.quedaV * Math.sqrt(3) > equilibradaV * (1 + TOLERANCIA) ? porFase : undefined;
+  const naLinha = (x: { quedaV: number; faseNeutro: boolean }) => x.quedaV * (x.faseNeutro ? Math.sqrt(3) : 1);
+  const desequilibrada = porFase && porFase.quedaV * Math.sqrt(3) > equilibradaV * (1 + TOLERANCIA) ? { ...porFase, faseNeutro: true } : undefined;
   const daSoma = tri && complemento.soma ? quedaSomada(e, rCorrigido, complemento, conta) : undefined;
-  const outra = desequilibrada ? desequilibrada.quedaV * Math.sqrt(3) : equilibradaV;
+  const outra = desequilibrada ? naLinha(desequilibrada) : equilibradaV;
   // No empate com a conta de sempre, fica ela, que é a mais simples de conferir.
-  const usaSoma = daSoma && (daSoma.v > outra * (1 + TOLERANCIA) || (complemento.soma!.semNeutro && daSoma.v < outra * (1 - TOLERANCIA)));
-  const [pior, somada] = usaSoma ? [undefined, daSoma] : [desequilibrada, undefined];
-  const textos = pior?.textos() ?? somada?.textos();
-  const quedaV = pior?.quedaV ?? somada?.v ?? equilibradaV;
+  const usaSoma = daSoma && (naLinha(daSoma) > outra * (1 + TOLERANCIA) || (complemento.soma!.semNeutro && naLinha(daSoma) < outra * (1 - TOLERANCIA)));
+  const escolhida = usaSoma ? daSoma : desequilibrada;
+  const textos = escolhida?.textos();
+  const quedaV = escolhida?.quedaV ?? equilibradaV;
+  const pior = escolhida?.faseNeutro;
   const tensao = pior ? e.tensao / Math.sqrt(3) : e.tensao;
   const tensaoNum = `${dado(e.tensao, 2)}${pior ? ' / √3' : ''}`;
   const quedaPct = quedaV / tensao * 100;

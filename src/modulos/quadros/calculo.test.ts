@@ -1,4 +1,4 @@
-import { carga, circuito, corfio, HEPR, projeto, quadro, trechoHepr } from '../../testes/quadros';
+import { carga, circuito, corfio, estudoDoRoteiro, HEPR, projeto, quadro, trechoHepr } from '../../testes/quadros';
 import { equacao } from '../../relatorio/equacao';
 import { calcularProjeto, demandaDoQuadro, fatorDaTabela, type ResultadoProjeto } from './calculo';
 import { potenciaDaCarga } from './demanda';
@@ -645,6 +645,63 @@ describe('cada circuito sozinho na queda do alimentador', () => {
   });
 });
 
+describe('cargas entre fases junto de cargas na outra fase', () => {
+  // Valores mínimos, por fasores exatos na sequência A-B-C, num alimentador de 40 m; a conta por fase dava o que está em `antes`.
+  const caso = (tensoes: Pick<Projeto, 'tensaoLinha' | 'tensaoFase'>, secao: number, cargas: [string, number, number][]) => calcularProjeto(projeto({
+    ...tensoes, quadros: [quadro('QDG', { alimentador: { comprimento: 40, secao }, ajuste: ajuste(1) })],
+    circuitos: cargas.map(([fases, potencia, fp], i) => circuito(`c${i}`, 'QDG', fases, [w(potencia, { fp })])),
+  })).quadros.QDG;
+  const EM_380 = { tensaoLinha: 380, tensaoFase: 220 };
+  const EM_220 = { tensaoLinha: 220, tensaoFase: 127 };
+  const tres = (x: [string, number, number]) => [x, x, x];
+  const CHUVEIROS = [...tres(['AB', 5500, 1]), ...tres(['C', 3000, 0.92])];
+  const MISTO: [string, number, number][] = [['A', 1000, 0.92], ['C', 2000, 0.92], ['C', 2000, 0.92], ['AB', 5500, 1], ['ABC', 4000, 0.85]];
+  test.each([
+    ['chuveiros, 380 V', EM_380, 10, CHUVEIROS, { antes: 1.86, minimo: 3.45, maximo: 3.6 }],
+    ['chuveiros, 220 V', EM_220, 25, CHUVEIROS, { antes: 2.31, minimo: 4.34, maximo: 4.5 }],
+    ['misto, 380 V', EM_380, 6, MISTO, { antes: 2.11, minimo: 2.79, maximo: 3.1 }],
+    ['misto, 220 V', EM_220, 10, MISTO, { antes: 3.68, minimo: 4.89, maximo: 5.4 }],
+  ])('%s', (_, tensoes, secao, cargas, { antes, minimo, maximo }) => {
+    const { quedaPct, dimensionado } = caso(tensoes, secao, cargas);
+    expect(quedaPct).toBeGreaterThan(minimo - 0.005);
+    expect(quedaPct).toBeGreaterThan(antes);
+    expect(quedaPct).toBeLessThan(maximo);
+    const [queda, percentual] = dimensionado!.calculo.passos.filter((x) => x.titulo.startsWith('Queda'));
+    expect(queda.referencia).toMatch(/^Tensão entre .* a mais prejudicada, com a demanda, na sequência de fases A-/);
+    // A substituição escrita dá o valor do passo.
+    const conta = (texto: string) => Function(`return ${texto.split('=')[1].replace(/\./g, '').replace(/,/g, '.').replace(/·/g, '*').replace(/√3/g, 'Math.sqrt(3)')}`)() as number;
+    expect(conta(queda.substituicao)).toBeCloseTo(queda.valor, 3);
+    expect(conta(percentual.substituicao)).toBeCloseTo(quedaPct, 3);
+  });
+
+  test('quadro do roteiro: Ia e Ir refeitos à mão, na fase C com a sequência A-C-B', () => {
+    const q = calcularProjeto(estudoDoRoteiro().projeto).quadros.QDG;
+    const passo = q.dimensionado!.calculo.passos.find((x) => x.titulo === 'Queda de tensão')!;
+    expect(passo.referencia).toContain('Tensão entre a fase C e o neutro, a mais prejudicada, com a demanda, na sequência de fases A-C-B.');
+    // Fase C: tomadas (fator 0,86) e ar, a 220 V e FP 0,92, contam na fase e no neutro; a bomba só na fase; o chuveiro, em
+    // A-B, fica de fora; a iluminação, em A, volta pelo neutro 120° à frente da tensão de C.
+    const seno = (fp: number) => Math.sqrt(1 - fp * fp);
+    const mono = (2000 * 0.86 + 2000) / 0.92 / (380 / Math.sqrt(3));
+    const bomba = 3680 / 0.85 / 0.85 / (Math.sqrt(3) * 380);
+    const luz = 1000 * 0.86 / 0.92 / (380 / Math.sqrt(3));
+    const angulo = 2 * Math.PI / 3 - Math.acos(0.92);
+    const ia = 2 * mono * 0.92 + bomba * 0.85 + luz * Math.cos(angulo);
+    const ir = 2 * mono * seno(0.92) + bomba * seno(0.85) - luz * Math.sin(angulo);
+    expect(passo.valor).toBeCloseTo(0.015 * (3.949 * ia + 0.1029 * ir), 1);
+    const [, escritoIa, escritoIr] = /· ([\d,]+) \+ [\d,]+ · ([\d,]+)\)$/.exec(passo.substituicao)!.map((x) => Number(x.replace(',', '.')));
+    expect(escritoIa).toBeCloseTo(ia, 0);
+    expect(escritoIr).toBeCloseTo(ir, 0);
+  });
+
+  test('só trifásico: a conta de sempre, com o texto de sempre', () => {
+    for (const [tensoes, secao, queda] of [[EM_380, 10, 1.93], [EM_220, 35, 1.74]] as const) {
+      const r = caso(tensoes, secao, [['ABC', 30000, 0.92]]);
+      expect(r.quedaPct).toBeCloseTo(queda, 2);
+      expect(r.dimensionado!.calculo.passos.find((x) => x.titulo === 'Queda de tensão')!.formula).toBe('ΔV = √3 · I · (L / 1000) · (R · cos φ + X · sen φ)');
+    }
+  });
+});
+
 describe('queda do alimentador desequilibrado', () => {
   const um = (dados: Partial<Trecho>, terminal: Partial<Trecho>, fases = 'A') => calcularProjeto(projeto({
     quadros: [quadro('QDG', { alimentador: { comprimento: 60, ...dados } })],
@@ -903,8 +960,25 @@ function projetoSorteado(semente: number, sujo: number): Projeto {
   });
 }
 
+type Fasor = [number, number];
+const polar = (modulo: number, graus: number): Fasor => [modulo * Math.cos(graus * Math.PI / 180), modulo * Math.sin(graus * Math.PI / 180)];
+const SEQUENCIAS = [[0, -120, 120], [0, 120, -120]]; // os ângulos das tensões de fase A, B e C: não se sabe qual
+
+// A maior queda exata entre as três tensões de fase e as três de linha, em %, com o neutro em série.
+function quedaExata(correntes: Fasor[], angulos: number[], r: number, x: number, metros: number, neutro: number): number {
+  const cai = ([a, b]: Fasor, k = 1): Fasor => [k * metros / 1000 * (r * a - x * b), k * metros / 1000 * (r * b + x * a)];
+  const base = 220 / Math.sqrt(3);
+  const doNeutro = cai([0, 1].map((k) => correntes[0][k] + correntes[1][k] + correntes[2][k]) as Fasor, neutro);
+  const v = correntes.map((i, f) => polar(base, angulos[f]).map((e, k) => e - cai(i)[k] - doNeutro[k]));
+  return 100 * Math.max(...v.flatMap((a, f) => {
+    const b = v[(f + 1) % 3];
+    return [1 - Math.hypot(a[0], a[1]) / base, 1 - Math.hypot(a[0] - b[0], a[1] - b[1]) / 220];
+  }));
+}
+
 // As correntes de cada caso, pela árvore, sem usar as do cálculo. undefined: há algo abaixo sem corrente conhecida.
-function casosAbaixo(p: Projeto, r: ResultadoProjeto, q: Quadro): { correntes: number[]; fp: number }[] | undefined {
+// `fasores`: com o ângulo de cada carga, e as de duas fases com neutro ligadas dos dois modos, nas duas sequências.
+function casosAbaixo(p: Projeto, r: ResultadoProjeto, q: Quadro): { correntes: number[]; fp: number; fasores: { angulos: number[]; linhas: Fasor[] }[] }[] | undefined {
   const todos = (id: string): Circuito[] => [
     ...p.circuitos.filter((c) => c.quadroId === id), ...p.quadros.filter((x) => x.paiId === id).flatMap((x) => todos(x.id)),
   ];
@@ -912,6 +986,7 @@ function casosAbaixo(p: Projeto, r: ResultadoProjeto, q: Quadro): { correntes: n
     let kw = 0;
     let kva = 0;
     const correntes = [0, 0, 0];
+    const fasores = SEQUENCIAS.flatMap((angulos) => [false, true].map((entreFases) => ({ angulos, entreFases, linhas: correntes.map((): Fasor => [0, 0]) })));
     for (const c of circuitos) {
       for (const x of c.cargas.filter((y) => !y.reserva)) {
         const potencia = potenciaDaCarga(x);
@@ -920,9 +995,22 @@ function casosAbaixo(p: Projeto, r: ResultadoProjeto, q: Quadro): { correntes: n
         const n = c.fases.length;
         const i = potencia.kva * fator(x) * escala * 1000 / (n === 1 ? 127 : n === 2 ? 220 : 220 * Math.sqrt(3));
         for (const f of c.fases) correntes['ABC'.indexOf(f)] += i;
+        const atraso = Math.acos(Math.min(1, potencia.kw / potencia.kva)) * 180 / Math.PI;
+        fasores.forEach(({ angulos, entreFases, linhas }) => {
+          const somar = (f: number, [a, b]: Fasor, sinal = 1) => { linhas[f] = [linhas[f][0] + sinal * a, linhas[f][1] + sinal * b]; };
+          const ligadas = c.fases.map((f) => 'ABC'.indexOf(f));
+          if (n === 2 && (entreFases || !c.comNeutro)) {
+            // A tensão entre as fases, 30° à frente ou atrás da primeira.
+            const [de, para] = ligadas;
+            const [a, b] = [polar(1, angulos[de]), polar(1, angulos[para])];
+            const angulo = Math.atan2(a[1] - b[1], a[0] - b[0]) * 180 / Math.PI - atraso;
+            somar(de, polar(i, angulo));
+            somar(para, polar(i, angulo), -1);
+          } else for (const f of ligadas) somar(f, polar(n === 2 ? i * 220 / 2 / 127 : i, angulos[f] - atraso));
+        });
       }
     }
-    return { correntes, fp: Math.min(1, kw / kva) };
+    return { correntes, fp: Math.min(1, kw / kva), fasores };
   };
   const visitar = (x: Quadro): ReturnType<typeof deUm>[] | undefined => {
     const saida = demandaDoQuadro(p, x, todos(x.id));
@@ -947,6 +1035,7 @@ test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', 
   let espalhados = 0;
   let conferidos = 0;
   let bifasicos = 0;
+  let porCargas = 0;
   for (let semente = 1; semente <= 600; semente++) {
     const p = projetoSorteado(semente, [0, 0.01, 0.1][semente % 3]);
     const antes = structuredClone(p);
@@ -959,7 +1048,8 @@ test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', 
     // Nenhuma pendência de trecho se perde no caminho para o projeto.
     expect(r.pendencias.length).toBeGreaterThanOrEqual(trechos.flatMap((t) => t.pendencias).length);
     for (const t of trechos) if (!t.dimensionado) expect(t.pendencias.length + t.avisos.length, `semente ${semente}`).toBeGreaterThan(0);
-    // A queda de cada alimentador: a maior entre a equilibrada, a demanda e cada caso de baixo, por fasores.
+    // A queda de cada alimentador: nunca abaixo da equilibrada nem da conta por fase, na demanda e em cada caso de baixo,
+    // que supõem um FP só, nem da exata, com o ângulo de cada carga.
     for (const q of p.quadros) {
       const { dimensionado: d, quedaPct, ib, demanda } = r.quadros[q.id];
       if (!d || !demanda || quedaPct > 1000) continue;
@@ -972,7 +1062,12 @@ test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', 
       const [{ fp }] = casos;
       const equilibrada = Math.sqrt(3) * ib * comprimento! / 1000 * (resistencia * fp + x * Math.sqrt(1 - fp * fp)) / 220 * 100;
       const maior = Math.max(equilibrada, ...casos.map((k) => quedaPorFasores(k.correntes, k.fp, resistencia, x, comprimento!, neutro)));
-      expect(Math.abs(quedaPct / maior - 1), `semente ${semente}, ${q.id}`).toBeLessThan(1e-6);
+      const exata = Math.max(...casos.flatMap((k) => k.fasores.map((i) => quedaExata(i.linhas, i.angulos, resistencia, x, comprimento!, neutro))));
+      const porCarga = d.calculo.passos.some((passo) => passo.referencia?.includes('a mais prejudicada'));
+      expect(quedaPct / maior, `semente ${semente}, ${q.id}`).toBeGreaterThan(porCarga ? 1 : 1 - 1e-6);
+      expect(quedaPct / exata, `semente ${semente}, ${q.id}`).toBeGreaterThan(1 - 1e-6);
+      if (porCarga) porCargas++;
+      else expect(quedaPct / maior, `semente ${semente}, ${q.id}`).toBeLessThan(1 + 1e-6);
       conferidos++;
     }
     // Duas fases com neutro: metade da carga entre cada fase e o neutro, por fasores.
@@ -1035,6 +1130,7 @@ test('projetos sorteados: nada fora do finito, e ATENDE só com tudo cumprido', 
   expect(recusados).toBeGreaterThan(60);
   expect(espalhados).toBeGreaterThan(10);
   expect(conferidos).toBeGreaterThan(500);
+  expect(porCargas).toBeGreaterThan(100);
   expect(bifasicos).toBeGreaterThan(100);
 }, 30_000); // 600 projetos: com a suíte toda em paralelo, passa dos 5 s
 
