@@ -4,6 +4,7 @@ import type { Cabo } from '../../nucleo/tipos';
 import { classeDaIsolacao, sugerirTipo, type Instalacao } from '../ampacidade/calculo';
 import { DISJUNTORES } from './dimensionamento';
 import type { Ajuste, Atividade, Carga } from './tiposDeCarga';
+import { erroDasTensoes, type Ligacao, type Tensoes } from './transformador';
 
 export type Fase = 'A' | 'B' | 'C';
 
@@ -37,6 +38,20 @@ export type DadosDoUnifilar = {
   entrada: string; // observação do alimentador
 };
 
+// O transformador antes de um quadro. O `alimentador` do quadro é o trecho 1, do quadro de cima até ele.
+export type Transformador = {
+  nome: string;
+  tipo: 'isolador' | 'auto';
+  ligacao: Ligacao; // auto: sempre 'estrela-estrela'
+  tensaoLinha: number | null; // do secundário, como a de fase
+  tensaoFase: number | null;
+  potencia: number | null; // kVA
+  impedancia: number | null; // %
+  perdasVazio: number | null; // W
+  perdasTotais: number | null; // W
+  secundario: Trecho; // trecho 2, do transformador ao quadro; o disjuntor dele é o geral do quadro
+};
+
 export type Quadro = {
   id: string;
   nome: string;
@@ -50,6 +65,7 @@ export type Quadro = {
   // O disjuntor geral na entrada de um quadro ligado a outro: ausente, há e é automático; corrente null, automático;
   // null, retirado. No primeiro quadro, o do alimentador já é o geral.
   geral?: { corrente: number | null } | null;
+  trafo?: Transformador; // com ele, `geral` não vale
 };
 
 export type Circuito = {
@@ -81,6 +97,7 @@ export type Projeto = {
   disjuntores: number[];
   cabos: Cabo[]; // cópia das famílias usadas
   semMedidor?: true; // o unifilar não mostra o medidor
+  recomecarNoTrafo?: { motivo: string }; // a queda recomeça na saída de cada transformador; ausente: soma tudo
 };
 
 export const ARRANJO_AUTOMATICO = { dois: '2 condutores justapostos', tres: '3 condutores em trifólio' } as const;
@@ -153,6 +170,45 @@ export function ordemDosQuadros(p: Projeto): Quadro[] | null {
   return ordem.length === p.quadros.length ? ordem : null;
 }
 
+// O transformador e o trecho 2 têm alvo próprio em pendências, rascunhos e textos.
+export const alvoDoSecundario = (quadroId: string) => `${quadroId}:secundario`;
+export const alvoDoTrafo = (quadroId: string) => `${quadroId}:trafo`;
+// O trecho que chega ao barramento do quadro.
+export const alvoDaChegada = ({ id, trafo }: Quadro) => (trafo ? alvoDoSecundario(id) : id);
+// Depois de um triângulo-estrela o neutro é outro: o alimentador só leva as fases.
+export const alimentadorComNeutro = ({ trafo }: Quadro) => trafo?.ligacao !== 'triangulo-estrela';
+
+export const trechosDoProjeto = (p: Projeto): Trecho[] => [
+  ...p.quadros.flatMap((q) => (q.trafo ? [q.alimentador, q.trafo.secundario] : [q.alimentador])), ...p.circuitos.map((c) => c.trecho),
+];
+
+// O quadro cujo transformador dá a tensão deste; null: vale a da origem. undefined: quadro que não existe, ou em ciclo.
+export function donoDaTensao(p: Projeto, quadroId: string): Quadro | null | undefined {
+  let id: string | null = quadroId;
+  for (let passos = 0; id !== null && passos <= p.quadros.length; passos++) {
+    const quadro = p.quadros.find((q) => q.id === id);
+    if (!quadro || quadro.trafo) return quadro;
+    id = quadro.paiId;
+  }
+  return id === null ? null : undefined;
+}
+
+const conferidas = ({ tensaoLinha: linha, tensaoFase: fase }: Pick<Transformador, 'tensaoLinha' | 'tensaoFase'>): Tensoes | null =>
+  (erroDasTensoes({ linha, fase }) ? null : { linha: linha!, fase: fase! });
+
+// Do barramento do quadro. null: falta, ou não serve.
+export function tensoesDoQuadro(p: Projeto, quadroId: string): Tensoes | null {
+  const dono = donoDaTensao(p, quadroId);
+  return dono === undefined ? null : conferidas(dono?.trafo ?? p);
+}
+
+// De onde sai o alimentador dele: com transformador, a do primário.
+export function tensoesDaEntrada(p: Projeto, quadroId: string): Tensoes | null {
+  const quadro = p.quadros.find((q) => q.id === quadroId);
+  if (!quadro) return null;
+  return quadro.paiId === null ? conferidas(p) : tensoesDoQuadro(p, quadro.paiId);
+}
+
 // Circuitos e quadros ligados direto nele.
 export const circuitosDoQuadro = (p: Projeto, quadroId: string): number =>
   p.circuitos.filter((c) => c.quadroId === quadroId).length + p.quadros.filter((q) => q.paiId === quadroId).length;
@@ -166,12 +222,18 @@ export function reservasMinimas(circuitos: number): number {
 
 // Como o usuário conhece cada coisa.
 export const nomeDoQuadro = ({ nome }: { nome: string }) => nome.trim() || 'sem nome';
+export const nomeDoTrafo = ({ trafo }: Quadro) => ['transformador', trafo?.nome.trim()].filter(Boolean).join(' ');
+export const nomeDaChegada = (q: Quadro) => (q.trafo ? `${nomeDoQuadro(q)}, depois do transformador` : nomeDoQuadro(q));
 export const nomeDoCircuito = ({ numero, nome }: { numero: string; nome: string }) =>
   ['Circuito', numero.trim() || 'sem número', nome.trim() && `“${nome.trim()}”`].filter(Boolean).join(' ');
 
 export function nomeDoAlvo(p: Projeto, alvoId: string | null): string {
   const quadro = p.quadros.find((q) => q.id === alvoId);
   if (quadro) return `Quadro ${nomeDoQuadro(quadro)}`;
+  const comTrafo = p.quadros.find((q) => q.trafo && (alvoDoTrafo(q.id) === alvoId || alvoDoSecundario(q.id) === alvoId));
+  if (comTrafo) {
+    return alvoId === alvoDoTrafo(comTrafo.id) ? `Quadro ${nomeDoQuadro(comTrafo)}, ${nomeDoTrafo(comTrafo)}` : `Quadro ${nomeDaChegada(comTrafo)}`;
+  }
   const circuito = p.circuitos.find((c) => c.id === alvoId);
   if (!circuito) return 'Projeto';
   const dono = p.quadros.find((q) => q.id === circuito.quadroId);

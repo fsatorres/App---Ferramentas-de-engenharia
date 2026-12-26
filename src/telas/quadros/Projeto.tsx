@@ -142,7 +142,7 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
         ? <Demanda estudo={estudo} resultado={resultado} editar={editar} aoIr={irPara} aoAbrir={abrirQuadro} />
         : <ConsultaDaDemanda estudo={estudo} resultado={resultado} aoIr={irPara} aoAbrir={abrirQuadro} />)}
       {aba === 'quadros' && (edita ? (
-        <Quadros estudo={estudo} resultado={resultado} catalogo={catalogo} editar={editar} quadroId={quadroId}
+        <Quadros salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} catalogo={catalogo} editar={editar} quadroId={quadroId}
           aoEscolher={escolherQuadro} aoAbrir={abrirQuadro} detalhado={detalhado} aoDetalhar={definirDetalhado} aoIr={irPara} />
       ) : <ConsultaDosQuadros estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} aoAbrir={abrirQuadro} aoIr={irPara} />)}
       {aba === 'unifilar' && (

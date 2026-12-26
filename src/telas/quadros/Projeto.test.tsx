@@ -384,7 +384,7 @@ test('a dica do tipo de carga aparece para quem usa o teclado', async () => {
 
 const colar = async (usuario: Usuario, linhas: string[][]) => {
   await usuario.click(screen.getByRole('button', { name: 'Colar do Excel' }));
-  const janela = within(screen.getByRole('dialog'));
+  const janela = within(await screen.findByRole('dialog')); // carregada ao abrir
   expect(janela.getByLabelText('Linhas coladas do Excel')).toHaveFocus();
   await usuario.paste(linhas.map((l) => l.join('\t')).join('\r\n'));
   return janela;
@@ -435,7 +435,7 @@ test('copiar cabeçalho: sem área de transferência, o texto fica selecionado',
   await aba(usuario, 'Quadros');
   await usuario.click(screen.getByRole('button', { name: 'Colar do Excel' }));
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('negado'));
-  await usuario.click(screen.getByRole('button', { name: 'Copiar cabeçalho' }));
+  await usuario.click(await screen.findByRole('button', { name: 'Copiar cabeçalho' }));
   const cabecalho = screen.getByLabelText<HTMLInputElement>('Cabeçalho');
   await waitFor(() => expect(cabecalho).toHaveFocus());
   expect(cabecalho.selectionEnd).toBe(cabecalho.value.length);

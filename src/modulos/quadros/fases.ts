@@ -1,9 +1,11 @@
 // Sugestão de fases para equilibrar um quadro. Nada muda sem o usuário aceitar.
 import {
-  calcularProjeto, circuitosAbaixo, correnteDoCircuito, demandaDoQuadro, desequilibrio, fasesValidas, somarPorFase,
+  calcularProjeto, circuitosAbaixo, correnteDoCircuito, demandaDoQuadro, desequilibrio, fasesValidas,
 } from './calculo';
-import { ordemDosQuadros, type Circuito, type Fase, type Projeto } from './projeto';
+import { ordemDosQuadros, tensoesDoQuadro, type Circuito, type Fase, type Projeto } from './projeto';
+import { errosDoTrafo, parcelaDoCircuito, parcelasDoQuadro } from './rede';
 import { sanear } from './sanear';
+import { correntesPorLinha } from './transformador';
 
 export type Equilibrio = { correntePorFase: Record<Fase, number>; desequilibrioPct: number };
 export type Proposta = {
@@ -39,20 +41,29 @@ export function sugerirFases(recebido: Projeto, quadroId: string): Record<string
   if (!ordem || !quadro) return atuais;
   const todos = circuitosAbaixo(p, ordem, quadroId);
   const saida = demandaDoQuadro(p, quadro, todos);
-  if (!saida.ok || !todos.every((c) => fasesValidas(c.fases))) return atuais;
+  if (!saida.ok || !todos.every((c) => fasesValidas(c.fases)) || !tensoesDoQuadro(p, quadroId)) return atuais;
+  if (p.quadros.some((q) => q.trafo && errosDoTrafo(q.trafo).length)) return atuais;
 
-  const parcelas = todos.map((c) => ({ circuito: c, fases: c.fases, ib: correnteDoCircuito(p, c), corrente: correnteDoCircuito(p, c, saida.fatorPorCarga) }));
+  const parcelas = todos.map((c) => ({ circuito: c, ib: correnteDoCircuito(p, c), corrente: correnteDoCircuito(p, c, saida.fatorPorCarga) }));
   const muda = ({ circuito: c }: (typeof parcelas)[number]) => c.quadroId === quadroId && c.fases.length < 3;
-  const total = somarPorFase(parcelas.filter((x) => !muda(x)));
+  // O que vem de um transformador abaixo entra pela pior posição, porque o grupo de ligação não se conhece.
+  const linhas = (quais: typeof parcelas, pior: boolean) => correntesPorLinha(parcelasDoQuadro(
+    { ...p, circuitos: quais.map((x) => x.circuito) }, ordem, quadroId, (c) => parcelaDoCircuito(p, c, saida.fatorPorCarga),
+  ), pior);
+  const fixas = parcelas.filter((x) => !muda(x));
+  const total = linhas(fixas, true);
+  const mostrada = linhas(fixas, false);
   const sugeridas = { ...atuais };
   for (const { circuito: c, corrente } of parcelas.filter(muda).sort((a, b) => b.ib - a.ib)) {
     // A ordenação é estável: no empate, A antes de B e de C.
     const menores = (['A', 'B', 'C'] as Fase[]).sort((a, b) => total[a] - total[b]).slice(0, c.fases.length).sort();
-    for (const f of menores) total[f] += corrente;
+    for (const f of menores) {
+      total[f] += corrente;
+      mostrada[f] += corrente;
+    }
     sugeridas[c.id] = menores;
   }
   // Sem ganho, ou com mais corrente na fase que define o alimentador, fica como está; o limiar descarta o ruído da soma.
-  const antes = somarPorFase(parcelas);
   const maior = (correntes: Record<Fase, number>) => Math.max(...Object.values(correntes));
-  return desequilibrio(total) < desequilibrio(antes) - 1e-9 && maior(total) <= maior(antes) * (1 + 1e-9) ? sugeridas : atuais;
+  return desequilibrio(mostrada) < desequilibrio(linhas(parcelas, false)) - 1e-9 && maior(total) <= maior(linhas(parcelas, true)) * (1 + 1e-9) ? sugeridas : atuais;
 }

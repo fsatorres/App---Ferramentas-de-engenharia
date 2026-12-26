@@ -13,8 +13,21 @@ export type PorFase = Record<Fase, number>; // A
 // Uma fase: atraso em relação à tensão de fase. Três: idem, equilibrada. Duas, sem neutro: em relação à tensão
 // AB, BC ou CA, seja qual for a ordem em `fases`; pode sair negativo depois de um triângulo-estrela.
 export type Elemento = { corrente: number; fases: Fase[]; atraso: number };
+// Um elemento ou, quando não se sabe como a carga se liga, as opções: vale a pior em cada linha e em cada tensão.
+export type Parcela = Elemento | { opcoes: Parcela[][] };
 
 const FASES: Fase[] = ['A', 'B', 'C'];
+export const fasesValidas = (fases: Fase[]) =>
+  fases.length > 0 && new Set(fases).size === fases.length && fases.every((f) => FASES.includes(f));
+
+// null: servem. As correntes por fase supõem rede trifásica em estrela.
+export function erroDasTensoes({ linha, fase }: { linha: number | null; fase: number | null }): string | null {
+  const valida = (v: number | null): v is number => Number.isFinite(v) && v! > 0 && v! <= 1000;
+  if (!valida(linha) || !valida(fase)) return 'Informe as tensões de linha e de fase, maiores que zero e até 1000 V.';
+  return Math.abs(linha / fase / Math.sqrt(3) - 1) > 0.01
+    ? 'A tensão de linha deve ser √3 vezes a de fase, como em 220/127 V e 380/220 V.' : null;
+}
+
 const TRINTA = Math.PI / 6;
 const ANGULO: Record<Fase, number> = { A: 0, B: -4 * TRINTA, C: 4 * TRINTA }; // da tensão de fase
 
@@ -24,8 +37,10 @@ const ANGULO: Record<Fase, number> = { A: 0, B: -4 * TRINTA, C: 4 * TRINTA }; //
 const LINHAS: Record<Fase, [Fase, Fase]> = { A: ['A', 'B'], B: ['B', 'C'], C: ['C', 'A'] };
 const parOrientado = (fases: Fase[]) => LINHAS[FASES.find((f) => LINHAS[f].every((x) => fases.includes(x)))!];
 
-// O mesmo elemento visto do primário, para transformadores em série e para os alimentadores acima.
+// O mesmo elemento visto do primário, para transformadores em série e para os alimentadores acima. Um circuito ainda
+// sem fases não dá elemento nenhum.
 export function elementosNoPrimario(e: Elemento, ligacao: Ligacao, primario: Tensoes, secundario: Tensoes): Elemento[] {
+  if (!fasesValidas(e.fases)) return [];
   const a = primario.linha / secundario.linha;
   if (ligacao === 'estrela-estrela' || e.fases.length === 3) return [{ ...e, corrente: e.corrente / a }];
   // A tensão do enrolamento está em fase com a da fase que ele alimenta: ali o atraso não muda.
@@ -44,6 +59,36 @@ export function noPrimario(correnteA: number, fases: Fase[], ligacao: Ligacao, p
     for (const f of e.fases) saida[f] += e.corrente;
   }
   return saida;
+}
+
+export const parcelasNoPrimario = (parcelas: Parcela[], ligacao: Ligacao, primario: Tensoes, secundario: Tensoes): Parcela[] =>
+  parcelas.flatMap((x): Parcela[] => ('opcoes' in x
+    ? [{ opcoes: x.opcoes.map((o) => parcelasNoPrimario(o, ligacao, primario, secundario)) }]
+    : elementosNoPrimario(x, ligacao, primario, secundario)));
+
+const SEGUINTE: Record<Fase, Fase> = { A: 'B', B: 'C', C: 'A' };
+const girar = (parcelas: Parcela[]): Parcela[] => parcelas.map((x) => ('opcoes' in x ? { opcoes: x.opcoes.map(girar) }
+  : { ...x, fases: x.fases.map((f) => SEGUINTE[f]) }));
+const equilibrada = (x: Parcela): boolean => ('opcoes' in x ? x.opcoes.every((o) => o.every(equilibrada)) : x.fases.length === 3);
+
+// O grupo do triângulo-estrela (Dyn1, Dyn11...) diz que linhas alimentam cada fase, e o app não o pede. Sozinho, o
+// transformador dá os mesmos valores em qualquer grupo; somado a outras cargas, não: ficam as três posições.
+export function emQualquerGrupo(parcelas: Parcela[]): Parcela[] {
+  if (parcelas.every(equilibrada)) return parcelas;
+  const uma = girar(parcelas);
+  return [{ opcoes: [parcelas, uma, girar(uma)] }];
+}
+
+// A soma por linha, sem os ângulos. `pior`: a pior opção em cada linha; senão, sempre a primeira.
+export function correntesPorLinha(parcelas: Parcela[], pior: boolean): PorFase {
+  const total: PorFase = { A: 0, B: 0, C: 0 };
+  for (const x of parcelas) {
+    if ('opcoes' in x) {
+      const somas = (pior ? x.opcoes : x.opcoes.slice(0, 1)).map((o) => correntesPorLinha(o, pior));
+      for (const f of FASES) total[f] += Math.max(0, ...somas.map((s) => s[f]));
+    } else for (const f of x.fases) total[f] += x.corrente;
+  }
+  return total;
 }
 
 export function correnteNominal(potencia: number, t: Tensoes): number {
@@ -83,40 +128,91 @@ function correntes({ corrente, fases, atraso }: Elemento): Record<Fase, [number,
   return saida;
 }
 
+// O que cada corrente derruba, em cada tensão, por Ω de resistência e de reatância: Re(I·z·conj(u)) = r·ativa + x·reativa,
+// com u o unitário da tensão. As do neutro ficam à parte, para a impedância do condutor neutro.
+type Projecao = { ativa: number; reativa: number; doNeutro: { ativa: number; reativa: number } };
+type Projetada = Projecao[] | { opcoes: Projetada[][] };
+// Nove tensões: as três de fase; as três de fase sem a parcela do neutro, a média das três; as três de linha.
+const GRUPOS = { fase: 0, semNeutro: 3, linha: 6 };
+
+function projetar(x: Parcela): Projetada {
+  if ('opcoes' in x) return { opcoes: x.opcoes.map((o) => o.map(projetar)) };
+  if (!fasesValidas(x.fases)) return { opcoes: [] };
+  const i = correntes(x);
+  const em = (re: number, im: number, angulo: number) => {
+    const [cos, sen] = [Math.cos(angulo), Math.sin(angulo)];
+    return { ativa: re * cos + im * sen, reativa: re * sen - im * cos };
+  };
+  const [re, im] = [0, 1].map((k) => i.A[k] + i.B[k] + i.C[k]);
+  const nada = { ativa: 0, reativa: 0 };
+  return [
+    ...FASES.map((f) => ({ ...em(...i[f], ANGULO[f]), doNeutro: em(re, im, ANGULO[f]) })),
+    ...FASES.map((f) => ({ ...em(i[f][0] - re / 3, i[f][1] - im / 3, ANGULO[f]), doNeutro: nada })),
+    ...FASES.map((f) => {
+      const [de, para] = LINHAS[f];
+      return { ...em(i[de][0] - i[para][0], i[de][1] - i[para][1], ANGULO[f] + TRINTA), doNeutro: nada };
+    }),
+  ];
+}
+
+// Queda, em V com r e x em Ω, e as correntes que a formam: v = r · ativa + x · reativa.
+export type Queda = { v: number; ativa: number; reativa: number };
+type Impedancia = { r: number; x: number };
+
+// Só entram as parcelas positivas de cada carga, para valer também com parte delas desligada; a do neutro, somada
+// com o sinal, é a de tudo ligado. A conta é a linear, igual ou acima da exata em módulo.
+function somar(projetadas: Projetada[], tensao: number, z: Impedancia, neutro: number): Queda {
+  const total: Queda = { v: 0, ativa: 0, reativa: 0 };
+  const juntar = (ativa: number, reativa: number) => {
+    total.v += z.r * ativa + z.x * reativa;
+    total.ativa += ativa;
+    total.reativa += reativa;
+  };
+  for (const x of projetadas) {
+    if (Array.isArray(x)) {
+      const { ativa, reativa, doNeutro } = x[tensao];
+      if (z.r * ativa + z.x * reativa > 0) juntar(ativa, reativa);
+      if (neutro) juntar(neutro * doNeutro.ativa, neutro * doNeutro.reativa);
+    } else if (x.opcoes.length) {
+      const { ativa, reativa } = maior(x.opcoes.map((o) => somar(o, tensao, z, neutro)));
+      juntar(ativa, reativa);
+    }
+  }
+  return total;
+}
+const maior = (quedas: Queda[]) => quedas.reduce((a, b) => (b.v > a.v ? b : a));
+
+type Opcoes = {
+  trianguloAbaixo: boolean; // há um triângulo-estrela em qualquer nível abaixo, e a queda vai ser somada à dele
+  neutro?: number; // impedância do condutor neutro em relação à da fase; sem ele, só a das fases
+};
+// A pior das tensões, referida à de fase. As contas que não dependem da impedância se fazem uma vez só.
+export function piorQueda(parcelas: Parcela[]): (z: Impedancia, opcoes: Opcoes) => Queda {
+  const projetadas = parcelas.map(projetar);
+  return (z, { trianguloAbaixo, neutro = 0 }) => {
+    const em = (grupo: number, escala = 1) => FASES.map((_, i) => {
+      const { v, ativa, reativa } = somar(projetadas, grupo + i, z, neutro);
+      return { v: v * escala, ativa: ativa * escala, reativa: reativa * escala };
+    });
+    return maior([...em(GRUPOS.fase), ...em(GRUPOS.linha, 1 / Math.sqrt(3)), ...(trianguloAbaixo ? em(GRUPOS.semNeutro) : [])]);
+  };
+}
+
 // A maior queda entre as tensões de fase e entre as de linha, numa impedância série igual por fase: em V, com r e x
 // em Ω. `semNeutro` é a de fase sem a parcela do neutro (a média das três fases): é dela que sai a tensão de linha
 // depois de um triângulo-estrela mais abaixo. Sem corrente no neutro, é igual a `fase`.
-// Em cada tensão só entram as parcelas positivas, para valer também com parte das cargas desligada. A conta é a linear, igual ou acima da exata em módulo.
-export function maioresQuedas(elementos: Elemento[], { r, x }: { r: number; x: number }): { fase: number; linha: number; semNeutro: number } {
-  const fase: PorFase = { A: 0, B: 0, C: 0 };
-  const semNeutro: PorFase = { A: 0, B: 0, C: 0 };
-  const linha: PorFase = { A: 0, B: 0, C: 0 };
-  // Re(I·z·conj(u)), com u o unitário da tensão.
-  const parcela = (re: number, im: number, angulo: number) => {
-    const [cos, sen] = [Math.cos(angulo), Math.sin(angulo)];
-    return Math.max(0, r * (re * cos + im * sen) - x * (im * cos - re * sen));
-  };
-  for (const e of elementos) {
-    const i = correntes(e);
-    const media = [0, 1].map((k) => (i.A[k] + i.B[k] + i.C[k]) / 3);
-    for (const f of FASES) {
-      const [de, para] = LINHAS[f];
-      fase[f] += parcela(...i[f], ANGULO[f]);
-      semNeutro[f] += parcela(i[f][0] - media[0], i[f][1] - media[1], ANGULO[f]);
-      linha[f] += parcela(i[de][0] - i[para][0], i[de][1] - i[para][1], ANGULO[f] + TRINTA);
-    }
-  }
-  const maior = (v: PorFase) => Math.max(...Object.values(v));
-  return { fase: maior(fase), linha: maior(linha), semNeutro: maior(semNeutro) };
+export function maioresQuedas(parcelas: Parcela[], z: Impedancia): { fase: number; linha: number; semNeutro: number } {
+  const projetadas = parcelas.map(projetar);
+  const em = (grupo: number) => maior(FASES.map((_, i) => somar(projetadas, grupo + i, z, 0))).v;
+  return { fase: em(GRUPOS.fase), linha: em(GRUPOS.linha), semNeutro: em(GRUPOS.semNeutro) };
 }
 
 // Em %: a maior das seis tensões do secundário, cada uma sobre a sua nominal. `trianguloAbaixo`: há um
-// triângulo-estrela ligado depois deste, e a queda vai ser somada à dele.
-export function quedaInterna(placa: Placa, elementos: Elemento[], secundario: Tensoes, trianguloAbaixo = false): number {
+// triângulo-estrela em qualquer nível abaixo deste, e a queda vai ser somada à dele.
+export function quedaInterna(placa: Placa, parcelas: Parcela[], secundario: Tensoes, trianguloAbaixo: boolean): number {
   const { r, x } = resistenciaEReatancia(placa);
   const nominal = correnteNominal(placa.potencia, secundario);
-  const { fase, linha, semNeutro } = maioresQuedas(elementos, { r: r / nominal, x: x / nominal }); // em % da tensão de fase
-  return Math.max(fase, linha / Math.sqrt(3), trianguloAbaixo ? semNeutro : 0);
+  return piorQueda(parcelas)({ r: r / nominal, x: x / nominal }, { trianguloAbaixo }).v; // em % da tensão de fase
 }
 
 // O fator pelo qual as correntes do primário aumentam por causa das perdas, e o FP resultante. Sem carga não há o

@@ -24,11 +24,18 @@ export type Entrada = {
 
 // Correntes que podem ocorrer juntas nas três fases, com o mesmo FP; `nome` diz qual: "com a demanda".
 export type CasoDeCarga = { nome: string; correntes: Record<'A' | 'B' | 'C', number>; fp: number };
+// A queda somada carga a carga, com o ângulo de cada uma: r · ativa + x · reativa, em V entre fases com r e x em Ω.
+export type SomaDasCargas = {
+  // `neutro`: como em `desequilibrio`; 0, sem ele.
+  pior: (z: { r: number; x: number }, neutro: number) => { nome: string; ativa: number; reativa: number };
+  semNeutro?: true; // o trecho não leva neutro: vale só a soma
+};
 // O que só o projeto de quadros informa; não faz parte da entrada gravada.
 export type Complemento = {
   secoesEspalhadas?: boolean; // no mesmo eletroduto, fora de três tamanhos consecutivos (6.2.5.5.5)
   // Trifásico com neutro e correntes diferentes, ou duas fases com neutro (tensão entre fases, terceira corrente zero): vale o pior caso. `neutro` é a seção da fase dividida pela do neutro.
   desequilibrio?: { casos: CasoDeCarga[]; neutro: number };
+  soma?: SomaDasCargas; // só em trifásico
   calculados?: boolean; // corrente, FP e limite vêm de contas: saem sem as casas todas
 };
 
@@ -223,6 +230,20 @@ function quedaNaFase(
   return { quedaV, textos };
 }
 
+function quedaSomada(e: Entrada, r: number, { soma, desequilibrio }: Complemento, conta: Escrita['conta']) {
+  const n = e.condutoresPorFase;
+  const { nome, ativa, reativa } = soma!.pior({ r: r / n, x: e.cabo.x / n }, soma!.semNeutro ? 0 : desequilibrio?.neutro ?? 1);
+  const divisor = n > 1 ? ' / n' : '';
+  return {
+    v: (e.comprimento / 1000) * (r / n * ativa + e.cabo.x / n * reativa),
+    textos: () => ({
+      formula: `ΔV = (L / 1000) · (R${divisor} · Ia + X${divisor} · Ir)`,
+      substituicao: `ΔV = (${dado(e.comprimento, 2)} / 1000) · (${conta(r, 4)}${n > 1 ? ` / ${n}` : ''} · ${conta(ativa, 2)} + ${dado(e.cabo.x, 4)}${n > 1 ? ` / ${n}` : ''} · ${conta(reativa, 2)})`,
+      referencia: `Soma carga a carga, com o ângulo de cada uma, na tensão mais prejudicada, ${nome}; Ia e Ir: partes ativa e reativa, em relação à tensão entre fases`,
+    }),
+  };
+}
+
 export function calcular(e: Entrada, complemento: Complemento = {}): { ok: true; resultado: Resultado } | { ok: false; erros: Erro[] } {
   const erros = validar(e);
   const saida = e.instalacao && calcularAmpacidade(e.instalacao, e.cabo, e.condutoresPorFase, complemento.secoesEspalhadas);
@@ -245,9 +266,14 @@ export function calcular(e: Entrada, complemento: Complemento = {}): { ok: true;
   // A desequilibrada se compara com a tensão de fase; nunca vale menos que a da corrente de projeto nas três fases.
   const { conta, entrada } = escrita(complemento.calculados);
   const porFase = (tri || e.sistema === 'bi') && complemento.desequilibrio ? quedaDesequilibrada(e, rCorrigido, complemento.desequilibrio, conta) : undefined;
-  const pior = porFase && porFase.quedaV * Math.sqrt(3) > equilibradaV * (1 + TOLERANCIA) ? porFase : undefined;
-  const textos = pior?.textos();
-  const quedaV = pior?.quedaV ?? equilibradaV;
+  const desequilibrada = porFase && porFase.quedaV * Math.sqrt(3) > equilibradaV * (1 + TOLERANCIA) ? porFase : undefined;
+  const daSoma = tri && complemento.soma ? quedaSomada(e, rCorrigido, complemento, conta) : undefined;
+  const outra = desequilibrada ? desequilibrada.quedaV * Math.sqrt(3) : equilibradaV;
+  // No empate com a conta de sempre, fica ela, que é a mais simples de conferir.
+  const usaSoma = daSoma && (daSoma.v > outra * (1 + TOLERANCIA) || (complemento.soma!.semNeutro && daSoma.v < outra * (1 - TOLERANCIA)));
+  const [pior, somada] = usaSoma ? [undefined, daSoma] : [desequilibrada, undefined];
+  const textos = pior?.textos() ?? somada?.textos();
+  const quedaV = pior?.quedaV ?? somada?.v ?? equilibradaV;
   const tensao = pior ? e.tensao / Math.sqrt(3) : e.tensao;
   const tensaoNum = `${dado(e.tensao, 2)}${pior ? ' / √3' : ''}`;
   const quedaPct = quedaV / tensao * 100;

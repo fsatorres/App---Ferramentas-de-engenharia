@@ -1,7 +1,8 @@
-// O relatório e o unifilar só são carregados quando se abre a aba; se não vierem, o resto do projeto continua em uso.
+// O relatório, o unifilar e a janela de colar só são carregados quando se abrem; se não vierem, o resto do projeto continua em uso.
 import { useEffect, useState, type ComponentProps, type ComponentType } from 'react';
 import { FalhaAoCarregar } from '../FalhaAoCarregar';
 import type { EstudoAberto } from '../useEstudoAberto';
+import type { JanelaDeColagem as Janela } from './JanelaDeColagem';
 import type { RelatorioQuadros } from './RelatorioQuadros';
 import type { Unifilar } from './Unifilar';
 
@@ -39,3 +40,6 @@ export const AbaRelatorio = (props: ComponentProps<typeof RelatorioQuadros>) => 
 
 export const AbaUnifilar = sobDemanda<ComponentProps<typeof Unifilar>>(
   () => import('./Unifilar').then((m) => m.Unifilar), 'o unifilar');
+
+export const JanelaDeColagem = sobDemanda<ComponentProps<typeof Janela>>(
+  () => import('./JanelaDeColagem').then((m) => m.JanelaDeColagem), 'a janela de colar');

@@ -1,11 +1,15 @@
 // Quem depende de quem num projeto: a árvore dos quadros e os eletrodutos com nome.
 import { chaveDoEletroduto } from './eletrodutos';
-import { nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Projeto, type Trecho } from './projeto';
+import {
+  alvoDaChegada, alvoDoSecundario, nomeDaChegada, nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Projeto, type Trecho,
+} from './projeto';
 
 export function dependencias(p: Projeto) {
   const ordem = ordemDosQuadros(p) ?? [];
   const paiDe = new Map(ordem.map((q) => [q.id, q.paiId]));
-  const abaixoDe = new Map<string, string[]>(ordem.map((q) => [q.id, []]));
+  // O que chega ao barramento de cada quadro: o alimentador ou, com transformador, o trecho 2, que está abaixo dele.
+  const chegada = new Map(ordem.map((q) => [q.id, alvoDaChegada(q)]));
+  const abaixoDe = new Map<string, string[]>(ordem.flatMap((q) => [q.id, chegada.get(q.id)!]).map((id) => [id, []]));
   const comCarga = new Set<string>();
   const grupoDe = new Map<string, string>();
   const doGrupo = new Map<string, string[]>();
@@ -18,13 +22,16 @@ export function dependencias(p: Projeto) {
     grupoDe.set(id, grupo);
     doGrupo.set(grupo, [...(doGrupo.get(grupo) ?? []), id]);
   };
-  for (const q of ordem) incluir(q.id, q.paiId, q.alimentador);
+  for (const q of ordem) {
+    incluir(q.id, q.paiId === null ? null : chegada.get(q.paiId)!, q.alimentador);
+    if (q.trafo) incluir(alvoDoSecundario(q.id), q.id, q.trafo.secundario);
+  }
   for (const c of p.circuitos) {
     if (!paiDe.has(c.quadroId)) continue;
-    incluir(c.id, c.quadroId, c.trecho);
+    incluir(c.id, chegada.get(c.quadroId)!, c.trecho);
     if (c.cargas.every((x) => x.reserva)) continue;
     comCarga.add(c.id);
-    for (let id: string | null = c.quadroId; id; id = paiDe.get(id)!) comCarga.add(id);
+    for (let id: string | null = c.quadroId; id; id = paiDe.get(id)!) comCarga.add(id).add(chegada.get(id)!);
   }
   const vizinhos = (id: string) => doGrupo.get(grupoDe.get(id) ?? '') ?? [];
 
@@ -81,8 +88,14 @@ export function esperasDe(p: Projeto, calculados: ReadonlyMap<string, Calculado>
   const { vizinhos, logoAbaixo, acimaDe } = dependencias(p);
   const quadros = new Map(p.quadros.map((q) => [q.id, q]));
   const trechoDe = new Map([...p.quadros.map((q) => [q.id, q.alimentador] as const), ...p.circuitos.map((c) => [c.id, c.trecho] as const)]);
+  const chegadas = new Map<string, string>();
+  for (const q of p.quadros) {
+    if (!q.trafo) continue;
+    trechoDe.set(alvoDoSecundario(q.id), q.trafo.secundario);
+    chegadas.set(alvoDoSecundario(q.id), `o alimentador de ${nomeDaChegada(q)}`);
+  }
   const temSecao = (id: string) => calculados.get(id)!.temSecao;
-  const nome = (id: string) => (quadros.has(id) ? `o alimentador de ${nomeDoQuadro(quadros.get(id)!)}` : nomeDoAlvo(p, id));
+  const nome = (id: string) => (quadros.has(id) ? `o alimentador de ${nomeDoQuadro(quadros.get(id)!)}` : chegadas.get(id) ?? nomeDoAlvo(p, id));
   const fila = [...origens];
   const alcancados = new Set(origens);
   // Tudo o que está abaixo entra antes dos eletrodutos: ali a seção fica à vista, só a queda acumulada é que falta.

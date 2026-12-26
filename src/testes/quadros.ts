@@ -1,9 +1,10 @@
 // Projetos de quadros para os testes, sobre os cabos de fábrica.
 import corfioCsv from '../catalogo/dados/cabos-corfio-bt.csv?raw';
 import { lerCsv } from '../catalogo/csv';
+import { ORIGEM_PADRAO } from '../catalogo/fabrica';
 import type { EstudoQuadros } from '../estudos/tipos';
 import {
-  novoCircuito, novoProjeto, type Circuito, type Fase, type Projeto, type Quadro, type Trecho,
+  novoCircuito, novoProjeto, type Circuito, type Fase, type Projeto, type Quadro, type Transformador, type Trecho,
 } from '../modulos/quadros/projeto';
 import type { Carga } from '../modulos/quadros/tiposDeCarga';
 
@@ -135,5 +136,25 @@ export function estudoDoRoteiro(): EstudoQuadros {
           { numero: '5', nome: 'Bomba', comNeutro: true, ...eletroduto('E4', 30) }),
       ],
     }),
+  });
+}
+
+// O transformador do exemplo do projeto: 75 kVA, 380/220 V ou o que se pedir. O trecho 2 usa o mesmo cabo de `quadro`.
+export const transformador = (dados: Partial<Omit<Transformador, 'secundario'>> & { secundario?: Partial<Trecho> } = {}): Transformador => ({
+  nome: 'TR1', tipo: 'isolador', ligacao: 'triangulo-estrela', tensaoLinha: 220, tensaoFase: 127, potencia: 75, impedancia: 4,
+  perdasVazio: 400, perdasTotais: 1800, ...dados, secundario: trecho(dados.secundario),
+});
+
+// O exemplo do projeto: QDG em 380/220 V, QD2 em 220/127 V com 50 kVA equilibrados, FP 0,92. Dados fictícios.
+export function projetoComTrafo(dados: Partial<Projeto> = {}): Projeto {
+  const corfitox = (comprimento: number) => ({ origemCabo: ORIGEM_PADRAO, comprimento });
+  return projeto({
+    tensaoLinha: 380, tensaoFase: 220,
+    quadros: [
+      quadro('QDG', { alimentador: corfitox(5) }),
+      quadro('QD2', { paiId: 'QDG', alimentador: corfitox(30), trafo: transformador({ secundario: corfitox(5) }) }),
+    ],
+    circuitos: [circuito('c1', 'QD2', 'ABC', [carga({ id: 'k1', potencia: 50000, unidade: 'VA', fp: 0.92 })])],
+    ...dados,
   });
 }

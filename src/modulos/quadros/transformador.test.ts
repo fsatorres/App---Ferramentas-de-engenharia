@@ -29,7 +29,7 @@ describe('exemplo do projeto: 75 kVA, 50 kVA de demanda, FP 0,92, 380/220 V', ()
     expect(r).toBeCloseTo(1.8667, 4);
     expect(x).toBeCloseTo(3.5377, 4);
     expect(p.carregamento).toBeCloseTo(0.66667, 5);
-    expect(quedaInterna(PLACA, [elemento(corrente, ['A', 'B', 'C'], 0.92)], V220)).toBeCloseTo(2.0692, 4);
+    expect(quedaInterna(PLACA, [elemento(corrente, ['A', 'B', 'C'], 0.92)], V220, false)).toBeCloseTo(2.0692, 4);
   });
 
   test('perdas e o que passa ao primário', () => {
@@ -144,7 +144,7 @@ test('transformador neutro: mesma tensão, sem impedância nem perdas', () => {
   expect(noPrimario(37, ['A', 'C'], 'estrela-estrela', V380, V380)).toEqual({ A: 37, B: 0, C: 37 });
   const p = perdas(placa, 37, V380);
   expect(p).toMatchObject({ kw: 0, kvar: 0 });
-  expect(quedaInterna(placa, [elemento(37, ['A', 'C'], 0.8)], V380)).toBe(0);
+  expect(quedaInterna(placa, [elemento(37, ['A', 'C'], 0.8)], V380, false)).toBe(0);
   const { fator, fp } = comPerdas(24, 0.8, p);
   expect(fator).toBeCloseTo(1, 12);
   expect(fp).toBeCloseTo(0.8, 12);
@@ -153,8 +153,8 @@ test('transformador neutro: mesma tensão, sem impedância nem perdas', () => {
 test('sem carga: só as perdas em vazio, sem NaN', () => {
   const p = perdas(PLACA, 0, V220);
   expect(p).toEqual({ kw: 0.4, kvar: 0, carregamento: 0 });
-  expect(quedaInterna(PLACA, [], V220)).toBe(0);
-  expect(quedaInterna(PLACA, [elemento(0, ['A', 'B'], 0.92)], V220)).toBe(0);
+  expect(quedaInterna(PLACA, [], V220, false)).toBe(0);
+  expect(quedaInterna(PLACA, [elemento(0, ['A', 'B'], 0.92)], V220, false)).toBe(0);
   expect(comPerdas(0, 0.92, p)).toEqual({ fator: 1, fp: 0.92 });
   expect(triangulo(0, ['A'])).toEqual({ A: 0, B: 0, C: 0 });
 });
@@ -199,13 +199,13 @@ describe('queda interna', () => {
 
   test.each([[1, 3.39], [0.92, 3.95], [0.8, 4.18], [0.6, 4.56]])('um circuito entre duas fases, FP %s: %s%%', (fp, queda) => {
     for (const fases of [['A', 'B'], ['B', 'A'], ['B', 'C'], ['A', 'C']] as Fase[][]) {
-      expect(quedaInterna(PLACA, [elemento(NOMINAL, fases, fp)], V220), fases.join('')).toBeCloseTo(queda, 2);
+      expect(quedaInterna(PLACA, [elemento(NOMINAL, fases, fp)], V220, false), fases.join('')).toBeCloseTo(queda, 2);
     }
   });
 
   test('três circuitos iguais, um por fase, dão o mesmo que um trifásico', () => {
-    const trifasico = quedaInterna(PLACA, [elemento(100, ['A', 'B', 'C'], 0.85)], V220);
-    expect(quedaInterna(PLACA, FASES.map((f) => elemento(100, [f], 0.85)), V220)).toBeCloseTo(trifasico, 10);
+    const trifasico = quedaInterna(PLACA, [elemento(100, ['A', 'B', 'C'], 0.85)], V220, false);
+    expect(quedaInterna(PLACA, FASES.map((f) => elemento(100, [f], 0.85)), V220, false)).toBeCloseTo(trifasico, 10);
   });
 
   test('elementos no primário: ângulos de cada enrolamento, em qualquer ordem das fases', () => {
@@ -265,9 +265,9 @@ test('dois triângulo-estrela em série, com cabo entre eles: correntes e queda 
     const noMeio = [...meio.map(e), ...noCabo];
     const noInicio = noMeio.flatMap((x) => elementosNoPrimario(x, 'triangulo-estrela', V380, V440));
     const linhas = (es: Elemento[]) => (f: Fase) => es.filter((x) => x.fases.includes(f)).reduce((soma, x) => soma + x.corrente, 0);
-    const q1 = quedaInterna(tr1, noMeio, V440);
+    const q1 = quedaInterna(tr1, noMeio, V440, false);
     const q1Triangulo = quedaInterna(tr1, noMeio, V440, true); // para somar à queda do TR2
-    const q2 = quedaInterna(tr2, fim.map(e), V220);
+    const q2 = quedaInterna(tr2, fim.map(e), V220, false);
     const doCabo = maioresQuedas(noCabo, cabo);
     // Sem neutro no cabo, mas com as tensões de fase: a carga entre duas fases depois do TR2 sente a de fase.
     const qCabo = (100 * Math.max(doCabo.fase * Math.sqrt(3), doCabo.linha)) / 440;

@@ -2,7 +2,7 @@
 import { paraCampo, parComparado } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import type { Instalacao } from '../ampacidade/calculo';
-import { calcular, TOLERANCIA, type CasoDeCarga, type Resultado } from '../queda-tensao/calculo';
+import { calcular, TOLERANCIA, type CasoDeCarga, type Resultado, type SomaDasCargas } from '../queda-tensao/calculo';
 import { avisoDaTemperatura, parDeAmpacidade } from '../queda-tensao/formato';
 
 export const DISJUNTORES = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 320, 400, 500, 630, 800];
@@ -28,6 +28,8 @@ export type Pedido = {
   tetoQuedaPct?: number; // no alimentador: a automática fica abaixo dele, se alguma seção o permite
   neutroReduzido: boolean; // o usuário confirmou as três condições de 6.2.6.2.6
   casosDeCarga?: CasoDeCarga[]; // com neutro, em duas ou três fases: a queda é a do pior caso, na pior fase
+  soma?: SomaDasCargas; // no alimentador ligado a um transformador: a queda não fica abaixo da somada carga a carga
+  semMeta?: string; // por que não sobra meta, quando não é só pela queda até a origem do trecho
   secoesEspalhadas?: boolean; // no eletroduto, fora de três tamanhos consecutivos (6.2.5.5.5)
 };
 
@@ -130,6 +132,7 @@ function avaliarSecao(p: Pedido, cabos: Cabo[]): Avaliacao {
       ...(p.casosDeCarga && neutro !== null && {
         desequilibrio: { casos: p.casosDeCarga, neutro: Math.max(1, cabo.secao / neutro) },
       }),
+      ...(p.soma && { soma: p.soma }),
     });
     if (!saida.ok) return { motivos: saida.erros.map((e) => e.mensagem) };
     const calculo = temLimite(p) ? saida.resultado : semLimite(saida.resultado);
@@ -156,7 +159,7 @@ function secoesDaFamilia(p: Pedido): Secao[] {
   });
 }
 
-const consumido = (p: Pedido) => `a queda até a origem dele já consome ${p.limiteRigido ? 'todo o limite' : 'toda a meta'}.`;
+const consumido = (p: Pedido) => p.semMeta ?? `a queda até a origem dele já consome ${p.limiteRigido ? 'todo o limite' : 'toda a meta'}.`;
 
 // Queda (ou elevação) e limite, com casas que não contradizem a comparação.
 function textoDaQueda(p: Pedido, { calculo }: Aceita) {

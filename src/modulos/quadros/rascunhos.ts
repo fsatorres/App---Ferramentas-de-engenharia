@@ -1,8 +1,10 @@
 // Texto por terminar nos campos numéricos. O projeto guarda o último valor válido; aqui o resultado nunca se apoia
 // nele: o campo entra no cálculo como o que falta, e o alvo ganha uma pendência que diz o texto.
-import { calcularProjeto, type ResultadoProjeto } from './calculo';
+import { calcularProjeto, resultadoDoAlvo, type ResultadoProjeto } from './calculo';
 import { dependencias } from './dependencias';
-import { nomeDoAlvo, nomeDoQuadro, type Projeto, type Trecho } from './projeto';
+import {
+  alvoDoSecundario, alvoDoTrafo, nomeDaChegada, nomeDoAlvo, nomeDoQuadro, type Projeto, type Transformador, type Trecho,
+} from './projeto';
 import type { Ajuste, Carga } from './tiposDeCarga';
 
 export type Rascunhos = Record<string, Record<string, string>>; // alvoId → campo → texto
@@ -30,7 +32,7 @@ const NOMES: Record<string, string> = {
   reservaPct: 'Reserva para crescimento', comprimento: 'Comprimento', condutoresPorFase: 'Condutores por fase',
   tempCondutor: 'Temperatura do condutor', circuitosInformados: 'Circuitos agrupados', temperatura: 'Temperatura da instalação',
   resistividadeSolo: 'Resistividade do solo', quantidade: 'Quantidade', potencia: 'Potência', fp: 'Fator de potência',
-  rendimento: 'Rendimento',
+  rendimento: 'Rendimento', impedancia: 'Impedância', perdasVazio: 'Perdas em vazio', perdasTotais: 'Perdas totais',
 };
 
 // Um fator alterado usa dois campos, `fator` e `motivo`; o de uma parcela, da instalação ou de um quadro, leva o id dela
@@ -46,6 +48,11 @@ const trecho = (t: Trecho, campos: string[]): Trecho => campos.reduce<Trecho>((n
   if (campo === 'temperatura' || campo === 'resistividadeSolo') return { ...novo, instalacao: { ...novo.instalacao, [campo]: NaN } };
   return novo;
 }, t);
+
+const DO_TRAFO = ['tensaoLinha', 'tensaoFase', 'potencia', 'impedancia', 'perdasVazio', 'perdasTotais'];
+const trafo = (t: Transformador, campos: string[], doSecundario: string[]): Transformador => ({
+  ...t, ...Object.fromEntries(campos.filter((c) => DO_TRAFO.includes(c)).map((c) => [c, null])), secundario: trecho(t.secundario, doSecundario),
+});
 
 // O projeto como o cálculo o deve ver.
 function substituir(p: Projeto, r: Rascunhos): Projeto {
@@ -63,6 +70,7 @@ function substituir(p: Projeto, r: Rascunhos): Projeto {
     ajustes: { ...p.ajustes, ...invalidas(parcelas.filter((id) => !id.startsWith(ESPECIFICO))) },
     quadros: p.quadros.map((q) => ({
       ...q, alimentador: trecho(q.alimentador, campos(q.id)),
+      ...(q.trafo && { trafo: trafo(q.trafo, campos(alvoDoTrafo(q.id)), campos(alvoDoSecundario(q.id))) }),
       ...(campos(q.id).includes('reservaPct') && { reservaPct: NaN }),
       ...(['fator', 'motivo'].some((campo) => campos(q.id).includes(campo)) && { ajuste: AJUSTE_INVALIDO }),
       ...(parcelasDe(campos(q.id)).length && { ajustes: { ...q.ajustes, ...invalidas(parcelasDe(campos(q.id))) } }),
@@ -86,9 +94,12 @@ export const ESPERA_O_CAMPO = 'Espera o campo por terminar em ';
 
 export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): ResultadoNaTela {
   const guardado = calcularProjeto(p);
+  // Nem o que sobrou de um transformador que já não existe.
+  const semTrafo = (alvo: string) => [alvoDoTrafo(''), alvoDoSecundario('')].some((fim) => alvo.endsWith(fim))
+    && !p.quadros.some((q) => q.trafo && [alvoDoTrafo(q.id), alvoDoSecundario(q.id)].includes(alvo));
   // O fator por terminar de uma parcela que deixou de existir, ou que o fator único do quadro substitui, não prende nada.
   const vale = (alvo: string, campo: string) => {
-    if (doUnifilar(campo)) return false;
+    if (doUnifilar(campo) || semTrafo(alvo)) return false;
     const parcela = doAjuste(campo)?.[1];
     if (!parcela) return true;
     if (p.quadros.some((q) => q.id === alvo && q.ajuste)) return false;
@@ -104,9 +115,8 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
     campos: new Set(origens.map((o) => o.chave)), esperam: new Set(origens.flatMap((o) => o.esperam)),
   };
   const saida = calcularProjeto(substituir(p, r), porTerminar);
-  const trecho = (id: string | null) => (id === null ? null : saida.quadros[id] ?? saida.circuitos[id]);
   const anotar = (alvoId: string | null, mensagem: string) => {
-    const doTrecho = trecho(alvoId);
+    const doTrecho = alvoId === null ? null : resultadoDoAlvo(p, saida, alvoId);
     // Lista nova: trechos não calculados partilham a mesma.
     if (doTrecho && !doTrecho.pendencias.includes(mensagem)) doTrecho.pendencias = [...doTrecho.pendencias, mensagem];
   };
@@ -125,9 +135,12 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
     const esperam = [...new Set(origens.filter((o) => o.origem === origem).flatMap((o) => o.esperam))];
     for (const id of esperam) anotar(id, `${ESPERA_O_CAMPO}${origem}.`);
     const quadros = p.quadros.filter((q) => esperam.includes(q.id));
-    const circuitos = esperam.length - quadros.length;
+    // Do trecho 2 só se fala quando o alimentador do mesmo quadro não espera.
+    const chegadas = p.quadros.filter((q) => q.trafo && esperam.includes(alvoDoSecundario(q.id)));
+    const circuitos = esperam.length - quadros.length - chegadas.length;
     const quem = [
       ...quadros.map((q) => `Alimentador de ${nomeDoQuadro(q)}`),
+      ...chegadas.filter((q) => !quadros.includes(q)).map((q) => `Alimentador de ${nomeDaChegada(q)}`),
       ...(circuitos ? [`${circuitos} ${circuitos === 1 ? 'circuito' : 'circuitos'}`] : []),
     ];
     dizer(quadros[0]?.id ?? esperam[0], `Esperam o campo por terminar em ${origem}: ${quem.join(', ')}.`);
@@ -145,6 +158,7 @@ const GERAIS: Record<string, string> = { tensaoFase: 'tensaoLinha' }; // o cálc
 // - do projeto (tensões, queda inicial, disjuntores): tudo, e o próprio cálculo para; ninguém precisa esperar;
 // - da carga (quantidade, potência, FP, rendimento, fator da específica), a reserva e os fatores de um quadro: a corrente
 //   do circuito ou do quadro e a de todos os alimentadores acima dele, até a origem;
+// - do transformador (tensões do secundário e placa): tudo o que está ligado à mesma origem, pelas perdas e pela tensão;
 // - o fator de uma parcela da instalação: só a demanda total. Nenhum trecho espera;
 // - os campos de um trecho, inclusive o comprimento: só ele. A meta de queda dos alimentadores de cima muda com o
 //   comprimento de um de baixo, mas só avisa: enquanto falta, eles saem sem a comparação.
@@ -182,16 +196,20 @@ function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem
     const carga = cargas.find((c) => c.id === alvo);
     const dono = circuitoDe.get(alvo);
     const alvoId = carga ? dono?.id ?? null : alvo;
+    const comTrafo = p.quadros.find((q) => q.trafo && alvoDoTrafo(q.id) === alvo);
+    // As duas tensões do secundário dão um erro só.
+    const doCalculo = comTrafo ? GERAIS[campo] ?? campo : campo;
     let primeiros: string[] = [];
     if (carga) {
       if (dono && !carga.reserva && DA_CARGA.includes(campo)) primeiros = [topo(dono.quadroId)];
-    } else if (p.quadros.some((q) => q.id === alvo)) {
+    } else if (comTrafo) primeiros = [topo(comTrafo.id)];
+    else if (p.quadros.some((q) => q.id === alvo)) {
       const daCorrente = campo === 'reservaPct' || Boolean(doAjuste(campo));
       primeiros = [daCorrente && comCarga(alvo) ? topo(alvo) : alvo];
     } else primeiros = [alvo];
     if (campo === 'condutoresPorFase') primeiros.push(...vizinhos(alvo));
     return {
-      chave: `${alvo}.${doAjuste(campo) ? `ajuste${parcela ? `:${parcela}` : ''}` : campo}`, alvoId, origem: nomeDoAlvo(p, alvoId), mensagem,
+      chave: `${alvo}.${doAjuste(campo) ? `ajuste${parcela ? `:${parcela}` : ''}` : doCalculo}`, alvoId, origem: nomeDoAlvo(p, alvoId), mensagem,
       esperam: espalhar(primeiros).filter((id) => id !== alvoId),
     };
   }));

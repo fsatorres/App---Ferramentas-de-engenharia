@@ -11,6 +11,7 @@ import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
 import { Dialogo } from '../Dialogo';
+import type { EstudoAberto } from '../useEstudoAberto';
 import { CamposDoAjuste } from './Ajuste';
 import { Colar } from './Colar';
 import { DadosDoUnifilar } from './DadosDoUnifilar';
@@ -196,9 +197,10 @@ function DadosDoQuadro({ quadro, estudo, resultado, editar, aoDetalhar, aoAbrir,
   );
 }
 
-export function Quadros({ estudo, resultado, catalogo, editar, quadroId, aoEscolher, aoAbrir, detalhado, aoDetalhar, aoIr }: {
+export function Quadros({ salvamento, estudo, resultado, catalogo, editar, quadroId, aoEscolher, aoAbrir, detalhado, aoDetalhar, aoIr }: {
   aoAbrir: (id: string) => void; // escolhe o quadro e traz o título dele à vista
   aoIr: (alvoId: string) => void;
+  salvamento: EstudoAberto['salvamento'];
   estudo: EstudoQuadros; resultado: ResultadoNaTela; catalogo: Cabo[]; editar: Editar;
   quadroId: string; aoEscolher: (id: string) => void; detalhado: string | null; aoDetalhar: (id: string | null) => void;
 }) {
@@ -218,7 +220,7 @@ export function Quadros({ estudo, resultado, catalogo, editar, quadroId, aoEscol
       </p>
       <TabelaCircuitos key={`tabela ${quadroId}`} estudo={estudo} resultado={resultado} quadroId={quadroId} editar={editar}
         detalhado={detalhado} aoDetalhar={aoDetalhar} aoAbrir={aoAbrir} />
-      <Colar key={`colar ${quadroId}`} estudo={estudo} quadroId={quadroId} editar={editar} />
+      <Colar key={`colar ${quadroId}`} estudo={estudo} quadroId={quadroId} editar={editar} salvamento={salvamento} />
       {aqui && (
         <DetalheTrecho key={detalhado} alvoId={detalhado!} estudo={estudo} resultado={resultado} catalogo={catalogo} editar={editar}
           aoFechar={() => aoDetalhar(null)} />

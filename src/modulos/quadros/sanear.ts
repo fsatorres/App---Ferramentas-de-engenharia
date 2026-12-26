@@ -1,7 +1,7 @@
 // Um projeto vindo de arquivo pode ter campo ausente, null ou de outro tipo. Aqui cada falta vira o valor vazio
 // que o cálculo já recusa com pendência; onde ele não recusaria, vale o lado seguro e a pendência sai daqui.
 import type { Cabo } from '../../nucleo/tipos';
-import type { Circuito, Fase, Projeto, Quadro, Trecho } from './projeto';
+import { alvoDoSecundario, type Circuito, type Fase, type Projeto, type Quadro, type Transformador, type Trecho } from './projeto';
 import type { Ajuste, Carga, TipoCarga } from './tiposDeCarga';
 
 // A mesma mensagem de `calcularAmpacidade`, para sair uma vez só.
@@ -101,6 +101,17 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
     return { corrente: ehNumero(corrente) ? corrente : null };
   };
 
+  // O que não servir fica como está, ou vazio: o cálculo o recusa, com pendência no transformador.
+  const trafo = (t: Transformador, quadroId: string): Transformador => {
+    const o = objeto(t);
+    const valor = (v: unknown) => (ehNumero(v) ? v : null);
+    return {
+      ...o, nome: texto(o.nome), tensaoLinha: valor(o.tensaoLinha), tensaoFase: valor(o.tensaoFase), potencia: valor(o.potencia),
+      impedancia: valor(o.impedancia), perdasVazio: valor(o.perdasVazio), perdasTotais: valor(o.perdasTotais),
+      secundario: trecho(o.secundario!, alvoDoSecundario(quadroId)),
+    } as Transformador;
+  };
+
   const quadro = (q: Quadro): Quadro => {
     const o = objeto(q);
     const id = texto(o.id);
@@ -108,6 +119,7 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
       ...o, id, nome: texto(o.nome), alimentador: trecho(o.alimentador!, id), ajuste: ajuste(o.ajuste, id),
       ...(o.ajustes !== undefined && { ajustes: ajustes(o.ajustes, id) }),
       ...(o.geral !== undefined && { geral: geral(o.geral, id) }),
+      ...(o.trafo !== undefined && { trafo: trafo(o.trafo, id) }),
       reservaPct: numero(o.reservaPct, id, 'Reserva para crescimento'),
     } as Quadro;
   };
@@ -138,6 +150,7 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
     aDistribuir: lista(p.aDistribuir, 'cargas a distribuir').map((c) => carga(c, null)),
     disjuntores, cabos: validos,
     ajustes: ajustes(p.ajustes, null),
+    ...(p.recomecarNoTrafo !== undefined && { recomecarNoTrafo: { motivo: texto(objeto(p.recomecarNoTrafo).motivo) } }),
     desprezarLeves: simOuNao(p.desprezarLeves, false, null,
       'Diga se os circuitos pouco carregados são desprezados na contagem. Até lá, todos contam.'),
   };

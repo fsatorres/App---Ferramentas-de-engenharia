@@ -4,7 +4,7 @@ import { QUEDA_TOTAL } from '../modulos/quadros/calculo';
 import { TABELA_5 } from '../modulos/quadros/ndu';
 import { CAMPOS, ondeNoEstudo } from '../modulos/quadros/onde';
 import {
-  CLASSES_DE_DPS, ordemDosQuadros, type Circuito, type DadosDoUnifilar, type Dps, type Fase, type Projeto, type Quadro, type Trecho,
+  CLASSES_DE_DPS, ordemDosQuadros, type Circuito, type DadosDoUnifilar, type Dps, type Fase, type Projeto, type Quadro, type Transformador, type Trecho,
 } from '../modulos/quadros/projeto';
 import { TIPOS_DE_CARGA } from '../modulos/quadros/sanear';
 import type { Ajuste, Carga } from '../modulos/quadros/tiposDeCarga';
@@ -168,6 +168,10 @@ const trecho = objeto<Trecho>({
 const dps = ouNulo(objeto<Dps>({ quantidade: ouNulo(numero), tensao: ouNulo(numero), classe: um(...CLASSES_DE_DPS), corrente: ouNulo(numero) }));
 const unifilar = objeto<DadosDoUnifilar>({ barramento: ouNulo(numero), reservas: ouNulo(numero), entrada: texto, dps });
 const geral = ouNulo(objeto<NonNullable<Quadro['geral']>>({ corrente: ouNulo(numero) }));
+const trafo = objeto<Transformador>({
+  nome: texto, tipo: um('isolador', 'auto'), ligacao: um('triangulo-estrela', 'estrela-estrela'), tensaoLinha: ouNulo(numero), tensaoFase: ouNulo(numero),
+  potencia: ouNulo(numero), impedancia: ouNulo(numero), perdasVazio: ouNulo(numero), perdasTotais: ouNulo(numero), secundario: trecho,
+});
 const marcado: Leitor<true> = (v, c) => (v === true ? v : recusar(c));
 
 const formaDoProjeto = objeto<Projeto>({
@@ -175,14 +179,14 @@ const formaDoProjeto = objeto<Projeto>({
   atividade: chaveDe(TABELA_5), ajustes, fatoresSoNoTotal: opcional(booleano), desprezarLeves: booleano,
   quadros: lista(objeto<Quadro>({
     id, nome: texto, local: texto, paiId: ouNulo(id), alimentador: trecho, reservaPct: numero, ajuste: opcional(ajuste),
-    ajustes: opcional(ajustes), unifilar: opcional(unifilar), geral: opcional(geral),
+    ajustes: opcional(ajustes), unifilar: opcional(unifilar), geral: opcional(geral), trafo: opcional(trafo),
   })),
   circuitos: lista(objeto<Circuito>({
     id, quadroId: id, numero: texto, nome: texto, uso: um('iluminacao', 'forca'), fases: lista(um<Fase>('A', 'B', 'C')),
     comNeutro: booleano, cargas: lista(cargaDoCircuito), trecho, observacao: opcional(texto),
   })),
   aDistribuir: lista(cargaDoCircuito), disjuntores: lista(numero), cabos: lista(cabo),
-  semMedidor: opcional(marcado),
+  semMedidor: opcional(marcado), recomecarNoTrafo: opcional(objeto<NonNullable<Projeto['recomecarNoTrafo']>>({ motivo: texto })),
 });
 
 // Além da forma, a árvore: sem ela o projeto não tem como ser mostrado nem corrigido na tela.
