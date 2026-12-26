@@ -10,6 +10,9 @@ import type { Ajuste, Carga } from './tiposDeCarga';
 
 export type Rascunhos = Record<string, Record<string, string>>; // alvoId → campo → texto
 export const DO_PROJETO = 'projeto'; // alvo dos dados gerais e dos fatores das parcelas
+// Alvo dos dados do curto-circuito, com os campos `fonte.<campo>` e `disjuntores.<...>`; os de um disjuntor vão no alvo dele, com
+// o prefixo `curto:`. Por terminar, só prendem o que o curto verifica.
+export const DO_CURTO = 'curto';
 export const ESPECIFICO = 'especifico-'; // o id da parcela de uma carga específica é este mais o da carga
 
 export { DO_UNIFILAR, doUnifilar };
@@ -190,6 +193,9 @@ function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem
 
   return Object.entries(r).flatMap(([alvo, campos]) => Object.entries(campos).map(([campo, texto]): Origem => {
     const mensagem = mensagemDe(campo, texto);
+    if (alvo === DO_CURTO || campo.startsWith(`${DO_CURTO}:`)) {
+      return { chave: `${alvo}.${campo}`, alvoId: alvo === DO_CURTO ? null : alvo, origem: 'Curto-circuito', mensagem: `Curto-circuito: ${mensagemDe(campo.split(/[.:]/).at(-1)!, texto)}`, esperam: [] };
+    }
     const [, , parcela] = /^(fator|motivo):(.+)$/.exec(campo) ?? [];
     if (alvo === DO_PROJETO) {
       // Dados gerais param tudo: os trechos só ficam sem resultado, sem repetir a pendência.

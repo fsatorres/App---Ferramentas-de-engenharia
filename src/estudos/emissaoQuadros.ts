@@ -24,7 +24,10 @@ function resultadosDosQuadros(
     ...p.quadros.flatMap((q) => {
       const { id, nome } = q;
       const { trafo, secundario } = r.quadros[id];
-      const doQuadro = { id, nome: nome.trim() || 'Quadro sem nome', trecho: r.quadros[id] };
+      const { curtoDoGeral } = r.quadros[id];
+      // Nem se o disjuntor geral, que só o curto-circuito verifica, não atende.
+      const reprovado = curtoDoGeral && curtoDoGeral.interrupcao.classe !== 'atende';
+      const doQuadro: Alvo = { id, nome: nome.trim() || 'Quadro sem nome', trecho: r.quadros[id], ...(reprovado && { atende: false }) };
       if (!trafo || !secundario) return [doQuadro];
       // O quadro não atende se o transformador ou o trecho 2 não atendem.
       const pendencias = [...doQuadro.trecho.pendencias, ...trafo.pendencias, ...secundario.pendencias];

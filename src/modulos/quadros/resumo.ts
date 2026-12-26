@@ -8,11 +8,12 @@ import { TOLERANCIA } from '../queda-tensao/calculo';
 import {
   circuitosAbaixo, QUEDA_TERMINAL, QUEDA_TOTAL, resultadoDoAlvo, type ResultadoCircuito, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrafo, type ResultadoTrecho,
 } from './calculo';
+import { reprovacoesDe, verificacoesDe } from './curto';
 import { calcularDemanda, potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
 import { chaveDoEletroduto } from './eletrodutos';
 import {
-  alvoDoSecundario, alvoDoTrafo, alvosDoTrafo, cabosEmUso, chaveDeTexto, circuitosDoQuadro, donoDaTensao, motivoDoRecomeco, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, nomeDoTrafo,
+  alvoDoGeral, alvoDoSecundario, alvoDoTrafo, alvosDoTrafo, cabosEmUso, chaveDeTexto, circuitosDoQuadro, donoDaTensao, geralDoQuadro, motivoDoRecomeco, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, nomeDoTrafo,
   ordemDosQuadros, reservasMinimas, tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, trechosDoProjeto, type Circuito, type Projeto, type Quadro, type Trecho,
 } from './projeto';
 import { DO_PROJETO, DO_UNIFILAR, ESPERA_O_CAMPO, type Rascunhos } from './rascunhos';
@@ -66,7 +67,7 @@ export function potenciaDoQuadro(p: Projeto, quadroId: string, semValor = NENHUM
   return valida(kw, kva) ? { kw, kva, fp: kw / kva } : null;
 }
 
-export { nomeDoAlvo, nomeDoCircuito, nomeDoQuadro };
+export { geralDoQuadro, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro };
 
 const kwDe = (circuitos: Circuito[], semValor: ReadonlySet<string>) => soma(circuitos.flatMap((c) => c.cargas)
   .filter((x) => !x.reserva).map((x) => (semValor.has(x.id) ? NaN : potencia(x).kw)));
@@ -172,11 +173,12 @@ export const quedaAcimaDoTotal = (p: ComOrigem, r: { quedaAcumuladaPct: number }
 const sobrecarregado = (r: ResultadoTrafo) => r.pendencias.some((m) => m.startsWith(SOBRECARGA));
 // O transformador é reprovado pela sobrecarga ou pela queda até a saída dele, que o trecho depois só aumentaria.
 const reprovado = (p: ComOrigem, r: ResultadoTrecho | ResultadoTrafo) => ('dimensionado' in r
-  ? r.dimensionado?.atende === false || quedaAcimaDoTotal(p, r) : sobrecarregado(r) || quedaAcimaDoTotal(p, r));
+  ? r.dimensionado?.atende === false || quedaAcimaDoTotal(p, r) || reprovacoesDe(r.curto).length > 0 : sobrecarregado(r) || quedaAcimaDoTotal(p, r));
 
 // Pendência que não é a própria reprovação: falta um dado, e o resultado está incompleto.
 const faltaDado = (r: ResultadoTrecho | ResultadoTrafo, mensagem: string) => ('dimensionado' in r
-  ? !r.dimensionado?.pendencias.includes(mensagem) && !mensagem.startsWith('Queda acumulada de ') : !mensagem.startsWith(SOBRECARGA));
+  ? !r.dimensionado?.pendencias.includes(mensagem) && !mensagem.startsWith('Queda acumulada de ') && !reprovacoesDe(r.curto).includes(mensagem)
+  : !mensagem.startsWith(SOBRECARGA));
 
 // A mesma regra na tela e no relatório.
 function situacaoDe(p: ComOrigem, trechos: (ResultadoTrecho | ResultadoTrafo)[], dimensionado: Dimensionado | null): Situacao {
@@ -193,6 +195,8 @@ function situacaoDe(p: ComOrigem, trechos: (ResultadoTrecho | ResultadoTrafo)[],
   if (pendencias.length) {
     return { classe: 'pendente', texto: pendencias.length === 1 ? '1 pendência' : `${pendencias.length} pendências` };
   }
+  // O que ficou pendente no curto já está nas pendências; se faltasse, ainda assim não sairia ATENDE.
+  if (trechos.some((t) => 'curto' in t && verificacoesDe(t.curto).some((v) => v.classe !== 'atende'))) return { classe: 'pendente', texto: '1 pendência' };
   return dimensionado ? { classe: 'atende', texto: 'ATENDE' } : { classe: 'sem', texto: '–' };
 }
 
@@ -308,13 +312,19 @@ export function tensoesAoLado(p: Projeto, rascunhos: Rascunhos): (quadroId: stri
   return (quadroId) => (varias ? ` · ${deCada.get(quadroId)}` : '');
 }
 
+// O disjuntor geral, que só o curto verifica, na forma de um trecho: reprova ou deixa pendente o quadro, e não o alimentador.
+const doGeral = ({ curtoDoGeral: curto }: ResultadoQuadro): ResultadoTrecho[] => (curto ? [{
+  ib: 0, circuitosNoEletroduto: 0, quedaPct: 0, quedaAcumuladaPct: 0, dimensionado: null, avisos: [], curto,
+  pendencias: verificacoesDe(curto).filter((v) => v.classe !== 'atende').map((v) => v.texto),
+}] : []);
+
 // O alimentador, os circuitos do quadro e tudo o que está abaixo dele: um quadro não atende, nem está sem pendência,
 // enquanto algo nele ou abaixo não está. `onde`: o problema não é do alimentador, que sozinho atende.
 export function situacaoDoQuadro(p: Projeto, r: ResultadoProjeto, quadroId: string): Situacao & { onde: 'no quadro' | null } {
   const { quadros, circuitos } = subarvore(p, quadroId); // o próprio quadro vem primeiro
   const doQuadro = r.quadros[quadroId];
   const trechos = [
-    ...quadros.flatMap((id) => partesDe(r.quadros[id])), ...circuitos.flatMap((id) => partesDe(r.circuitos[id])),
+    ...quadros.flatMap((id) => [...partesDe(r.quadros[id]), ...doGeral(r.quadros[id])]), ...circuitos.flatMap((id) => partesDe(r.circuitos[id])),
   ];
   const situacao = situacaoDe(p, trechos, doQuadro.dimensionado);
   const ruim = situacao.classe === 'nao-atende' || situacao.classe === 'pendente';
@@ -349,25 +359,19 @@ export function situacaoDoProjeto(p: Projeto, r: ResultadoProjeto): SituacaoDoPr
   const reprovados = [...p.quadros, ...p.circuitos].flatMap(({ id }) => [id, ...alvosDoTrafo(id)]).filter((id) => {
     const resultado = resultadoDoAlvo(p, r, id);
     return resultado && reprovado(p, resultado);
-  });
+  }).concat(p.quadros.filter((q) => reprovacoesDe(r.quadros[q.id]?.curtoDoGeral).length).map((q) => alvoDoGeral(q.id)));
   // A queda reprova o circuito inteiro e é dita uma vez: o que é dele e não tem motivo próprio não se repete na lista.
   const repetidos = p.circuitos.filter((c) => c.transformador && reprovados.includes(c.id))
     .flatMap((c) => alvosDoTrafo(c.id).filter((id) => !resultadoDoAlvo(p, r, id)?.pendencias.length));
   const naoAtendem = reprovados.filter((id) => !repetidos.includes(id));
-  const incompleto = r.pendencias.some(({ alvoId, mensagem }) => alvoId === null || !naoAtendem.includes(alvoId)
-    || faltaDado(resultadoDoAlvo(p, r, alvoId)!, mensagem));
+  const incompleto = r.pendencias.some(({ alvoId, mensagem }) => {
+    if (alvoId === null || !naoAtendem.includes(alvoId)) return true;
+    const resultado = resultadoDoAlvo(p, r, alvoId);
+    return resultado ? faltaDado(resultado, mensagem) : !reprovacoesDe(r.curto?.linhas[alvoId]).includes(mensagem);
+  });
   const texto = naoAtendem.length ? (incompleto ? 'NÃO ATENDE, COM PENDÊNCIAS' : 'NÃO ATENDE')
     : r.pendencias.length ? 'COM PENDÊNCIAS' : r.atende ? 'ATENDE' : 'SEM RESULTADO';
   return { texto, naoAtendem };
-}
-
-// O disjuntor geral na entrada do quadro. null: não há (retirado, o quadro é o primeiro ou tem transformador antes, e
-// vale o do trecho 2); corrente null: automático, com o alimentador ainda sem dimensionamento. Não entra em conta nenhuma.
-export function geralDoQuadro({ paiId, geral, transformador: trafo }: Quadro, r: ResultadoTrecho): { corrente: number | null } | null {
-  if (paiId === null || geral === null || trafo) return null;
-  const fixado = typeof geral?.corrente === 'number' ? geral.corrente : null;
-  // O automático é o mesmo que o desenho mostra no quadro de cima.
-  return { corrente: fixado ?? r.dimensionado?.in ?? null };
 }
 
 export function avisoDoGeral(q: Quadro, r: ResultadoProjeto): string | null {
@@ -463,6 +467,7 @@ export function linhasDosQuadrosAbaixo(p: Projeto, r: ResultadoProjeto, quadroId
         ...t.pendencias,
         ...(t.trafo?.pendencias ?? []).map((m) => `T${nomeDoTrafo(q).slice(1)}: ${m}`),
         ...(t.secundario?.pendencias ?? []).map((m) => `Depois do transformador: ${m}`),
+        ...doGeral(t).flatMap((x) => x.pendencias).map((m) => `Disjuntor geral: ${m}`),
       ],
       ...(({ classe, texto, onde }) => ({ classe, situacao: texto, onde }))(situacaoDoQuadro(p, r, q.id)),
     };
@@ -485,11 +490,13 @@ export function avisosDo(p: Projeto, r: ResultadoProjeto, rascunhos: Rascunhos =
     ...(demanda?.avisos ?? []),
     ...(demanda?.parcelas.filter((x) => x.tabelaMudou)
       .map((x) => `${x.descricao || 'Carga específica'}: o fator da tabela mudou desde a alteração.`) ?? []),
+    ...(r.curto?.avisos ?? []),
   ];
   return [
     ...doProjeto.map((mensagem) => ({ alvoId: null, mensagem })),
     ...[...p.quadros, ...p.circuitos].flatMap(({ id, transformador: trafo }) => (trafo ? [id, ...alvosDoTrafo(id)] : [id]))
       .flatMap((id) => (resultadoDoAlvo(p, r, id)?.avisos ?? []).map((mensagem) => ({ alvoId: id, mensagem }))),
+    ...Object.entries(r.curto?.linhas ?? {}).flatMap(([alvoId, x]) => x.avisos.map((mensagem) => ({ alvoId, mensagem }))),
     ...p.quadros.flatMap((q) => [avisoDoGeral(q, r), avisoDoBarramento(q, r, rascunhos), avisoDasReservas(p, q, rascunhos)]
       .flatMap((mensagem) => (mensagem ? [{ alvoId: q.id, mensagem }] : []))),
   ];

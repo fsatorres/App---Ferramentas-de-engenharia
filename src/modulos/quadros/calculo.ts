@@ -1,16 +1,18 @@
 // O projeto inteiro: correntes, eletrodutos, dimensionamento de cada trecho e queda acumulada.
 import { formatar, paraCampo, parComparado } from '../../nucleo/numeros';
-import type { Cabo, Erro, Passo } from '../../nucleo/tipos';
+import type { Erro, Passo } from '../../nucleo/tipos';
 import { classeDaIsolacao, paralelosPorFase } from '../ampacidade/calculo';
 import { TOLERANCIA, type CasoDeCarga } from '../queda-tensao/calculo';
 import { comprimentoDe, maioresSomas, nosDoProjeto, semComprimento, type No } from './caminhos';
+import { calcularCurto, estaDigitando, verificacoesDe, type CurtoNaLinha, type ResultadoCurto } from './curto';
 import { calcularDemanda, potenciaDaCarga, type Demanda } from './demanda';
 import { esperasDe } from './dependencias';
 import { dimensionar, type Dimensionado, type Pedido } from './dimensionamento';
 import { agruparEletrodutos, chaveDoEletroduto, pendenciaDoNome, type Membro } from './eletrodutos';
+import { carregadosDe, familiaDoTrecho, indexarCabos, type Indice } from './familias';
 import { TABELA_5 } from './ndu';
 import {
-  alimentadorComNeutro, alvoDaChegada, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, chaveDeTexto, donoDaTensao, donoDoTrafo, nomeDoQuadro,
+  alimentadorComNeutro, alvoDaChegada, alvoDoGeral, alvoDoSecundario, alvoDoTrafo, chaveDeTexto, donoDaTensao, donoDoTrafo, nomeDoQuadro,
   ordemDosQuadros, QUEDA_TOTAL, tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Circuito, type Fase, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from './projeto';
 import {
@@ -28,6 +30,7 @@ import { correntesPorLinha, erroDasTensoes, fasesValidas, type PorFase, type Ten
 
 export { correnteDoCircuito, type CausaDoIb } from './rede';
 export { fasesValidas } from './transformador';
+export { carregadosDe } from './familias';
 
 export type ResultadoTrecho = {
   repetida?: string; // a espera que, no circuito, é do campo por terminar já contado
@@ -39,6 +42,7 @@ export type ResultadoTrecho = {
   pendencias: string[]; // já com as de `dimensionado`
   avisos: string[]; // idem
   desprezado?: true; // pouco carregado: não contou para os demais do eletroduto (6.2.5.5.2)
+  curto?: CurtoNaLinha; // só com o cálculo de curto ligado; o que ele reprova ou deixa pendente já está em `pendencias`
 };
 // 0 no que não foi calculado: há pendência aqui ou no quadro, ou só cargas de reserva.
 export type ResultadoTrafo = {
@@ -74,6 +78,7 @@ export type ResultadoQuadro = ResultadoTrecho & {
   // Só em quadro com transformador nele ou abaixo dele: o que deu o Ib do barramento e, com o dele, o do primário.
   causaDoIb?: CausaDoIb;
   causaDoIbNoPrimario?: CausaDoIb;
+  curtoDoGeral?: CurtoNaLinha; // do disjuntor geral na entrada: é do quadro, e não do alimentador
 };
 export type ResultadoProjeto = {
   demanda: Demanda | null;
@@ -83,6 +88,7 @@ export type ResultadoProjeto = {
   pendencias: { alvoId: string | null; mensagem: string }[]; // todas; alvoId null: do projeto
   atende: boolean;
   perdas?: Potencia; // de todos os transformadores, com a carga que os quadros da origem supõem; ausente sem eles, ou sem a conta de algum
+  curto?: ResultadoCurto; // só com o cálculo de curto ligado
 };
 
 export function resultadoDoAlvo(p: Projeto, r: Pick<ResultadoProjeto, 'quadros' | 'circuitos'>, alvoId: string): ResultadoTrecho | ResultadoTrafo | undefined {
@@ -108,12 +114,6 @@ const FASES: Fase[] = ['A', 'B', 'C'];
 const SEM_ACUMULADA = 'Queda acumulada não calculada: falta o resultado de um alimentador acima.';
 const SEM_ACUMULADA_NO_CIRCUITO = 'Queda acumulada não calculada: falta o resultado de um trecho acima.';
 const DADOS_DO_TRAFO = 'Corrente do primário não calculada: corrija os dados do transformador.';
-
-// Condutores carregados de um trecho; o alimentador é sempre de três fases.
-export function carregadosDe(fases: number, comNeutro: boolean, neutroCarregado: boolean): 2 | 3 | 4 {
-  if (fases === 3) return neutroCarregado ? 4 : 3;
-  return fases === 2 && comNeutro ? 3 : 2;
-}
 
 const positivo = (v: number | null): v is number => v !== null && Number.isFinite(v) && v > 0;
 const inteiro = (v: number | null): v is number => Number.isInteger(v) && v! >= 1;
@@ -191,32 +191,6 @@ type Saida = {
   pendencias: string[];
 };
 type Eletrico = Pick<Pedido, 'uso' | 'sistema' | 'tensao' | 'ib' | 'fp' | 'comNeutro' | 'limiteRigido' | 'doConjunto' | 'casosDeCarga' | 'soma'>;
-
-function indexarCabos(cabos: Cabo[]) {
-  const porOrigem = new Map<string, Map<string, Cabo[]>>();
-  for (const cabo of cabos) {
-    const origem = chaveDeTexto(cabo.origem);
-    const arranjos = porOrigem.get(origem) ?? new Map<string, Cabo[]>();
-    porOrigem.set(origem, arranjos);
-    const arranjo = chaveDeTexto(cabo.arranjo);
-    arranjos.set(arranjo, [...(arranjos.get(arranjo) ?? []), cabo]);
-  }
-  return porOrigem;
-}
-type Indice = ReturnType<typeof indexarCabos>;
-
-function familiaDoTrecho({ origemCabo, arranjo }: Trecho, carregados: number, indice: Indice): Cabo[] | string {
-  if (!origemCabo.trim()) return 'Escolha o cabo.';
-  const arranjos = indice.get(chaveDeTexto(origemCabo));
-  if (!arranjos) return `O cabo “${origemCabo.trim()}” não está no projeto: escolha-o de novo no catálogo.`;
-  const usado = arranjo ?? (carregados === 2 ? ARRANJO_AUTOMATICO.dois : ARRANJO_AUTOMATICO.tres);
-  const familia = arranjos.get(chaveDeTexto(usado));
-  if (!familia) return `O cabo “${origemCabo.trim()}” não tem o arranjo “${usado}” no projeto: escolha outro arranjo ou cabo.`;
-  if (new Set(familia.map((c) => JSON.stringify([c.material, chaveDeTexto(c.isolacao)]))).size > 1) {
-    return `O cabo “${origemCabo.trim()}” tem mais de um material ou isolação no arranjo “${usado}”: corrija a origem no catálogo.`;
-  }
-  return familia;
-}
 
 // 70 ou 90 °C: vale a menor entre a do cabo e a escolhida. null: falta escolher, e o cabo não obriga a 70 °C.
 function classeDoTrecho({ origemCabo, instalacao }: Trecho, indice: Indice): 70 | 90 | null {
@@ -848,12 +822,42 @@ export function calcularProjeto(recebido: Projeto, porTerminar = NADA_POR_TERMIN
     ...doProjeto.map((mensagem) => ({ alvoId: null, mensagem })),
     ...alvos.flatMap(([alvoId, r]) => r.pendencias.map((mensagem) => ({ alvoId, mensagem }))),
   ];
-  return {
+  const semCurto: ResultadoProjeto = {
     demanda: geral.ok ? geral.demanda : null,
     erros: [...erros, ...(geral.ok ? [] : geral.erros)],
     quadros, circuitos, pendencias,
     atende: pendencias.length === 0 && p.circuitos.some((c) => ativas(c.cargas).length > 0),
     ...(perdas && { perdas }),
+  };
+  return p.curto?.ligado === true ? comCurto(p, semCurto, porTerminar) : semCurto;
+}
+
+// O curto não muda o dimensionamento: só se soma às pendências e à situação de cada trecho e do projeto.
+function comCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar): ResultadoProjeto {
+  const curto = calcularCurto(p, r, porTerminar);
+  const daLinha = new Map<string, string[]>();
+  for (const { alvoId, mensagem } of curto.pendencias) if (alvoId !== null) daLinha.set(alvoId, [...(daLinha.get(alvoId) ?? []), mensagem]);
+  const juntar = <T extends ResultadoTrecho>(id: string, trecho: T): T => {
+    const linha = curto.linhas[id];
+    if (!linha) return trecho;
+    const pendencias = [...trecho.pendencias, ...(daLinha.get(id) ?? [])];
+    // Quem só espera por outro diz isso no trecho, e não na lista do projeto. O que a tela está digitando é ela quem diz.
+    const espera = verificacoesDe(linha).find((v) => v.classe === 'pendente');
+    if (espera && !pendencias.length && !porTerminar.esperam.has(id) && !estaDigitando(porTerminar, id)) pendencias.push(espera.texto);
+    return { ...trecho, curto: linha, pendencias };
+  };
+  const osDois = <T extends ResultadoQuadro | ResultadoCircuito>(id: string, x: T): T => ({
+    ...juntar(id, x), ...(x.secundario && { secundario: juntar(alvoDoSecundario(id), x.secundario) }),
+  });
+  return {
+    ...r, curto,
+    quadros: Object.fromEntries(Object.entries(r.quadros).map(([id, x]) => {
+      const geral = curto.linhas[alvoDoGeral(id)];
+      return [id, { ...osDois(id, x), ...(geral && { curtoDoGeral: geral }) }];
+    })),
+    circuitos: Object.fromEntries(Object.entries(r.circuitos).map(([id, x]) => [id, osDois(id, x)])),
+    pendencias: [...r.pendencias, ...curto.pendencias],
+    atende: r.atende && !curto.pendencias.length && Object.values(curto.linhas).every((x) => verificacoesDe(x).every((v) => v.classe === 'atende')),
   };
 }
 

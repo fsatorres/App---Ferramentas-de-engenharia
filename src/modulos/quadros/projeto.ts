@@ -90,6 +90,44 @@ export type Circuito = {
   transformador?: TrafoDaCarga;
 };
 
+// ---- Curto-circuito ----
+
+export type FonteDeCurto =
+  | {
+    modo: 'transformador'; potencia: number | null; impedancia: number | null; perdasVazio: number | null; perdasTotais: number | null; // da placa
+    potenciaDeCurto: number | null; // MVA, na média tensão; null: rede infinita
+    cabo: { // do transformador à origem; null: sem ele
+      origemCabo: string; arranjo: string | null; secao: number | null; neutro: number | null; condutoresPorFase: number; comprimento: number | null;
+    } | null;
+  }
+  | { modo: 'corrente'; maxima: number | null; minima: number | null }; // kA
+export type PontoDeEnergia = { ik: number; i2t: number }; // kA e A²s, em ordem crescente de Ik
+export type FaixaDeCorrente = {
+  de: number; ate: number; // In, em A
+  disparo: number | null; // A, já com a tolerância; null: o múltiplo da curva
+  energia: { desde: number; pontos: PontoDeEnergia[]; tensao: number } | null; // vale de `desde` kA ao último ponto, até `tensao` V entre fases
+};
+export type LinhaDeDisjuntor = {
+  id: string; nome: string;
+  fonte: string; // o catálogo citado; '' quando digitada sem ele
+  curvas: Trecho['curva'][] | null; // null: não tem curva, e serve a qualquer uma
+  capacidades: { ate: number; ka: number }[]; // V entre fases, em ordem crescente
+  correntes: FaixaDeCorrente[];
+};
+// O que havia quando o usuário conferiu o cabo no catálogo. `ik` em A, como em `CurtoNoPonto`.
+export type Conferencia = {
+  referencia: string; ik: number; secao: number; neutro: number | null; origemCabo: string; in: number; curva: string; linhaId: string | null;
+};
+export type DisjuntorParticular = {
+  linhaId?: string; // outra linha que não a primeira que serve
+  capacidade?: number; disparo?: number; energia?: PontoDeEnergia; // valores próprios, em kA, A e como acima; a energia vale até a `ik` dela
+  conferido?: Conferencia;
+};
+export type Curto = {
+  ligado: boolean; fonte: FonteDeCurto; disjuntores: LinhaDeDisjuntor[];
+  particulares: Record<string, DisjuntorParticular>; // pelo alvo do trecho; o geral de um quadro, `alvoDoGeral(id)`
+};
+
 export type Projeto = {
   tensaoLinha: number;
   tensaoFase: number;
@@ -107,6 +145,7 @@ export type Projeto = {
   cabos: Cabo[]; // cópia das famílias usadas
   semMedidor?: true; // o unifilar não mostra o medidor
   recomecarNoTransformador?: { motivo: string }; // a queda recomeça na saída de cada transformador; ausente: soma tudo
+  curto?: Curto;
 };
 
 export const ARRANJO_AUTOMATICO = { dois: '2 condutores justapostos', tres: '3 condutores em trifólio' } as const;
@@ -182,6 +221,8 @@ export function ordemDosQuadros(p: Projeto): Quadro[] | null {
 // O transformador e o trecho 2, de um quadro ou de um circuito, têm alvo próprio em pendências, rascunhos e textos.
 export const alvoDoSecundario = (id: string) => `${id}:secundario`;
 export const alvoDoTrafo = (id: string) => `${id}:trafo`;
+// O disjuntor geral na entrada de um quadro, só no curto-circuito: não é um trecho.
+export const alvoDoGeral = (id: string) => `${id}:geral`;
 export const alvosDoTrafo = (id: string) => [alvoDoTrafo(id), alvoDoSecundario(id)];
 // O quadro ou o circuito de cujo transformador é o alvo.
 export const donoDoTrafo = (p: Projeto, alvoId: string | null): Quadro | Circuito | undefined =>
@@ -250,6 +291,15 @@ export function tensaoDaCarga(p: Projeto, { quadroId, transformador: trafo }: Ci
 export const circuitosDoQuadro = (p: Projeto, quadroId: string): number =>
   p.circuitos.filter((c) => c.quadroId === quadroId).length + p.quadros.filter((q) => q.paiId === quadroId).length;
 
+// O disjuntor geral na entrada do quadro. null: não há (retirado, o quadro é o primeiro ou tem transformador antes, e
+// vale o do trecho 2); corrente null: automático, com o alimentador ainda sem dimensionamento. Só o curto-circuito o verifica.
+export function geralDoQuadro({ paiId, geral, transformador: trafo }: Quadro, r: { dimensionado: { in: number } | null }): { corrente: number | null } | null {
+  if (paiId === null || geral === null || trafo) return null;
+  const fixado = typeof geral?.corrente === 'number' ? geral.corrente : null;
+  // O automático é o mesmo que o desenho mostra no quadro de cima.
+  return { corrente: fixado ?? r.dimensionado?.in ?? null };
+}
+
 // Espaços de reserva da NBR 5410, Tabela 59. Acima de 30 circuitos, 15% deles, para cima.
 export function reservasMinimas(circuitos: number): number {
   if (circuitos <= 6) return 2;
@@ -274,6 +324,8 @@ export function nomeDoAlvo(p: Projeto, alvoId: string | null): string {
   if (comTrafo) {
     return alvoId === alvoDoTrafo(comTrafo.id) ? `Quadro ${nomeDoQuadro(comTrafo)}, ${nomeDoTrafo(comTrafo)}` : `Quadro ${nomeDaChegada(comTrafo)}`;
   }
+  const doGeral = p.quadros.find((q) => alvoDoGeral(q.id) === alvoId);
+  if (doGeral) return `Quadro ${nomeDoQuadro(doGeral)}, disjuntor geral`;
   const circuito = p.circuitos.find((c) => c.id === alvoId);
   if (!circuito) return 'Projeto';
   const dono = p.quadros.find((q) => q.id === circuito.quadroId);

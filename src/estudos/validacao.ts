@@ -203,6 +203,8 @@ const formaDoProjeto = objeto<Projeto>({
   })),
   aDistribuir: lista(cargaDoCircuito), disjuntores: lista(numero), cabos: lista(cabo),
   semMedidor: opcional(marcado), recomecarNoTransformador: opcional(recomeco),
+  // Nenhuma tela o cria ainda: recusar é melhor que perder os dados em silêncio.
+  curto: (v, c) => (v === undefined ? undefined : recusar(c, 'curto-circuito ainda não se grava')),
 });
 
 // Além da forma, a árvore: sem ela o projeto não tem como ser mostrado nem corrigido na tela.

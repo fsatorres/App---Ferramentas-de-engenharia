@@ -1,0 +1,99 @@
+import { ORIGEM_PADRAO } from '../../catalogo/fabrica';
+import type { Cabo } from '../../nucleo/tipos';
+import { corfio } from '../../testes/quadros';
+import {
+  comprimentoPara, correnteDaFalta, daCorrente, daMediaTensao, estender, faltasDe, limitesDeCurto, modulo, naTemperatura, passarPeloTrafo, piorFalta,
+  type Condutores, type Extremo, type Rede, type TipoDeCurto,
+} from './impedancia';
+
+const placa = (potencia: number, impedancia: number, perdas: number) => ({ potencia, impedancia, perdasVazio: 0, perdasTotais: perdas });
+const secao = (s: number) => corfio.filter((c) => c.origem === ORIGEM_PADRAO && c.arranjo === '3 condutores em trifólio' && c.secao === s);
+const condutores = (fase: number, neutro: number | null, porFase = 1): Condutores =>
+  ({ fase: secao(fase), neutro: neutro === null ? null : secao(neutro), porFase, servico: 70 });
+const fonte = (mva: number | null = null) => daMediaTensao(placa(150, 3.5, 1850), mva, 380);
+const QDG = estender(fonte(), condutores(70, 70), 15, 'maxima', 'fria');
+const ik = (rede: Rede, tipo: TipoDeCurto, extremo: Extremo = 'maxima', fases = 3) =>
+  correnteDaFalta(faltasDe(rede, { fases, neutro: tipo === 'fase-neutro' })!.find((f) => f.tipo === tipo)!, extremo);
+const perto = (recebido: number, esperado: number) => expect(Math.abs(recebido - esperado), `${recebido} e não ${esperado}`).toBeLessThanOrEqual(0.5);
+
+test('as faltas em cada ponto do exemplo', () => {
+  perto(ik(fonte(), 'trifásica'), 6837.0);
+  perto(ik(fonte(100), 'trifásica'), 6538.7);
+  perto(ik(QDG, 'trifásica'), 6304.9);
+  perto(ik(QDG, 'fase-neutro'), 5810.5);
+  const antes = estender(QDG, condutores(25, null), 30, 'maxima', 'fria');
+  const qd2 = estender(passarPeloTrafo(antes, 'triangulo-estrela', placa(75, 4, 1400), 220, 3)!, condutores(70, 70), 5, 'maxima', 'fria');
+  perto(ik(qd2, 'trifásica'), 3019.5);
+  perto(ik(qd2, 'fase-neutro'), 3375.7);
+});
+
+test('a média tensão: Zq = 1,1 · U²/Sk, com R = 0,1 X', () => {
+  const [com, sem] = [fonte(100), fonte()].map((rede) => ('z1' in rede ? rede.z1 : null)!);
+  const [r, x] = [com.r - sem.r, com.x - sem.x];
+  expect(Math.hypot(r, x)).toBeCloseTo((1.1 * 380 ** 2) / 100e6, 12);
+  expect(r / x).toBeCloseTo(0.1, 9);
+});
+
+test('a bifásica é √3/2 da trifásica', () => {
+  expect(ik(QDG, 'fase-fase') / ik(QDG, 'trifásica')).toBeCloseTo(Math.sqrt(3) / 2, 12);
+});
+
+test('sem neutro no caminho, a fase-neutro não se conhece; o triângulo-estrela o refaz, a estrela-estrela não', () => {
+  const sem = estender(QDG, condutores(25, null), 30, 'maxima', 'fria');
+  expect(faltasDe(sem, { fases: 1, neutro: true })).toBeNull();
+  expect(faltasDe(sem, { fases: 3, neutro: false })).toHaveLength(2);
+  const passar = (rede: Rede, ligacao: 'triangulo-estrela' | 'estrela-estrela') => faltasDe(passarPeloTrafo(rede, ligacao, placa(75, 4, 1400), 220, 3)!, { fases: 3, neutro: true });
+  expect(passar(sem, 'triangulo-estrela')).toHaveLength(3);
+  expect(passar(sem, 'estrela-estrela')).toBeNull();
+  expect(passar(QDG, 'estrela-estrela')).toHaveLength(3);
+  expect(passarPeloTrafo(sem, 'monofasico', placa(5, 4, 100), 220, 1)).toBeNull();
+});
+
+test('monofásico entre fases com impedância só da placa', () => {
+  const rede = passarPeloTrafo({ u: 380, z1: { w: 0, r: 0, x: 0 }, z0: null }, 'monofasico', placa(5, 4, 0), 220, 2)!;
+  const [falta] = faltasDe(rede, { fases: 2, neutro: false })!;
+  expect(correnteDaFalta(falta, 'maxima')).toBeCloseTo((1.05 * 5000) / 220 / 0.04, 6);
+});
+
+test('paralelos dividem a impedância', () => {
+  const nada: Rede = { u: 380, z1: { w: 0, r: 0, x: 0 }, z0: { w: 0, r: 0, x: 0 } };
+  const de = (porFase: number) => ik(estender(nada, condutores(70, 70, porFase), 15, 'maxima', 'fria'), 'fase-neutro');
+  expect(de(2)).toBeCloseTo(2 * de(1), 6);
+});
+
+test('fonte de ângulo desconhecido: a máxima nunca abaixo e a mínima nunca acima da de qualquer ângulo', () => {
+  const b = { r: 0.03, x: 0.01 };
+  for (const extremo of ['maxima', 'minima'] as const) {
+    const z = modulo({ w: 0.02, ...b }, extremo);
+    for (let grau = 0; grau <= 90; grau += 5) {
+      const exato = Math.hypot(b.r + 0.02 * Math.cos((grau * Math.PI) / 180), b.x + 0.02 * Math.sin((grau * Math.PI) / 180));
+      if (extremo === 'maxima') expect(z).toBeLessThanOrEqual(exato + 1e-12);
+      else expect(z).toBeGreaterThanOrEqual(exato - 1e-12);
+    }
+  }
+  expect(ik(daCorrente(10, 380, 'maxima'), 'trifásica')).toBeCloseTo(10000, 6);
+  expect(ik(daCorrente(6, 380, 'minima'), 'trifásica', 'minima')).toBeCloseTo(6000, 6);
+});
+
+test('k e temperatura final por isolação, material e seção', () => {
+  const de = (isolacao: string, material: Cabo['material'], s: number) => limitesDeCurto({ ...secao(70)[0], isolacao, material, secao: s });
+  expect(['PVC', 'LSHF/A'].map((x) => de(x, 'cobre', 300))).toEqual(Array(2).fill({ temperatura: 160, k: 115 }));
+  expect(de('PVC', 'cobre', 400)).toEqual({ temperatura: 140, k: 103 });
+  expect(['EPR', 'HEPR', 'XLPE'].map((x) => de(x, 'cobre', 400))).toEqual(Array(3).fill({ temperatura: 250, k: 143 }));
+  expect([de('PVC', 'aluminio', 300), de('PVC', 'aluminio', 400), de('XLPE', 'aluminio', 50)].map((x) => x!.k)).toEqual([76, 68, 94]);
+  expect(de('outra', 'cobre', 50)).toBeNull();
+});
+
+test('a resistência na temperatura pedida', () => {
+  const cabo = { ...secao(70)[0], r: 1, tempRef: 20 };
+  expect(naTemperatura(cabo, 20)).toBe(1);
+  expect(naTemperatura(cabo, 160)).toBeCloseTo(1 + 0.00393 * 140, 9);
+});
+
+test('o comprimento que dá a corrente, conferido de volta', () => {
+  const linha = (l: number) => faltasDe(estender(QDG, condutores(2.5, 2.5), l, 'minima', 'curto'), { fases: 1, neutro: true })![0];
+  const l = comprimentoPara(160, linha(0), linha(1))!;
+  expect(correnteDaFalta(linha(l), 'minima')).toBeCloseTo(160, 6);
+  expect(comprimentoPara(1e6, linha(0), linha(1))).toBeNull();
+  expect(piorFalta(faltasDe(QDG, { fases: 3, neutro: true })!, 'minima').falta.tipo).toBe('fase-fase');
+});
