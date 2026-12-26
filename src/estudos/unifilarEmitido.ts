@@ -1,6 +1,6 @@
 // O que o diagrama unifilar mostrou na emissão, em partes com nome, e o que mudou nele desde então.
-import type { ResultadoProjeto, ResultadoTrecho } from '../modulos/quadros/calculo';
-import { alimentadorComNeutro, ordemDosQuadros, type Dps, type Fase, type Quadro, type Trecho } from '../modulos/quadros/projeto';
+import type { ResultadoCircuito, ResultadoProjeto, ResultadoTrecho } from '../modulos/quadros/calculo';
+import { alimentadorComNeutro, ordemDosQuadros, type Dps, type Fase, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho } from '../modulos/quadros/projeto';
 import { DO_PROJETO, DO_UNIFILAR } from '../modulos/quadros/rascunhos';
 import { cargasPorTerminar, espacosDeReserva, geralDoQuadro, isolacaoDoCabo, potenciaDoQuadro } from '../modulos/quadros/resumo';
 import type { EstudoQuadros } from './tipos';
@@ -14,8 +14,10 @@ type DoTrecho = {
   condutoresPorFase: number;
   neutro: number | null; // a seção, 0 no que não foi dimensionado; null: sem neutro
 };
-type PartesDoCircuito = DoTrecho & { quadroId: string; numero: string; nome: string; fases: string; observacao: string };
-type PartesDoQuadro = DoTrecho & {
+// Só com transformador: o cabo depois dele e a queda nele.
+type DepoisDoTrafo = { neutroDepois?: number | null; isolacaoDepois?: string; quedaInterna?: number };
+type PartesDoCircuito = DoTrecho & DepoisDoTrafo & { quadroId: string; numero: string; nome: string; fases: string; observacao: string };
+type PartesDoQuadro = DoTrecho & DepoisDoTrafo & {
   nome: string; local: string; paiId: string | null;
   saidas: string[]; // os ids dos circuitos e dos quadros ligados nele, na ordem do desenho
   barramento: number | null | typeof POR_TERMINAR;
@@ -24,8 +26,6 @@ type PartesDoQuadro = DoTrecho & {
   geral: number | null; // o disjuntor geral na entrada, 0 sem a corrente; null: não há
   entrada: string; comprimento: number | null; isolacao: string; reservaPct: number;
   instalada: Potencia | null; demanda: Potencia | null;
-  // Só com transformador: o cabo depois dele, que o desenho também mostra.
-  neutroDepois?: number; isolacaoDepois?: string; quedaInterna?: number;
 };
 type PartesDoProjeto = {
   medidor: boolean; tensaoLinha: number | null; tensaoFase: number | null; aDistribuir: number;
@@ -50,6 +50,13 @@ const potencia = (kw: number, kva: number): Potencia | null => (Number.isFinite(
 const doTrecho = (t: Trecho, { dimensionado }: ResultadoTrecho, comNeutro: boolean): DoTrecho => ({
   curva: t.curva, eletroduto: t.eletroduto.trim(), condutoresPorFase: t.condutoresPorFase, neutro: comNeutro ? dimensionado?.neutro ?? 0 : null,
 });
+
+const depoisDoTrafo = (
+  p: Projeto, trafo: Transformador | TrafoDaCarga | undefined, { trafo: t, secundario }: Pick<ResultadoCircuito, 'trafo' | 'secundario'>,
+): DepoisDoTrafo | undefined => trafo && {
+  neutroDepois: 'comNeutro' in trafo && !trafo.comNeutro ? null : secundario!.dimensionado?.neutro ?? 0,
+  isolacaoDepois: isolacaoDoCabo(p, trafo.secundario), quedaInterna: t!.quedaPct,
+};
 
 type Desenhado = PartesDoProjeto & { quadros: ({ id: string } & PartesDoQuadro)[]; circuitos: ({ id: string } & PartesDoCircuito)[] };
 
@@ -78,10 +85,7 @@ export function unifilarDe({ projeto: p, rascunhos }: Pick<EstudoQuadros, 'proje
       isolacao: isolacaoDoCabo(p, q.alimentador), reservaPct: q.reservaPct,
       instalada: instalada && potencia(instalada.kw, instalada.kva),
       demanda: demanda && demanda.instaladaKw > 0 ? potencia(demanda.demandaKw, demanda.demandaKva) : null,
-      ...(q.transformador && {
-        neutroDepois: r.quadros[q.id].secundario!.dimensionado?.neutro ?? 0, isolacaoDepois: isolacaoDoCabo(p, q.transformador.secundario),
-        quedaInterna: r.quadros[q.id].trafo!.quedaPct,
-      }),
+      ...depoisDoTrafo(p, q.transformador, r.quadros[q.id]),
     };
   };
   const tensao = (campo: 'tensaoLinha' | 'tensaoFase') => (porTerminar(DO_PROJETO, campo) ? null : p[campo]);
@@ -92,7 +96,7 @@ export function unifilarDe({ projeto: p, rascunhos }: Pick<EstudoQuadros, 'proje
     circuitos: p.circuitos.map((c) => ({
       id: c.id, quadroId: c.quadroId, numero: escrito(c.numero, 's/nº'), nome: escrito(c.nome, 'Sem nome'),
       fases: FASES.filter((f) => c.fases.includes(f)).join(''), observacao: escrito(c.observacao),
-      ...doTrecho(c.trecho, r.circuitos[c.id], c.comNeutro),
+      ...doTrecho(c.trecho, r.circuitos[c.id], c.comNeutro), ...depoisDoTrafo(p, c.transformador, r.circuitos[c.id]),
     })),
   };
 }

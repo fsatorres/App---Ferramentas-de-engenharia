@@ -6,7 +6,7 @@ import { classeDaIsolacao } from '../ampacidade/calculo';
 import { dicaDeAmpacidade } from '../ampacidade/dica';
 import { TOLERANCIA } from '../queda-tensao/calculo';
 import {
-  circuitosAbaixo, QUEDA_TOTAL, resultadoDoAlvo, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrafo, type ResultadoTrecho,
+  circuitosAbaixo, QUEDA_TOTAL, resultadoDoAlvo, type ResultadoCircuito, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrafo, type ResultadoTrecho,
 } from './calculo';
 import { calcularDemanda, potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
@@ -213,9 +213,14 @@ export function situacaoDoTransformador(p: Projeto, r: ResultadoProjeto, quadroI
   return { classe: 'atende', texto: situacaoDoQuadro(p, r, quadroId).classe === 'atende' ? 'ATENDE' : 'ATENDE (só a potência)' };
 }
 
-// O alimentador inteiro de um quadro: com transformador, os dois trechos e ele. Nunca ATENDE só pelo primeiro.
-export const situacaoDoAlimentador = (p: ComOrigem, r: ResultadoQuadro): Situacao =>
-  situacaoDe(p, [r, r.trafo ?? [], r.secundario ?? []].flat(), r.dimensionado);
+// O alimentador inteiro de um quadro, ou o circuito inteiro: com transformador, os dois trechos e ele. Nunca ATENDE só
+// pelo primeiro.
+const partesDe = (r: ResultadoQuadro | ResultadoCircuito) => [r, r.trafo ?? [], r.secundario ?? []].flat();
+export const situacaoDoAlimentador = (p: ComOrigem, r: ResultadoQuadro): Situacao => situacaoDe(p, partesDe(r), r.dimensionado);
+export const situacaoDoCircuito = (p: ComOrigem, r: ResultadoCircuito): Situacao => situacaoDe(p, partesDe(r), r.dimensionado);
+// A reprovação pela queda é do circuito inteiro, mas só um dos trechos a diz nas pendências.
+export const quedaReprovaOCircuito = (p: ComOrigem, r: ResultadoCircuito): boolean =>
+  partesDe(r).some((x) => quedaAcimaDoTotal(p, x) || ('dimensionado' in x && x.dimensionado?.calculo.atendeQueda === false));
 
 // Um trecho no alimentador em que há mais que ele: o ATENDE dele não vale pelo conjunto, e diz isso.
 export function situacaoNoAlimentador(p: ComOrigem, alimentador: ResultadoQuadro, trecho: ResultadoTrecho): Situacao {

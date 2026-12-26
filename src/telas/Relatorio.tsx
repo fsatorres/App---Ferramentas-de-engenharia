@@ -13,14 +13,6 @@ import type { EstudoAberto } from './useEstudoAberto';
 
 const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-const ID_RELATORIO = 'relatorio';
-// Na janela estreita o relatório fica abaixo da memória de cálculo.
-export function irParaORelatorio() {
-  const gerar = document.querySelector<HTMLElement>(`#${ID_RELATORIO} > button.principal`);
-  gerar?.scrollIntoView({ block: 'center' });
-  gerar?.focus({ preventScroll: true });
-}
-
 type Passo =
   | { tipo: 'fechado' | 'reemitir' | 'gerando' }
   | { tipo: 'descricao'; texto: string; conferido: boolean };
@@ -126,7 +118,7 @@ export function PainelRelatorio({ aberto, estudo, modelo, aoFalhar, children }: 
   }
 
   return (
-    <section id={ID_RELATORIO} className="relatorio" aria-label="Relatório">
+    <section className="relatorio" aria-label="Relatório">
       <h3>Relatório</h3>
       {children}
       {semGerador && <FalhaAoCarregar oQue="o gerador do Word" salvamento={aberto.salvamento} />}

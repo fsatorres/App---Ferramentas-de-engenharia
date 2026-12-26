@@ -1,10 +1,12 @@
 // O que a emissão guarda de cada transformador e do trecho depois dele, com ou sem o diagrama no relatório.
 import { demandaNoTrafo, type ResultadoProjeto, type ResultadoTrafo } from '../modulos/quadros/calculo';
 import {
-  alvoDoSecundario, alvoDoTrafo, donoDaTensao, tensoesDaEntrada, type Projeto, type Transformador, type Trecho,
+  alvoDoSecundario, alvoDoTrafo, donoDaTensao, tensoesDaEntrada, tensoesDoQuadro, type Projeto, type TrafoDaCarga, type Transformador, type Trecho,
 } from '../modulos/quadros/projeto';
 import { DO_PROJETO, type Rascunhos } from '../modulos/quadros/rascunhos';
-import { quedaAcimaDoTotal } from '../modulos/quadros/resumo';
+import { cargasPorTerminar, potenciaDoCircuito, quedaAcimaDoTotal, quedaReprovaOCircuito } from '../modulos/quadros/resumo';
+import { entradaDoTrafo } from '../modulos/quadros/trafoDoCircuito';
+import type { Tensoes } from '../modulos/quadros/transformador';
 
 type Instalacao = Trecho['instalacao'];
 type PodemFaltar = 'temperatura' | 'resistividadeSolo' | 'disposicao' | 'distancia';
@@ -13,11 +15,18 @@ export type SecundarioEmitido = Omit<Trecho, 'instalacao' | 'secao' | 'disjuntor
   & Omit<Instalacao, PodemFaltar> & { [K in PodemFaltar]: NonNullable<Instalacao[K]> | null }
   & { secaoFixada: number | null; disjuntorFixado: number | null; condutoresPorFase: number | null; tempCondutor: number | null };
 
-export type TrafoEmitido = Omit<Transformador, 'secundario'>
-  & Pick<ResultadoTrafo, 'carregamentoPct' | 'quedaPct' | 'quedaAcumuladaPct' | 'perdas'> // 0 no que não foi calculado
-  & { quadroId: string; atende: boolean; secundario: SecundarioEmitido }
+type DaConta = Pick<ResultadoTrafo, 'carregamentoPct' | 'quedaPct' | 'quedaAcumuladaPct' | 'perdas'> // 0 no que não foi calculado
+  & { atende: boolean; secundario: SecundarioEmitido };
+export type TrafoEmitido = Omit<Transformador, 'secundario'> & DaConta & { quadroId: string }
   // Ausentes nas revisões de antes deles, que não os comparam.
   & { demandaKva?: number; tensaoFaseNoPrimario?: number | null };
+
+// O de um circuito. `atende` é falso também quando a queda reprova o circuito, que é um conjunto só.
+export type TrafoDaCargaEmitido = Omit<TrafoDaCarga, 'secundario'> & DaConta & {
+  circuitoId: string;
+  cargaKva: number; // 0: sem carga ligada, ou com alguma incompleta
+  tensaoNoPrimario: Tensoes | null; // no monofásico, uma só; null: por terminar ou inválida
+};
 
 // Os números que a emissão aceita em branco; a classe da isolação, por exemplo, não é um deles.
 const PODEM_FICAR_EM_BRANCO = new Set([
@@ -55,3 +64,25 @@ export const trafosDe = (p: Projeto, rascunhos: Rascunhos, r: ResultadoProjeto):
     secundario: doSecundario(secundario, rascunhos[alvoDoSecundario(q.id)]),
   }];
 });
+
+export function trafosDosCircuitosDe(p: Projeto, rascunhos: Rascunhos, r: ResultadoProjeto): TrafoDaCargaEmitido[] {
+  const semValor = cargasPorTerminar(rascunhos);
+  return p.circuitos.flatMap((c) => {
+    if (!c.transformador) return [];
+    const { secundario, ...placa } = c.transformador;
+    const doCircuito = r.circuitos[c.id];
+    const { carregamentoPct, quedaPct, quedaAcumuladaPct, perdas, pendencias } = doCircuito.trafo!;
+    const potencia = potenciaDoCircuito(c, semValor);
+    const dono = donoDaTensao(p, c.quadroId);
+    const daRede = rascunhos[dono ? alvoDoTrafo(dono.id) : DO_PROJETO];
+    const tensoes = daRede?.tensaoLinha !== undefined || daRede?.tensaoFase !== undefined ? null : tensoesDoQuadro(p, c.quadroId);
+    return [{
+      circuitoId: c.id, ...escritos(placa, rascunhos[alvoDoTrafo(c.id)]),
+      carregamentoPct, quedaPct, quedaAcumuladaPct, perdas,
+      atende: carregamentoPct > 0 && pendencias.length === 0 && !quedaReprovaOCircuito(p, doCircuito),
+      cargaKva: potencia ? potencia.w / 1000 / potencia.fp : 0,
+      tensaoNoPrimario: tensoes && entradaDoTrafo(c, tensoes),
+      secundario: doSecundario(secundario, rascunhos[alvoDoSecundario(c.id)]),
+    }];
+  });
+}

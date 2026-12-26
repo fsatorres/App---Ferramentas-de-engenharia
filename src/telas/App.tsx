@@ -11,11 +11,10 @@ import { DescartarCabo } from './DescartarCabo';
 import { Dialogo } from './Dialogo';
 import { FormularioQueda } from './FormularioQueda';
 import { ListaEstudos } from './ListaEstudos';
-import { AbaCatalogo, AbaConfiguracoes } from './quadros/AbasSobDemanda';
+import { AbaCatalogo, AbaConfiguracoes, irParaORelatorio, ParteDoRelatorio } from './quadros/AbasSobDemanda';
 import { Projeto, type Visao } from './quadros/Projeto';
 import { gravarPendencias, haRascunho } from './pendencias';
 import { lerPendentes } from './pendentes';
-import { irParaORelatorio, Relatorio } from './Relatorio';
 import { Destaque, ResultadoQueda } from './ResultadoQueda';
 import { useCabosDeFabrica } from './useCabosDeFabrica';
 import { useConsulta } from './useConsulta';
@@ -182,7 +181,7 @@ export function App() {
       </section>
     );
     const relatorio = notebook
-      ? <Relatorio key={estudo.id} aberto={aberto} estudo={estudo} catalogo={catalogo} aoFalhar={definirErro} />
+      ? <ParteDoRelatorio key={estudo.id} aberto={aberto} estudo={estudo} catalogo={catalogo} aoFalhar={definirErro} />
       : <p className="ajuda">O Word é gerado no notebook.</p>;
     if (!largo) {
       return (

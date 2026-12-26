@@ -1,12 +1,12 @@
 // A emissão do projeto de quadros. Só o relatório e o unifilar a usam, e eles são carregados quando se abrem: importar
 // daqui no que abre com o app aumentaria o pacote principal.
-import type { ResultadoProjeto } from '../modulos/quadros/calculo';
+import type { ResultadoProjeto, ResultadoTrecho } from '../modulos/quadros/calculo';
 import { alvoDoSecundario, alvoDoTrafo, nomeDaChegada, nomeDoTrafo, type Projeto } from '../modulos/quadros/projeto';
 import { calcularComRascunhos } from '../modulos/quadros/rascunhos';
-import { geralDoQuadro } from '../modulos/quadros/resumo';
+import { geralDoQuadro, quedaReprovaOCircuito, situacaoDoCircuito } from '../modulos/quadros/resumo';
 import { cabecalho } from './emissao';
 import type { EmissaoQuadros, EstudoQuadros } from './tipos';
-import { trafosDe, type SecundarioEmitido, type TrafoEmitido } from './trafoEmitido';
+import { trafosDe, trafosDosCircuitosDe, type SecundarioEmitido, type TrafoDaCargaEmitido, type TrafoEmitido } from './trafoEmitido';
 import { mudancasNoDesenho, mudaram, unifilarDe, type ParteDoDesenho } from './unifilarEmitido';
 
 // Com o que está por terminar na tela: nada se guarda como calculado a partir do último valor válido.
@@ -17,8 +17,9 @@ const recomeco = (p: Projeto) => (p.recomecarNoTransformador && p.quadros.some((
 
 function resultadosDosQuadros(
   { projeto: p, rascunhos }: EstudoQuadros, r: ResultadoProjeto,
-): Pick<EmissaoQuadros, 'atende' | 'demandaKva' | 'resultados' | 'trafos' | 'recomecarNoTransformador'> {
-  const alvos = [
+): Pick<EmissaoQuadros, 'atende' | 'demandaKva' | 'resultados' | 'trafos' | 'trafosDosCircuitos' | 'recomecarNoTransformador'> {
+  type Alvo = { id: string; nome: string; trecho: ResultadoTrecho; atende?: boolean };
+  const alvos: Alvo[] = [
     ...p.quadros.flatMap((q) => {
       const { id, nome } = q;
       const { trafo, secundario } = r.quadros[id];
@@ -28,18 +29,28 @@ function resultadosDosQuadros(
       const pendencias = [...doQuadro.trecho.pendencias, ...trafo.pendencias, ...secundario.pendencias];
       return [{ ...doQuadro, trecho: { ...doQuadro.trecho, pendencias } }, { id: alvoDoSecundario(id), nome: nomeDaChegada(q), trecho: secundario }];
     }),
-    ...p.circuitos.map(({ id, nome, numero }) => ({ id, nome: nome.trim() || `Circuito ${numero}`.trim(), trecho: r.circuitos[id] })),
+    ...p.circuitos.flatMap(({ id, nome: escrito, numero }): Alvo[] => {
+      const nome = escrito.trim() || `Circuito ${numero}`.trim();
+      const trecho = r.circuitos[id];
+      if (!trecho.secundario) return [{ id, nome, trecho }];
+      // O circuito é o conjunto; e a queda que o reprova também reprova o trecho 2, que não a diz.
+      return [
+        { id, nome, trecho, atende: situacaoDoCircuito(p, trecho).classe === 'atende' },
+        { id: alvoDoSecundario(id), nome: `${nome}, depois do transformador`, trecho: trecho.secundario, ...(quedaReprovaOCircuito(p, trecho) && { atende: false }) },
+      ];
+    }),
   ];
   const trafos = trafosDe(p, rascunhos, r);
+  const trafosDosCircuitos = trafosDosCircuitosDe(p, rascunhos, r);
   const recomecarNoTransformador = recomeco(p);
   return {
     atende: r.atende,
     demandaKva: r.demanda?.demandaKva ?? 0,
-    resultados: alvos.map(({ id, nome, trecho: { ib, quedaAcumuladaPct, dimensionado, pendencias } }) => ({
+    resultados: alvos.map(({ id, nome, atende, trecho: { ib, quedaAcumuladaPct, dimensionado, pendencias } }) => ({
       alvoId: id, nome, secao: dimensionado?.secao ?? 0, in: dimensionado?.in ?? 0, ib, iz: dimensionado?.iz ?? 0,
-      quedaAcumuladaPct, atende: dimensionado !== null && pendencias.length === 0,
+      quedaAcumuladaPct, atende: atende ?? (dimensionado !== null && pendencias.length === 0),
     })),
-    ...(trafos.length && { trafos }), ...(recomecarNoTransformador && { recomecarNoTransformador }),
+    ...(trafos.length && { trafos }), ...(trafosDosCircuitos.length && { trafosDosCircuitos }), ...(recomecarNoTransformador && { recomecarNoTransformador }),
   };
 }
 
@@ -53,7 +64,10 @@ export const novaEmissaoQuadros = (e: EstudoQuadros, descricao: string, quando: 
 type Emitido = EmissaoQuadros['resultados'][number];
 const COMPARADOS = ['secao', 'in', 'ib', 'iz', 'quedaAcumuladaPct'] as const satisfies (keyof Emitido)[];
 
-type DoTrafo = Exclude<keyof TrafoEmitido, 'quadroId' | 'atende' | 'secundario'>;
+// O de um quadro ou o de um circuito.
+type Trafo = TrafoEmitido | TrafoDaCargaEmitido;
+const donoDe = (x: Trafo) => ('quadroId' in x ? x.quadroId : x.circuitoId);
+type DoTrafo = Exclude<keyof TrafoEmitido | keyof TrafoDaCargaEmitido, 'quadroId' | 'circuitoId' | 'atende' | 'secundario'>;
 
 export type DivergenciaQuadros = {
   alvoId: string | null; // null: o projeto como um todo
@@ -90,7 +104,8 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
   const quedaAntiga = anterior(ultima.versaoApp, VERSAO_DA_QUEDA);
   const comGeralNovo = new Set(anterior(ultima.versaoApp, VERSAO_DO_GERAL)
     ? e.projeto.quadros.filter((q) => geralDoQuadro(q, calculado.quadros[q.id])).map((q) => q.id) : []);
-  const [antes, depois] = [ultima, agora].map(({ trafos = [] }) => new Map(trafos.map((x) => [x.quadroId, x])));
+  const [antes, depois] = [ultima, agora].map(({ trafos = [], trafosDosCircuitos = [] }) =>
+    new Map([...trafos, ...trafosDosCircuitos].map((x: Trafo) => [donoDe(x), x])));
   const noSecundario = new Map([...depois].flatMap(([id, x]) => {
     const emitido = antes.get(id);
     return emitido
@@ -107,8 +122,8 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
       return !resultados.includes(dito) && ![trecho!.antes[campo], trecho!.depois[campo]].every((v) => v === null || v === atual[dito]);
     });
   };
-  const doTrafo = (x: TrafoEmitido, { resultados }: Pick<EmissaoQuadros, 'resultados'>) => ({
-    alvoId: alvoDoTrafo(x.quadroId), nome: `${resultados.find((r) => r.alvoId === x.quadroId)?.nome}, ${nomeDoTrafo({ transformador: x })}`,
+  const doTrafo = (x: Trafo, { resultados }: Pick<EmissaoQuadros, 'resultados'>) => ({
+    alvoId: alvoDoTrafo(donoDe(x)), nome: `${resultados.find((r) => r.alvoId === donoDe(x))?.nome}, ${nomeDoTrafo({ transformador: x })}`,
   });
   const todas: DivergenciaQuadros[] = [
     {
@@ -140,15 +155,15 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
     }),
     ...[...depois.values()].map((atual): DivergenciaQuadros => {
       const { atende: _, secundario: __, ...comparado } = atual;
-      const emitido = antes.get(atual.quadroId);
+      const emitido = antes.get(donoDe(atual));
       return {
         ...doTrafo(atual, agora),
         ...(emitido ? {
-          presenca: 'mantido', campos: mudaram(emitido, comparado) as DoTrafo[], situacao: situacao(emitido.atende, atual.atende),
+          presenca: 'mantido', campos: mudaram<object>(emitido, comparado) as DoTrafo[], situacao: situacao(emitido.atende, atual.atende),
         } : { presenca: 'novo', ...semMudanca }),
       };
     }),
-    ...[...antes.values()].filter((x) => !depois.has(x.quadroId))
+    ...[...antes.values()].filter((x) => !depois.has(donoDe(x)))
       .map((x): DivergenciaQuadros => ({ ...doTrafo(x, ultima), presenca: 'excluido', ...semMudanca })),
     ...ultima.resultados.filter((r) => !atuais.has(r.alvoId))
       .map(({ alvoId, nome }): DivergenciaQuadros => ({ alvoId, nome, presenca: 'excluido', ...semMudanca })),

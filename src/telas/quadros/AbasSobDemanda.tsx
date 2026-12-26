@@ -1,7 +1,8 @@
-// O catálogo, as configurações, o relatório, o unifilar, o detalhe de um trecho e a janela de colar só são carregados quando se abrem; se não vierem, o resto do app continua em uso.
+// O catálogo, as configurações, os relatórios, o unifilar, o detalhe de um trecho e a janela de colar só são carregados quando se abrem; se não vierem, o resto do app continua em uso.
 import { useEffect, useRef, useState, type ComponentProps, type ComponentType } from 'react';
 import type { Catalogo } from '../Catalogo';
 import { FalhaAoCarregar } from '../FalhaAoCarregar';
+import type { Relatorio as DaQueda } from '../Relatorio';
 import type { EstudoAberto } from '../useEstudoAberto';
 import type { DadosDoTransformador as Trafo } from './DadosDoTransformador';
 import type { DetalheTrecho as Detalhe } from './DetalheTrecho';
@@ -53,6 +54,21 @@ export const AbaCatalogo = sobDemanda<ComponentProps<typeof Catalogo>>(
 
 export const AbaConfiguracoes = sobDemanda<object>(
   () => import('../Configuracoes').then((m) => m.Configuracoes), 'as configurações');
+
+const RelatorioDaQueda = sobDemanda<ComponentProps<typeof DaQueda>>(
+  () => import('../Relatorio').then((m) => m.Relatorio), 'o relatório');
+
+const ID_RELATORIO = 'relatorio';
+export const ParteDoRelatorio = (props: ComponentProps<typeof DaQueda>) => (
+  <div id={ID_RELATORIO}><RelatorioDaQueda {...props} salvamento={props.aberto.salvamento} /></div>
+);
+// Na janela estreita o relatório fica abaixo da memória de cálculo. Sem ele, vai-se ao que a tela diz no lugar.
+export function irParaORelatorio() {
+  const parte = document.getElementById(ID_RELATORIO);
+  const gerar = parte?.querySelector<HTMLElement>('.relatorio > button.principal');
+  (gerar ?? parte)?.scrollIntoView({ block: 'center' });
+  gerar?.focus({ preventScroll: true });
+}
 
 const Relatorio = sobDemanda<ComponentProps<typeof RelatorioQuadros>>(
   () => import('./RelatorioQuadros').then((m) => m.RelatorioQuadros), 'o relatório');

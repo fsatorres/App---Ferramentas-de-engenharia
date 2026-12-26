@@ -37,6 +37,11 @@ const temGeral = ({ projeto: p }: EstudoQuadros) => p.quadros.some((q) => q.gera
 const temTrafo = ({ projeto: p, emissoes }: EstudoQuadros) => p.recomecarNoTransformador !== undefined || p.quadros.some((q) => q.transformador !== undefined)
   || emissoes.some((x) => x.trafos !== undefined);
 
+// O que a 0.5.0 não conhece: o transformador dentro de um circuito, também no que já se emitiu. Os dois campos são novos
+// para ela, que assim recusa também o estudo guardado no aparelho.
+const temTrafoEmCircuito = ({ projeto: p, emissoes }: EstudoQuadros) => p.circuitos.some((c) => c.transformador !== undefined)
+  || emissoes.some((x) => x.trafosDosCircuitos !== undefined);
+
 export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo: M }>> } = {
   'queda-tensao': {
     ler: estudoQueda,
@@ -49,7 +54,7 @@ export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo
     problema: problemaNosQuadros,
     lugar: lugarNosQuadros,
     lugarNaEdicao: lugarNosQuadros,
-    versaoMinima: (e) => (temTrafo(e) ? 7 : temGeral(e) ? 6 : temUnifilar(e) ? 5 : temFatoresPorQuadro(e) ? 4 : 3),
+    versaoMinima: (e) => (temTrafoEmCircuito(e) ? 8 : temTrafo(e) ? 7 : temGeral(e) ? 6 : temUnifilar(e) ? 5 : temFatoresPorQuadro(e) ? 4 : 3),
   },
 };
 const moduloDe = (e: Estudo) => MODULOS[e.modulo] as Modulo<Estudo>;

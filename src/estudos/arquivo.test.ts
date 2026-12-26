@@ -257,7 +257,7 @@ describe('arquivos recusados', () => {
   });
 
   test('versão mais nova pede para atualizar o app', () => {
-    expect(mensagem(alterado((a) => { a.versao = 8; a.estudo = { formatoNovo: true }; })))
+    expect(mensagem(alterado((a) => { a.versao = 9; a.estudo = { formatoNovo: true }; })))
       .toContain('atualize o app');
   });
 
@@ -319,7 +319,7 @@ describe('arquivos recusados', () => {
   );
 
   test.each<[string, () => string]>([
-    ['versão 8', () => alterado((a) => { a.versao = 8; })],
+    ['versão 9', () => alterado((a) => { a.versao = 9; })],
     ['JSON truncado', () => texto().slice(0, -20)],
     ['tensão em texto', () => alterado((a) => { a.estudo.cenarios[0].entrada.tensao = '380'; })],
   ])('%s: recusado e o banco fica igual', async (_, arquivo) => {

@@ -1,11 +1,11 @@
 // Miolo do relatório do projeto de quadros. Nenhuma conta é feita aqui: tudo vem de `calcularComRascunhos`.
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { trafosDe } from '../../estudos/trafoEmitido';
+import { trafosDe, trafosDosCircuitosDe, type TrafoDaCargaEmitido, type TrafoEmitido } from '../../estudos/trafoEmitido';
 import { computado, formatar, formatarContraLimite, paraCampo, parComparado } from '../../nucleo/numeros';
 import type { Passo } from '../../nucleo/tipos';
 import type { Bloco, ConteudoEmSecoes, Memoria, Tabela } from '../../relatorio/modelo';
 import { doGuia, NORMA } from '../ampacidade/calculo';
-import { carregadosDe, demandaNoTrafo, fatorDaTabela, QUEDA_TERMINAL, QUEDA_TOTAL, type ResultadoTrecho } from './calculo';
+import { carregadosDe, demandaNoTrafo, fatorDaTabela, QUEDA_TERMINAL, QUEDA_TOTAL, type ResultadoCircuito, type ResultadoTrecho } from './calculo';
 import { AVISO_DIMENSIONAMENTO, type Criterio } from './dimensionamento';
 import {
   alimentadorComNeutro, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, chaveDeTexto, motivoDoRecomeco, nomeDoTrafo, ordemDosQuadros, tensoesDaEntrada,
@@ -147,6 +147,13 @@ function conclusaoDe(c: Contexto): string {
 export function resumoDosResultados(e: EstudoQuadros): string {
   const { p, r } = contexto(e);
   const trafos = trafosDe(p, e.rascunhos, r);
+  const dosCircuitos = trafosDosCircuitosDe(p, e.rascunhos, r);
+  const comTrecho2 = <T extends TrafoEmitido | TrafoDaCargaEmitido>(
+    { secundario: { tipoDisjuntor: _, ...trecho2 }, ...trafo }: T, { trafo: t, secundario: s }: Pick<ResultadoCircuito, 'trafo' | 'secundario'>,
+  ) => {
+    const d = s!.dimensionado;
+    return [trafo, trecho2, t!.pendencias, s!.ib, s!.quedaAcumuladaPct, d && [d.secao, d.in, d.iz], s!.pendencias];
+  };
   return JSON.stringify([
     situacaoDoProjeto(p, r).texto, r.demanda?.demandaKva,
     [...p.quadros.map((x) => [x.nome, r.quadros[x.id]]), ...p.circuitos.map((x) => [x.nome, r.circuitos[x.id]])]
@@ -155,11 +162,8 @@ export function resumoDosResultados(e: EstudoQuadros): string {
         return [nome, ib, quedaAcumuladaPct, d && [d.secao, d.in, d.iz], pendencias];
       }),
     // Do transformador e do trecho depois dele, também os dados: o texto pode citar a placa.
-    ...(trafos.length ? [p.recomecarNoTransformador?.motivo.trim(), trafos.map(({ secundario: { tipoDisjuntor: _, ...trecho2 }, ...trafo }) => {
-      const { trafo: t, secundario: s } = r.quadros[trafo.quadroId];
-      const d = s!.dimensionado;
-      return [trafo, trecho2, t!.pendencias, s!.ib, s!.quedaAcumuladaPct, d && [d.secao, d.in, d.iz], s!.pendencias];
-    })] : []),
+    ...(trafos.length ? [p.recomecarNoTransformador?.motivo.trim(), trafos.map((x) => comTrecho2(x, r.quadros[x.quadroId]))] : []),
+    ...(dosCircuitos.length ? [dosCircuitos.map((x) => comTrecho2(x, r.circuitos[x.circuitoId]))] : []),
   ]);
 }
 

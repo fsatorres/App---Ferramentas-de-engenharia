@@ -29,7 +29,8 @@ export const CAMPOS: Record<string, string> = {
   quedaAcumuladaPct: 'queda acumulada',
   transformador: 'transformador', secundario: 'depois do transformador', ligacao: 'ligação do transformador', impedancia: 'impedância',
   perdasVazio: 'perdas em vazio', perdasTotais: 'perdas totais', recomecarNoTransformador: 'recomeço da queda no transformador',
-  trafos: 'transformadores', carregamentoPct: 'carregamento', quedaPct: 'queda interna', perdas: 'perdas do transformador',
+  trafos: 'transformadores', trafosDosCircuitos: 'transformadores dos circuitos', circuitoId: 'circuito', cargaKva: 'potência das cargas',
+  tensaoNoPrimario: 'tensão no primário', carregamentoPct: 'carregamento', quedaPct: 'queda interna', perdas: 'perdas do transformador',
   secaoFixada: 'seção', disjuntorFixado: 'disjuntor',
 };
 // Listas de campos com nome próprio dentro do quadro: o nome vai antes do campo.
@@ -37,10 +38,12 @@ const BLOCOS = ['alimentador', 'transformador', 'secundario'];
 const DO_DPS: Record<string, string> = {
   quantidade: 'quantidade de DPS', tensao: 'tensão do DPS', classe: 'classe do DPS', corrente: 'corrente nominal do DPS',
 };
+const DO_TRAFO: Record<string, string> = { tipo: 'tipo', comNeutro: 'neutro depois do transformador' };
 // Um item de cada lista.
 const ITENS: Record<string, string> = {
   quadros: 'quadro', circuitos: 'circuito', cargas: 'carga', aDistribuir: 'carga a distribuir', cabos: 'cabo', disjuntores: 'disjuntor',
   fases: 'fase', emissoes: 'revisão emitida', resultados: 'resultado', trafos: 'transformador',
+  trafosDosCircuitos: 'transformador de circuito',
 };
 
 const escrito = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -64,7 +67,8 @@ export function ondeNoEstudo(estudo: unknown, caminho: string): string {
       campo = DO_DPS[nome];
     } else if (Object.hasOwn(CAMPOS, nome)) {
       if (BLOCOS.includes(anterior) && nome !== 'secundario') partes.push(CAMPOS[anterior]);
-      campo = (anterior === 'transformador' || partes.at(-1)?.startsWith('transformador ')) && nome === 'tipo' ? 'tipo' : CAMPOS[nome];
+      const doTrafo = anterior === 'transformador' || partes.at(-1)?.startsWith('transformador ');
+      campo = (doTrafo && DO_TRAFO[nome]) || CAMPOS[nome];
     } // Chaves dos ajustes e dos rascunhos não dizem nada a quem lê: fica o nome da lista.
     anterior = nome ?? '';
   }

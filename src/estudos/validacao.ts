@@ -4,14 +4,15 @@ import { QUEDA_TOTAL } from '../modulos/quadros/calculo';
 import { TABELA_5 } from '../modulos/quadros/ndu';
 import { CAMPOS, ondeNoEstudo } from '../modulos/quadros/onde';
 import {
-  alvoDoSecundario, alvosDoTrafo, CLASSES_DE_DPS, ordemDosQuadros, type Circuito, type DadosDoUnifilar, type Dps, type Fase, type Projeto, type Quadro, type Transformador, type Trecho,
+  alvoDoSecundario, alvosDoTrafo, CLASSES_DE_DPS, ordemDosQuadros, type Circuito, type DadosDoUnifilar, type Dps, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga,
+  type Transformador, type Trecho,
 } from '../modulos/quadros/projeto';
 import { TIPOS_DE_CARGA } from '../modulos/quadros/sanear';
 import type { Ajuste, Carga } from '../modulos/quadros/tiposDeCarga';
 import type { Entrada, Sistema } from '../modulos/queda-tensao/calculo';
 import type { Cabo } from '../nucleo/tipos';
 import type { Cenario, Emissao, EmissaoQuadros, EstudoQuadros, EstudoQueda, Perfil, UltimoLimite } from './tipos';
-import type { SecundarioEmitido, TrafoEmitido } from './trafoEmitido';
+import type { SecundarioEmitido, TrafoDaCargaEmitido, TrafoEmitido } from './trafoEmitido';
 import { POR_TERMINAR, type CircuitoEmitido, type QuadroEmitido, type UnifilarEmitido } from './unifilarEmitido';
 import { citarCenario, nomeDoCenario } from '../modulos/queda-tensao/formato';
 
@@ -172,10 +173,10 @@ const trecho = objeto<Trecho>(camposDoTrecho);
 const dps = ouNulo(objeto<Dps>({ quantidade: ouNulo(numero), tensao: ouNulo(numero), classe: um(...CLASSES_DE_DPS), corrente: ouNulo(numero) }));
 const unifilar = objeto<DadosDoUnifilar>({ barramento: ouNulo(numero), reservas: ouNulo(numero), entrada: texto, dps });
 const geral = ouNulo(objeto<NonNullable<Quadro['geral']>>({ corrente: ouNulo(numero) }));
-// Autotransformador: uma ligação só. A placa que falta ou não serve é do cálculo, como no trecho.
-const ligacaoCoerente = <T extends Pick<Transformador, 'tipo' | 'ligacao'>>(ler: Leitor<T>): Leitor<T> => (v, c) => {
+// Autotransformador trifásico: uma ligação só. A placa que falta ou não serve é do cálculo, como no trecho.
+const ligacaoCoerente = <T extends { tipo: Transformador['tipo']; ligacao: LigacaoDaCarga }>(ler: Leitor<T>, qual = 'o autotransformador'): Leitor<T> => (v, c) => {
   const t = ler(v, c);
-  return t.tipo === 'auto' && t.ligacao !== 'estrela-estrela' ? recusar(`${c}.ligacao`, 'o autotransformador só admite estrela-estrela') : t;
+  return t.tipo === 'auto' && t.ligacao === 'triangulo-estrela' ? recusar(`${c}.ligacao`, `${qual} só admite estrela-estrela`) : t;
 };
 const placa = {
   nome: texto, tipo: um<Transformador['tipo']>('isolador', 'auto'), ligacao: um<Transformador['ligacao']>('triangulo-estrela', 'estrela-estrela'),
@@ -183,6 +184,9 @@ const placa = {
   perdasVazio: ouNulo(numero), perdasTotais: ouNulo(numero),
 };
 const trafo = ligacaoCoerente(objeto<Transformador>({ ...placa, secundario: trecho }));
+const placaDaCarga = { ...placa, ligacao: um<LigacaoDaCarga>('triangulo-estrela', 'estrela-estrela', 'monofasico'), comNeutro: booleano };
+const DO_CIRCUITO = 'o autotransformador trifásico';
+const trafoDaCarga = ligacaoCoerente(objeto<TrafoDaCarga>({ ...placaDaCarga, secundario: trecho }), DO_CIRCUITO);
 const recomeco = objeto<NonNullable<Projeto['recomecarNoTransformador']>>({ motivo: texto });
 const marcado: Leitor<true> = (v, c) => (v === true ? v : recusar(c));
 
@@ -196,8 +200,7 @@ const formaDoProjeto = objeto<Projeto>({
   circuitos: lista(objeto<Circuito>({
     id, quadroId: id, numero: texto, nome: texto, uso: um('iluminacao', 'forca'), fases: lista(um<Fase>('A', 'B', 'C')),
     comNeutro: booleano, cargas: lista(cargaDoCircuito), trecho, observacao: opcional(texto),
-    // Ainda não é lido: melhor recusar do que perder em silêncio.
-    transformador: opcional<NonNullable<Circuito['transformador']>>((_v, c) => recusar(c)),
+    transformador: opcional(trafoDaCarga),
   })),
   aDistribuir: lista(cargaDoCircuito), disjuntores: lista(numero), cabos: lista(cabo),
   semMedidor: opcional(marcado), recomecarNoTransformador: opcional(recomeco),
@@ -208,7 +211,7 @@ const projeto: Leitor<Projeto> = (v, c) => {
   const p = formaDoProjeto(v, c);
   if (p.quadros.length === 0) recusar(`${c}.quadros`, 'nenhum quadro');
   const vistos = new Set<string>();
-  const doTrafo = new Set(p.quadros.flatMap((q) => alvosDoTrafo(q.id))); // mesmo sem transformador: pode vir a ter
+  const doTrafo = new Set([...p.quadros, ...p.circuitos].flatMap((x) => alvosDoTrafo(x.id))); // mesmo sem transformador: pode vir a ter
   const unicos = (itens: { id: string }[], onde: string) => itens.forEach((item, i) => {
     if (vistos.has(item.id) || doTrafo.has(item.id)) recusar(`${onde}[${i}].id`, 'identificação repetida');
     vistos.add(item.id);
@@ -247,34 +250,45 @@ const unifilarEmitido = comOutrasPartes(objeto<UnifilarEmitido>({
   }))))),
   circuitos: opcional(comIdsUnicos(lista(comOutrasPartes(objeto<CircuitoEmitido>({
     id, quadroId: opcional(id), numero: opcional(texto), nome: opcional(texto), fases: opcional(texto), observacao: opcional(texto), ...trechoEmitido,
+    neutroDepois: opcional(ouNulo(numero)), isolacaoDepois: opcional(texto), quedaInterna: opcional(numero),
   }))))),
 }));
 
 const { instalacao: ____, secao: secaoFixada, disjuntor: disjuntorFixado, ...doSecundario } = camposDoTrecho;
-const trafoEmitido = ligacaoCoerente(objeto<TrafoEmitido>({
-  ...placa, quadroId: id, atende: booleano, carregamentoPct: numero, quedaPct: numero, quedaAcumuladaPct: numero,
+const secundarioEmitido = objeto<SecundarioEmitido>({
+  ...doSecundario, ...daInstalacaoDoTrecho, secaoFixada, disjuntorFixado, condutoresPorFase: ouNulo(numero),
+  tempCondutor: ouNulo(numero), temperatura: ouNulo(numero), resistividadeSolo: ouNulo(numero), disposicao: ouNulo(disposicao), distancia: ouNulo(distancia),
+});
+const daContaDoTrafo = {
+  atende: booleano, carregamentoPct: numero, quedaPct: numero, quedaAcumuladaPct: numero,
   perdas: objeto<TrafoEmitido['perdas']>({ kw: numero, kvar: numero }),
-  demandaKva: opcional(numero), tensaoFaseNoPrimario: opcional(ouNulo(numero)),
-  secundario: objeto<SecundarioEmitido>({
-    ...doSecundario, ...daInstalacaoDoTrecho, secaoFixada, disjuntorFixado, condutoresPorFase: ouNulo(numero),
-    tempCondutor: ouNulo(numero), temperatura: ouNulo(numero), resistividadeSolo: ouNulo(numero), disposicao: ouNulo(disposicao), distancia: ouNulo(distancia),
-  }),
+};
+const trafoEmitido = ligacaoCoerente(objeto<TrafoEmitido>({
+  ...placa, quadroId: id, ...daContaDoTrafo, demandaKva: opcional(numero), tensaoFaseNoPrimario: opcional(ouNulo(numero)),
+  secundario: secundarioEmitido,
 }));
+const trafoDaCargaEmitido = ligacaoCoerente(objeto<TrafoDaCargaEmitido>({
+  ...placaDaCarga, circuitoId: id, ...daContaDoTrafo, cargaKva: numero,
+  tensaoNoPrimario: ouNulo(objeto<NonNullable<TrafoDaCargaEmitido['tensaoNoPrimario']>>({ linha: numero, fase: numero })),
+  secundario: secundarioEmitido,
+}), DO_CIRCUITO);
 
 const formaDaEmissao = objeto<EmissaoQuadros>({
   ...daEmissao, atende: booleano, demandaKva: numero, unifilar: opcional(unifilarEmitido),
   resultados: lista(objeto<EmissaoQuadros['resultados'][number]>({
     alvoId: id, nome: texto, secao: numero, in: numero, ib: numero, iz: numero, quedaAcumuladaPct: numero, atende: booleano,
   })),
-  trafos: opcional(lista(trafoEmitido)), recomecarNoTransformador: opcional(recomeco),
+  trafos: opcional(lista(trafoEmitido)), trafosDosCircuitos: opcional(lista(trafoDaCargaEmitido)), recomecarNoTransformador: opcional(recomeco),
 });
-// Cada transformador é de um quadro da própria emissão, com o trecho 2 dele.
+// Cada transformador é de um quadro ou de um circuito da própria emissão, com o trecho 2 dele.
 const emissaoQuadros: Leitor<EmissaoQuadros> = (v, c) => {
   const x = formaDaEmissao(v, c);
   const restam = new Set(x.resultados.map((r) => r.alvoId));
-  x.trafos?.forEach(({ quadroId }, i) => {
-    if (!restam.has(quadroId) || !restam.delete(alvoDoSecundario(quadroId))) recusar(`${c}.trafos[${i}].quadroId`);
-  });
+  const conferirDono = (donoId: string, onde: string) => {
+    if (!restam.has(donoId) || !restam.delete(alvoDoSecundario(donoId))) recusar(`${c}.${onde}`);
+  };
+  x.trafos?.forEach((t, i) => conferirDono(t.quadroId, `trafos[${i}].quadroId`));
+  x.trafosDosCircuitos?.forEach((t, i) => conferirDono(t.circuitoId, `trafosDosCircuitos[${i}].circuitoId`));
   return x;
 };
 

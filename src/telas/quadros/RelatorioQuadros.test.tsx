@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { banco } from '../../estudos/banco';
 import { novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { corfio, estudoDeExemplo } from '../../testes/quadros';
+import { carga, circuito, corfio, estudoDeExemplo, estudoQuadros, projeto, trafoDaCarga } from '../../testes/quadros';
 import { limparBanco, simularCelular } from '../../testes/tela';
 import { App } from '../App';
 import * as arquivos from '../arquivos';
@@ -67,6 +67,52 @@ test('queda que mudou desde uma emissão anterior à 0.4.3: o aviso diz uma vez 
   await abrirAba(await abrir(e));
   expect(screen.getByRole('list', { name: 'Mudou desde a última emissão' })).toHaveTextContent('queda acumulada');
   expect(screen.getAllByText('O cálculo da queda dos alimentadores foi corrigido na versão 0.4.3.')).toHaveLength(1);
+});
+
+describe('transformador num circuito: o que mudou desde a emissão', () => {
+  const emitido = (mudarAntes: (e: EstudoQuadros) => void = () => {}) => {
+    const e = estudoQuadros({
+      id: 'exemplo', rascunhos: {}, emissoes: [],
+      projeto: projeto({
+        tensaoLinha: 380, tensaoFase: 220,
+        circuitos: [circuito('c1', 'QDG', 'ABC', [carga({ id: 'k1', potencia: 10000, fp: 0.92 })], { numero: '1', nome: 'Torno', comNeutro: false, transformador: trafoDaCarga() })],
+      }),
+    });
+    mudarAntes(e);
+    e.emissoes = [novaEmissaoQuadros(e, 'Inicial', new Date(2026, 0, 10))];
+    return e;
+  };
+  const mudancas = async (e: EstudoQuadros) => {
+    await abrirAba(await abrir(e));
+    return within(screen.getByRole('list', { name: 'Mudou desde a última emissão' })).getAllByRole('listitem').map((x) => x.textContent!);
+  };
+  const reprovar = (e: EstudoQuadros) => Object.assign(e.projeto.circuitos[0].trecho, { comprimento: 900, secao: 10 });
+
+  test('a placa, a carga e a seção do trecho 2, pelo nome', async () => {
+    const e = emitido();
+    const [c] = e.projeto.circuitos;
+    Object.assign(c.transformador!, { potencia: 30, comNeutro: true });
+    c.transformador!.secundario.secao = 50;
+    c.cargas[0].potencia = 9000;
+    const linhas = await mudancas(e);
+    expect(linhas.find((x) => /transformador TR1/.test(x))).toMatch(/neutro depois do transformador, potência, .*potência das cargas/);
+    expect(linhas.find((x) => /depois do transformador: /.test(x) || /depois do transformador TR1: /.test(x))).toMatch(/seção/);
+    expect(linhas.join()).not.toMatch(/undefined|c1/);
+  });
+
+  test('com a queda reprovando, corrigir a sobrecarga não diz “Passou a atender”', async () => {
+    const e = emitido((x) => { reprovar(x); x.projeto.circuitos[0].transformador!.potencia = 9; });
+    e.projeto.circuitos[0].transformador!.potencia = 15;
+    const linhas = (await mudancas(e)).join('\n');
+    expect(linhas).toMatch(/potência/);
+    expect(linhas).not.toContain('Passou a atender');
+  });
+
+  test('a queda que passa a reprovar diz “Deixou de atender”', async () => {
+    const e = emitido();
+    reprovar(e);
+    expect((await mudancas(e)).filter((x) => x.includes('Deixou de atender'))).toHaveLength(4);
+  });
 });
 
 test('gera o Word, grava a revisão e a lista; o que muda depois é apontado', async () => {

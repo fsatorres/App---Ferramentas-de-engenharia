@@ -74,10 +74,11 @@ export function legivel(guardado: Estudo): boolean {
 // O registro ilegível pode ter justamente o nome danificado.
 export const nomeGravado = ({ nome }: { nome: unknown }) => (typeof nome === 'string' ? nome : 'Estudo sem nome legível');
 
-// Texto por terminar de um transformador que o quadro já não tem não quer dizer nada: não é gravado nem entregue.
+// Texto por terminar de um transformador que o quadro ou o circuito já não tem não quer dizer nada: não é gravado nem entregue.
 export function semRascunhosSoltos<E extends Estudo>(e: E): E {
   if (e.modulo !== 'quadros') return e;
-  const soltos = e.projeto.quadros.flatMap((q) => (q.transformador ? [] : alvosDoTrafo(q.id))).filter((alvo) => Object.hasOwn(e.rascunhos, alvo));
+  const soltos = [...e.projeto.quadros, ...e.projeto.circuitos].flatMap((x) => (x.transformador ? [] : alvosDoTrafo(x.id)))
+    .filter((alvo) => Object.hasOwn(e.rascunhos, alvo));
   return soltos.length ? { ...e, rascunhos: Object.fromEntries(Object.entries(e.rascunhos).filter(([alvo]) => !soltos.includes(alvo))) } : e;
 }
 

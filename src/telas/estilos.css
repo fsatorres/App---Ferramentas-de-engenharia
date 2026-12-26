@@ -252,6 +252,7 @@ td.acoes button + button { margin-left: 6px; }
 .gerando { padding: 16px 24px; background: var(--cartao); border-radius: 10px; font-weight: 600; }
 .rascunho { white-space: pre-line; }
 .relatorio > button { align-self: start; }
+#relatorio { min-width: 0; }
 
 /* Notebook: três colunas, cada uma com a própria rolagem */
 @media (min-width: 900px) {

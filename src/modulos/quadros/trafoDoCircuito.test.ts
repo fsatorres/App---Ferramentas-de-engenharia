@@ -5,7 +5,8 @@ import { calcularProjeto, resultadoDoAlvo, type ResultadoProjeto } from './calcu
 import { sugerirFases } from './fases';
 import { alvoDoSecundario, alvoDoTrafo, nomeDoAlvo, tensaoDaCarga, trechosDoProjeto, type Circuito, type Projeto, type TrafoDaCarga, type Trecho } from './projeto';
 import { calcularComRascunhos } from './rascunhos';
-import { situacaoDoProjeto } from './resumo';
+import { situacaoDoCircuito, situacaoDoProjeto } from './resumo';
+import { sanear } from './sanear';
 import { correnteNominalDe } from './transformador';
 
 const REDE = { tensaoLinha: 380, tensaoFase: 220 };
@@ -495,5 +496,30 @@ describe('campos por terminar', () => {
   test('do transformador que já não existe: não prende nada', () => {
     const sem = com([circuito('c1', 'QDG', 'A', [carga()])]);
     expect(calcularComRascunhos(sem, { [alvoDoTrafo('c1')]: { potencia: '1,' }, [alvoDoSecundario('c1')]: { comprimento: '' } }).atende).toBe(true);
+  });
+});
+
+describe('transformador danificado: pendência nele, sem perder o resto do circuito', () => {
+  const bom = () => trafoDaCarga({ comNeutro: true, ligacao: 'estrela-estrela' });
+  const { secundario, comNeutro: _, ...placa } = bom();
+  test.each<[string, unknown]>([
+    ['nulo', null], ['texto', 'x'], ['lista', []], ['vazio', {}], ['ligação', { ...bom(), ligacao: 5 }], ['tipo', { ...bom(), tipo: null }],
+    ['placa em texto', { ...bom(), potencia: '15', impedancia: '4' }], ['sem dizer o neutro', { ...placa, secundario }],
+    ['sem o trecho 2', { ...bom(), secundario: null }], ['trecho 2 vazio', { ...bom(), secundario: {} }],
+    ['comprimento em texto', { ...bom(), secundario: { ...secundario, comprimento: '3' } }], ['nome', { ...bom(), nome: 7, tensaoLinha: [220] }],
+  ])('%s', (_, estragado) => {
+    const c = tri({ comNeutro: true, numero: '1', nome: 'Torno', observacao: 'x' });
+    const outro = circuito('c2', 'QDG', 'A', [carga({ id: 'k2' })]);
+    const p = com([{ ...c, transformador: estragado as TrafoDaCarga }, outro]);
+    const { transformador, ...resto } = sanear(p).projeto.circuitos[0];
+    const { transformador: _t, ...original } = sanear(com([c])).projeto.circuitos[0];
+    expect(resto).toEqual(original);
+    expect(transformador!.secundario).toBeTruthy();
+    const r = calcularProjeto(p);
+    expect(r.atende).toBe(false);
+    expect(situacaoDoCircuito(p, r.circuitos.c1).classe).not.toBe('atende');
+    expect(r.pendencias.some((x) => x.alvoId?.startsWith('c1:'))).toBe(true);
+    expect(r.circuitos.c2.ib).toBeCloseTo(1000 / 220, 9);
+    expect(naoFinitos(r.circuitos)).toEqual([]);
   });
 });
