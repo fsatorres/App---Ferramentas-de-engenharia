@@ -4,6 +4,7 @@ import type { Catalogo } from '../Catalogo';
 import { FalhaAoCarregar } from '../FalhaAoCarregar';
 import type { Relatorio as DaQueda } from '../Relatorio';
 import type { EstudoAberto } from '../useEstudoAberto';
+import type { Curto } from './Curto';
 import type { DadosDoTransformador as Trafo } from './DadosDoTransformador';
 import type { DetalheTrecho as Detalhe } from './DetalheTrecho';
 import type { JanelaDeColagem as Janela } from './JanelaDeColagem';
@@ -82,6 +83,11 @@ const Relatorio = sobDemanda<ComponentProps<typeof RelatorioQuadros>>(
   () => import('./RelatorioQuadros').then((m) => m.RelatorioQuadros), 'o relatório');
 
 export const AbaRelatorio = (props: ComponentProps<typeof RelatorioQuadros>) => <Relatorio {...props} salvamento={props.aberto.salvamento} />;
+
+const DoCurto = sobDemanda<ComponentProps<typeof Curto>>(
+  () => import('./Curto').then((m) => m.Curto), 'o curto-circuito');
+
+export const AbaCurto = (props: ComponentProps<typeof Curto> & { salvamento: EstudoAberto['salvamento'] }) => <DoCurto {...props} />;
 
 export const AbaUnifilar = sobDemanda<ComponentProps<typeof Unifilar>>(
   () => import('./Unifilar').then((m) => m.Unifilar), 'o unifilar');

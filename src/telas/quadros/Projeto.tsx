@@ -1,12 +1,12 @@
 // Um projeto de quadros na tela: cabeçalho, situação e as três partes.
 import { useEffect, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { donoDoTrafo } from '../../modulos/quadros/projeto';
+import { alvoDoGeral, donoDoTrafo } from '../../modulos/quadros/projeto';
 import { fatoresSairamDosQuadros, situacaoDoProjeto } from '../../modulos/quadros/resumo';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo } from '../Campo';
 import type { EstudoAberto, Meta } from '../useEstudoAberto';
-import { AbaRelatorio, AbaUnifilar } from './AbasSobDemanda';
+import { AbaCurto, AbaRelatorio, AbaUnifilar } from './AbasSobDemanda';
 import { AvisosDosCircuitos, useAvisosDosCircuitos } from './avisos';
 import { ConsultaDaDemanda, ConsultaDosQuadros } from './Consulta';
 import { Demanda } from './Demanda';
@@ -16,7 +16,7 @@ import { Verificacoes } from './Pendencias';
 import { BarraDoQuadro, Quadros } from './Quadros';
 import { useProjeto } from './useProjeto';
 
-const ABAS = { demanda: 'Cargas e demanda', quadros: 'Quadros', unifilar: 'Unifilar', verificacoes: 'Verificações', relatorio: 'Relatório' };
+const ABAS = { demanda: 'Cargas e demanda', quadros: 'Quadros', curto: 'Curto-circuito', unifilar: 'Unifilar', verificacoes: 'Verificações', relatorio: 'Relatório' };
 type Aba = keyof typeof ABAS;
 // Onde se estava no projeto. Quem guarda é o App, que continua na tela quando este sai.
 export type Visao = { estudo: string; aba: Aba; quadro: string };
@@ -80,10 +80,18 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
     });
   }
 
+  // Da lista de Verificações: o que é do curto e não tem trecho (a fonte, as linhas de disjuntores) se resolve na aba dele.
+  function irDaLista(alvoId: string | null, mensagem: string) {
+    const doCurto = mensagem.startsWith('Curto-circuito') || resultado.curto?.avisos.includes(mensagem)
+      || resultado.curto?.pendencias.some((x) => x.alvoId === null && x.mensagem === mensagem);
+    if (alvoId === null && doCurto) ver('curto');
+    else irPara(alvoId);
+  }
+
   function irPara(alvoId: string | null) {
     if (alvoId === null) return ver('demanda');
-    // O transformador e o trecho depois dele se abrem no alimentador do quadro ou no circuito.
-    const alvo = donoDoTrafo(projeto, alvoId)?.id ?? alvoId;
+    // O transformador e o trecho depois dele se abrem no alimentador do quadro ou no circuito; o disjuntor geral, no quadro.
+    const alvo = donoDoTrafo(projeto, alvoId)?.id ?? projeto.quadros.find((q) => alvoDoGeral(q.id) === alvoId)?.id ?? alvoId;
     ver('quadros', projeto.circuitos.find((c) => c.id === alvo)?.quadroId ?? alvo);
     definirDetalhado(alvo);
     // Na consulta não há detalhe: o cartão do circuito vem à vista.
@@ -154,13 +162,16 @@ export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnvia
             aoEscolher={escolherQuadro} aoAbrir={abrirQuadro} detalhado={detalhado} aoDetalhar={definirDetalhado} aoIr={irPara} />
         </AvisosDosCircuitos.Provider>
       ) : <ConsultaDosQuadros salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={escolherQuadro} aoAbrir={abrirQuadro} aoIr={irPara} />)}
+      {aba === 'curto' && (
+        <AbaCurto salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} catalogo={catalogo} editar={edita ? editar : undefined} aoIr={irPara} />
+      )}
       {aba === 'unifilar' && (
         <AbaUnifilar salvamento={aberto.salvamento} estudo={estudo} resultado={resultado} quadroId={quadroId} aoEscolher={(id) => escolherQuadro(id, 'unifilar')}
           editar={edita ? editar : undefined} aoAbrir={edita ? abrirDaFolha : undefined} aoVerificar={() => ver('verificacoes')}
           aoRelatorio={edita ? () => ver('relatorio') : undefined} />
       )}
       {aba === 'verificacoes' && (
-        <Verificacoes projeto={projeto} rascunhos={estudo.rascunhos} resultado={resultado} aoIr={edita ? irPara : undefined} />
+        <Verificacoes projeto={projeto} rascunhos={estudo.rascunhos} resultado={resultado} aoIr={edita ? irDaLista : undefined} />
       )}
       {aba === 'relatorio' && <AbaRelatorio aberto={aberto} estudo={estudo} resultado={resultado} aoFalhar={aoFalhar} />}
     </section>

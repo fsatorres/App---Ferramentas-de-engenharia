@@ -8,6 +8,7 @@ import { desdeOSecundario } from '../../modulos/quadros/projeto';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { EstudoAberto } from '../useEstudoAberto';
 import { DadosDoTransformador } from './AbasSobDemanda';
+import { ResumoDoCurto, textoDaCorrente } from './CurtoDaLinha';
 import { DemandaPorQuadro, Parcelas, RelacaoDeCarga, ResumoDaDemanda } from './Demanda';
 import { ArvoreDeQuadros, FatoresDoQuadro, NumerosDoQuadro } from './Quadros';
 import { nomeDoCircuito, nomeDoQuadro, textoDasFases } from './rotulos';
@@ -24,6 +25,27 @@ export function ConsultaDaDemanda({ estudo, resultado, aoIr, aoAbrir }: {
       <h3>Relação de carga</h3>
       <RelacaoDeCarga estudo={estudo} resultado={resultado} />
     </>
+  );
+}
+
+// A Ik no barramento e as verificações do que chega ao quadro.
+function CurtoDoQuadro({ resultado, quadroId }: { resultado: ResultadoNaTela; quadroId: string }) {
+  const r = resultado.quadros[quadroId];
+  const ik = resultado.curto!.quadros[quadroId];
+  const linhas = ([
+    ['Alimentador', r.curto], ['Depois do transformador', r.secundario?.curto], ['Disjuntor geral', r.curtoDoGeral],
+  ] as const).flatMap(([titulo, linha]) => (linha ? [{ titulo, linha }] : []));
+  return (
+    <section className="curto-do-trecho" aria-label="Curto-circuito no quadro">
+      <h3>Curto-circuito no quadro</h3>
+      <p>Ik máxima no barramento: <strong>{textoDaCorrente(ik?.maxima ?? null)}</strong>{ik?.tipo && ` (${ik.tipo})`}</p>
+      {linhas.map(({ titulo, linha }) => (
+        <div key={titulo} className="cartao">
+          <strong>{titulo}</strong>
+          <ResumoDoCurto linha={linha} />
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -44,6 +66,7 @@ export function ConsultaDosQuadros({ salvamento, estudo, resultado, quadroId, ao
       {quadro.transformador && (
         <DadosDoTransformador key={`trafo ${quadroId}`} salvamento={salvamento} dono={quadro} estudo={estudo} resultado={resultado} />
       )}
+      {resultado.curto && <CurtoDoQuadro resultado={resultado} quadroId={quadroId} />}
       <FatoresDoQuadro key={quadroId} quadro={quadro} estudo={estudo} resultado={resultado} />
       <h3>Circuitos</h3>
       {circuitos.length === 0 && abaixo.length === 0 && <p className="ajuda">Nenhum circuito neste quadro.</p>}
@@ -86,6 +109,13 @@ export function ConsultaDosQuadros({ salvamento, estudo, resultado, quadroId, ao
                 </span>
               )}
               {!comTrafo && r.pendencias.map((m) => <span key={m} className="erro">{m}</span>)}
+              {r.curto && <ResumoDoCurto linha={r.curto} />}
+              {r.secundario?.curto && (
+                <>
+                  <strong>Depois do transformador</strong>
+                  <ResumoDoCurto linha={r.secundario.curto} />
+                </>
+              )}
             </li>
           );
         })}

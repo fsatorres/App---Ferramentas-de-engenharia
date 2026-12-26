@@ -37,6 +37,10 @@ const NOMES: Record<string, string> = {
   tempCondutor: 'Temperatura do condutor', circuitosInformados: 'Circuitos agrupados', temperatura: 'Temperatura da instalação',
   resistividadeSolo: 'Resistividade do solo', quantidade: 'Quantidade', potencia: 'Potência', fp: 'Fator de potência',
   rendimento: 'Rendimento', impedancia: 'Impedância', perdasVazio: 'Perdas em vazio', perdasTotais: 'Perdas totais',
+  // Do curto-circuito.
+  potenciaDeCurto: 'Potência de curto-circuito da média tensão', maxima: 'Ik máxima', minima: 'Ik mínima',
+  ka: 'Capacidade de interrupção', ate: 'Limite da faixa', de: 'Começo da faixa', disparo: 'Disparo instantâneo', desde: 'Começo do I²t',
+  tensao: 'Tensão do I²t', ik: 'Ik do I²t', i2t: 'I²t',
 };
 
 // Um fator alterado usa dois campos, `fator` e `motivo`; o de uma parcela, da instalação ou de um quadro, leva o id dela

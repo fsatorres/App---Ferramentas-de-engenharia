@@ -421,3 +421,19 @@ html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
 .circuitos .aviso-do-circuito { position: sticky; left: 4px; width: min(760px, 100%); max-width: calc(100vw - 260px); box-sizing: border-box; }
 .linha-inteira { grid-column: 1 / -1; }
 .linha-inteira:empty { display: none; }
+
+/* Curto-circuito: a aba, o bloco no detalhe do trecho e a consulta */
+.curto, .curto-do-trecho, .ajustes-do-disjuntor, .conferencia, .editor-da-linha, .faixa-da-linha { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.curto > *, .curto-do-trecho > * { flex-shrink: 0; }
+.curto h4, .curto-do-trecho h4, .linha-do-curto { overflow-wrap: anywhere; }
+.curto h4 { margin: 0; }
+.curto th { overflow-wrap: anywhere; }
+.numeros small { font-weight: 400; color: var(--suave); }
+.verificacoes-do-curto, .linhas-de-disjuntores { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.verificacoes-do-curto li { display: flex; flex-direction: column; gap: 2px; font-size: 0.86rem; overflow-wrap: anywhere; }
+.sugestoes { margin: 0; padding-left: 18px; font-size: 0.86rem; overflow-wrap: anywhere; }
+.conferencia > button, .ajustes-do-disjuntor > button, .editor-da-linha button, .faixa-da-linha button { align-self: flex-start; }
+.item-da-linha { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 8px; align-items: end; }
+.faixa-da-linha { padding-top: 8px; border-top: 1px solid var(--borda); }
+.acrescentar-linha { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.acrescentar-linha .campo { flex: 1 1 220px; max-width: 360px; }

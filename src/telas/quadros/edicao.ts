@@ -6,11 +6,11 @@ import { METODOS } from '../../modulos/ampacidade/metodos';
 import {
   motivoDoRecomeco,
   alvoDoGeral, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, copiarParticulares, semParticularesSoltos, novoCircuito, tensoesDaEntrada, trechosDoProjeto,
-  type Circuito, type DadosDoUnifilar, type Dps, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga, type Transformador,
+  type Circuito, type Conferencia, type Curto, type DadosDoUnifilar, type DisjuntorParticular, type Dps, type FonteDeCurto, type LinhaDeDisjuntor, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga, type Transformador,
   type Trecho, alvosDoTrafo, donoDoTrafo,
 } from '../../modulos/quadros/projeto';
 import { comFases } from '../../modulos/quadros/fases';
-import { DO_PROJETO, DO_UNIFILAR, doUnifilar, ESPECIFICO } from '../../modulos/quadros/rascunhos';
+import { DO_CURTO, DO_PROJETO, DO_UNIFILAR, doUnifilar, ESPECIFICO } from '../../modulos/quadros/rascunhos';
 import { subarvore } from '../../modulos/quadros/resumo';
 import { eMotor, type Ajuste, type Carga, type TipoCarga } from '../../modulos/quadros/tiposDeCarga';
 import { cabosDiferem } from '../../nucleo/cabos';
@@ -221,12 +221,9 @@ export const temAutomatico = (origem: string, cabos: Cabo[]) => AUTOMATICOS.ever
 
 const familiaDe = (c: Cabo) => JSON.stringify([chaveDeTexto(c.origem), chaveDeTexto(c.arranjo)]);
 
-// Escolhe o cabo do trecho: a família que o projeto já copiou se mantém; a nova vem do catálogo.
-export const escolherFamilia = (
-  alvoId: string, { origemCabo, arranjo }: { origemCabo?: string; arranjo?: string | null }, catalogo: Cabo[],
-): Mudanca => noProjeto((p) => {
-  const antes = trechoDe(p, alvoId);
-  if (!antes) return p;
+// Escolher o cabo: a família que o projeto já copiou se mantém; a nova vem do catálogo.
+type EscolhaDoCabo = { origemCabo?: string; arranjo?: string | null };
+function comFamilia(p: Projeto, antes: Pick<Trecho, 'origemCabo' | 'arranjo'>, { origemCabo, arranjo }: EscolhaDoCabo, catalogo: Cabo[]) {
   const origem = origemCabo ?? antes.origemCabo;
   const disponiveis = [...p.cabos, ...catalogo].filter((c) => chaveDeTexto(c.origem) === chaveDeTexto(origem));
   const arranjos = [...new Set(disponiveis.map((c) => c.arranjo))];
@@ -235,14 +232,22 @@ export const escolherFamilia = (
     escolhido = temAutomatico(origem, disponiveis) ? null
       : arranjos.find((a) => a === antes.arranjo) ?? arranjos[0] ?? null;
   }
-  const trecho: Trecho = { ...antes, origemCabo: origem, arranjo: escolhido };
-  const jaTem = new Set(cabosEmUso([trecho], p.cabos).map(familiaDe));
-  const cabos = [...p.cabos, ...cabosEmUso([trecho], catalogo).filter((c) => !jaTem.has(familiaDe(c))).map((c) => ({ ...c }))];
+  const familia = { origemCabo: origem, arranjo: escolhido };
+  const jaTem = new Set(cabosEmUso([familia], p.cabos).map(familiaDe));
+  const cabos = [...p.cabos, ...cabosEmUso([familia], catalogo).filter((c) => !jaTem.has(familiaDe(c))).map((c) => ({ ...c }))];
+  return { familia, cabos };
+}
+
+export const escolherFamilia = (alvoId: string, escolha: EscolhaDoCabo, catalogo: Cabo[]): Mudanca => noProjeto((p) => {
+  const antes = trechoDe(p, alvoId);
+  if (!antes) return p;
+  const { familia, cabos } = comFamilia(p, antes, escolha, catalogo);
+  const trecho: Trecho = { ...antes, ...familia };
   const cabo = cabosEmUso([trecho], cabos)[0];
   const classe = classeDaIsolacao(cabo?.isolacao ?? '');
   let instalacao = trecho.instalacao;
   let tempCondutor = trecho.tempCondutor;
-  if (origemCabo !== undefined && cabo) {
+  if (escolha.origemCabo !== undefined && cabo) {
     const tipoCabo = sugerirTipo(trecho.arranjo === null ? { ...cabo, arranjo: '' } : cabo) ?? instalacao.tipoCabo;
     instalacao = { ...instalacao, tipoCabo, ...(classe && { classe }) };
     if (classe) tempCondutor = classe;
@@ -692,3 +697,136 @@ export const voltarTodosOsFatores: Mudanca = (e) => {
   return Object.keys(e.rascunhos[DO_PROJETO] ?? {}).filter((campo) => /^(fator|motivo):/.test(campo))
     .reduce((x, campo) => comRascunho(x, DO_PROJETO, campo, null), novo);
 };
+
+// ---- Curto-circuito ----
+
+const FONTE_VAZIA: { [M in FonteDeCurto['modo']]: Extract<FonteDeCurto, { modo: M }> } = {
+  transformador: {
+    modo: 'transformador', potencia: null, impedancia: null, perdasVazio: null, perdasTotais: null, potenciaDeCurto: null, cabo: null,
+  },
+  corrente: { modo: 'corrente', maxima: null, minima: null },
+};
+
+const mudarCurto = (mudar: (c: Curto) => Curto): Mudanca => noProjeto((p) => {
+  if (!p.curto) return p;
+  const curto = mudar(p.curto);
+  return curto === p.curto ? p : { ...p, curto };
+});
+
+// Desligar guarda os dados.
+export const ligarCurto = (ligado: boolean): Mudanca => noProjeto((p) => {
+  if (p.curto) return { ...p, curto: { ...p.curto, ligado } };
+  return ligado ? { ...p, curto: { ligado, fonte: FONTE_VAZIA.transformador, disjuntores: [], particulares: {} } } : p;
+});
+
+// Tira o texto por terminar dos campos que deixaram de existir.
+const semCampos = (e: EstudoQuadros, alvoId: string, prefixo: string): EstudoQuadros =>
+  Object.keys(e.rascunhos[alvoId] ?? {}).filter((campo) => campo.startsWith(prefixo))
+    .reduce((x, campo) => comRascunho(x, alvoId, campo, null), e);
+
+// `guardada`: o que já se tinha digitado neste modo, para quem vai e volta não perder.
+export const trocarFonte = (modo: FonteDeCurto['modo'], guardada?: FonteDeCurto): Mudanca => (e) =>
+  semCampos(mudarCurto((c) => ({ ...c, fonte: guardada ?? FONTE_VAZIA[modo] }))(e), DO_CURTO, 'fonte.');
+
+const mudarFonte = (parte: Record<string, unknown>): Mudanca => mudarCurto((c) => ({ ...c, fonte: { ...c.fonte, ...parte } as FonteDeCurto }));
+
+export type CampoDaFonte = 'potencia' | 'impedancia' | 'perdasVazio' | 'perdasTotais' | 'potenciaDeCurto' | 'maxima' | 'minima';
+export const escreverNaFonte = (campo: CampoDaFonte, texto: string): Mudanca => (e) =>
+  escreverNumero(DO_CURTO, `fonte.${campo}`, texto, (p, v) => mudarFonte({ [campo]: v })({ ...e, projeto: p }).projeto, true)(e);
+
+type CaboDaFonte = NonNullable<Extract<FonteDeCurto, { modo: 'transformador' }>['cabo']>;
+const caboDaFonte = (p: Projeto) => (p.curto?.fonte.modo === 'transformador' ? p.curto.fonte.cabo : null);
+export const mudarCaboDaFonte = (parte: Partial<CaboDaFonte>): Mudanca => noProjeto((p) => {
+  const cabo = caboDaFonte(p);
+  return cabo ? mudarFonte({ cabo: { ...cabo, ...parte } })({ projeto: p, rascunhos: {} } as EstudoQuadros).projeto : p;
+});
+
+// Começa com o cabo do alimentador da origem, que já está no projeto.
+export const marcarCaboDaFonte = (tem: boolean): Mudanca => (e) => {
+  const { origemCabo, arranjo } = (e.projeto.quadros.find((q) => q.paiId === null) ?? e.projeto.quadros[0]).alimentador;
+  const cabo: CaboDaFonte = { origemCabo, arranjo, secao: null, neutro: null, condutoresPorFase: 1, comprimento: null };
+  return semCampos(mudarFonte({ cabo: tem ? cabo : null })(e), DO_CURTO, 'fonte.cabo.');
+};
+
+export const escreverNoCaboDaFonte = (campo: 'comprimento' | 'condutoresPorFase', texto: string): Mudanca => (e) =>
+  escreverNumero(DO_CURTO, `fonte.cabo.${campo}`, texto,
+    (p, v) => mudarCaboDaFonte({ [campo]: v })({ ...e, projeto: p }).projeto, campo === 'comprimento')(e);
+
+export const escolherCaboDaFonte = (escolha: EscolhaDoCabo, catalogo: Cabo[]): Mudanca => noProjeto((p) => {
+  const antes = caboDaFonte(p);
+  if (!antes) return p;
+  const { familia, cabos } = comFamilia(p, antes, escolha, catalogo);
+  return mudarCaboDaFonte(familia)({ projeto: { ...p, cabos }, rascunhos: {} } as EstudoQuadros).projeto;
+});
+
+export const acrescentarLinha = (linha: LinhaDeDisjuntor): Mudanca => mudarCurto((c) => ({ ...c, disjuntores: [...c.disjuntores, linha] }));
+
+export const moverLinha = (id: string, passo: -1 | 1): Mudanca => mudarCurto((c) => {
+  const i = c.disjuntores.findIndex((x) => x.id === id);
+  if (i < 0 || !c.disjuntores[i + passo]) return c;
+  const disjuntores = [...c.disjuntores];
+  [disjuntores[i], disjuntores[i + passo]] = [disjuntores[i + passo], disjuntores[i]];
+  return { ...c, disjuntores };
+});
+
+const DA_LINHA = (id: string) => `disjuntores.${id}.`;
+export const excluirLinha = (id: string): Mudanca => (e) =>
+  semCampos(mudarCurto((c) => ({ ...c, disjuntores: c.disjuntores.filter((x) => x.id !== id) }))(e), DO_CURTO, DA_LINHA(id));
+
+export const mudarLinha = (id: string, mudar: (l: LinhaDeDisjuntor) => LinhaDeDisjuntor): Mudanca => mudarCurto((c) => {
+  const disjuntores = naLista(c.disjuntores, id, mudar);
+  return disjuntores === c.disjuntores ? c : { ...c, disjuntores };
+});
+
+// `caminho`: o campo dentro da linha, como `correntes.0.energia.desde`.
+function noCaminho<T>(x: T, [chave, ...resto]: string[], mudar: (v: unknown) => unknown): T {
+  const antes = (x as Record<string, unknown>)[chave];
+  const depois = resto.length ? noCaminho(antes, resto, mudar) : mudar(antes);
+  return (Array.isArray(x) ? x.map((v, i) => (i === Number(chave) ? depois : v)) : { ...x, [chave]: depois }) as T;
+}
+
+// Em branco, o disparo é o múltiplo da curva; nos outros, o número fica 0, que o cálculo toma por não informado.
+export const escreverNaLinha = (id: string, caminho: string, texto: string): Mudanca => (e) =>
+  escreverNumero(DO_CURTO, DA_LINHA(id) + caminho, texto, (p, v) => mudarLinha(id, (l) =>
+    noCaminho(l, caminho.split('.'), () => v ?? (caminho.endsWith('disparo') ? null : 0)))({ ...e, projeto: p }).projeto, true)(e);
+
+export const acrescentarNaLinha = (id: string, caminho: string, item: unknown): Mudanca =>
+  mudarLinha(id, (l) => noCaminho(l, caminho.split('.'), (v) => [...(v as unknown[]), item]));
+
+// O texto por terminar acompanha os itens que mudam de lugar.
+export const retirarDaLinha = (id: string, caminho: string, indice: number): Mudanca => (e) => {
+  const novo = mudarLinha(id, (l) => noCaminho(l, caminho.split('.'), (v) => (v as unknown[]).filter((_, i) => i !== indice)))(e);
+  const prefixo = `${DA_LINHA(id)}${caminho}.`;
+  const antes = Object.entries(e.rascunhos[DO_CURTO] ?? {}).filter(([campo]) => campo.startsWith(prefixo));
+  return antes.reduce((x, [campo, texto]) => {
+    const [i, ...resto] = campo.slice(prefixo.length).split('.');
+    return Number(i) > indice ? comRascunho(x, DO_CURTO, `${prefixo}${[Number(i) - 1, ...resto].join('.')}`, texto) : x;
+  }, semCampos(novo, DO_CURTO, prefixo));
+};
+
+// ---- De um disjuntor ----
+
+// Sem nada próprio, o disjuntor sai do registro.
+export const mudarParticular = (alvo: string, mudar: (d: DisjuntorParticular) => DisjuntorParticular): Mudanca => mudarCurto((c) => {
+  const { [alvo]: antes = {}, ...outros } = c.particulares;
+  const depois = mudar(antes);
+  const ficam = Object.fromEntries(Object.entries(depois).filter(([, v]) => v !== undefined));
+  return { ...c, particulares: Object.keys(ficam).length ? { ...c.particulares, [alvo]: ficam } : outros };
+});
+
+export const escolherLinha = (alvo: string, linhaId: string): Mudanca =>
+  mudarParticular(alvo, (d) => ({ ...d, linhaId: linhaId || undefined }));
+
+export const conferir = (alvo: string, aConferir: Omit<Conferencia, 'referencia'>, referencia: string): Mudanca =>
+  mudarParticular(alvo, (d) => ({ ...d, conferido: { referencia: referencia.trim(), ...aConferir } }));
+export const desconferir = (alvo: string): Mudanca => mudarParticular(alvo, (d) => ({ ...d, conferido: undefined }));
+
+export type CampoProprio = 'ka' | 'disparo' | 'i2t' | 'ik';
+// `tensao`: a do quadro onde o disjuntor está, até onde a capacidade e o I²t informados valem.
+export const escreverProprio = (alvo: string, campo: CampoProprio, texto: string, tensao: number): Mudanca => (e) =>
+  escreverNumero(alvo, `${DO_CURTO}:${campo}`, texto, (p, v) => mudarParticular(alvo, (d) => {
+    if (campo === 'disparo') return { ...d, disparo: v ?? undefined };
+    if (campo === 'ka') return { ...d, capacidade: v === null ? undefined : { ka: v, tensao } };
+    const energia = { ik: d.energia?.ik ?? 0, i2t: d.energia?.i2t ?? 0, tensao, [campo]: v ?? 0 };
+    return { ...d, energia: energia.ik || energia.i2t ? energia : undefined };
+  })({ ...e, projeto: p }).projeto, true)(e);

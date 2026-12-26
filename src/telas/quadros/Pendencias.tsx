@@ -14,7 +14,7 @@ const PREMISSAS = [
 // Sem `aoIr`, é a consulta do celular.
 function Lista({ itens, projeto, resultado, aoIr, rotulo }: {
   itens: { alvoId: string | null; mensagem: string }[]; projeto: Projeto; resultado: ResultadoNaTela;
-  aoIr?: (alvoId: string | null) => void; rotulo: string;
+  aoIr?: (alvoId: string | null, mensagem: string) => void; rotulo: string;
 }) {
   const nome = (alvoId: string | null, mensagem: string) =>
     `${nomeDoAlvo(projeto, alvoId)}${ladoNaLista(projeto, resultado, alvoId, mensagem)}`;
@@ -23,7 +23,7 @@ function Lista({ itens, projeto, resultado, aoIr, rotulo }: {
       {itens.map(({ alvoId, mensagem }, i) => (
         <li key={`${alvoId} ${mensagem} ${i}`}>
           <span><strong>{nome(alvoId, mensagem)}:</strong> {mensagem}</span>
-          {aoIr && <button type="button" aria-label={`Ir para ${nome(alvoId, mensagem)}`} onClick={() => aoIr(alvoId)}>Ir</button>}
+          {aoIr && <button type="button" aria-label={`Ir para ${nome(alvoId, mensagem)}`} onClick={() => aoIr(alvoId, mensagem)}>Ir</button>}
         </li>
       ))}
     </ul>
@@ -31,8 +31,10 @@ function Lista({ itens, projeto, resultado, aoIr, rotulo }: {
 }
 
 export function Verificacoes({ projeto, rascunhos, resultado, aoIr }: {
-  projeto: Projeto; rascunhos: Rascunhos; resultado: ResultadoNaTela; aoIr?: (alvoId: string | null) => void;
+  projeto: Projeto; rascunhos: Rascunhos; resultado: ResultadoNaTela; aoIr?: (alvoId: string | null, mensagem: string) => void;
 }) {
+  // Com o curto ligado, ele passa a ser verificado.
+  const naoVerifica = projeto.curto?.ligado ? NAO_VERIFICA.filter((t) => !t.startsWith('Curto-circuito')).map((t) => t.replace(' (a curva é só registrada)', '')) : NAO_VERIFICA;
   const avisos = avisosDo(projeto, resultado, rascunhos);
   return (
     <>
@@ -45,7 +47,7 @@ export function Verificacoes({ projeto, rascunhos, resultado, aoIr }: {
       <h3>Premissas do cálculo</h3>
       <ul className="pendencias">{[...premissasDoCalculo(projeto), ...PREMISSAS].map((t) => <li key={t}>{t}</li>)}</ul>
       <h3>O que o app não verifica</h3>
-      <ul className="pendencias">{NAO_VERIFICA.map((t) => <li key={t}>{t}</li>)}</ul>
+      <ul className="pendencias">{naoVerifica.map((t) => <li key={t}>{t}</li>)}</ul>
       <p className="aviso">{AVISO_DIMENSIONAMENTO}</p>
     </>
   );

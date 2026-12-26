@@ -6,7 +6,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import type { Instalacao } from '../../modulos/ampacidade/calculo';
 import { carregadosDe, type ResultadoProjeto, type ResultadoTrecho } from '../../modulos/quadros/calculo';
 import {
-  alimentadorComNeutro, alvoDoSecundario, cabosEmUso, chaveDeTexto, type Circuito, type Fase, type Projeto, type Quadro, type Trecho,
+  alimentadorComNeutro, alvoDoGeral, alvoDoSecundario, cabosEmUso, chaveDeTexto, type Circuito, type Fase, type Quadro, type Trecho,
 } from '../../modulos/quadros/projeto';
 import {
   avisoDoGeral, dicasDeSecao, geralDoQuadro, motivoDoConjunto, notaADistribuir, passosDaMemoria, passosDosMotores, secoesDoTrecho,
@@ -25,6 +25,7 @@ import { Memoria } from '../ResultadoQueda';
 import { SeletorFamilia } from '../SeletorCabo';
 import { useConsulta } from '../useConsulta';
 import { TabelaDeCargas } from './Cargas';
+import { BlocoDoCurto } from './CurtoDaLinha';
 import { DadosDoTransformador } from './DadosDoTransformador';
 import {
   atualizarFamilia, caboDesatualizado, escolherFamilia, escolherGeral, escreverNoTrecho, escreverObservacao,
@@ -60,6 +61,7 @@ function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar
   ajudaDoDisjuntor?: string; semNeutro?: boolean;
 }) {
   const { projeto } = estudo;
+  const curvaVerificada = projeto.curto?.ligado === true;
   const descricoes = useConsulta(lerDescricoes);
   const rascunhos = estudo.rascunhos[alvoId];
   const disponiveis = [...projeto.cabos, ...catalogo];
@@ -126,7 +128,7 @@ function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar
             opcoes={[['', trecho.disjuntor === null && disjuntor ? `Automático (${paraCampo(disjuntor)} A)` : 'Automático'],
               ...disjuntores.map((d): [string, string] => [String(d), `${paraCampo(d)} A`])]} />
           <Selecao rotulo="Curva do disjuntor" valor={trecho.curva} opcoes={[['B', 'B'], ['C', 'C'], ['D', 'D']]}
-            ajuda="Só registrada: não é verificada." aoMudar={(v) => mudar({ curva: v as Trecho['curva'] })} />
+            ajuda={curvaVerificada ? 'Entra no disparo do curto-circuito.' : 'Só registrada: não é verificada.'} aoMudar={(v) => mudar({ curva: v as Trecho['curva'] })} />
           <Campo rotulo="Tipo do disjuntor" valor={trecho.tipoDisjuntor} aoMudar={(tipoDisjuntor) => mudar({ tipoDisjuntor })} />
         </div>
       </fieldset>
@@ -173,10 +175,14 @@ function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar
 }
 
 // O disjuntor na entrada do quadro, além do que protege o alimentador no quadro de cima. Não muda o dimensionamento.
-function DisjuntorGeral({ quadro, resultado, projeto, editar }: {
-  quadro: Quadro; resultado: ResultadoProjeto; projeto: Projeto; editar: Editar;
+function DisjuntorGeral({ quadro, resultado, estudo, editar }: {
+  quadro: Quadro; resultado: ResultadoProjeto; estudo: EstudoQuadros; editar: Editar;
 }) {
+  const { projeto, rascunhos } = estudo;
   const { id, alimentador } = quadro;
+  const [perguntando, perguntar] = useState(false);
+  const geral = alvoDoGeral(id);
+  const curto = resultado.quadros[id]?.curtoDoGeral;
   const tem = quadro.geral !== null;
   const fixado = quadro.geral?.corrente ?? null;
   const automatico = geralDoQuadro({ ...quadro, geral: undefined }, resultado.quadros[id])?.corrente;
@@ -186,7 +192,23 @@ function DisjuntorGeral({ quadro, resultado, projeto, editar }: {
     <fieldset>
       <legend>Entrada do quadro</legend>
       <Marca rotulo="Disjuntor geral na entrada do quadro" marcada={tem}
-        aoMudar={(marcado) => editar(escolherGeral(id, marcado ? undefined : null))} />
+        aoMudar={(marcado) => {
+          // Os dados próprios dele, do curto-circuito, vão junto.
+          if (!marcado && (projeto.curto?.particulares[geral] || rascunhos[geral])) perguntar(true);
+          else editar(escolherGeral(id, marcado ? undefined : null));
+        }} />
+      {perguntando && (
+        <Dialogo titulo="Retirar o disjuntor geral" aoCancelar={() => perguntar(false)}
+          acoes={[{
+            texto: 'Retirar', perigo: true,
+            aoEscolher: () => {
+              perguntar(false);
+              editar(escolherGeral(id, null));
+            },
+          }]}>
+          <p>Retirar o disjuntor geral? Os dados dele no curto-circuito serão apagados. Não há como desfazer.</p>
+        </Dialogo>
+      )}
       {tem && (
         <div className="grade larga">
           <Selecao rotulo="Corrente do disjuntor geral" valor={fixado === null ? '' : String(fixado)}
@@ -197,6 +219,7 @@ function DisjuntorGeral({ quadro, resultado, projeto, editar }: {
         </div>
       )}
       {aviso && <p className="aviso" role="status">{aviso}</p>}
+      {curto && <BlocoDoCurto titulo="Curto-circuito no disjuntor geral" alvo={geral} linha={curto} estudo={estudo} editar={editar} />}
     </fieldset>
   );
 }
@@ -293,6 +316,7 @@ function DoTrecho({ alvoId, trecho, r, carregados, fases, circuito, motores = ci
           {recolhida ? <details><summary>Memória de cálculo</summary>{memoria()}</details> : <><h3>Memória de cálculo</h3>{memoria()}</>}
         </>
       )}
+      {r.curto && <BlocoDoCurto alvo={alvoId} linha={r.curto} estudo={estudo} editar={editar} />}
     </>
   );
 }
@@ -452,7 +476,7 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
         </>
       ) : (
         <DoTrecho {...comum} alvoId={alvoId} trecho={trecho} r={r} carregados={carregados} fases={fases} nota={nota}
-          depois={quadro && quadro.paiId !== null && <DisjuntorGeral quadro={quadro} resultado={resultado} projeto={projeto} editar={editar} />} />
+          depois={quadro && quadro.paiId !== null && <DisjuntorGeral quadro={quadro} resultado={resultado} estudo={estudo} editar={editar} />} />
       )}
     </section>
   );

@@ -52,7 +52,7 @@ const impressas = () => [...document.querySelectorAll<HTMLElement>('body > .impr
 test('a aba fica entre Quadros e Verificações, desenha o quadro escolhido e a escolha vale para as duas', async () => {
   const usuario = await abrir();
   const nomes = within(screen.getByRole('group', { name: 'Partes do projeto' })).getAllByRole('button').map((b) => b.textContent);
-  expect(nomes).toEqual(['Cargas e demanda', 'Quadros', 'Unifilar', 'Verificações', 'Relatório']);
+  expect(nomes).toEqual(['Cargas e demanda', 'Quadros', 'Curto-circuito', 'Unifilar', 'Verificações', 'Relatório']);
 
   await aba(usuario, 'Unifilar');
   expect(folhas()).toHaveLength(1);
