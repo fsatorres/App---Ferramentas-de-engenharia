@@ -11,7 +11,7 @@ import { agruparEletrodutos, chaveDoEletroduto, pendenciaDoNome, type Membro } f
 import { TABELA_5 } from './ndu';
 import {
   alimentadorComNeutro, alvoDaChegada, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, chaveDeTexto, donoDaTensao, donoDoTrafo, nomeDoQuadro,
-  ordemDosQuadros, tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Circuito, type Fase, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
+  ordemDosQuadros, QUEDA_TOTAL, tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Circuito, type Fase, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from './projeto';
 import {
   acrescentar, ativas, avisosDoTrafo, cargasDoQuadro, correnteDe, correnteDoCircuito, errosDoTrafo, fpComPerdas, linhasComPerdas, maiorCorrente, nasDuas,
@@ -102,7 +102,7 @@ const DA_CARGA = ['quantidade', 'potencia', 'fp', 'rendimento'];
 const DO_TRECHO = ['comprimento', 'circuitosInformados', 'condutoresPorFase', 'tempCondutor', 'temperatura', 'resistividadeSolo'];
 
 export const QUEDA_TERMINAL = 4; // %, NBR 5410, 6.2.7.2
-export const QUEDA_TOTAL: Record<Projeto['origem'], number> = { 'entrega-bt': 5, 'trafo-ou-gerador': 7 }; // 6.2.7.1
+export { QUEDA_TOTAL };
 
 const FASES: Fase[] = ['A', 'B', 'C'];
 const SEM_ACUMULADA = 'Queda acumulada não calculada: falta o resultado de um alimentador acima.';

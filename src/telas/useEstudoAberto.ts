@@ -57,6 +57,8 @@ export function useEstudoAberto() {
   // Sempre a versão mais nova, mesmo entre duas renderizações.
   const atual = useRef<Aberto>(undefined);
   const pedido = useRef(0);
+  // Já se pediu outro estudo: o da tela não muda mais. O que se digitar nele até a troca não é dele.
+  const saindo = useRef(false);
   // Com que resultados a conclusão foi escrita, por estudo. Só nesta sessão: não vai para o arquivo.
   const conclusaoEscrita = useRef(new Map<string, { texto: string; resumo: string }>());
   const [erroAbertura, definirErroAbertura] = useState('');
@@ -74,11 +76,13 @@ export function useEstudoAberto() {
       const estudo = achado ?? (await novoDo());
       if (meu !== pedido.current) return;
       if (achado) conhecer(achado);
+      saindo.current = false;
       definirErroAbertura('');
       zerar();
       mostrar(montar(estudo, !achado));
     } catch (erro) {
       if (meu !== pedido.current) return; // já se pediu outro estudo
+      saindo.current = false;
       definirErroAbertura(`Não foi possível abrir os dados guardados neste navegador. ${mensagemDe(erro)}`);
     }
   }, [conhecer, mostrar, zerar]);
@@ -97,7 +101,7 @@ export function useEstudoAberto() {
 
   const mudarQuadros = useCallback((mudar: (e: EstudoQuadros) => EstudoQuadros) => {
     const a = atual.current;
-    if (!a || a.estudo.modulo !== 'quadros') return;
+    if (saindo.current || !a || a.estudo.modulo !== 'quadros') return;
     const estudo = mudar(a.estudo);
     if (estudo === a.estudo) return;
     mostrar({ estudo, intocado: false });
@@ -106,7 +110,7 @@ export function useEstudoAberto() {
 
   // Só na queda de tensão: cenários e campos.
   const alterar = useCallback((mudar: (a: QuedaAberta) => QuedaAberta) => {
-    if (!atual.current?.campos) return;
+    if (saindo.current || !atual.current?.campos) return;
     const novo = { ...mudar(atual.current), intocado: false };
     mostrar(novo);
     agendar(novo.estudo);
@@ -198,6 +202,7 @@ export function useEstudoAberto() {
   // Grava o pendente antes de trocar; o último pedido é o que vale, mesmo que seja ficar onde está.
   const trocar = useCallback(async (id: string | null, buscar: () => Promise<Estudo | undefined>, novoDo?: () => Promise<Estudo>) => {
     const meu = ++pedido.current;
+    saindo.current = id === null || atual.current?.estudo.id !== id;
     await descarregar();
     if (meu !== pedido.current) return;
     if (id !== null && atual.current?.estudo.id === id) definirErroAbertura('');

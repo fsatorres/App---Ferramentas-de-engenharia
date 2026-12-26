@@ -1,4 +1,4 @@
-// O catálogo, as configurações, os relatórios, o unifilar, o detalhe de um trecho e a janela de colar só são carregados quando se abrem; se não vierem, o resto do app continua em uso.
+// O projeto de quadros, o catálogo, as configurações, os relatórios, o unifilar, o detalhe de um trecho e a janela de colar só são carregados quando se abrem; se não vierem, o resto do app continua em uso.
 import { useEffect, useRef, useState, type ComponentProps, type ComponentType } from 'react';
 import type { Catalogo } from '../Catalogo';
 import { FalhaAoCarregar } from '../FalhaAoCarregar';
@@ -7,6 +7,7 @@ import type { EstudoAberto } from '../useEstudoAberto';
 import type { DadosDoTransformador as Trafo } from './DadosDoTransformador';
 import type { DetalheTrecho as Detalhe } from './DetalheTrecho';
 import type { JanelaDeColagem as Janela } from './JanelaDeColagem';
+import type { Projeto } from './Projeto';
 import type { RelatorioQuadros } from './RelatorioQuadros';
 import type { Unifilar } from './Unifilar';
 
@@ -15,8 +16,9 @@ import type { Unifilar } from './Unifilar';
 function sobDemanda<P extends object>(importar: () => Promise<ComponentType<P>>, oQue: string, aVista = false) {
   // Uma vez carregado, fica: voltar à aba não mostra “Carregando” de novo.
   let carregado: { Tela: ComponentType<P> } | null = null;
+  const buscar = () => importar().then((Tela) => (carregado ??= { Tela }));
 
-  return function Aba({ salvamento, ...props }: P & { salvamento: EstudoAberto['salvamento'] }) {
+  function Aba({ salvamento, ...props }: P & { salvamento: EstudoAberto['salvamento'] }) {
     const [carga, definirCarga] = useState<{ Tela: ComponentType<P> } | 'falhou' | null>(carregado);
     const [origem] = useState(() => document.activeElement);
     const mensagem = useRef<HTMLDivElement>(null);
@@ -27,14 +29,13 @@ function sobDemanda<P extends object>(importar: () => Promise<ComponentType<P>>,
       if (aVista && !passou()) mensagem.current?.scrollIntoView?.({ block: 'nearest' });
     }, [carga]);
     useEffect(() => {
-      if (carregado) return undefined;
+      if (carga) return undefined;
       let naTela = true;
-      importar().then(
-        (Tela) => {
-          carregado = { Tela };
+      buscar().then(
+        (chegada) => {
           if (!naTela) return;
           definirFocar(!passou());
-          definirCarga(carregado);
+          definirCarga(chegada);
         },
         () => naTela && definirCarga('falhou'),
       );
@@ -46,8 +47,15 @@ function sobDemanda<P extends object>(importar: () => Promise<ComponentType<P>>,
     if (carga === 'falhou') return <div ref={mensagem}><FalhaAoCarregar oQue={oQue} salvamento={salvamento} /></div>;
     if (!carga) return <div ref={mensagem}><p className="ajuda">Carregando {oQue}…</p></div>;
     return <carga.Tela {...(props as unknown as P)} {...(aVista && { focar })} />;
-  };
+  }
+  // Busca antes de a tela ser pedida; a falha se diz quando ela for aberta.
+  Aba.precarregar = () => void buscar().catch(() => {});
+  return Aba;
 }
+
+export const AbaProjeto = sobDemanda<ComponentProps<typeof Projeto>>(
+  () => import('./Projeto').then((m) => m.Projeto), 'o projeto');
+export const precarregarProjeto = () => AbaProjeto.precarregar();
 
 export const AbaCatalogo = sobDemanda<ComponentProps<typeof Catalogo>>(
   () => import('../Catalogo').then((m) => m.Catalogo), 'o catálogo');

@@ -1,7 +1,7 @@
 // O relatório Word do projeto de quadros: situação, revisões emitidas, o que mudou desde a última e os textos.
 import { useState } from 'react';
 import { normalizarRevisao } from '../../estudos/emissao';
-import { detalharDivergenciasQuadros, VERSAO_DA_QUEDA, type DivergenciaQuadros } from '../../estudos/emissaoQuadros';
+import { detalharDivergenciasQuadros, VERSAO_DA_QUEDA, VERSAO_DAS_DUAS_FASES, type DivergenciaQuadros } from '../../estudos/emissaoQuadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { conclusaoSugerida, OBJETIVO_SUGERIDO, resumoDosResultados, situacaoDoProjeto } from '../../modulos/quadros/relatorio';
 import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
@@ -75,6 +75,9 @@ function Revisoes({ estudo }: { estudo: EstudoQuadros }) {
             ))}
           </ul>
           {mudancas.some((d) => d.quedaCorrigida) && <p>O cálculo da queda dos alimentadores foi corrigido na versão {VERSAO_DA_QUEDA}.</p>}
+          {mudancas.some((d) => d.duasFasesCorrigida) && (
+            <p>A queda dos circuitos de duas fases com neutro e cargas de fatores de potência diferentes foi corrigida na versão {VERSAO_DAS_DUAS_FASES}.</p>
+          )}
         </div>
       )}
     </>

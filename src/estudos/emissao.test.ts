@@ -116,11 +116,11 @@ describe('projeto de quadros', () => {
     expect(detalharDivergenciasQuadros(trifasico)).toEqual([]);
   });
 
-  test('queda que mudou em emissão anterior à 0.4.3 leva a marca da correção; sem mudança, sem queda ou emitida depois, não', () => {
-    const marcados = (versaoApp: string, mudar: (e: EstudoQuadros) => void = (e) => { e.emissoes[0].resultados[2].quedaAcumuladaPct -= 0.1; }) =>
+  test('queda de alimentador que mudou em emissão anterior à 0.4.3 leva a marca da correção; sem mudança, sem queda ou emitida depois, não', () => {
+    const marcados = (versaoApp: string, mudar: (e: EstudoQuadros) => void = (e) => { e.emissoes[0].resultados[1].quedaAcumuladaPct -= 0.1; }) =>
       depois((e) => { e.emissoes[0].versaoApp = versaoApp; mudar(e); }).filter((d) => d.quedaCorrigida).map((d) => d.alvoId);
-    expect(marcados('0.4.2')).toEqual(['c1']);
-    expect(marcados('0.3.10')).toEqual(['c1']);
+    expect(marcados('0.4.2')).toEqual(['QD1']);
+    expect(marcados('0.3.10')).toEqual(['QD1']);
     for (const versao of ['0.4.3', '0.4.10', '0.10.0', '1.0.0']) expect(marcados(versao)).toEqual([]);
     expect(marcados('0.4.2', () => {})).toEqual([]);
     expect(marcados('0.4.2', (e) => { e.projeto.circuitos[0].trecho.comprimento = null; })).toEqual([]);
@@ -143,8 +143,44 @@ describe('projeto de quadros', () => {
     // O que a 0.5.0 dava ao circuito: 3,9048%, dentro dos 4%.
     Object.assign(doMisto, { quedaAcumuladaPct: calcularProjeto(e.projeto).quadros.QDG.quedaAcumuladaPct + 3.904808540148056, atende: true });
     expect(detalharDivergenciasQuadros(emitido)).toEqual([
-      { alvoId: 'misto', nome: 'misto', presenca: 'mantido', campos: ['quedaAcumuladaPct'], situacao: { emitida: true, atual: false } },
+      { alvoId: 'misto', nome: 'misto', presenca: 'mantido', campos: ['quedaAcumuladaPct'], situacao: { emitida: true, atual: false }, duasFasesCorrigida: true },
     ]);
+  });
+
+  // QDG alimentado; `misto`: duas fases com neutro e FP diferentes. Os outros não são desse tipo.
+  const comDuasFases = () => {
+    const e = base();
+    const va = (id: string, potencia: number, fp: number) => carga({ id, potencia, unidade: 'VA', fp });
+    const trecho = { comprimento: 20 };
+    e.projeto.quadros = [quadro('QDG', { alimentador: { comprimento: 15 } })];
+    e.projeto.circuitos = [
+      circuito('misto', 'QDG', 'AB', [va('k1', 5000, 1), va('k2', 600, 0.5)], { comNeutro: true, trecho }),
+      circuito('igual', 'QDG', 'AB', [va('k3', 5000, 0.9), va('k4', 600, 0.9)], { comNeutro: true, trecho }),
+      circuito('semNeutro', 'QDG', 'CA', [va('k5', 5000, 1), va('k6', 600, 0.5)], { trecho }),
+      circuito('tri', 'QDG', 'ABC', [va('k7', 5000, 1), va('k8', 600, 0.5)], { comNeutro: true, trecho }),
+    ];
+    return emitir(e);
+  };
+  const notas = (versaoApp: string, mudados: string[]) => {
+    const e = comDuasFases();
+    e.emissoes[0].versaoApp = versaoApp;
+    for (const x of e.emissoes[0].resultados) if (mudados.includes(x.alvoId)) x.quedaAcumuladaPct -= 0.1;
+    const d = detalharDivergenciasQuadros(e);
+    return { alimentadores: d.filter((x) => x.quedaCorrigida).map((x) => x.alvoId), duasFases: d.filter((x) => x.duasFasesCorrigida).map((x) => x.alvoId) };
+  };
+
+  test.each([
+    ['0.4.2', ['QDG'], ['QDG'], []],
+    ['0.4.2', ['misto'], [], ['misto']],
+    ['0.4.3', ['misto'], [], ['misto']],
+    ['0.5.0', ['misto'], [], ['misto']],
+    ['0.5.0', ['QDG'], [], []],
+    ['0.5.0', ['igual', 'semNeutro', 'tri'], [], []],
+    ['0.4.2', ['igual', 'semNeutro', 'tri'], [], []],
+    ['0.4.2', ['QDG', 'misto', 'igual'], ['QDG'], ['misto']],
+    ['0.6.0', ['QDG', 'misto'], [], []],
+  ])('emitido na %s com a queda mudada em %j: correção dos alimentadores em %j e das duas fases em %j', (versao, mudados, alimentadores, duasFases) => {
+    expect(notas(versao, mudados)).toEqual({ alimentadores, duasFases });
   });
 
   test('sem emissão, ou sem mudança, nada diverge', () => {

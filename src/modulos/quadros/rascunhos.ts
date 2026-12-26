@@ -4,6 +4,7 @@ import { calcularProjeto, resultadoDoAlvo, type ResultadoProjeto, type Resultado
 import { dependencias } from './dependencias';
 import {
   alvoDoSecundario, alvoDoTrafo, donoDoTrafo, nomeDaChegada, nomeDoAlvo, nomeDoQuadro, type Projeto, type TrafoDaCarga, type Transformador, type Trecho,
+  DO_UNIFILAR, doUnifilar,
 } from './projeto';
 import type { Ajuste, Carga } from './tiposDeCarga';
 
@@ -11,9 +12,7 @@ export type Rascunhos = Record<string, Record<string, string>>; // alvoId → ca
 export const DO_PROJETO = 'projeto'; // alvo dos dados gerais e dos fatores das parcelas
 export const ESPECIFICO = 'especifico-'; // o id da parcela de uma carga específica é este mais o da carga
 
-// Os campos do desenho levam este prefixo. Nenhum entra no cálculo: por terminar, não são pendência nem prendem resultado.
-export const DO_UNIFILAR = 'unifilar:';
-export const doUnifilar = (campo: string) => campo.startsWith(DO_UNIFILAR);
+export { DO_UNIFILAR, doUnifilar };
 
 export const NOMES_DO_UNIFILAR = {
   barramento: 'Corrente do barramento', reservas: 'Espaços de reserva', quantidade: 'Quantidade de DPS', tensao: 'Tensão do DPS',

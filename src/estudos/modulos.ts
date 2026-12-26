@@ -1,4 +1,4 @@
-import { doUnifilar } from '../modulos/quadros/rascunhos';
+import { doUnifilar } from '../modulos/quadros/projeto';
 import type { Estudo, EstudoQuadros, EstudoQueda, Versao } from './tipos';
 import {
   chaveDe, estudoQuadros, estudoQueda, lugarNaQueda, lugarNosQuadros, problemaNaQueda, problemaNosQuadros, registro, type Leitor,

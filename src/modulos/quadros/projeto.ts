@@ -279,3 +279,10 @@ export function nomeDoAlvo(p: Projeto, alvoId: string | null): string {
   const dono = p.quadros.find((q) => q.id === circuito.quadroId);
   return `${dono ? `${nomeDoQuadro(dono)}, ` : ''}${nomeDoCircuito(circuito)}`;
 }
+
+// Constantes que a validação e a lista de estudos usam. Moram aqui para o cálculo não entrar no pacote principal.
+export const QUEDA_TOTAL: Record<Projeto['origem'], number> = { 'entrega-bt': 5, 'trafo-ou-gerador': 7 }; // 6.2.7.1
+export const POR_TERMINAR = 'por terminar'; // o campo do desenho cujo texto ainda não era um número
+// Os campos do desenho levam este prefixo. Nenhum entra no cálculo: por terminar, não são pendência nem prendem resultado.
+export const DO_UNIFILAR = 'unifilar:';
+export const doUnifilar = (campo: string) => campo.startsWith(DO_UNIFILAR);

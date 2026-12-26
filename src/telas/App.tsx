@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { listarCabos } from '../catalogo/catalogo';
 import { exportarBackup, exportarEstudo } from '../estudos/arquivo';
 import { diferencas } from '../estudos/diferencas';
@@ -11,9 +11,9 @@ import { DescartarCabo } from './DescartarCabo';
 import { Dialogo } from './Dialogo';
 import { FormularioQueda } from './FormularioQueda';
 import { ListaEstudos } from './ListaEstudos';
-import { AbaCatalogo, AbaConfiguracoes, irParaORelatorio, ParteDoRelatorio } from './quadros/AbasSobDemanda';
-import { useEntradasDosAvisos } from './quadros/avisos';
-import { Projeto, type Visao } from './quadros/Projeto';
+import { AbaCatalogo, AbaConfiguracoes, AbaProjeto, irParaORelatorio, ParteDoRelatorio, precarregarProjeto } from './quadros/AbasSobDemanda';
+import { useEntradasDosAvisos } from './quadros/entradasDosAvisos';
+import type { Visao } from './quadros/Projeto';
 import { gravarPendencias, haRascunho } from './pendencias';
 import { lerPendentes } from './pendentes';
 import { Destaque, ResultadoQueda } from './ResultadoQueda';
@@ -53,6 +53,8 @@ export function App() {
   const aberto = useEstudoAberto();
   const { salvamento, estudo, campos, cenarioId } = aberto;
   const cabos = useConsulta(listarCabos);
+  // Carregado desde já, abrir um projeto não pisca.
+  useEffect(precarregarProjeto, []);
   const fabrica = useCabosDeFabrica();
   // Sem conseguir ler o catálogo, ainda se pode calcular com o cabo informado à mão.
   const catalogo = cabos.erro ? [] : cabos.valor;
@@ -157,7 +159,7 @@ export function App() {
     if (estudo?.modulo === 'quadros') {
       if (!catalogo) return <p>Carregando…</p>;
       return (
-        <Projeto key={estudo.id} aberto={aberto} estudo={estudo} catalogo={catalogo} edita={notebook}
+        <AbaProjeto key={estudo.id} salvamento={salvamento} aberto={aberto} estudo={estudo} catalogo={catalogo} edita={notebook}
           visao={visao?.estudo === estudo.id ? visao : undefined} aoVer={definirVisao} aoEnviar={() => void enviar()} aoFalhar={definirErro}
           entradasDosAvisos={entradasDosAvisos} />
       );

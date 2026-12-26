@@ -1,11 +1,11 @@
 // O que o diagrama unifilar mostrou na emissão, em partes com nome, e o que mudou nele desde então.
 import type { ResultadoCircuito, ResultadoProjeto, ResultadoTrecho } from '../modulos/quadros/calculo';
-import { alimentadorComNeutro, ordemDosQuadros, type Dps, type Fase, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho } from '../modulos/quadros/projeto';
+import { alimentadorComNeutro, ordemDosQuadros, POR_TERMINAR, type Dps, type Fase, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho } from '../modulos/quadros/projeto';
 import { DO_PROJETO, DO_UNIFILAR } from '../modulos/quadros/rascunhos';
 import { cargasPorTerminar, espacosDeReserva, geralDoQuadro, isolacaoDoCabo, potenciaDoQuadro } from '../modulos/quadros/resumo';
 import type { EstudoQuadros } from './tipos';
 
-export const POR_TERMINAR = 'por terminar'; // o campo do desenho cujo texto ainda não era um número
+export { POR_TERMINAR };
 type Potencia = { kw: number; kva: number };
 
 type DoTrecho = {

@@ -3,6 +3,7 @@
 import type { ResultadoProjeto, ResultadoTrecho } from '../modulos/quadros/calculo';
 import { alvoDoSecundario, alvoDoTrafo, nomeDaChegada, nomeDoTrafo, type Projeto } from '../modulos/quadros/projeto';
 import { calcularComRascunhos } from '../modulos/quadros/rascunhos';
+import { formasDoCircuito } from '../modulos/quadros/rede';
 import { geralDoQuadro, situacaoDoCircuito } from '../modulos/quadros/resumo';
 import { cabecalho } from './emissao';
 import type { EmissaoQuadros, EstudoQuadros } from './tipos';
@@ -77,13 +78,16 @@ export type DivergenciaQuadros = {
   campos: ((typeof COMPARADOS)[number] | 'demandaKva' | ParteDoDesenho | DoTrafo | keyof SecundarioEmitido | 'recomecarNoTransformador')[]; // o que mudou: primeiro os resultados
   situacao: { emitida: boolean; atual: boolean } | null;
   geralNovo?: true; // o quadro ganhou o disjuntor geral por a emissão ser de antes de ele existir
-  quedaCorrigida?: true; // a queda mudou, e a emissão é de antes da correção da conta dos alimentadores
+  quedaCorrigida?: true; // a queda de um alimentador mudou, e a emissão é de antes da correção da conta deles
+  duasFasesCorrigida?: true; // idem, num circuito de duas fases com neutro e cargas de FP diferentes
 };
 
 // Até a 0.4.1 o desenho e o Word não traziam o disjuntor geral dos quadros ligados a outro.
 const VERSAO_DO_GERAL = '0.4.2';
 // Até a 0.4.2 a queda do alimentador saía menor que a real com cargas entre fases.
 export const VERSAO_DA_QUEDA = '0.4.3';
+// Até a 0.5.0, a queda de duas fases com neutro e cargas de FP diferentes também saía menor.
+export const VERSAO_DAS_DUAS_FASES = '0.6.0';
 const anterior = (versao: string, a: string) => versao.localeCompare(a, undefined, { numeric: true }) < 0;
 
 // O dado do trecho 2 cuja mudança já se disse pelo resultado dele.
@@ -103,6 +107,11 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
   const atuais = new Set(agora.resultados.map((r) => r.alvoId));
   const semMudanca = { campos: [], situacao: null };
   const quedaAntiga = anterior(ultima.versaoApp, VERSAO_DA_QUEDA);
+  const alimentadores = new Set(e.projeto.quadros.flatMap((q) => [q.id, alvoDoSecundario(q.id)]));
+  // Com transformador, o circuito tem outra conta, que não mudou. Nada acumula a queda de um circuito sem ele.
+  const misturados = new Set(anterior(ultima.versaoApp, VERSAO_DAS_DUAS_FASES)
+    ? e.projeto.circuitos.filter((c) => !c.transformador && c.comNeutro && c.fases.length === 2 && formasDoCircuito(e.projeto, c).length > 1)
+      .map((c) => c.id) : []);
   const comGeralNovo = new Set(anterior(ultima.versaoApp, VERSAO_DO_GERAL)
     ? e.projeto.quadros.filter((q) => geralDoQuadro(q, calculado.quadros[q.id])).map((q) => q.id) : []);
   const [antes, depois] = [ultima, agora].map(({ trafos = [], trafosDosCircuitos = [] }) =>
@@ -141,6 +150,8 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
       const emitido = emitidos.get(alvoId);
       if (!emitido) return { alvoId, nome, presenca: 'novo', ...semMudanca };
       const resultados = COMPARADOS.filter((campo) => mudou(emitido[campo], atual[campo]));
+      // Zero é queda não calculada: passar a ele, ou dele, não é mudança da conta.
+      const outraQueda = resultados.includes('quedaAcumuladaPct') && emitido.quedaAcumuladaPct > 0 && atual.quedaAcumuladaPct > 0;
       return {
         alvoId, nome, presenca: 'mantido',
         campos: [
@@ -149,9 +160,8 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
         ],
         situacao: situacao(emitido.atende, atual.atende),
         ...(comGeralNovo.has(alvoId) && { geralNovo: true as const }),
-        // Zero é queda não calculada: passar a ele, ou dele, não é mudança da conta.
-        ...(quedaAntiga && resultados.includes('quedaAcumuladaPct') && emitido.quedaAcumuladaPct > 0 && atual.quedaAcumuladaPct > 0
-          && { quedaCorrigida: true as const }),
+        ...(outraQueda && quedaAntiga && alimentadores.has(alvoId) && { quedaCorrigida: true as const }),
+        ...(outraQueda && misturados.has(alvoId) && { duasFasesCorrigida: true as const }),
       };
     }),
     ...[...depois.values()].map((atual): DivergenciaQuadros => {

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { banco } from '../../estudos/banco';
 import { novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { carga, circuito, corfio, estudoDeExemplo, estudoQuadros, projeto, trafoDaCarga } from '../../testes/quadros';
+import { carga, circuito, corfio, estudoDeExemplo, estudoQuadros, projeto, quadro, trafoDaCarga } from '../../testes/quadros';
 import { limparBanco, simularCelular } from '../../testes/tela';
 import { App } from '../App';
 import * as arquivos from '../arquivos';
@@ -68,6 +68,27 @@ test('queda que mudou desde uma emissão anterior à 0.4.3: o aviso diz uma vez 
   expect(screen.getByRole('list', { name: 'Mudou desde a última emissão' })).toHaveTextContent('queda acumulada');
   expect(screen.getAllByText('O cálculo da queda dos alimentadores foi corrigido na versão 0.4.3.')).toHaveLength(1);
 });
+
+const DOS_ALIMENTADORES = 'O cálculo da queda dos alimentadores foi corrigido na versão 0.4.3.';
+const DAS_DUAS_FASES = 'A queda dos circuitos de duas fases com neutro e cargas de fatores de potência diferentes foi corrigida na versão 0.6.0.';
+
+test.each([['0.4.2', 1, 1], ['0.5.0', 0, 1], ['0.6.0', 0, 0]])(
+  'emitido na %s, com as quedas mudadas: cada nota de correção aparece só se couber', async (versaoApp, dosAlimentadores, dasDuasFases) => {
+    const va = (id: string, potencia: number, fp: number) => carga({ id, potencia, unidade: 'VA', fp });
+    const e = estudoQuadros({
+      id: 'exemplo', rascunhos: {}, emissoes: [],
+      projeto: projeto({
+        quadros: [quadro('QDG', { alimentador: { comprimento: 15 } })],
+        circuitos: [circuito('c1', 'QDG', 'AB', [va('k1', 5000, 1), va('k2', 600, 0.5)], { numero: '1', nome: 'Misto', comNeutro: true, trecho: { comprimento: 20 } })],
+      }),
+    });
+    const emissao = { ...novaEmissaoQuadros(e, 'Inicial', new Date(2026, 0, 10)), versaoApp };
+    for (const x of emissao.resultados) x.quedaAcumuladaPct *= 0.9;
+    e.emissoes = [emissao];
+    await abrirAba(await abrir(e));
+    expect(screen.queryAllByText(DOS_ALIMENTADORES)).toHaveLength(dosAlimentadores);
+    expect(screen.queryAllByText(DAS_DUAS_FASES)).toHaveLength(dasDuasFases);
+  });
 
 describe('transformador num circuito: o que mudou desde a emissão', () => {
   const emitido = (mudarAntes: (e: EstudoQuadros) => void = () => {}) => {

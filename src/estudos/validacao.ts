@@ -1,10 +1,9 @@
 import type { Instalacao } from '../modulos/ampacidade/calculo';
 import { METODOS, type TipoCabo } from '../modulos/ampacidade/metodos';
-import { QUEDA_TOTAL } from '../modulos/quadros/calculo';
 import { TABELA_5 } from '../modulos/quadros/ndu';
 import { CAMPOS, ondeNoEstudo } from '../modulos/quadros/onde';
 import {
-  alvoDoSecundario, alvosDoTrafo, CLASSES_DE_DPS, ordemDosQuadros, type Circuito, type DadosDoUnifilar, type Dps, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga,
+  alvoDoSecundario, alvosDoTrafo, CLASSES_DE_DPS, ordemDosQuadros, POR_TERMINAR, QUEDA_TOTAL, type Circuito, type DadosDoUnifilar, type Dps, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga,
   type Transformador, type Trecho,
 } from '../modulos/quadros/projeto';
 import { TIPOS_DE_CARGA } from '../modulos/quadros/sanear';
@@ -13,7 +12,7 @@ import type { Entrada, Sistema } from '../modulos/queda-tensao/calculo';
 import type { Cabo } from '../nucleo/tipos';
 import type { Cenario, Emissao, EmissaoQuadros, EstudoQuadros, EstudoQueda, Perfil, UltimoLimite } from './tipos';
 import type { SecundarioEmitido, TrafoDaCargaEmitido, TrafoEmitido } from './trafoEmitido';
-import { POR_TERMINAR, type CircuitoEmitido, type QuadroEmitido, type UnifilarEmitido } from './unifilarEmitido';
+import type { CircuitoEmitido, QuadroEmitido, UnifilarEmitido } from './unifilarEmitido';
 import { citarCenario, nomeDoCenario } from '../modulos/queda-tensao/formato';
 
 // Cada leitor confere um valor e devolve um novo, só com os campos conhecidos.

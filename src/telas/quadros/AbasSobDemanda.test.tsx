@@ -10,6 +10,7 @@ beforeEach(() => {
 afterEach(() => {
   delete (Element.prototype as Partial<Element>).scrollIntoView;
   vi.doUnmock('./DetalheTrecho');
+  vi.doUnmock('./Projeto');
 });
 
 async function abrir(chegada: Promise<void>) {
@@ -48,4 +49,27 @@ test('a mensagem de falha também vem à vista', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível carregar o detalhe.');
   expect(rolados.at(-1)).toContain('Não foi possível carregar o detalhe.');
   botao.remove();
+});
+
+async function projeto() {
+  const { AbaProjeto, precarregarProjeto } = await import('./AbasSobDemanda');
+  const Aba = AbaProjeto as unknown as (p: { salvamento: unknown }) => React.ReactNode;
+  return { precarregarProjeto, mostrar: () => render(<Aba salvamento={{}} />) };
+}
+
+test('o projeto buscado desde o começo aparece sem “Carregando”', async () => {
+  vi.doMock('./Projeto', () => ({ Projeto: () => <p>o projeto</p> }));
+  const { precarregarProjeto, mostrar } = await projeto();
+  precarregarProjeto();
+  await new Promise((pronto) => setTimeout(pronto, 50));
+  mostrar();
+  expect(screen.getByText('o projeto')).toBeInTheDocument();
+});
+
+test('sem o arquivo do projeto, a busca antecipada não estoura, e quem o abre é avisado', async () => {
+  vi.doMock('./Projeto', () => Promise.reject(new Error('sem rede')));
+  const { precarregarProjeto, mostrar } = await projeto();
+  precarregarProjeto();
+  mostrar();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível carregar o projeto.');
 });
