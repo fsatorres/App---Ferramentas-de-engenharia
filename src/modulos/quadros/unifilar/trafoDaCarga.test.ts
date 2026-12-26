@@ -1,4 +1,6 @@
 // O circuito com transformador antes da carga, na folha e no desenho do Word.
+import { comEmissao } from '../../../estudos/emissao';
+import { detalharDivergenciasQuadros, novaEmissaoQuadros } from '../../../estudos/emissaoQuadros';
 import type { EstudoQuadros } from '../../../estudos/tipos';
 import { ler, sobreposicoes } from '../../../testes/desenho';
 import { carga, circuito, estudoQuadros, monofasico, projeto, projetoComTrafo, quadro, trafoDaCarga } from '../../../testes/quadros';
@@ -162,4 +164,80 @@ test('com recomeço abaixo de um transformador entre quadros, a nota diz que o d
   expect(corrido(desenharFolha(nota(p)))).not.toContain('não recomeça');
   p.circuitos.push({ ...torno(), quadroId: 'QD2' });
   expect(corrido(desenharFolha(nota(p)))).toContain('Nos circuitos com transformador, a contagem não recomeça neles.');
+});
+
+// ---- Reprovação e limite ----
+
+const comLimiteMenor = () => projeto({
+  tensaoLinha: 380, tensaoFase: 220,
+  quadros: [quadro('QDG', { alimentador: { comprimento: 60, secao: 4 } }), quadro('QD1', { paiId: 'QDG', alimentador: { comprimento: 40, secao: 4 } })],
+  circuitos: [circuito('t', 'QD1', 'ABC', [carga({ potencia: 6000, fp: 0.92 })], {
+    numero: '1', nome: 'Torno', comNeutro: false, trecho: { comprimento: 20, secao: 4 },
+    transformador: trafoDaCarga({ potencia: 9, perdasVazio: 60, perdasTotais: 270, secundario: { comprimento: 6, secao: 6 } }),
+  })],
+});
+
+test('o limite que o cálculo aplicou, menor que 4%, é o escrito e o que põe a queda em vermelho', () => {
+  const p = comLimiteMenor();
+  const r = calcularComRascunhos(p, {}).circuitos.t;
+  expect(r.limiteDoConjuntoPct).toBeLessThan(3.9);
+  expect(r.quedaTotalPct).toBeGreaterThan(r.limiteDoConjuntoPct!);
+  expect(r.quedaTotalPct).toBeLessThan(4);
+  const f = folhasDe(estudoDe(p)).find((x) => x.quadroId === 'QD1')!;
+  const s = saidaDe(f);
+  const frase = /\(limite \d,\d\d%: o que sobra dos 5% do total\)/;
+  const queda = s.trafo!.dados.find((x) => x.texto.startsWith('queda interna'))!;
+  expect(queda).toMatchObject({ alerta: true, texto: expect.stringMatching(frase) });
+  expect(f.linhas[0].extra).toMatch(frase);
+  expect(f.linhas[0].extra).not.toContain('limite 4%');
+  expect(s.marca).toBe('NÃO ATENDE');
+});
+
+const porTerminar = (comTrafo: boolean): EstudoQuadros => {
+  const c = comTrafo
+    ? torno({}, 'ABC', trafoDaCarga({ secundario: { comprimento: 150, secao: 6 } }))
+    : circuito('t', 'QDG', 'ABC', [carga({ potencia: 6000, fp: 0.92 })], { numero: '2', nome: 'Torno', comNeutro: false, trecho: { comprimento: 300, secao: 2.5 } });
+  c.cargas[0].potencia = 6000;
+  return estudoDe(projeto({ tensaoLinha: 380, tensaoFase: 220, quadros: [quadro('QDG')], circuitos: [c] }),
+    { [comTrafo ? 't:secundario' : 't']: { disjuntor: '7,' } });
+};
+
+test.each([['com', true], ['sem', false]])('por terminar, o circuito %s transformador que reprova não vira só PENDENTE', (_, comTrafo) => {
+  const e = porTerminar(comTrafo);
+  const [f] = folhasDe(e);
+  expect(saidaDe(f).marca).toBe('NÃO ATENDE, PENDENTE');
+  expect(f.linhas[0].marca).toBe('NÃO ATENDE, PENDENTE');
+  // Sem a queda por causa do que falta, segue só PENDENTE.
+  const emOrdem = porTerminar(comTrafo);
+  const [c] = emOrdem.projeto.circuitos;
+  (c.transformador?.secundario ?? c.trecho).comprimento = 2;
+  c.trecho.comprimento = 2;
+  expect(saidaDe(folhasDe(emOrdem)[0]).marca).toBe('PENDENTE');
+  // A marca não é do que se emite: a revisão recém-emitida não aparece como mudada.
+  const emitido = comEmissao(e, novaEmissaoQuadros(e, 'Emissão inicial', new Date(2026, 0, 5), true));
+  expect(detalharDivergenciasQuadros(emitido)).toEqual([]);
+});
+
+test('depois do transformador, o texto termina uma linha em branco antes da saída seguinte', () => {
+  const [f] = de(torno({ observacao: 'Observação longa do circuito '.repeat(6) }));
+  for (const svg of desenhos(f)) {
+    const doc = ler(svg);
+    const ys = (id: string) => [...doc.querySelectorAll(`[data-alvo="${id}"] text`)].map((t) => Number(t.getAttribute('y')));
+    expect(Math.min(...ys('b')) - Math.max(...ys('t'))).toBeGreaterThanOrEqual(2 * 2.95);
+  }
+});
+
+test('o circuito ligado sozinho: a folha diz quais perdas entram', () => {
+  const p = projeto({
+    tensaoLinha: 380, tensaoFase: 220, quadros: [quadro('QDG')],
+    circuitos: [circuito('g', 'QDG', 'A', [carga({ potencia: 20000, fp: 0.8 })], { numero: '1', nome: 'Forno', comNeutro: true }), torno()],
+  });
+  p.quadros[0].ajuste = { fator: 0.1, motivo: 'fictício', daTabela: null };
+  const [f] = folhasDe(estudoDe(p));
+  // No desenho, e não só nos dados: o resumo tem uma linha por item e cortaria a frase.
+  for (const svg of desenhos(f)) {
+    expect(corrido(svg)).toContain('Corrente do alimentador: a de QDG, Circuito 1 “Forno”, ligado sozinho, mais as perdas em vazio dos transformadores dos outros circuitos.');
+    expect(corrido(svg)).toMatch(/Corrente do alimentador: [\d,]+ A \(ver a nota abaixo\)/);
+    expect(sobreposicoes(svg)).toEqual([]);
+  }
 });

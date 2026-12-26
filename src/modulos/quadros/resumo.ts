@@ -6,7 +6,7 @@ import { classeDaIsolacao } from '../ampacidade/calculo';
 import { dicaDeAmpacidade } from '../ampacidade/dica';
 import { TOLERANCIA } from '../queda-tensao/calculo';
 import {
-  circuitosAbaixo, QUEDA_TOTAL, resultadoDoAlvo, type ResultadoCircuito, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrafo, type ResultadoTrecho,
+  circuitosAbaixo, QUEDA_TERMINAL, QUEDA_TOTAL, resultadoDoAlvo, type ResultadoCircuito, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrafo, type ResultadoTrecho,
 } from './calculo';
 import { calcularDemanda, potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
@@ -237,6 +237,23 @@ export function motivoDoConjunto(circuito: ResultadoCircuito, trecho: ResultadoT
   if (trecho.dimensionado?.atende !== false || trecho.pendencias.length) return [];
   const dele = [...circuito.pendencias, ...(circuito.trafo?.pendencias ?? [])];
   return dele.length ? dele : ['Reprovado pelo conjunto do circuito: veja os outros trechos.'];
+}
+
+// A soma das quedas de um circuito com transformador e o limite que o cálculo aplicou a ela, como se escrevem na tela, na
+// folha e no Word. Menor que o do circuito terminal, diz de onde vem.
+export function limiteDoConjunto(p: ComOrigem, r: ResultadoCircuito, total: number | undefined) {
+  const pct = Math.max(0, r.limiteDoConjuntoPct ?? QUEDA_TERMINAL);
+  const reduzido = pct < QUEDA_TERMINAL * (1 - TOLERANCIA);
+  const par = reduzido && total !== undefined ? parComparado(total, pct, TOLERANCIA) : null;
+  const numero = par?.b ?? formatar(pct, 2);
+  const doTotal = `${formatar(QUEDA_TOTAL[p.origem], 0)}% do total`;
+  return {
+    pct,
+    numero, // sem o “%”, para a coluna do limite
+    total: total === undefined ? '–' : par?.a ?? formatarContraLimite(total, QUEDA_TERMINAL),
+    texto: reduzido ? `limite ${numero}%: ${pct > 0 ? `o que sobra dos ${doTotal}` : `não sobra nada dos ${doTotal}`}`
+      : `limite ${QUEDA_TERMINAL}%`,
+  };
 }
 
 // Com seção ou disjuntor por terminar num trecho do circuito com transformador, a queda do conjunto também não se sabe.

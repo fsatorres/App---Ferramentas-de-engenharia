@@ -61,7 +61,8 @@ test('monofásico em duas fases: uma tensão depois dele e dois condutores', asy
   const doc = await gerar(de([torno(monofasico({ tensaoLinha: 110, secundario: { comprimento: 3 } }), {}, 'AB')]));
   expect(com(doc, ' | TR1 | ')[0]).toContain('| Monofásico | 3 | 380 | 110 |');
   expect(com(doc, 'depois do transformador TR1 (110 V) | 10.000')[0]).toContain('| 2 cond. |');
-  expect(com(doc, 'depois do transformador TR1 (110 V) | 2').length + com(doc, ', 2P').length).toBeGreaterThan(0);
+  expect(com(doc, 'depois do transformador TR1 (110 V) | 2,')).toHaveLength(0);
+  expect(com(doc, 'depois do transformador TR1 (110 V) | ').filter((l) => /\| \d+, C, 2P \|/.test(l))).toHaveLength(1);
   expect(com(doc, 'depois do transformador TR1 (110 V) | entre condutores')).toHaveLength(1);
 });
 
@@ -113,7 +114,7 @@ test('o circuito ligado sozinho: o texto diz as perdas que a conta somou', async
   p.quadros[1].ajuste = { fator: 0.1, motivo: 'fictício', daTabela: null };
   const doc = await gerar(estudoQuadros({ rascunhos: {}, emissoes: [], projeto: p }));
   expect(doc.corrido).not.toContain('somado às perdas escritas acima');
-  expect(doc.corrido).toMatch(/Forno.* ligado sozinho, a plena carga|Vale o piso/);
+  expect(doc.corrido).toMatch(/Forno[^.]* ligado sozinho, a plena carga, somado às perdas em vazio dos transformadores dos outros circuitos, que seguem energizados/);
 });
 
 test('só com reservas: sem ATENDE e sem número inventado', async () => {
@@ -121,4 +122,22 @@ test('só com reservas: sem ATENDE e sem número inventado', async () => {
   const doc = await gerar(de([so]));
   expect(doc.corrido).not.toMatch(/NaN|Infinity|undefined/);
   expect(com(doc, 'Total do circuito')[0]).toMatch(/\| – \| 4,00 \| –$/);
+});
+
+test('o limite menor que 4% é o escrito, com de onde vem', async () => {
+  const p = projeto({
+    tensaoLinha: 380, tensaoFase: 220,
+    quadros: [quadro('QDG', { alimentador: { comprimento: 60, secao: 4 } }), quadro('QD1', { paiId: 'QDG', alimentador: { comprimento: 40, secao: 4 } })],
+    circuitos: [circuito('t', 'QD1', 'ABC', [carga({ potencia: 6000, fp: 0.92 })], {
+      numero: '1', nome: 'Torno', comNeutro: false, trecho: { comprimento: 20, secao: 4 },
+      transformador: trafoDaCarga({ potencia: 9, perdasVazio: 60, perdasTotais: 270, secundario: { comprimento: 6, secao: 6 } }),
+    })],
+  });
+  const doc = await gerar(estudoQuadros({ rascunhos: {}, emissoes: [], projeto: p }));
+  const [total] = com(doc, 'Total do circuito');
+  expect(total).toMatch(/limite \d,\d\d%: o que sobra dos 5% do total/);
+  expect(total).toMatch(/\| 3,\d\d \| 2,\d\d \|/);
+  expect(doc.corrido).toMatch(/para o limite de \d,\d\d%: o que sobra dos 5% do total;/);
+  expect(doc.corrido).toContain('ou o que sobrar do total');
+  expect(doc.corrido).not.toContain('para o limite de 4%');
 });

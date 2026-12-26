@@ -1,11 +1,11 @@
 // O projeto de quadros em folhas do unifilar: dados puros, já com os textos. Nenhuma conta de dimensionamento é feita aqui.
 import type { EstudoQuadros } from '../../../estudos/tipos';
 import { normalizarRevisao } from '../../../nucleo/nomes';
-import { computado, formatar, formatarContraLimite, paraCampo } from '../../../nucleo/numeros';
+import { computado, formatar, paraCampo } from '../../../nucleo/numeros';
 import { classeDaIsolacao } from '../../ampacidade/calculo';
 import { TOLERANCIA } from '../../queda-tensao/calculo';
 import { METODOS } from '../../ampacidade/metodos';
-import { fasesValidas, QUEDA_TERMINAL, type CausaDoIb, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrecho } from '../calculo';
+import { fasesValidas, type CausaDoIb, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrecho } from '../calculo';
 import {
   alimentadorComNeutro, contaDesde, motivoDoRecomeco, alvoDoSecundario, alvoDoTrafo, donoDaTensao, tensaoDaCarga, nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto,
   type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
@@ -13,9 +13,10 @@ import {
 import { DO_PROJETO, DO_UNIFILAR } from '../rascunhos';
 import {
   acumulada, avisoDasReservas, avisoDoBarramento, avisoDoGeral, geralDoQuadro, cargasPorTerminar, casas, correnteDe, espacosDeReserva, isolacaoDoCabo, notaADistribuir,
-  motivoForaDaDemanda, situacaoDoCircuito, tensoesDoCircuito, trechoPorAcabar, viaDoTrafo, nadaASomar, porFase, potenciaDoCircuito, potenciaDoQuadro, quedaDoTrecho, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTransformador, situacaoDoTrecho,
+  motivoForaDaDemanda, situacaoDoCircuito, tensoesDoCircuito, trechoPorAcabar, viaDoTrafo, limiteDoConjunto, nadaASomar, porFase, potenciaDoCircuito, potenciaDoQuadro, quedaDoTrecho, situacaoDoProjeto, situacaoDoQuadro, situacaoDoTransformador, situacaoDoTrecho,
   subarvore, type Situacao,
 } from '../resumo';
+import { perdasDoSozinho } from '../sozinho';
 import { linhasOcupadas } from './desenho';
 import { caber, DA_OBSERVACAO, DO_CABO, larguraDoTexto, LETRA, quebrar, SEM_NUMERO, sobraDoNumero } from './simbolos';
 import { alturaDaLinha, COLUNAS } from './tabela';
@@ -116,24 +117,34 @@ const noBarramento = (r: ResultadoQuadro): ResultadoTrecho => r.secundario ?? r;
 
 // Por que o Ib passa das correntes por fase mostradas, pelo que o cálculo disse: `nota` vai junto da corrente, e
 // `noTotal`, na linha da corrente demandada. Sem transformador no quadro nem abaixo, só pode ser o maior trecho ligado.
-type Porque = { nota: string; noTotal: string };
+type Porque = { nota: string; noTotal: string; inteira?: string };
 function porqueDoIb(
   { p }: Contexto, ib: number, linhas: Record<Fase, number> | undefined, causa: CausaDoIb | undefined, comPerdas: boolean,
+  quadroId: string, antes = false,
 ): Porque | null {
   if (!linhas || !(ib > Math.max(...Object.values(linhas)) * (1 + 1e-9))) return null;
   if (causa?.tipo === 'demanda') return null;
   if (causa?.tipo === 'grupo') return { nota: 'pior posição do grupo de ligação abaixo', noTotal: 'Ib: grupo de ligação' };
   if (!causa?.sozinho) return { nota: 'a do maior trecho ligado', noTotal: 'Ib: maior trecho' };
   const quem = caber(nomeDoAlvo(p, causa.id), 40);
-  const mais = comPerdas ? ', mais as perdas dos transformadores' : '';
-  return causa.tipo === 'circuito' ? { nota: `a de ${quem}, ligado sozinho${mais}`, noTotal: 'Ib: um circuito sozinho' }
-    : { nota: `a da demanda de ${quem}, ligada sozinha${mais}`, noTotal: 'Ib: um quadro sozinho' };
+  const quais = perdasDoSozinho(p, quadroId, causa, antes);
+  const oQue = causa.tipo === 'circuito' ? `a de ${quem}, ligado sozinho` : `a da demanda de ${quem}, ligada sozinha`;
+  const noTotal = causa.tipo === 'circuito' ? 'Ib: um circuito sozinho' : 'Ib: um quadro sozinho';
+  // Sem transformador em circuito, são as do barramento.
+  if (!quais) return { nota: `${oQue}${comPerdas ? ', mais as perdas dos transformadores' : ''}`, noTotal };
+  // A frase não cabe na linha do resumo: vai inteira numa nota da folha.
+  const mais = [
+    quais.proprias && (causa.tipo === 'circuito' ? ', com as perdas do transformador dele' : ', com as perdas dos transformadores dos circuitos dela'),
+    quais.paradas && ', mais as perdas em vazio dos transformadores dos outros circuitos',
+    quais.entreQuadros && ', mais as dos transformadores entre quadros',
+  ].filter(Boolean).join('');
+  return { nota: 'ver a nota abaixo', noTotal, inteira: `${oQue}${mais}.` };
 }
 // Perdas que entram nas correntes, além das cargas.
 const temPerdas = (x: { kw: number; kvar: number } | undefined) => Boolean(x && (x.kw > 0 || x.kvar > 0));
 const doIbDoBarramento = (c: Contexto, q: Quadro) => {
   const r = c.r.quadros[q.id];
-  return porqueDoIb(c, noBarramento(r).ib, r.correntePorFase, r.causaDoIb, temPerdas(r.perdasAbaixo));
+  return porqueDoIb(c, noBarramento(r).ib, r.correntePorFase, r.causaDoIb, temPerdas(r.perdasAbaixo), q.id);
 };
 
 // Transformador entre quadros abaixo deste, ou num circuito deste quadro ou de um abaixo.
@@ -271,6 +282,19 @@ function entradaDo(c: Contexto, q: Quadro): Entrada {
   };
 }
 
+const doIbNoPrimario = (c: Contexto, q: Quadro) => {
+  const { ib, correntePorFaseNoPrimario, causaDoIbNoPrimario, trafo, perdasAbaixo } = c.r.quadros[q.id];
+  return porqueDoIb(c, ib, correntePorFaseNoPrimario, causaDoIbNoPrimario, temPerdas(trafo?.perdas) || temPerdas(perdasAbaixo), q.id, true);
+};
+// Como o resumo chama cada corrente do quadro.
+function nomesDasCorrentes(c: Contexto, q: Quadro): { antes: string; noBarramento: string } {
+  if (!q.transformador) return { antes: '', noBarramento: 'Corrente do alimentador' };
+  return {
+    antes: `Corrente antes do ${caber(q.transformador.nome.trim() || 'transformador', 32)} (${tensaoDe(c, q.paiId, 'tensaoLinha')} V)`,
+    noBarramento: `Corrente no quadro (${tensaoDe(c, q.id, 'tensaoLinha')} V)`,
+  };
+}
+
 function resumoDo(c: Contexto, q: Quadro): string[] {
   const instalada = potenciaDoQuadro(c.p, q.id, c.semValor);
   const { demanda } = c.r.quadros[q.id];
@@ -278,15 +302,14 @@ function resumoDo(c: Contexto, q: Quadro): string[] {
   const reserva = reservaEmTexto(q);
   const porque = doIbDoBarramento(c, q);
   const nota = porque ? ` (${porque.nota})` : reserva && ` (com reserva de ${reserva})`;
-  const { ib, correntePorFaseNoPrimario, causaDoIbNoPrimario, trafo, perdasAbaixo } = c.r.quadros[q.id];
-  const noPrimario = porqueDoIb(c, ib, correntePorFaseNoPrimario, causaDoIbNoPrimario, temPerdas(trafo?.perdas) || temPerdas(perdasAbaixo));
+  const noPrimario = q.transformador ? doIbNoPrimario(c, q) : null;
   const emAmperes = (r: ResultadoTrecho, depois = '') => (correnteDe(r) === NADA ? NADA : `${correnteDe(r)} A${depois}`);
-  const nome = caber(q.transformador?.nome.trim() || 'transformador', 32);
+  const nomes = nomesDasCorrentes(c, q);
   // Com transformador, cada lado com a sua tensão; a do barramento só se escreve quando o projeto tem mais de uma.
   const correntes = q.transformador ? [
-    `Corrente antes do ${nome} (${tensaoDe(c, q.paiId, 'tensaoLinha')} V): ${emAmperes(doAlimentador(c, q).r, noPrimario ? ` (${noPrimario.nota})` : '')}`,
-    `Corrente no quadro (${tensaoDe(c, q.id, 'tensaoLinha')} V): ${emAmperes(depoisDoTrafo(c, q).r, nota)}`,
-  ] : [`Corrente do alimentador: ${emAmperes(doAlimentador(c, q).r, nota)}`];
+    `${nomes.antes}: ${emAmperes(doAlimentador(c, q).r, noPrimario ? ` (${noPrimario.nota})` : '')}`,
+    `${nomes.noBarramento}: ${emAmperes(depoisDoTrafo(c, q).r, nota)}`,
+  ] : [`${nomes.noBarramento}: ${emAmperes(doAlimentador(c, q).r, nota)}`];
   return [
     `Local: ${escrito(q.local)}`,
     ...(c.p.quadros.some((x) => x.transformador) ? [`Tensão: ${tensoesDe(c, q.id)}`] : []),
@@ -338,7 +361,11 @@ function notasDo(c: Contexto, q: Quadro): Nota[] {
     texto: `ΔV acum. contada a partir do secundário do ${caber(dono, 40)}, por escolha do projeto. ${semRecomeco}Motivo: ${motivoDoRecomeco(p)}`,
     alerta: false, linhas: 10,
   }] : [];
-  return [...alertas, ...recomeco, { texto: `${NAO_VERIFICA} “${NADA}”: não calculado ou não informado.`, alerta: false }];
+  // O porquê do Ib que não cabe na linha do resumo.
+  const nomes = nomesDasCorrentes(c, q);
+  const doIb = [[nomes.antes, q.transformador ? doIbNoPrimario(c, q) : null], [nomes.noBarramento, doIbDoBarramento(c, q)]] as const;
+  const inteiras = doIb.flatMap(([nome, porque]) => (porque?.inteira ? [{ texto: `${nome}: ${porque.inteira}`, alerta: false, linhas: 8 }] : []));
+  return [...alertas, ...inteiras, ...recomeco, { texto: `${NAO_VERIFICA} “${NADA}”: não calculado ou não informado.`, alerta: false }];
 }
 
 function dpsDo({ porTerminar }: Contexto, q: Quadro): string[] | null {
@@ -402,9 +429,18 @@ function itemDe(saida: Saida, linha: Omit<LinhaDaTabela, 'extra'>): Item {
   return { saida, linha: { ...linha, extra } };
 }
 
+// Com seção ou disjuntor por terminar, a reprovação que já se sabe não some atrás da pendência.
+function marcaPorAcabar(c: Contexto, x: Circuito): string {
+  const reprova = situacaoDoCircuito(c.p, c.r.circuitos[x.id]).classe === 'nao-atende'
+    || (x.transformador !== undefined && situacaoDoTransformador(c.p, c.r, x.id, c.e.rascunhos).classe === 'nao-atende');
+  return reprova ? 'NÃO ATENDE, PENDENTE' : MARCAS.pendente!;
+}
+
 function itemDoCircuito(c: Contexto, x: Circuito): Item {
   if (x.transformador) return itemComTrafo(c, x);
-  const trecho = doCircuito(c, x);
+  const doTrecho = doCircuito(c, x);
+  const porAcabar = c.porTerminar(x.id, 'secao') || c.porTerminar(x.id, 'disjuntor');
+  const trecho = porAcabar ? { ...doTrecho, marca: marcaPorAcabar(c, x) } : doTrecho;
   const numeroDele = x.numero.trim() || SEM_NUMERO;
   const nome = nomeOuFalta(x.nome);
   const fases = FASES.filter((f) => x.fases.includes(f));
@@ -444,11 +480,10 @@ function itemComTrafo(c: Contexto, x: Circuito): Item {
   });
   const porAcabar = trechoPorAcabar(c.e.rascunhos, x.id);
   const situacao = situacaoDoCircuito(c.p, r);
-  const marca = porAcabar
-    ? (situacaoDoTransformador(c.p, c.r, x.id, c.e.rascunhos).classe === 'nao-atende' ? 'NÃO ATENDE, PENDENTE' : MARCAS.pendente)
-    : marcaDe(situacao);
+  const marca = porAcabar ? marcaPorAcabar(c, x) : marcaDe(situacao);
   const total = porAcabar ? undefined : r.quedaTotalPct;
-  const totalEmTexto = total === undefined ? NADA : `${formatarContraLimite(total, QUEDA_TERMINAL)}%`;
+  const limite = limiteDoConjunto(c.p, r, total);
+  const totalEmTexto = total === undefined ? NADA : `${limite.total}%`;
   const tensoes = tensoesDoCircuito(c.p, x, c.e.rascunhos);
   const emPorCento = (v: string) => `queda ${v}${v === NADA ? '' : '%'}`;
   const comprimento = (id: string, trecho: Trecho) => {
@@ -472,8 +507,8 @@ function itemComTrafo(c: Contexto, x: Circuito): Item {
     dados: alertados([
       `${t.nome.trim() || 'Transformador'} · ${NOMES_DO_TIPO[t.tipo]} · ${kva} kVA · Z ${placaDe(c, x.id, t, 'impedancia')}%`,
       `${tensoes.antes} para ${depoisEmTexto(c, x)} · ${LIGACOES[t.ligacao]}`,
-      { texto: `queda interna ${quedaInterna(r.trafo!)} · do circuito ${totalEmTexto} (limite ${QUEDA_TERMINAL}%)`,
-        alerta: total !== undefined && total > QUEDA_TERMINAL * (1 + TOLERANCIA) },
+      { texto: `queda interna ${quedaInterna(r.trafo!)} · do circuito ${totalEmTexto} (${limite.texto})`,
+        alerta: total !== undefined && total > limite.pct * (1 + TOLERANCIA) },
       emAlerta(marcaComMotivo(c, x)),
       observacao && `Obs.: ${observacao}`,
     ]),
@@ -493,7 +528,7 @@ function itemComTrafo(c: Contexto, x: Circuito): Item {
   // Na tabela, o que não está nas colunas: elas são as do trecho antes dele.
   const extra = `${viaDoTrafo(c.p, x, c.e.rascunhos)}. Nas colunas, o trecho antes dele (${tensoes.antes}), com a ΔV acum. até a carga. `
     + `Depois dele (${tensoes.depois}): ${textoDoCabo(depois)}, ${textoDoDisjuntor(depois)}, Ib ${d ? `${correnteDe(depois.r)} A` : NADA}, `
-    + `${comprimento(idDepois, depois.t)}. Queda do circuito: ${totalEmTexto} (limite ${QUEDA_TERMINAL}%).`;
+    + `${comprimento(idDepois, depois.t)}. Queda do circuito: ${totalEmTexto} (${limite.texto}).`;
   return { saida, linha: { ...linha, extra } };
 }
 

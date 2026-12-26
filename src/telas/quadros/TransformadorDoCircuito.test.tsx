@@ -448,3 +448,9 @@ describe('o aviso pela tela', () => {
       + 'informe a tensão de novo; confira a placa.');
   });
 });
+
+test('com a queda até o quadro comendo o total, o limite do circuito é o que sobra, e diz de onde vem', async () => {
+  await detalhar(pronto((e) => { e.projeto.quedaInicialPct = 2; }));
+  const queda = bloco('Queda de tensão do circuito');
+  expect(queda.getByText(/^Total do circuito \(limite 2,\d\d%: o que sobra dos 5% do total\)$/, { selector: 'dt' })).toBeInTheDocument();
+});

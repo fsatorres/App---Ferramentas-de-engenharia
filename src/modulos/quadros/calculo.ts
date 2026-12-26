@@ -58,6 +58,7 @@ export type ResultadoCircuito = ResultadoTrecho & {
   trafo?: ResultadoTrafo;
   secundario?: ResultadoTrecho; // do transformador à carga
   quedaTotalPct?: number; // trecho 1 + interna + trecho 2; só com os três calculados
+  limiteDoConjuntoPct?: number; // o que se aplicou à soma: o do circuito terminal ou o que sobra do total
 };
 // O trecho é o alimentador; com transformador, o do primário, e `ib` é a corrente dele, já com as perdas.
 export type ResultadoQuadro = ResultadoTrecho & {
@@ -1156,16 +1157,17 @@ function calcularTrechos(
     const quedas = {
       antes: r.dimensionado?.calculo.quedaPct, interna: nivel.noTrafo?.queda.v, depois: secundario.dimensionado?.calculo.quedaPct,
     };
+    const limite = limiteDoCircuito(final.acumulada.get(chegada.get(c.quadroId)!)!);
     // A reprovação pela queda é do conjunto: sai uma vez, no trecho 1 ou, se ele ainda não tem seção, no 2.
     if ([r, secundario].some((x) => x.dimensionado?.calculo.atendeQueda === false)) {
-      const mensagem = reprovacaoDoConjunto(quedas, limiteDoCircuito(final.acumulada.get(chegada.get(c.quadroId)!)!), c);
+      const mensagem = reprovacaoDoConjunto(quedas, limite, c);
       const onde = r.dimensionado ? r : secundario;
       onde.dimensionado = { ...onde.dimensionado!, pendencias: [...onde.dimensionado!.pendencias, mensagem] };
       onde.pendencias.push(mensagem);
     }
     const [antes, interna, depois] = [quedas.antes, quedas.interna, quedas.depois];
     return {
-      ...r, trafo, secundario,
+      ...r, trafo, secundario, limiteDoConjuntoPct: limite,
       ...(antes !== undefined && interna !== undefined && depois !== undefined && { quedaTotalPct: antes + interna + depois }),
     };
   }

@@ -3,14 +3,14 @@
 import { useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import {
-  QUEDA_TERMINAL, QUEDA_TOTAL, type ResultadoCircuito, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrafo, type ResultadoTrecho,
+  QUEDA_TOTAL, type ResultadoCircuito, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrafo, type ResultadoTrecho,
 } from '../../modulos/quadros/calculo';
 import {
   alvoDoSecundario, alvoDoTrafo, desdeOSecundario, tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Circuito, type LigacaoDaCarga,
   type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from '../../modulos/quadros/projeto';
 import {
-  casas, motivoDoConjunto, porFase, situacaoNoAlimentador, tensaoDaEntrada, tensaoDoBarramento, tensoesDoCircuito,
+  casas, limiteDoConjunto, motivoDoConjunto, porFase, situacaoNoAlimentador, tensaoDaEntrada, tensaoDoBarramento, tensoesDoCircuito,
 } from '../../modulos/quadros/resumo';
 import { entradaDoTrafo } from '../../modulos/quadros/trafoDoCircuito';
 import { formatar, formatarContraLimite, paraCampo } from '../../nucleo/numeros';
@@ -137,6 +137,7 @@ function QuedaDoCircuito({ circuito: c, projeto, r }: { circuito: Circuito; proj
   const pct = (calculada: unknown, v: number) => (calculada ? `${formatar(v, 2)}%` : '–');
   const depois = r.secundario!;
   const total = QUEDA_TOTAL[projeto.origem];
+  const limite = limiteDoConjunto(projeto, r, r.quedaTotalPct);
   return (
     <section className="queda-do-circuito" aria-label="Queda de tensão do circuito">
       <strong>Queda de tensão do circuito</strong>
@@ -145,8 +146,8 @@ function QuedaDoCircuito({ circuito: c, projeto, r }: { circuito: Circuito; proj
         <div><dt>Transformador (interna)</dt><dd>{pct(r.trafo!.carregamentoPct > 0, r.trafo!.quedaPct)}</dd></div>
         <div><dt>Do transformador à carga</dt><dd>{pct(depois.dimensionado, depois.quedaPct)}</dd></div>
         <div>
-          <dt>Total do circuito (limite {QUEDA_TERMINAL}%)</dt>
-          <dd>{r.quedaTotalPct === undefined ? '–' : `${formatarContraLimite(r.quedaTotalPct, QUEDA_TERMINAL)}%`}</dd>
+          <dt>Total do circuito ({limite.texto})</dt>
+          <dd>{r.quedaTotalPct === undefined ? '–' : `${limite.total}%`}</dd>
         </div>
         <div>
           <dt>Acumulada até a carga (limite {total}%){desdeOSecundario(projeto, c.quadroId)}</dt>

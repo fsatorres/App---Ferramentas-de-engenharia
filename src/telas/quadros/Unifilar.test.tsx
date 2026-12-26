@@ -4,7 +4,7 @@ import { banco } from '../../estudos/banco';
 import { comEmissao } from '../../estudos/emissao';
 import { novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { carga, circuito, corfio, estudoQuadros, projeto, projetoComTrafo, quadro } from '../../testes/quadros';
+import { carga, circuito, corfio, estudoQuadros, projeto, projetoComTrafo, quadro, trafoDaCarga } from '../../testes/quadros';
 import { limparBanco, simularCelular } from '../../testes/tela';
 import { App } from '../App';
 import * as arquivos from '../arquivos';
@@ -273,4 +273,23 @@ test('a descrição em texto diz o transformador, o trecho depois dele e o “vi
   await usuario.click(screen.getByRole('button', { name: /└ QD2/ }));
   expect(document.body).toHaveTextContent('TR1 · Isolador · 75 kVA · Z 4% · Primário 380/220 V · Secundário 220/127 V · Triângulo-estrela');
   expect(document.body).toHaveTextContent('disjuntor geral 3P 160 A C');
+});
+
+test('o texto de uma saída com transformador diz o transformador dela', async () => {
+  const usuario = await abrir(pronto({
+    projeto: projeto({
+      tensaoLinha: 380, tensaoFase: 220, cabos: corfio,
+      circuitos: [circuito('t', 'QDG', 'ABC', [carga({ id: 'k', potencia: 10000, fp: 0.92 })], {
+        numero: '1', nome: 'Torno', comNeutro: false, observacao: 'Junto à bancada', trecho: { comprimento: 20 },
+        transformador: trafoDaCarga({ secundario: { comprimento: 3 } }),
+      })],
+    }),
+  }));
+  await aba(usuario, 'Unifilar');
+  await usuario.click(screen.getByText('Descrição em texto das folhas'));
+  const saida = within(screen.getByRole('list', { name: 'Saídas da folha 1' })).getByText(/^1, Torno/);
+  for (const texto of ['TR1 · Isolador · 15 kVA · Z 4%', '380 V para 220/127 V · Triângulo-estrela', 'queda interna 2,48%']) {
+    expect(saida).toHaveTextContent(texto);
+  }
+  expect(saida.textContent!.match(/Junto à bancada/g)).toHaveLength(1);
 });

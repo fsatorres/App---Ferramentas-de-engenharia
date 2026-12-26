@@ -47,7 +47,9 @@ function FolhaNaTela({ folha, desenho, quadros, aoAbrir }: {
 }
 
 const textoDaSaida = (s: Saida) => (s.tipo === 'reserva' ? s.destino : [
-  [s.numero, s.destino].filter(Boolean).join(', '), s.fases && `fases ${s.fases}`, s.disjuntor, s.cabo, s.eletroduto, s.via, s.observacao, s.marca,
+  [s.numero, s.destino].filter(Boolean).join(', '), s.fases && `fases ${s.fases}`, s.disjuntor, s.cabo, s.eletroduto, s.via,
+  // A observação e a marca da saída já vão à parte.
+  ...(s.trafo?.dados.map((x) => x.texto).filter((t) => t !== s.marca && !t.startsWith('Obs.: ')) ?? []), s.observacao, s.marca,
 ].filter(Boolean).join(' · '));
 
 // O que o desenho diz, em texto: para o leitor de tela e para quem não consegue ler a folha reduzida.

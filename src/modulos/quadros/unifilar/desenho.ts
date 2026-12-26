@@ -272,7 +272,8 @@ function comTrafoNaSaida(s: Saida & { trafo: TrafoNaSaida }, y: number, x: Leiau
   const baixo = Math.max(yDosDados + (dados.linhas - 1) * ENTRE_DA_SAIDA, yDoDestino + (embaixo.length - 1) * ENTRE_DA_SAIDA);
   const simbolo = trafo.tipo === 'auto' ? autotransformadorDeitado : transformadorDeitado;
   return {
-    altura: baixo - y + 1.2 + x.passo / 2,
+    // Uma linha em branco antes da saída seguinte.
+    altura: baixo - y + 1.2 + ENTRE_DA_SAIDA + x.passo / 2,
     svg: [
       linha(x.barra, y, x.barra + 12, y), disjuntor(x.barra + 12, y),
       texto(x.barra + 2, y - 1.1, s.fases, { negrito: true }), texto(fim + 1.5, y - 1.1, caber(s.disjuntor, 18.5)),

@@ -17,8 +17,9 @@ import {
   acumulada, ATIVIDADES, avisosDo, cargasPorTerminar, casas, correnteDe, limiteDoTrecho, nomeDoAlvo, nomeDoQuadro, notaADistribuir,
   geralDoQuadro, ORIGENS, passosDaMemoria, passosDosMotores, porFase, potenciaDoCircuito, motivoForaDaDemanda, potenciaDoQuadro, premissasDoCalculo, quedaDoTrecho, relacaoDeCarga,
   situacaoDoProjeto, situacaoDoQuadro, situacaoDoTransformador, situacaoDoTrecho, situacaoNoAlimentador, tensaoDaEntrada, tensaoDoBarramento,
-  tensoesAoLado, textoDoRendimento, ladoNaLista, situacaoDoCircuito, subarvore, tensoesDoCircuito, trechoPorAcabar,
+  tensoesAoLado, textoDoRendimento, ladoNaLista, situacaoDoCircuito, tensoesDoCircuito, trechoPorAcabar, limiteDoConjunto,
 } from './resumo';
+import { perdasDoSozinho } from './sozinho';
 import { ROTULOS_DE_CARGA } from './tiposDeCarga';
 
 export { situacaoDoProjeto };
@@ -127,7 +128,7 @@ function acumuladaNaCarga(c: Contexto, x: Circuito): string {
 const totalDoCircuito = (c: Contexto, x: Circuito) =>
   (trechoPorAcabar(c.e.rascunhos, x.id) ? undefined : c.r.circuitos[x.id].quedaTotalPct);
 const emPorCento = (v: string) => (v === '–' ? v : `${v}%`);
-const doTotal = (v: number | undefined) => (v === undefined ? '–' : formatarContraLimite(v, QUEDA_TERMINAL));
+const limiteDoTotal = (c: Contexto, x: Circuito) => limiteDoConjunto(c.p, c.r.circuitos[x.id], totalDoCircuito(c, x));
 
 const calculadoNoCircuito = ({ r }: Contexto, x: Circuito) => r.circuitos[x.id].trafo!.carregamentoPct > 0;
 function acumuladaNaSaida(c: Contexto, x: Circuito): string {
@@ -685,11 +686,14 @@ function quedas(c: Contexto): Bloco[] {
       return celulas;
     });
     const interna = calculadoNoCircuito(c, x) ? formatar(r.circuitos[x.id].trafo!.quedaPct, 2) : '–';
+    const limite = limiteDoTotal(c, x);
+    // Menor que o do circuito, de onde vem.
+    const deOnde = limite.texto === `limite ${QUEDA_TERMINAL}%` ? '' : ` (${limite.texto})`;
     return [
       antes,
       [`Queda interna do ${nomeDoTrafo(x)} de ${nomeDoAlvo(p, x.id)}`, '', '', '', interna, '', acumuladaNaSaida(c, x)],
       depois,
-      [`Total do circuito ${nomeDoAlvo(p, x.id)}`, '', '', '', doTotal(totalDoCircuito(c, x)), formatar(QUEDA_TERMINAL, 2), acumuladaNaCarga(c, x)],
+      [`Total do circuito ${nomeDoAlvo(p, x.id)}${deOnde}`, '', '', '', limite.total, limite.numero, acumuladaNaCarga(c, x)],
     ];
   };
   return [
@@ -697,8 +701,8 @@ function quedas(c: Contexto): Bloco[] {
       + `${motivoDoRecomeco(p) ? ` ou, abaixo de um transformador${dentro ? ' entre quadros' : ''}, desde o secundário dele` : ''}: `
       + `${QUEDA_TOTAL[p.origem]}%. Nos alimentadores, a coluna traz a meta, que só gera aviso.` },
     ...(temTrafo(c) ? [{ texto: contagemDaQueda(c) }] : []),
-    ...(dentro ? [{ texto: `Num circuito com transformador antes da carga, o limite de ${QUEDA_TERMINAL}% é o da soma do trecho antes `
-      + 'dele, da queda interna e do trecho depois dele, cada um sobre a própria tensão nominal. A acumulada vai até a carga; a '
+    ...(dentro ? [{ texto: `Num circuito com transformador antes da carga, o limite de ${QUEDA_TERMINAL}%, ou o que sobrar do total, é `
+      + 'o da soma do trecho antes dele, da queda interna e do trecho depois dele, cada um sobre a própria tensão nominal. A acumulada vai até a carga; a '
       + 'contagem não recomeça no secundário dele.' }] : []),
     { tabela: {
       titulo: 'Queda de tensão por trecho e acumulada', compacta: true, proporcoes: [30, 13, 9, 11, 10, 10, 11],
@@ -755,21 +759,15 @@ function passoDoIb(c: Contexto, { quadro: q, lado, r: t }: Lado): Passo {
   const grupo = passa && causa?.tipo === 'grupo';
   const comPerdas = [perdasAbaixo, lado === 'antes' ? trafo!.perdas : undefined].some((x) => x && (x.kw > 0 || x.kvar > 0));
   const mais = (final: 'o' | 'a') => (comPerdas ? `, somad${final} às perdas escritas acima` : '');
-  // Com transformadores dentro de circuitos, o que entra num caso ligado sozinho não são as perdas escritas acima: as do
-  // que está ligado, as em vazio dos outros, que seguem energizados, e as dos transformadores entre quadros.
-  const abaixoDele = subarvore(p, q.id);
-  const dentro = comTrafoNoCircuito(c).filter((x) => abaixoDele.circuitos.includes(x.id));
-  const entreQuadros = lado === 'antes' || p.quadros.some((x) => x.id !== q.id && x.transformador && abaixoDele.quadros.includes(x.id));
-  const doSozinho = ({ tipo, id }: { tipo: 'circuito' | 'quadro'; id: string }) => {
-    if (!dentro.length) return mais(tipo === 'circuito' ? 'o' : 'a');
-    const ligados = tipo === 'circuito' ? [id] : subarvore(p, id).circuitos;
-    const proprias = dentro.some((x) => ligados.includes(x.id));
-    const paradas = dentro.some((x) => !ligados.includes(x.id) && x.transformador!.perdasVazio);
-    const final = tipo === 'circuito' ? 'o' : 'a';
+  // Com transformadores dentro de circuitos, o que entra num caso ligado sozinho não são as perdas escritas acima.
+  const doSozinho = (alvo: { tipo: 'circuito' | 'quadro'; id: string }) => {
+    const quais = perdasDoSozinho(p, q.id, alvo, lado === 'antes');
+    const final = alvo.tipo === 'circuito' ? 'o' : 'a';
+    if (!quais) return mais(final);
     return [
-      proprias && (tipo === 'circuito' ? ', com as perdas do transformador dele' : ', com as perdas dos transformadores dos circuitos dela'),
-      paradas && `, somad${final} às perdas em vazio dos transformadores dos outros circuitos, que seguem energizados`,
-      entreQuadros && ', e às perdas dos transformadores entre quadros',
+      quais.proprias && (alvo.tipo === 'circuito' ? ', com as perdas do transformador dele' : ', com as perdas dos transformadores dos circuitos dela'),
+      quais.paradas && `, somad${final} às perdas em vazio dos transformadores dos outros circuitos, que seguem energizados`,
+      quais.entreQuadros && ', e às perdas dos transformadores entre quadros',
     ].filter(Boolean).join('');
   };
   const [termo, motivo] = piso
@@ -844,7 +842,7 @@ function memoriaDoTrafoNoCircuito(c: Contexto, x: Circuito): Memoria[number] {
       `Perdas de ${sim || t!.perdas.kw > 0 ? `${formatar(t!.perdas.kw, 2)} kW e ${formatar(t!.perdas.kvar, 2)} kvar` : '–'}; `
         + `queda interna de ${emPorCento(interna)}; acumulada na saída: ${emPorCento(acumuladaNaSaida(c, x))}.`,
       `Queda do circuito: ${emPorCento(antes)} antes, ${emPorCento(interna)} nele e ${emPorCento(depois)} depois, total de `
-        + `${emPorCento(doTotal(totalDoCircuito(c, x)))}, para o limite de ${QUEDA_TERMINAL}%; acumulada até a carga: `
+        + `${emPorCento(limiteDoTotal(c, x).total)}, para o ${limiteDoTotal(c, x).texto.replace('limite ', 'limite de ')}; acumulada até a carga: `
         + `${emPorCento(acumuladaNaCarga(c, x))}.`,
       `Situação do transformador: ${s.classe === 'sem' ? 'NÃO CALCULADO' : s.texto}${pendencias}. Situação do circuito: `
         + `${situacaoDoCircuito(p, r.circuitos[x.id]).texto}.`,
@@ -981,7 +979,7 @@ const PREMISSAS_DO_TRAFO_NO_CIRCUITO = [
     + 'corrente do trecho antes dele e nos alimentadores.',
   'O disjuntor do quadro protege o trecho antes do transformador do circuito, e o do secundário, o trecho depois dele: Ib ≤ In ≤ Iz '
     + 'nos dois.',
-  `No circuito com transformador, o limite de ${QUEDA_TERMINAL}% (NBR 5410, 6.2.7.2) vale para a soma do trecho antes dele, da queda `
+  `No circuito com transformador, o limite de ${QUEDA_TERMINAL}% (NBR 5410, 6.2.7.2), ou o que sobrar do total, vale para a soma do trecho antes dele, da queda `
     + 'interna e do trecho depois dele, e a contagem desde a origem não recomeça no secundário.',
 ];
 
