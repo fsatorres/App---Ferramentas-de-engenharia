@@ -22,6 +22,7 @@ Reunir cálculos, análises e verificações de norma em um app de uso pessoal, 
 | 5 | Energia incidente | Arco elétrico |
 | 6 | Aterramento | NBR 7117, 15749, 16527, 15751 |
 | 7 | SPDA | NBR 5419:2026 |
+| Final | Lista de materiais | Última entrega do projeto, a pedido do usuário (26/12/2026): disjuntores com a mesma especificação da aba de curto-circuito (polos, corrente, curva, kA mínimo e I²t máximo), cabos e demais itens |
 
 A etapa 1 começa em três entregas (as duas primeiras aprovadas em 24/12/2026): **1)** ampacidade com método de instalação e agrupamento, cabos já carregados e botão do Word ([projeto](projeto-etapa-1a.md)); **2)** módulo de quadros e demanda: relação de carga, demanda, quadros, circuitos, proteção, queda acumulada e balanceamento de fases, com base na planilha Relação de Carga ([projeto](projeto-etapa-1b.md)); **3)** diagrama de blocos e unifilar (pedido de 24/12/2026, abaixo; [projeto](projeto-etapa-1c.md); unifilar na 0.4.1, em teste pelo usuário; blocos e transformador entre quadros não começados). Os demais itens da etapa 1 vêm depois.
 
