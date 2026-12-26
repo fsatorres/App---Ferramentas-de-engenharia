@@ -10,7 +10,7 @@ Atualizado em 26/12/2026. Ramo atual: `etapa-1e`, que contém os anteriores. O `
 
 **Versão 0.6.0 (48201a9), publicada em 26/12/2026 com autorização do usuário (gh-pages 89078f9), em teste por ele.** Transformador para carga específica, dentro de um circuito ([plano](plano-etapa-1e.md)), e correção da queda própria dos circuitos de duas fases com neutro e cargas de fatores de potência diferentes, que até a 0.5.0 podia sair até uns 6% (relativo) menor que a real. 2.478 testes e 44 no Chrome; revisões finais sem achado crítico ou importante. Compilada em `app-nova-versao-0.6.0`, ao lado do repositório.
 
-**Curto-circuito básico:** [projeto](projeto-etapa-1f.md) escrito em 26/12/2026, aguardando aprovação do usuário; nada construído.
+**Curto-circuito básico:** [projeto](projeto-etapa-1f.md) aprovado em 26/12/2026; em construção no ramo `etapa-1f`. Sem o I²t do catálogo ou a conferência, fica pendente.
 
 **Depois:** curto-circuito básico, queda em média tensão e, por último, o diagrama de blocos com a geração solar e o quadro CC.
 

@@ -1,6 +1,6 @@
 # Projeto da etapa 1, entrega 5: curto-circuito básico
 
-Situação: **aguardando aprovação** (26/12/2026). Itens com (P) são propostas. Nada foi construído.
+Situação: **aprovado em 26/12/2026**. Itens com (P) eram propostas e foram aprovados com o projeto. Decisão do usuário: sem o I²t do catálogo ou a marca de "conferido no catálogo", o circuito fica **pendente**, nunca "ATENDE".
 
 ## Objetivo
 Calcular a corrente de curto-circuito em cada quadro e no fim de cada circuito, e responder a três perguntas:
