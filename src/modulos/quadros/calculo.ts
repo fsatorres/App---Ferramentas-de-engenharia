@@ -828,7 +828,7 @@ export function calcularProjeto(recebido: Projeto, porTerminar = NADA_POR_TERMIN
 
 // O curto não muda o dimensionamento: só se soma às pendências e à situação de cada trecho e do projeto.
 function comCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar): ResultadoProjeto {
-  const curto = calcularCurto(p, r, porTerminar);
+  const curto = calcularCurto(p, r, porTerminar, (novo) => calcularProjeto({ ...novo, curto: undefined }, porTerminar));
   const daLinha = new Map<string, string[]>();
   for (const { alvoId, mensagem } of curto.pendencias) if (alvoId !== null) daLinha.set(alvoId, [...(daLinha.get(alvoId) ?? []), mensagem]);
   const juntar = <T extends ResultadoTrecho>(id: string, trecho: T): T => {

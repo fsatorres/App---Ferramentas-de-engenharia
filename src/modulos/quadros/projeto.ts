@@ -310,6 +310,30 @@ export function geralDoQuadro({ paiId, geral, transformador: trafo }: Quadro, r:
   return { corrente: fixado ?? r.dimensionado?.in ?? null };
 }
 
+// Tudo o que tem disjuntor, pelo alvo com que o curto-circuito o conhece.
+export const alvosDeDisjuntor = (p: Projeto): Set<string> => new Set([
+  ...[...p.quadros, ...p.circuitos].flatMap((x) => (x.transformador ? [x.id, alvoDoSecundario(x.id)] : [x.id])),
+  ...p.quadros.filter((q) => geralDoQuadro(q, { dimensionado: null })).map((q) => alvoDoGeral(q.id)),
+]);
+
+// Os dados próprios de um disjuntor que não existe mais não valem para nenhum outro: saem. Sem o que tirar, devolve o mesmo projeto.
+export function semParticularesSoltos(p: Projeto): Projeto {
+  const particulares: unknown = p.curto?.particulares; // pode chegar danificado: aí quem o recusa é o leitor
+  if (typeof particulares !== 'object' || particulares === null || Array.isArray(particulares)) return p;
+  const alvos = alvosDeDisjuntor(p);
+  const ficam = Object.entries(particulares as Curto['particulares']).filter(([alvo]) => alvos.has(alvo));
+  return ficam.length === Object.keys(particulares).length ? p : { ...p, curto: { ...p.curto!, particulares: Object.fromEntries(ficam) } };
+}
+
+// Os dados próprios de uma cópia, `ids`: do original para o dela. A conferência não vai: foi feita para o outro cabo.
+export function copiarParticulares(p: Projeto, ids: Iterable<readonly [string, string]>): Projeto {
+  const novos = [...ids].flatMap(([de, para]) => {
+    const { conferido: _, ...proprios } = p.curto?.particulares[de] ?? {};
+    return Object.keys(proprios).length ? [[para, structuredClone(proprios)] as const] : [];
+  });
+  return novos.length ? { ...p, curto: { ...p.curto!, particulares: { ...p.curto!.particulares, ...Object.fromEntries(novos) } } } : p;
+}
+
 // Espaços de reserva da NBR 5410, Tabela 59. Acima de 30 circuitos, 15% deles, para cima.
 export function reservasMinimas(circuitos: number): number {
   if (circuitos <= 6) return 2;

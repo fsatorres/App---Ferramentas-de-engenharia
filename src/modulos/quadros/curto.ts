@@ -6,6 +6,7 @@ import type { Cabo, Passo } from '../../nucleo/tipos';
 import { classeDaIsolacao } from '../ampacidade/calculo';
 import { TOLERANCIA } from '../queda-tensao/calculo';
 import type { PorTerminar, ResultadoProjeto, ResultadoTrecho } from './calculo';
+import { chaveDoEletroduto } from './eletrodutos';
 import { secaoDoNeutro, type Dimensionado } from './dimensionamento';
 import { carregadosDe, familiaDoTrecho, indexarCabos } from './familias';
 import {
@@ -55,7 +56,8 @@ const inteiro = (v: unknown): v is number => Number.isInteger(v) && (v as number
 const cabe = (a: number, b: number): boolean => a <= b * (1 + TOLERANCIA);
 const emKa = (a: number) => formatar(a / 1000, 2);
 const mm2 = (secao: number) => `${paraCampo(secao)} mm²`;
-// O curto pode chegar danificado: o que não é texto vale como vazio.
+// O curto pode chegar danificado: o que não é lista ou texto vale como vazio.
+const daLista = <T,>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : []);
 const escrito = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const citar = ({ nome, fonte }: Pick<LinhaDeDisjuntor, 'nome' | 'fonte'>) => [escrito(nome) || 'linha sem nome', escrito(fonte)].filter(Boolean).join(', ');
 
@@ -120,18 +122,18 @@ type Disjuntor = { alvo: string; in: number; curva: Trecho['curva']; tensao: num
 type Achada = { linha: LinhaDeDisjuntor; faixa: FaixaDeCorrente };
 const nomeDoDisjuntor = ({ in: corrente, curva }: Disjuntor) => `disjuntor de ${paraCampo(corrente)} A, curva ${curva}`;
 
-const capacidadeEm = ({ capacidades }: LinhaDeDisjuntor, tensao: number) => (capacidades ?? [])
+const capacidadeEm = ({ capacidades }: LinhaDeDisjuntor, tensao: number) => daLista(capacidades)
   .filter((x) => positivo(x?.ate) && cabe(tensao, x.ate)).reduce<{ ate: number; ka: number } | null>((a, b) => (a && a.ate <= b.ate ? a : b), null);
 
 // A curva é uma das dela, ou ela não tem curva; a tensão está coberta; e o In está numa das faixas.
 function serve(linha: LinhaDeDisjuntor, { in: corrente, curva, tensao }: Disjuntor): FaixaDeCorrente | undefined {
   if (linha.curvas !== null && !(Array.isArray(linha.curvas) && linha.curvas.includes(curva))) return undefined;
   if (!capacidadeEm(linha, tensao)) return undefined;
-  return linha.correntes?.find((x) => positivo(x?.de) && positivo(x.ate) && cabe(x.de, corrente) && cabe(corrente, x.ate));
+  return daLista(linha.correntes).find((x) => positivo(x?.de) && positivo(x.ate) && cabe(x.de, corrente) && cabe(corrente, x.ate));
 }
 
 function linhaDoDisjuntor({ disjuntores, particulares }: Curto, d: Disjuntor): SeHouver<Achada> {
-  const linhas = Array.isArray(disjuntores) ? disjuntores.filter(Boolean) : [];
+  const linhas = daLista(disjuntores).filter(Boolean);
   const quem = `ao ${nomeDoDisjuntor(d)}, em ${paraCampo(d.tensao)} V`;
   const { linhaId } = particulares?.[d.alvo] ?? {};
   if (linhaId !== undefined) {
@@ -202,16 +204,20 @@ function energiaDe(curto: Curto, d: Disjuntor, achada: SeHouver<Achada>, ik: num
   if (!positivo(energia.tensao) || !cabe(d.tensao, energia.tensao)) return { falta: `${nome} não o traz para ${paraCampo(d.tensao)} V` };
   if (!positivo(energia.desde)) return { falta: `o da ${nome.slice(2)} está incompleto` };
   if (!cabe(energia.desde, ka)) return { falta: `o da ${nome.slice(2)} só vale a partir de ${paraCampo(energia.desde)} kA, acima dos ${ditos} no cabo` };
-  const pontos = energia.pontos ?? [];
+  const pontos = daLista(energia.pontos);
   if (!pontos.every(valida)) return { falta: `o da ${nome.slice(2)} está incompleto` };
   const ponto = pontos.filter((x) => cabe(ka, x.ik)).reduce<PontoDeEnergia | null>((a, b) => (a && a.ik <= b.ik ? a : b), null);
   return ponto ? { ...ponto, de: citar(linha) } : { falta: `o da ${nome.slice(2)} não chega aos ${ditos} no cabo` };
 }
 
 // O que a conferência guarda da linha usada, para saber se mudou.
-const dadosDaLinha = (achada: SeHouver<Achada>, tensao: number): string | null => (falta(achada) ? null : JSON.stringify([
-  escrito(achada.linha.nome), escrito(achada.linha.fonte), capacidadeEm(achada.linha, tensao)?.ka, achada.faixa.disparo, achada.faixa.energia,
-]));
+const dadosDaLinha = (achada: SeHouver<Achada>, tensao: number): string | null => {
+  if (falta(achada)) return null;
+  const { linha, faixa: { disparo, energia: e } } = achada;
+  return JSON.stringify([
+    escrito(linha.nome), escrito(linha.fonte), capacidadeEm(linha, tensao)?.ka, disparo, e && [e.desde, e.tensao, daLista(e.pontos).map((x) => [x?.ik, x?.i2t])],
+  ]);
+};
 
 // E dos valores próprios do disjuntor. null: não há nenhum.
 const valoresProprios = (meu?: DisjuntorParticular | null): string | null => {
@@ -320,11 +326,27 @@ type Linha = {
   inicio: Ponto; onde: string; // onde o cabo começa
   noPonto: Condutor; // o que há ali: o disjuntor interrompe qualquer falta naquele ponto, e não só as dos condutores dele
 };
+// Um trecho antes da linha, com a seção automática, que pode mudar se a da linha mudar.
+type Anterior = { alvo: string; secao: number };
+
+// O projeto com estas seções fixadas, pelo alvo.
+function comSecoesFixadas(p: Projeto, secoes: Record<string, number>): Projeto {
+  const fixar = (alvo: string, t: Trecho): Trecho => (Object.hasOwn(secoes, alvo) ? { ...t, secao: secoes[alvo] } : t);
+  const noTrafo = <T extends { secundario: Trecho }>(id: string, t?: T) => t && { transformador: { ...t, secundario: fixar(alvoDoSecundario(id), t.secundario) } };
+  return {
+    ...p,
+    quadros: p.quadros.map((q) => ({ ...q, alimentador: fixar(q.id, q.alimentador), ...noTrafo(q.id, q.transformador) })),
+    circuitos: p.circuitos.map((c) => ({ ...c, trecho: fixar(c.id, c.trecho), ...noTrafo(c.id, c.transformador) })),
+  };
+}
 
 const SEM_SECAO = 'Curto-circuito não calculado: o trecho está sem seção e sem disjuntor.';
 const POR_TERMINAR = 'Curto-circuito não calculado: espera um campo por terminar.';
 
-export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar = { campos: new Set(), esperam: new Set() }): ResultadoCurto {
+// `redimensionar`: o cálculo dos trechos de um projeto mudado, sem o curto, para conferir as seções que se sugerem.
+export function calcularCurto(
+  p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar = { campos: new Set(), esperam: new Set() }, redimensionar?: (novo: Projeto) => ResultadoProjeto,
+): ResultadoCurto {
   const curto = p.curto!;
   const saida: ResultadoCurto = { origem: { maxima: null, tipo: null }, quadros: {}, linhas: {}, pendencias: [], avisos: [] };
   const listar = (alvoId: string | null, mensagem: string) => {
@@ -355,7 +377,6 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
     return resultado && partes.every(([alvo, x]) => !x || (!x.dimensionado && !x.pendencias.length && !digitando(alvo) && !porTerminar.esperam.has(alvo)));
   }).map(({ id }) => id);
   for (const id of deReserva) for (const alvo of [id, alvoDoSecundario(id), alvoDoGeral(id)]) semCarga.add(alvo);
-
 
   // Os condutores de um trecho, com a seção que o dimensionamento deu.
   function condutoresDe({ alvo, trecho, resultado, carregados, condutor }: Linha): SeHouver<{ c: Condutores; familia: Cabo[]; d: Dimensionado }> {
@@ -459,6 +480,55 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
       .flatMap((secao) => comSecao(familia, secao, neutroDe(secao), c) ?? []);
   }
 
+  // Os trechos antes da linha cuja seção automática depende da dela: o trecho 1 do mesmo circuito, que divide a queda com o 2, e
+  // quem está no mesmo eletroduto.
+  function anterioresDe({ alvo, trecho }: Linha): Anterior[] {
+    const doCircuito = p.circuitos.find((c) => c.id === alvo || alvoDoSecundario(c.id) === alvo);
+    const saem: Anterior[] = [];
+    const grupos = new Set([chaveDoEletroduto(trecho.eletroduto)]);
+    const conferir = (id: string, t: Trecho, resultado: ResultadoTrecho | undefined, mesmoCircuito = false) => {
+      const grupo = chaveDoEletroduto(t.eletroduto);
+      if (id === alvo || t.secao !== null || !resultado?.dimensionado || !(mesmoCircuito || (grupo && grupos.has(grupo)))) return;
+      saem.push({ alvo: id, secao: resultado.dimensionado.secao });
+      grupos.add(grupo);
+    };
+    if (doCircuito && doCircuito.id !== alvo) conferir(doCircuito.id, doCircuito.trecho, r.circuitos[doCircuito.id], true);
+    let quadro = p.quadros.find((q) => q.id === (doCircuito?.quadroId ?? alvo));
+    for (let passos = 0; quadro && passos <= p.quadros.length; passos++) {
+      const { id, alimentador, transformador, paiId } = quadro;
+      if (transformador) conferir(alvoDoSecundario(id), transformador.secundario, r.quadros[id]?.secundario);
+      conferir(id, alimentador, r.quadros[id]);
+      quadro = p.quadros.find((q) => q.id === paiId);
+    }
+    return saem;
+  }
+
+  const refeitos = new Map<string, ResultadoCurto>();
+  function refazer(secoes: Record<string, number>): ResultadoCurto {
+    const chave = JSON.stringify(secoes);
+    const novo = comSecoesFixadas(p, secoes);
+    const refeito = refeitos.get(chave) ?? calcularCurto(novo, redimensionar!(novo), porTerminar);
+    refeitos.set(chave, refeito);
+    return refeito;
+  }
+
+  // A primeira seção maior que resolve, com os outros trechos como ficariam com ela. `fixar`: o que, para isso, precisa manter a seção de hoje.
+  function secaoQueResolve(f: Feita, qual: 'disparo' | 'cabo', resolve: (m: Condutores) => boolean): { secao: number; fixar: Anterior[] } | null {
+    const secoes = maioresQue(f).filter(resolve).map((m) => m.fase[0].secao);
+    const anteriores = redimensionar ? anterioresDe(f) : [];
+    if (!anteriores.length) return secoes.length ? { secao: secoes[0], fixar: [] } : null;
+    for (const fixar of [[], anteriores]) {
+      const fixadas = Object.fromEntries(fixar.map((x) => [x.alvo, x.secao]));
+      const secao = secoes.find((s) => refazer({ ...fixadas, [f.alvo]: s }).linhas[f.alvo]?.[qual]?.classe === 'atende');
+      if (secao !== undefined) return { secao, fixar };
+    }
+    return null;
+  }
+  const aumentar = ({ secao, fixar }: { secao: number; fixar: Anterior[] }, oQueFaz = '') => {
+    const ditos = fixar.map((x) => `fixe em ${mm2(x.secao)} a seção de ${nomeDoAlvo(p, x.alvo)}${p.circuitos.some((c) => c.id === x.alvo) ? ', antes do transformador' : ''}`);
+    return `Aumente a seção para ${mm2(secao)}${oQueFaz}${ditos.length ? ` e ${ditos.join('; ')} (${fixar.length > 1 ? 'mudariam' : 'mudaria'} com a seção automática)` : ''}`;
+  };
+
   // O cabo da linha vai à temperatura final de curto; os de cima, à de serviço.
   const noFimCom = ({ inicio, trecho, condutor }: Linha, condutores: Condutores): SeHouver<Corrente> => (falta(inicio.minima) ? inicio.minima
     : correnteEm({ rede: estender(inicio.minima.rede, condutores, trecho.comprimento!, 'minima', 'curto') }, condutor, 'minima'));
@@ -503,14 +573,14 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
       const x = MULTIPLOS[curva] < MULTIPLOS[d.curva] ? disparoDe(curto, outro, linhaDoDisjuntor(curto, outro)) : { falta: '' };
       return !falta(x) && cabe(x.corrente, minima.ik) ? [{ curva, corrente: x.corrente }] : [];
     })[0];
-    const resolve = maioresQue(f).find((m) => { const x = noFimCom(f, m); return !falta(x) && cabe(corrente, x.ik); });
+    const resolve = secaoQueResolve(f, 'disparo', (m) => { const x = noFimCom(f, m); return !falta(x) && cabe(corrente, x.ik); });
     const metros = comprimentoMaximo === undefined ? 0 : Math.floor(comprimentoMaximo * 10) / 10;
     return {
       ...resto,
       sugestoes: [
         ...(outra ? [`Use um disjuntor de ${paraCampo(d.in)} A de curva ${outra.curva}, que dispara com ${paraCampo(outra.corrente)} A.`] : []),
         ...(daCurva ? [] : [`Use um disjuntor de disparo instantâneo garantido até ${formatar(Math.floor(minima.ik), 0)} A ou, se for ajustável, informe o ajuste, com a tolerância.`]),
-        resolve ? `Aumente a seção para ${mm2(resolve.fase[0].secao)}: a Ik mínima passa a garantir o disparo.`
+        resolve ? `${aumentar(resolve)}: a Ik mínima passa a garantir o disparo.`
           : `Nenhuma seção maior desta família garante o disparo com ${paraCampo(trecho.comprimento!)} m.`,
         ...(metros > 0 ? [`Com esta seção e este disjuntor, o comprimento máximo é de ${formatar(metros, 1)} m.`] : []),
       ],
@@ -564,9 +634,9 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
         titulo: 'I²t do disjuntor', formula: 'I²t', substituicao: `I²t em ${paraCampo(energia.ik)} kA`, valor: energia.i2t, unidade: 'A²s', referencia: energia.de,
       });
       if (v.classe === 'atende') return { v, aConferir, sugestoes: [] };
-      const resolve = maioresQue(f).find((m) => { const x = suportavel(m); return x !== null && cabe(energia.i2t, x.energia); });
+      const resolve = secaoQueResolve(f, 'cabo', (m) => { const x = suportavel(m); return x !== null && cabe(energia.i2t, x.energia); });
       return { v, aConferir, sugestoes: [resolve
-        ? `Aumente a seção para ${mm2(resolve.fase[0].secao)}, que suporta o I²t deste disjuntor, ou use um disjuntor com I²t menor.`
+        ? `${aumentar(resolve, ', que suporta o I²t deste disjuntor')}, ou use um disjuntor com I²t menor.`
         : 'Nenhuma seção maior desta família suporta o I²t deste disjuntor: use um com I²t menor.'] };
     }
     const conferido = curto.particulares?.[alvo]?.conferido;

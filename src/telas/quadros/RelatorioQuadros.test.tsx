@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { banco } from '../../estudos/banco';
 import { novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { carga, circuito, corfio, estudoDeExemplo, estudoQuadros, projeto, quadro, trafoDaCarga } from '../../testes/quadros';
+import { carga, circuito, corfio, estudoDeExemplo, estudoQuadros, projeto, projetoComCurto, quadro, trafoDaCarga } from '../../testes/quadros';
 import { limparBanco, simularCelular } from '../../testes/tela';
 import { App } from '../App';
 import * as arquivos from '../arquivos';
@@ -249,4 +249,18 @@ test('se o desenho falhar, a mensagem diz o que falhou, nada é baixado e a emis
   expect(await screen.findByText(/Falha ao desenhar o diagrama unifilar do quadro QDG/)).toHaveTextContent(`desmarque “${MARCA}”`);
   expect(arquivos.baixar).not.toHaveBeenCalled();
   expect((await gravado()).emissoes).toEqual([]);
+});
+
+test('o que mudou no curto-circuito desde a emissão é dito em português, no projeto e em cada disjuntor', async () => {
+  const e = estudoQuadros({ id: 'exemplo', rascunhos: {}, emissoes: [], projeto: projetoComCurto() });
+  e.emissoes = [novaEmissaoQuadros(e, 'Inicial', new Date(2026, 0, 10))];
+  Object.assign(e.projeto.curto!.fonte, { potencia: 112.5 });
+  delete e.projeto.curto!.particulares.c1.conferido;
+  e.projeto.curto!.particulares['QD1:geral'].capacidade!.ka = 1;
+  await abrirAba(await abrir(e));
+  const lista = screen.getByRole('list', { name: 'Mudou desde a última emissão' });
+  expect(lista).toHaveTextContent('mudou fonte do curto-circuito (potência), Ik máxima na origem. Deixou de atender: há pendência ou reprovação.');
+  expect(lista).toHaveTextContent('QDG, Circuito 1 “Tomadas”: mudou conferência no catálogo (retirada), Ik máxima no disjuntor');
+  expect(lista).toHaveTextContent('Quadro QD1, disjuntor geral: mudou capacidade de interrupção própria, Ik máxima no disjuntor');
+  expect(lista.textContent).not.toMatch(/undefined|curto:|interrompe/);
 });

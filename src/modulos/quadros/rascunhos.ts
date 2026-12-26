@@ -3,7 +3,7 @@
 import { calcularProjeto, resultadoDoAlvo, type ResultadoProjeto, type ResultadoTrecho } from './calculo';
 import { dependencias } from './dependencias';
 import {
-  alvoDoGeral, alvoDoSecundario, alvoDoTrafo, donoDoTrafo, geralDoQuadro, nomeDaChegada, nomeDoAlvo, nomeDoQuadro, type Projeto, type TrafoDaCarga, type Transformador, type Trecho,
+  alvoDoSecundario, alvoDoTrafo, alvosDeDisjuntor, donoDoTrafo, nomeDaChegada, nomeDoAlvo, nomeDoQuadro, type Projeto, type TrafoDaCarga, type Transformador, type Trecho,
   DO_UNIFILAR, doUnifilar,
 } from './projeto';
 import type { Ajuste, Carga } from './tiposDeCarga';
@@ -13,10 +13,7 @@ export const DO_PROJETO = 'projeto'; // alvo dos dados gerais e dos fatores das 
 // Alvo dos dados do curto-circuito, com os campos `fonte.<campo>` e `disjuntores.<...>`; os de um disjuntor vão no alvo dele, com
 // o prefixo `curto:`. Por terminar, só prendem o que o curto verifica.
 export const DO_CURTO = 'curto';
-const doCurto = (alvo: string, campo: string) => alvo === DO_CURTO || campo.startsWith(`${DO_CURTO}:`);
-// O geral pode ter sido retirado, e o trecho, apagado.
-const temDisjuntor = (p: Projeto, alvo: string) => p.circuitos.some((c) => c.id === alvo) || donoDoTrafo(p, alvo) !== undefined
-  || p.quadros.some((q) => q.id === alvo || (alvoDoGeral(q.id) === alvo && geralDoQuadro(q, { dimensionado: null }) !== null));
+export const doCurto = (alvo: string, campo: string) => alvo === DO_CURTO || campo.startsWith(`${DO_CURTO}:`);
 export const ESPECIFICO = 'especifico-'; // o id da parcela de uma carga específica é este mais o da carga
 
 export { DO_UNIFILAR, doUnifilar };
@@ -105,10 +102,11 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
   // Nem o que sobrou de um transformador que já não existe.
   const semTrafo = (alvo: string) => [alvoDoTrafo(''), alvoDoSecundario('')].some((fim) => alvo.endsWith(fim))
     && !donoDoTrafo(p, alvo);
+  const disjuntores = alvosDeDisjuntor(p); // o geral pode ter sido retirado, e o trecho, apagado
   // O fator por terminar de uma parcela que deixou de existir, ou que o fator único do quadro substitui, não prende nada.
   const vale = (alvo: string, campo: string) => {
     if (doUnifilar(campo) || semTrafo(alvo)) return false;
-    if (doCurto(alvo, campo)) return p.curto?.ligado === true && (alvo === DO_CURTO || temDisjuntor(p, alvo));
+    if (doCurto(alvo, campo)) return p.curto?.ligado === true && (alvo === DO_CURTO || disjuntores.has(alvo));
     const parcela = doAjuste(campo)?.[1];
     if (!parcela) return true;
     if (p.quadros.some((q) => q.id === alvo && q.ajuste)) return false;

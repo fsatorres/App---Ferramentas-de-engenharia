@@ -38,6 +38,8 @@ export const CAMPOS: Record<string, string> = {
   de: 'valor a partir de', disparo: 'corrente de disparo', energia: 'I²t', desde: 'Ik a partir da qual o I²t vale', pontos: 'pontos do I²t', ik: 'Ik',
   i2t: 'I²t', tensao: 'tensão', linhaId: 'linha de disjuntores', capacidade: 'capacidade de interrupção', conferido: 'conferência no catálogo',
   referencia: 'referência',
+  interrompe: 'situação da interrupção', dispara: 'situação do disparo instantâneo', aquece: 'situação do aquecimento do cabo',
+  dadosDaLinha: 'dados da linha de disjuntores', proprios: 'valores próprios do disjuntor', linhas: 'verificações dos disjuntores', porTerminar: 'campos por terminar',
   neutroDepois: 'neutro depois do transformador', isolacaoDepois: 'isolação depois do transformador',
 };
 // Listas de campos com nome próprio dentro do quadro: o nome vai antes do campo.
@@ -45,12 +47,13 @@ const BLOCOS = ['alimentador', 'transformador', 'secundario', 'curto', 'fonte', 
 const DO_DPS: Record<string, string> = {
   quantidade: 'quantidade de DPS', tensao: 'tensão do DPS', classe: 'classe do DPS', corrente: 'corrente nominal do DPS',
 };
+const DO_CURTO: Record<string, string> = { tipo: 'tipo de falta', origem: 'Ik na origem' }; // do que a revisão emitida guarda
 const DO_TRAFO: Record<string, string> = { tipo: 'tipo', comNeutro: 'neutro depois do transformador' };
 // Um item de cada lista.
 const ITENS: Record<string, string> = {
   quadros: 'quadro', circuitos: 'circuito', cargas: 'carga', aDistribuir: 'carga a distribuir', cabos: 'cabo', disjuntores: 'disjuntor',
   fases: 'fase', emissoes: 'revisão emitida', resultados: 'resultado', trafos: 'transformador',
-  trafosDosCircuitos: 'transformador de circuito', capacidades: 'capacidade', correntes: 'faixa de corrente', pontos: 'ponto do I²t', curvas: 'curva',
+  trafosDosCircuitos: 'transformador de circuito', capacidades: 'capacidade', correntes: 'faixa de corrente', pontos: 'ponto do I²t', curvas: 'curva', linhas: 'disjuntor',
 };
 
 // O transformador emitido de um circuito é chamado pelo circuito, que está nos resultados da mesma revisão.
@@ -93,7 +96,7 @@ export function ondeNoEstudo(estudo: unknown, caminho: string): string {
     } else if (Object.hasOwn(CAMPOS, nome)) {
       if (BLOCOS.includes(anterior) && nome !== 'secundario') partes.push(CAMPOS[anterior]);
       const doTrafo = anterior === 'transformador' || partes.at(-1)?.startsWith('transformador ');
-      campo = (doTrafo && DO_TRAFO[nome]) || CAMPOS[nome];
+      campo = (doTrafo && DO_TRAFO[nome]) || (noCurto && DO_CURTO[nome]) || CAMPOS[nome];
     } // Chaves dos ajustes e dos rascunhos não dizem nada a quem lê: fica o nome da lista.
     anterior = nome ?? '';
   }

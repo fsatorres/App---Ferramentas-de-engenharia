@@ -28,13 +28,14 @@ export function diferencas(minha: Estudo, salva: Estudo): string[] {
   const dados = DADOS.filter(([, ler]) => ler(minha) !== ler(salva)).map(([nome]) => nome);
   const emissoes = canonico(minha.emissoes) === canonico(salva.emissoes) ? [] : ['revisões emitidas'];
   if (minha.modulo === 'quadros' && salva.modulo === 'quadros') {
-    const { quadros, circuitos, ...resto } = minha.projeto;
-    const { quadros: outrosQuadros, circuitos: outrosCircuitos, ...outroResto } = salva.projeto;
+    const { quadros, circuitos, curto, ...resto } = minha.projeto;
+    const { quadros: outrosQuadros, circuitos: outrosCircuitos, curto: outroCurto, ...outroResto } = salva.projeto;
     return [
       ...dados,
       ...daLista('quadros', quadros, outrosQuadros, (q) => q.nome.trim() || 'sem nome'),
       ...daLista('circuitos', circuitos, outrosCircuitos, (c) => `${c.numero} ${c.nome}`.trim()),
       ...(canonico(resto) === canonico(outroResto) ? [] : ['dados do projeto ou da demanda']),
+      ...(canonico(curto) === canonico(outroCurto) ? [] : ['dados do curto-circuito']),
       ...(canonico(minha.rascunhos) === canonico(salva.rascunhos) ? [] : ['campos por terminar']),
       ...emissoes,
     ];

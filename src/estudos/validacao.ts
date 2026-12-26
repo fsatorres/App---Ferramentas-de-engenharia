@@ -1,9 +1,11 @@
 import type { Instalacao } from '../modulos/ampacidade/calculo';
 import { METODOS, type TipoCabo } from '../modulos/ampacidade/metodos';
+import type { TipoDeCurto } from '../modulos/quadros/impedancia';
 import { TABELA_5 } from '../modulos/quadros/ndu';
 import { CAMPOS, ondeNoEstudo } from '../modulos/quadros/onde';
 import {
-  alvoDoSecundario, alvosDoTrafo, CLASSES_DE_DPS, ordemDosQuadros, POR_TERMINAR, QUEDA_TOTAL, type Circuito, type DadosDoUnifilar, type Dps, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga,
+  alvoDoGeral, alvoDoSecundario, alvosDoTrafo, CLASSES_DE_DPS, ordemDosQuadros, POR_TERMINAR, QUEDA_TOTAL, type Circuito, type Conferencia, type Curto, type DadosDoUnifilar, type DisjuntorParticular, type Dps, type FaixaDeCorrente, type Fase, type FonteDeCurto,
+  type LigacaoDaCarga, type LinhaDeDisjuntor, type Projeto, type Quadro, type TrafoDaCarga,
   type Transformador, type Trecho,
 } from '../modulos/quadros/projeto';
 import { TIPOS_DE_CARGA } from '../modulos/quadros/sanear';
@@ -11,6 +13,7 @@ import type { Ajuste, Carga } from '../modulos/quadros/tiposDeCarga';
 import type { Entrada, Sistema } from '../modulos/queda-tensao/calculo';
 import type { Cabo } from '../nucleo/tipos';
 import type { Cenario, Emissao, EmissaoQuadros, EstudoQuadros, EstudoQueda, Perfil, UltimoLimite } from './tipos';
+import type { CurtoEmitido, SituacaoEmitida } from './curtoEmitido';
 import type { SecundarioEmitido, TrafoDaCargaEmitido, TrafoEmitido } from './trafoEmitido';
 import type { CircuitoEmitido, QuadroEmitido, UnifilarEmitido } from './unifilarEmitido';
 import { citarCenario, nomeDoCenario } from '../modulos/queda-tensao/formato';
@@ -189,6 +192,35 @@ const trafoDaCarga = ligacaoCoerente(objeto<TrafoDaCarga>({ ...placaDaCarga, sec
 const recomeco = objeto<NonNullable<Projeto['recomecarNoTransformador']>>({ motivo: texto });
 const marcado: Leitor<true> = (v, c) => (v === true ? v : recusar(c));
 
+// Do curto-circuito, também só a forma. As chaves na ordem em que o app as escreve.
+const doTrafoDaFonte = objeto<Extract<FonteDeCurto, { modo: 'transformador' }>>({
+  modo: um('transformador'), potencia: ouNulo(numero), impedancia: ouNulo(numero), perdasVazio: ouNulo(numero), perdasTotais: ouNulo(numero),
+  potenciaDeCurto: ouNulo(numero),
+  cabo: ouNulo(objeto({
+    origemCabo: texto, arranjo: ouNulo(texto), secao: ouNulo(numero), neutro: ouNulo(numero), condutoresPorFase: numero, comprimento: ouNulo(numero),
+  })),
+});
+const daCorrente = objeto<Extract<FonteDeCurto, { modo: 'corrente' }>>({ modo: um('corrente'), maxima: ouNulo(numero), minima: ouNulo(numero) });
+const fonteDeCurto: Leitor<FonteDeCurto> = (v, c) =>
+  (um('transformador', 'corrente')(registro(v, c).modo, `${c}.modo`) === 'corrente' ? daCorrente : doTrafoDaFonte)(v, c);
+const linhaDeDisjuntor = objeto<LinhaDeDisjuntor>({
+  id, nome: texto, fonte: texto, curvas: ouNulo(lista(curva)), capacidades: lista(objeto({ ate: numero, ka: numero })),
+  correntes: lista(objeto<FaixaDeCorrente>({
+    de: numero, ate: numero, disparo: ouNulo(numero),
+    energia: ouNulo(objeto({ desde: numero, pontos: lista(objeto({ ik: numero, i2t: numero })), tensao: numero })),
+  })),
+});
+const disjuntorParticular = objeto<DisjuntorParticular>({
+  linhaId: opcional(texto), capacidade: opcional(objeto({ ka: numero, tensao: numero })), disparo: opcional(numero),
+  energia: opcional(objeto({ ik: numero, i2t: numero, tensao: numero })),
+  conferido: opcional(objeto<Conferencia>({
+    referencia: texto, ik: numero, secao: numero, neutro: ouNulo(numero), origemCabo: texto, in: numero, curva: texto, tensao: numero,
+    linhaId: ouNulo(texto), dadosDaLinha: ouNulo(texto), proprios: ouNulo(texto),
+  })),
+});
+const dadosDoCurto = { fonte: fonteDeCurto, disjuntores: comIdsUnicos(lista(linhaDeDisjuntor)), particulares: mapa(disjuntorParticular) };
+const curto = objeto<Curto>({ ligado: booleano, ...dadosDoCurto });
+
 const formaDoProjeto = objeto<Projeto>({
   tensaoLinha: numero, tensaoFase: numero, origem: chaveDe(QUEDA_TOTAL), quedaInicialPct: numero,
   atividade: chaveDe(TABELA_5), ajustes, fatoresSoNoTotal: opcional(booleano), desprezarLeves: booleano,
@@ -203,8 +235,7 @@ const formaDoProjeto = objeto<Projeto>({
   })),
   aDistribuir: lista(cargaDoCircuito), disjuntores: lista(numero), cabos: lista(cabo),
   semMedidor: opcional(marcado), recomecarNoTransformador: opcional(recomeco),
-  // Nenhuma tela o cria ainda: recusar é melhor que perder os dados em silêncio.
-  curto: (v, c) => (v === undefined ? undefined : recusar(c, 'curto-circuito ainda não se grava')),
+  curto: opcional(curto),
 });
 
 // Além da forma, a árvore: sem ela o projeto não tem como ser mostrado nem corrigido na tela.
@@ -212,9 +243,12 @@ const projeto: Leitor<Projeto> = (v, c) => {
   const p = formaDoProjeto(v, c);
   if (p.quadros.length === 0) recusar(`${c}.quadros`, 'nenhum quadro');
   const vistos = new Set<string>();
-  const doTrafo = new Set([...p.quadros, ...p.circuitos].flatMap((x) => alvosDoTrafo(x.id))); // mesmo sem transformador: pode vir a ter
+  // Os alvos que não são ids: mesmo sem transformador, porque pode vir a ter. O do disjuntor geral só o curto-circuito usa.
+  const reservados = new Set([
+    ...[...p.quadros, ...p.circuitos].flatMap((x) => alvosDoTrafo(x.id)), ...(p.curto ? p.quadros.map((q) => alvoDoGeral(q.id)) : []),
+  ]);
   const unicos = (itens: { id: string }[], onde: string) => itens.forEach((item, i) => {
-    if (vistos.has(item.id) || doTrafo.has(item.id)) recusar(`${onde}[${i}].id`, 'identificação repetida');
+    if (vistos.has(item.id) || reservados.has(item.id)) recusar(`${onde}[${i}].id`, 'identificação repetida');
     vistos.add(item.id);
   });
   unicos(p.quadros, `${c}.quadros`);
@@ -274,12 +308,26 @@ const trafoDaCargaEmitido = ligacaoCoerente(objeto<TrafoDaCargaEmitido>({
   secundario: secundarioEmitido,
 }), DO_CIRCUITO);
 
+const FALTAS: Record<TipoDeCurto, true> = { trifásica: true, 'fase-fase': true, 'fase-neutro': true, 'duas fases-neutro': true };
+const SITUACOES: Record<SituacaoEmitida, true> = { atende: true, 'nao-atende': true, pendente: true };
+const noPonto = { maxima: ouNulo(numero), tipo: ouNulo(chaveDe(FALTAS)) };
+const situacaoEmitida = chaveDe(SITUACOES);
+const curtoEmitido = objeto<CurtoEmitido>({
+  ...dadosDoCurto, origem: objeto<CurtoEmitido['origem']>(noPonto), quadros: lista(objeto<CurtoEmitido['quadros'][number]>({ quadroId: id, ...noPonto })),
+  linhas: lista(objeto<CurtoEmitido['linhas'][number]>({
+    alvoId: id, maxima: ouNulo(numero), minima: ouNulo(numero), capacidade: ouNulo(numero), linhaId: ouNulo(texto),
+    interrompe: situacaoEmitida, dispara: ouNulo(situacaoEmitida), aquece: ouNulo(situacaoEmitida),
+  })),
+  porTerminar: opcional(lista(texto)),
+});
+
 const formaDaEmissao = objeto<EmissaoQuadros>({
   ...daEmissao, atende: booleano, demandaKva: numero, unifilar: opcional(unifilarEmitido),
   resultados: lista(objeto<EmissaoQuadros['resultados'][number]>({
     alvoId: id, nome: texto, secao: numero, in: numero, ib: numero, iz: numero, quedaAcumuladaPct: numero, atende: booleano,
   })),
   trafos: opcional(lista(trafoEmitido)), trafosDosCircuitos: opcional(lista(trafoDaCargaEmitido)), recomecarNoTransformador: opcional(recomeco),
+  curto: opcional(curtoEmitido),
 });
 // Cada transformador é de um quadro ou de um circuito da própria emissão, com o trecho 2 dele.
 const emissaoQuadros: Leitor<EmissaoQuadros> = (v, c) => {
@@ -290,6 +338,12 @@ const emissaoQuadros: Leitor<EmissaoQuadros> = (v, c) => {
   };
   x.trafos?.forEach((t, i) => conferirDono(t.quadroId, `trafos[${i}].quadroId`));
   x.trafosDosCircuitos?.forEach((t, i) => conferirDono(t.circuitoId, `trafosDosCircuitos[${i}].circuitoId`));
+  // E a Ik e as verificações são de um quadro ou de um trecho dela, uma vez cada.
+  const emitidos = new Set(x.resultados.map((r) => r.alvoId));
+  const doQuadro = new Set(emitidos);
+  const verificados = new Set([...emitidos].flatMap((alvo) => [alvo, alvoDoGeral(alvo)]));
+  x.curto?.quadros.forEach(({ quadroId }, i) => doQuadro.delete(quadroId) || recusar(`${c}.curto.quadros[${i}].quadroId`));
+  x.curto?.linhas.forEach(({ alvoId }, i) => verificados.delete(alvoId) || recusar(`${c}.curto.linhas[${i}].alvoId`));
   return x;
 };
 

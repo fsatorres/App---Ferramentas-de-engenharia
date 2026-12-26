@@ -2,7 +2,7 @@ import { chaveCabo } from '../catalogo/csv';
 import type { Cabo } from '../nucleo/tipos';
 import { banco } from './banco';
 import { juntarEmissoes } from './emissao';
-import { canonico, legivel, lerDescricoes, lerPerfil, nomeGravado, recusarMaisNovo, semRascunhosSoltos } from './estudos';
+import { canonico, legivel, lerDescricoes, lerPerfil, nomeGravado, recusarMaisNovo, semSoltos } from './estudos';
 import { conhecido, estudo, explicar, problemaNoEstudo, versaoMinima } from './modulos';
 import type { ArquivoBackup, Conteudo, DescricoesMetodos, Estudo, Perfil, UltimoLimite, Versao } from './tipos';
 import {
@@ -10,7 +10,7 @@ import {
 } from './validacao';
 
 const FORMATO = 'ferramentas-eng';
-const VERSOES: Versao[] = [1, 2, 3, 4, 5, 6, 7, 8]; // as que este app lê
+const VERSOES: Versao[] = [1, 2, 3, 4, 5, 6, 7, 8, 9]; // as que este app lê
 const versaoAceita = um(...VERSOES);
 const VERSAO_NOVA = 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.';
 
@@ -109,7 +109,7 @@ function gerar(conteudo: Conteudo): string {
 }
 
 export function exportarEstudo(aberto: Estudo): string {
-  const e = semRascunhosSoltos(aberto);
+  const e = semSoltos(aberto);
   return gerar({ formato: FORMATO, versao: versaoDe([e]), tipo: 'estudo', estudo: e });
 }
 
@@ -124,7 +124,7 @@ export async function exportarBackup(): Promise<{ texto: string; deFora: string[
     ultimoLimite: await lerLimiteGravado(),
     descricoesMetodos: await lerDescricoes(),
   }));
-  const estudos = dados.estudos.filter(legivel).map(semRascunhosSoltos);
+  const estudos = dados.estudos.filter(legivel).map(semSoltos);
   const versao = versaoDe(estudos, dados.descricoesMetodos);
   return {
     texto: gerar({ formato: FORMATO, versao, tipo: 'backup', criadoEm: new Date().toISOString(), ...dados, estudos }),
@@ -155,7 +155,7 @@ const comEmissoesLocais = <E extends Estudo>(e: E, local: Estudo): E =>
 
 // Devolve quantos não entraram por já estarem no aparelho, idênticos.
 async function gravarEstudos(doArquivo: Estudo[], conflito: Conflito): Promise<number> {
-  const estudos = doArquivo.map(semRascunhosSoltos);
+  const estudos = doArquivo.map(semSoltos);
   const locais = await banco.estudos.bulkGet(estudos.map((e) => e.id));
   const gravar = estudos.flatMap((e, i) => {
     const local = locais[i];

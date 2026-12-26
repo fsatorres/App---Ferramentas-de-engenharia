@@ -3,7 +3,7 @@ import type { Cabo } from '../../nucleo/tipos';
 import { corfio } from '../../testes/quadros';
 import {
   comprimentoPara, correnteDaFalta, daCorrente, daMediaTensao, estender, faltasDe, faltasNaMaxima, limitesDeCurto, modulo, naTemperatura, passarPeloTrafo, piorFalta,
-  type Condutores, type Extremo, type Rede, type TipoDeCurto,
+  type Condutores, type Extremo, type Rede, type TipoDeCurto, type Z,
 } from './impedancia';
 
 const placa = (potencia: number, impedancia: number, perdas: number) => ({ potencia, impedancia, perdasVazio: 0, perdasTotais: perdas });
@@ -107,4 +107,17 @@ test('duas fases ao neutro: igual às outras se Z0 = Z1, e a maior das fases no 
   expect(faltasNaMaxima(QDG, { fases: 1, neutro: true })).toHaveLength(1);
   expect(faltasNaMaxima(QDG, { fases: 3, neutro: false })).toHaveLength(2);
   expect(faltasNaMaxima(QDG, { fases: 2, neutro: true })!.at(-1)!.tipo).toBe('duas fases-neutro');
+});
+
+// Entre dois ângulos percorridos a corrente não passa do maior mais o maior salto: essa folga tem de estar no resultado.
+test('duas fases ao neutro com a fonte só em kA: sempre acima do pior ângulo, com a folga do passo', () => {
+  const dupla = (z1: Z, z0: Z) => correnteDaFalta({ tipo: 'duas fases-neutro', tensao: 380, z1, z0 }, 'maxima');
+  // A mesma conta com o ângulo dado: a impedância da fonte entra em R e X.
+  const em = (z: Z, graus: number): Z => ({ w: 0, r: z.r + z.w * Math.cos((graus * Math.PI) / 180), x: z.x + z.w * Math.sin((graus * Math.PI) / 180) });
+  for (const [w, r1, x1, r0, x0] of [[0.02, 0.005, 0.002, 0.02, 0.006], [0.02, 0.01, 0.01, 0.002, 0.03], [0.05, 0.001, 0.02, 0.06, 0.001], [0.023, 0.004, 0.0015, 0.016, 0.006]]) {
+    const [z1, z0] = [{ w, r: r1, x: x1 }, { w, r: r0, x: x0 }];
+    const pior = Math.max(...Array.from({ length: 9001 }, (_, i) => dupla(em(z1, i / 100), em(z0, i / 100))));
+    expect(dupla(z1, z0)).toBeGreaterThan(pior * (1 + 1e-6));
+    expect(dupla(z1, z0) / pior).toBeLessThan(1.01);
+  }
 });

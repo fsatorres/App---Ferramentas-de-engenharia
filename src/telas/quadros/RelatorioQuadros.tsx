@@ -33,11 +33,12 @@ const CAMPOS: Record<DivergenciaQuadros['campos'][number], string> = {
   temperatura: 'temperatura da instalação', resistividadeSolo: 'resistividade do solo', disposicao: 'disposição', distancia: 'distância entre cabos',
 };
 
-function textoDaDivergencia({ presenca, campos, situacao, geralNovo }: DivergenciaQuadros, quadro: string): string {
+function textoDaDivergencia({ presenca, campos, curto = [], situacao, geralNovo }: DivergenciaQuadros, quadro: string): string {
   if (presenca === 'novo') return 'incluído depois da emissão.';
   if (presenca === 'excluido') return 'excluído depois da emissão.';
+  const mudou = [...campos.map((c) => CAMPOS[c]), ...curto];
   return [
-    campos.length > 0 && `mudou ${campos.map((c) => CAMPOS[c]).join(', ')}.`,
+    mudou.length > 0 && `mudou ${mudou.join(', ')}.`,
     geralNovo && `disjuntor geral na entrada de ${quadro}, que não havia na revisão emitida.`,
     situacao && (situacao.atual ? 'Passou a atender.' : 'Deixou de atender: há pendência ou reprovação.'),
   ].filter(Boolean).join(' ');

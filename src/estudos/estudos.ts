@@ -1,4 +1,4 @@
-import { alvosDoTrafo, novoProjeto } from '../modulos/quadros/projeto';
+import { alvosDoTrafo, novoProjeto, semParticularesSoltos } from '../modulos/quadros/projeto';
 import type { Cabo } from '../nucleo/tipos';
 import { versaoApp } from '../nucleo/versao';
 import { banco } from './banco';
@@ -74,17 +74,20 @@ export function legivel(guardado: Estudo): boolean {
 // O registro ilegível pode ter justamente o nome danificado.
 export const nomeGravado = ({ nome }: { nome: unknown }) => (typeof nome === 'string' ? nome : 'Estudo sem nome legível');
 
-// Texto por terminar de um transformador que o quadro ou o circuito já não tem não quer dizer nada: não é gravado nem entregue.
-export function semRascunhosSoltos<E extends Estudo>(e: E): E {
+// Texto por terminar de um transformador que o quadro ou o circuito já não tem, e dados próprios de um disjuntor que não existe
+// mais, não querem dizer nada: não são gravados nem entregues.
+export function semSoltos<E extends Estudo>(e: E): E {
   if (e.modulo !== 'quadros') return e;
   const soltos = [...e.projeto.quadros, ...e.projeto.circuitos].flatMap((x) => (x.transformador ? [] : alvosDoTrafo(x.id)))
     .filter((alvo) => Object.hasOwn(e.rascunhos, alvo));
-  return soltos.length ? { ...e, rascunhos: Object.fromEntries(Object.entries(e.rascunhos).filter(([alvo]) => !soltos.includes(alvo))) } : e;
+  const projeto = semParticularesSoltos(e.projeto);
+  return soltos.length || projeto !== e.projeto
+    ? { ...e, projeto, rascunhos: Object.fromEntries(Object.entries(e.rascunhos).filter(([alvo]) => !soltos.includes(alvo))) } : e;
 }
 
 // Um campo a mais faria este mesmo app recusar o estudo depois, como de uma versão mais nova: não é gravado.
 export function semSobras<E extends Estudo>(e: E, lido = estudo(e, '')): E {
-  const limpo = semRascunhosSoltos(lido);
+  const limpo = semSoltos(lido);
   return canonico(limpo) === canonico(e) ? e : limpo as E;
 }
 

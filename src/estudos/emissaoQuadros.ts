@@ -1,10 +1,11 @@
 // A emissão do projeto de quadros. Só o relatório e o unifilar a usam, e eles são carregados quando se abrem: importar
 // daqui no que abre com o app aumentaria o pacote principal.
 import type { ResultadoProjeto, ResultadoTrecho } from '../modulos/quadros/calculo';
-import { alvoDoSecundario, alvoDoTrafo, nomeDaChegada, nomeDoTrafo, type Projeto } from '../modulos/quadros/projeto';
+import { alvoDoGeral, alvoDoSecundario, alvoDoTrafo, nomeDaChegada, nomeDoTrafo, type Projeto } from '../modulos/quadros/projeto';
 import { calcularComRascunhos } from '../modulos/quadros/rascunhos';
 import { formasDoCircuito } from '../modulos/quadros/rede';
 import { geralDoQuadro, situacaoDoCircuito } from '../modulos/quadros/resumo';
+import { curtoEmitidoDe, mudancasNoCurto } from './curtoEmitido';
 import { cabecalho } from './emissao';
 import type { EmissaoQuadros, EstudoQuadros } from './tipos';
 import { trafosDe, trafosDosCircuitosDe, type SecundarioEmitido, type TrafoDaCargaEmitido, type TrafoEmitido } from './trafoEmitido';
@@ -17,8 +18,9 @@ const calcularEstudo = ({ projeto, rascunhos }: EstudoQuadros): ResultadoProjeto
 const recomeco = (p: Projeto) => (p.recomecarNoTransformador && p.quadros.some((q) => q.transformador) ? { motivo: p.recomecarNoTransformador.motivo.trim() } : undefined);
 
 function resultadosDosQuadros(
-  { projeto: p, rascunhos }: EstudoQuadros, r: ResultadoProjeto,
-): Pick<EmissaoQuadros, 'atende' | 'demandaKva' | 'resultados' | 'trafos' | 'trafosDosCircuitos' | 'recomecarNoTransformador'> {
+  e: EstudoQuadros, r: ResultadoProjeto,
+): Pick<EmissaoQuadros, 'atende' | 'demandaKva' | 'resultados' | 'trafos' | 'trafosDosCircuitos' | 'recomecarNoTransformador' | 'curto'> {
+  const { projeto: p, rascunhos } = e;
   type Alvo = { id: string; nome: string; trecho: ResultadoTrecho; atende?: boolean };
   const alvos: Alvo[] = [
     ...p.quadros.flatMap((q) => {
@@ -48,6 +50,7 @@ function resultadosDosQuadros(
   const trafos = trafosDe(p, rascunhos, r);
   const trafosDosCircuitos = trafosDosCircuitosDe(p, rascunhos, r);
   const recomecarNoTransformador = recomeco(p);
+  const curto = curtoEmitidoDe(e, r.curto);
   return {
     atende: r.atende,
     demandaKva: r.demanda?.demandaKva ?? 0,
@@ -56,6 +59,7 @@ function resultadosDosQuadros(
       quedaAcumuladaPct, atende: atende ?? (dimensionado !== null && pendencias.length === 0),
     })),
     ...(trafos.length && { trafos }), ...(trafosDosCircuitos.length && { trafosDosCircuitos }), ...(recomecarNoTransformador && { recomecarNoTransformador }),
+    ...(curto && { curto }),
   };
 }
 
@@ -79,6 +83,7 @@ export type DivergenciaQuadros = {
   nome: string; // o de hoje; do excluído, o emitido
   presenca: 'mantido' | 'novo' | 'excluido'; // desde a emissão
   campos: ((typeof COMPARADOS)[number] | 'demandaKva' | ParteDoDesenho | DoTrafo | keyof SecundarioEmitido | 'recomecarNoTransformador')[]; // o que mudou: primeiro os resultados
+  curto?: string[]; // o que mudou no curto-circuito, já em português
   situacao: { emitida: boolean; atual: boolean } | null;
   geralNovo?: true; // o quadro ganhou o disjuntor geral por a emissão ser de antes de ele existir
   quedaCorrigida?: true; // a queda de um alimentador mudou, e a emissão é de antes da correção da conta deles
@@ -108,6 +113,8 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
   const situacao = (emitida: boolean, atual: boolean) => (emitida === atual ? null : { emitida, atual });
   const emitidos = new Map(ultima.resultados.map((r) => [r.alvoId, r]));
   const atuais = new Set(agora.resultados.map((r) => r.alvoId));
+  const noCurto = mudancasNoCurto(ultima.curto, agora.curto);
+  const comCurto = (curto: string[]) => (curto.length > 0 && { curto });
   const semMudanca = { campos: [], situacao: null };
   const quedaAntiga = anterior(ultima.versaoApp, VERSAO_DA_QUEDA);
   const alimentadores = new Set(e.projeto.quadros.flatMap((q) => [q.id, alvoDoSecundario(q.id)]));
@@ -146,7 +153,7 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
         ...(ultima.recomecarNoTransformador?.motivo === agora.recomecarNoTransformador?.motivo ? [] : ['recomecarNoTransformador' as const]),
         ...(desenho?.projeto ?? []),
       ],
-      situacao: situacao(ultima.atende, agora.atende),
+      ...comCurto(noCurto.projeto), situacao: situacao(ultima.atende, agora.atende),
     },
     ...agora.resultados.map((atual): DivergenciaQuadros => {
       const { alvoId, nome } = atual;
@@ -161,10 +168,19 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
           ...resultados, ...(desenho?.de(alvoId, resultados) ?? []),
           ...doSecundario(alvoId, atual, resultados),
         ],
-        situacao: situacao(emitido.atende, atual.atende),
+        ...comCurto(noCurto.de(alvoId)), situacao: situacao(emitido.atende, atual.atende),
         ...(comGeralNovo.has(alvoId) && { geralNovo: true as const }),
         ...(outraQueda && quedaAntiga && alimentadores.has(alvoId) && { quedaCorrigida: true as const }),
         ...(outraQueda && misturados.has(alvoId) && { duasFasesCorrigida: true as const }),
+      };
+    }),
+    // O disjuntor geral não é um trecho: só o curto-circuito o verifica. O de um quadro incluído ou excluído vai com ele.
+    ...agora.resultados.filter((x) => emitidos.has(x.alvoId)).map(({ alvoId: quadroId, nome }): DivergenciaQuadros => {
+      const alvoId = alvoDoGeral(quadroId);
+      const [antes, depois] = [ultima, agora].map(({ curto }) => curto?.linhas.find((l) => l.alvoId === alvoId)?.interrompe);
+      return {
+        alvoId, nome: `${nome}, disjuntor geral`, presenca: 'mantido', campos: [], ...comCurto(noCurto.de(alvoId)),
+        situacao: antes && depois ? situacao(antes === 'atende', depois === 'atende') : null,
       };
     }),
     ...[...depois.values()].map((atual): DivergenciaQuadros => {
@@ -182,5 +198,5 @@ export function detalharDivergenciasQuadros(e: EstudoQuadros, r?: ResultadoProje
     ...ultima.resultados.filter((r) => !atuais.has(r.alvoId))
       .map(({ alvoId, nome }): DivergenciaQuadros => ({ alvoId, nome, presenca: 'excluido', ...semMudanca })),
   ];
-  return todas.filter((d) => d.presenca !== 'mantido' || d.campos.length > 0 || d.situacao || d.geralNovo);
+  return todas.filter((d) => d.presenca !== 'mantido' || d.campos.length > 0 || d.curto || d.situacao || d.geralNovo);
 }

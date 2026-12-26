@@ -2,7 +2,7 @@
 // que o cálculo já recusa com pendência; onde ele não recusaria, vale o lado seguro e a pendência sai daqui.
 import type { Cabo } from '../../nucleo/tipos';
 import {
-  alvoDoSecundario, alvoDoTrafo, type Circuito, type Fase, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
+  alvoDoSecundario, alvoDoTrafo, semParticularesSoltos, type Circuito, type Fase, type LinhaDeDisjuntor, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from './projeto';
 import type { Ajuste, Carga, TipoCarga } from './tiposDeCarga';
 
@@ -21,6 +21,14 @@ const numeroOuNulo = (v: unknown) => v === null || ehNumero(v);
 const caboValido = (c: Cabo) => Boolean(c) && [c.origem, c.isolacao, c.arranjo].every((t) => typeof t === 'string')
   && (c.material === 'cobre' || c.material === 'aluminio')
   && [c.secao, c.r, c.x, c.tempRef].every(Number.isFinite) && c.secao > 0 && c.r > 0 && c.x >= 0;
+
+const linhaValida = (l: LinhaDeDisjuntor) => {
+  const numeros = (x: unknown, ...campos: string[]) => ehObjeto(x) && campos.every((k) => Number.isFinite((x as Record<string, unknown>)[k]));
+  const listaDe = <T,>(v: T[], serve: (x: T) => boolean) => Array.isArray(v) && v.every(serve);
+  return ehObjeto(l) && (l.curvas === null || listaDe(l.curvas, (x) => ['B', 'C', 'D'].includes(x))) && listaDe(l.capacidades, (x) => numeros(x, 'ate', 'ka'))
+    && listaDe(l.correntes, (x) => numeros(x, 'de', 'ate') && numeroOuNulo(x.disparo)
+      && (x.energia === null || (numeros(x.energia, 'desde', 'tensao') && listaDe(x.energia.pontos, (y) => numeros(y, 'ik', 'i2t')))));
+};
 
 export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
   const faltas: Falta[] = [];
@@ -150,7 +158,18 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
   const disjuntores = lista(p.disjuntores, 'disjuntores');
   exigir(disjuntores.every(ehNumero), null, 'Há disjuntor sem corrente na lista de disjuntores: corrija a lista.');
 
-  const projeto: Projeto = {
+  // O curto fica como veio: cada verificação recusa o que lhe falta. Só não passa por desligado, ou por vazio, o que não se pôde ler.
+  if (p.curto !== undefined && exigir(ehObjeto(p.curto), null, 'Os dados do curto-circuito não puderam ser lidos.')
+    && exigir(typeof p.curto.ligado === 'boolean', null, 'Diga se o curto-circuito é verificado.') && p.curto.ligado) {
+    // Uma linha ou um valor próprio ilegível não pode dar a vez, calado, a outra linha que atenda.
+    const { disjuntores: linhas, particulares } = p.curto;
+    if (exigir(Array.isArray(linhas), null, 'As linhas de disjuntores do curto-circuito não puderam ser lidas.')) {
+      exigir(linhas.every(linhaValida), null, 'Há linha de disjuntores do curto-circuito com dado ausente ou inválido: corrija-a ou acrescente-a de novo.');
+    }
+    exigir(ehObjeto(particulares) && Object.values(particulares).every(ehObjeto), null, 'Os dados próprios dos disjuntores, do curto-circuito, não puderam ser lidos.');
+  }
+
+  const projeto: Projeto = semParticularesSoltos({
     ...p,
     tensaoLinha: numero(p.tensaoLinha, null, 'Tensão de linha'), tensaoFase: numero(p.tensaoFase, null, 'Tensão de fase'),
     quedaInicialPct: numero(p.quedaInicialPct, null, 'Queda inicial'),
@@ -161,7 +180,7 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
     ...(p.recomecarNoTransformador !== undefined && { recomecarNoTransformador: { motivo: texto(objeto(p.recomecarNoTransformador).motivo) } }),
     desprezarLeves: simOuNao(p.desprezarLeves, false, null,
       'Diga se os circuitos pouco carregados são desprezados na contagem. Até lá, todos contam.'),
-  };
+  });
   return { projeto, faltas };
 }
 

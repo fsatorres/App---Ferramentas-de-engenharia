@@ -3,8 +3,9 @@ import corfioCsv from '../catalogo/dados/cabos-corfio-bt.csv?raw';
 import { lerCsv } from '../catalogo/csv';
 import { ORIGEM_PADRAO } from '../catalogo/fabrica';
 import type { EstudoQuadros } from '../estudos/tipos';
+import { calcularProjeto } from '../modulos/quadros/calculo';
 import {
-  novoCircuito, novoProjeto, type Circuito, type Fase, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
+  novoCircuito, novoProjeto, type Circuito, type Curto, type Fase, type LinhaDeDisjuntor, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from '../modulos/quadros/projeto';
 import type { Carga } from '../modulos/quadros/tiposDeCarga';
 
@@ -164,4 +165,43 @@ export function projetoComTrafo(dados: Partial<Projeto> = {}): Projeto {
     circuitos: [circuito('c1', 'QD2', 'ABC', [carga({ id: 'k1', potencia: 50000, unidade: 'VA', fp: 0.92 })])],
     ...dados,
   });
+}
+
+// Curto-circuito ligado, e tudo atende: o cabo de c1 conferido no catálogo; c2 com outra linha, escolhida; o geral de QD1 e o
+// trecho depois do transformador de c3 com valores próprios. Dados fictícios.
+export function projetoComCurto(): Projeto {
+  const cabo = (dados: Partial<Trecho>): Partial<Trecho> => ({ origemCabo: ORIGEM_PADRAO, arranjo: '3 condutores em trifólio', ...dados });
+  const linha = (id: string, nome: string, energia: LinhaDeDisjuntor['correntes'][0]['energia']): LinhaDeDisjuntor => ({
+    id, nome, fonte: 'Catálogo fictício, p. 1', curvas: ['B', 'C', 'D'], capacidades: [{ ate: 230, ka: 30 }, { ate: 440, ka: 20 }],
+    correntes: [{ de: 6, ate: 630, disparo: null, energia }],
+  });
+  const curto: Curto = {
+    ligado: true,
+    fonte: {
+      modo: 'transformador', potencia: 150, impedancia: 3.5, perdasVazio: 300, perdasTotais: 2150, potenciaDeCurto: 100,
+      cabo: { origemCabo: ORIGEM_PADRAO, arranjo: null, secao: 95, neutro: 95, condutoresPorFase: 1, comprimento: 5 },
+    },
+    disjuntores: [linha('l1', 'Linha A', null), linha('l2', 'Linha B', { desde: 0.1, pontos: [{ ik: 5, i2t: 15000 }, { ik: 20, i2t: 40000 }], tensao: 440 })],
+    particulares: {
+      c2: { linhaId: 'l2' }, 'QD1:geral': { capacidade: { ka: 15, tensao: 380 } },
+      'c3:secundario': { disparo: 200, energia: { ik: 5, i2t: 30000, tensao: 220 } }, c3: { linhaId: 'l2' },
+    },
+  };
+  const p = projeto({
+    tensaoLinha: 380, tensaoFase: 220, curto,
+    quadros: [
+      quadro('QDG', { alimentador: cabo({ comprimento: 15, secao: 70, disjuntor: 125 }) }),
+      quadro('QD1', { paiId: 'QDG', alimentador: cabo({ comprimento: 10, secao: 25, disjuntor: 50 }) }),
+    ],
+    circuitos: [
+      circuito('c1', 'QDG', 'A', [carga({ id: 'k1' })], { numero: '1', nome: 'Tomadas', trecho: cabo({ comprimento: 20, secao: 4, disjuntor: 16 }) }),
+      circuito('c2', 'QD1', 'ABC', [carga({ id: 'k2', potencia: 3000 })], { numero: '2', nome: 'Forno', trecho: cabo({ comprimento: 5, secao: 4, disjuntor: 16 }) }),
+      circuito('c3', 'QDG', 'ABC', [carga({ id: 'k3', potencia: 5000 })], {
+        numero: '3', nome: 'Torno', comNeutro: false, trecho: cabo({ comprimento: 5, secao: 6, disjuntor: 20 }),
+        transformador: trafoDaCarga({ secundario: cabo({ comprimento: 2, secao: 6, disjuntor: 20 }) }),
+      }),
+    ],
+  });
+  curto.particulares.c1 = { conferido: { referencia: 'Catálogo fictício, p. 3', ...calcularProjeto(p).circuitos.c1.curto!.aConferir! } };
+  return p;
 }

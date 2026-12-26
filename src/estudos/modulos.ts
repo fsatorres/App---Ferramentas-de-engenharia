@@ -42,6 +42,10 @@ const temTrafo = ({ projeto: p, emissoes }: EstudoQuadros) => p.recomecarNoTrans
 const temTrafoEmCircuito = ({ projeto: p, emissoes }: EstudoQuadros) => p.circuitos.some((c) => c.transformador !== undefined)
   || emissoes.some((x) => x.trafosDosCircuitos !== undefined);
 
+// O que a 0.6.0 não conhece: o curto-circuito, mesmo desligado, também no que já se emitiu. O campo é novo para ela, que assim
+// recusa também o estudo guardado no aparelho.
+const temCurto = ({ projeto: p, emissoes }: EstudoQuadros) => p.curto !== undefined || emissoes.some((x) => x.curto !== undefined);
+
 export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo: M }>> } = {
   'queda-tensao': {
     ler: estudoQueda,
@@ -54,7 +58,7 @@ export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo
     problema: problemaNosQuadros,
     lugar: lugarNosQuadros,
     lugarNaEdicao: lugarNosQuadros,
-    versaoMinima: (e) => (temTrafoEmCircuito(e) ? 8 : temTrafo(e) ? 7 : temGeral(e) ? 6 : temUnifilar(e) ? 5 : temFatoresPorQuadro(e) ? 4 : 3),
+    versaoMinima: (e) => (temCurto(e) ? 9 : temTrafoEmCircuito(e) ? 8 : temTrafo(e) ? 7 : temGeral(e) ? 6 : temUnifilar(e) ? 5 : temFatoresPorQuadro(e) ? 4 : 3),
   },
 };
 const moduloDe = (e: Estudo) => MODULOS[e.modulo] as Modulo<Estudo>;

@@ -1,7 +1,7 @@
 // Curto-circuito básico. Os valores de referência são os do projeto da etapa, conferidos fora do app.
 import { ORIGEM_PADRAO } from '../../catalogo/fabrica';
 import { equacao } from '../../relatorio/equacao';
-import { carga, circuito, HEPR, projeto, quadro, trafoDaCarga, transformador, monofasico } from '../../testes/quadros';
+import { carga, circuito, HEPR, projeto, projetoComCurto, quadro, trafoDaCarga, transformador, monofasico } from '../../testes/quadros';
 import { calcularProjeto } from './calculo';
 import { LINHAS_PRONTAS } from './linhasProntas';
 import { ondeNoEstudo } from './onde';
@@ -9,6 +9,7 @@ import { nomeDoAlvo } from './projeto';
 import type { Circuito, Curto, DisjuntorParticular, FonteDeCurto, LinhaDeDisjuntor, Projeto, Trecho } from './projeto';
 import { calcularComRascunhos, type Rascunhos } from './rascunhos';
 import { avisosDo, situacaoDoProjeto, situacaoDoQuadro } from './resumo';
+import { sanear } from './sanear';
 
 const linha = (nome: string): LinhaDeDisjuntor => ({ id: nome, ...structuredClone(LINHAS_PRONTAS.find((x) => x.nome === nome)!) });
 const PIOR_ANGULO = 9816.73; // A, no QDG com 10 kA na origem: a conta de malhas de 0° a 90°, de 0,1° em 0,1°
@@ -136,6 +137,15 @@ describe('duas fases ao neutro', () => {
       const com = (ik: number) => c1(10, true, null, { conferido: { referencia: 'x', ...aConferir!, ik } }).cabo!.classe;
       expect([com(aConferir!.ik), com(3500)]).toEqual(['atende', 'pendente']);
       emA(c1(10, false).aConferir!.ik, 3375.7);
+    });
+
+    test('num circuito de uma fase, o cabo leva a Ik de fase', () => {
+      const p = comTrafo({ disjuntores: [{ ...TUDO, correntes: [{ de: 1, ate: 1000, disparo: null, energia: null }] }] });
+      p.circuitos = [circuito('c1', 'QD2', 'A', [carga({ potencia: 500 })], { trecho: cabo({ comprimento: 5, secao: 10, disjuntor: 25 }) })];
+      const { c1: c } = dados(p).curto.linhas;
+      emA(c.aConferir!.ik, 3375.7);
+      expect(c.aConferir!.ik).toBe(c.noInicio.maxima);
+      expect(c.cabo!.passos.some((y) => y.titulo === DO_NEUTRO)).toBe(false);
     });
 
     test('a memória diz quando a do neutro mandou', () => {
@@ -479,6 +489,18 @@ describe('cabo', () => {
       expect(com1(mudar)).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('os dados da linha do disjuntor mudaram') });
     });
 
+    test('a ordem das chaves do I²t da linha não a derruba', () => {
+      const comEnergia = (energia: LinhaDeDisjuntor['correntes'][0]['energia']): LinhaDeDisjuntor => ({ ...TUDO, correntes: [{ de: 1, ate: 1000, disparo: null, energia }] });
+      const antes = comEnergia({ desde: 0.1, tensao: 440, pontos: [{ ik: 1, i2t: 2 }] });
+      const { aConferir } = dados(caso({}, { disjuntores: [antes] })).c;
+      const depois = (energia: LinhaDeDisjuntor['correntes'][0]['energia']) =>
+        dados(caso({}, { disjuntores: [comEnergia(energia)], ...particular({ conferido: { referencia: 'x', ...aConferir! } }) })).c.cabo!;
+      expect(depois({ pontos: [{ i2t: 2, ik: 1 }], tensao: 440, desde: 0.1 }).classe).toBe('atende');
+      for (const outra of [{ desde: 0.2 }, { tensao: 400 }, { pontos: [{ ik: 1, i2t: 3 }] }, { pontos: [{ ik: 1.1, i2t: 2 }] }]) {
+        expect(depois({ desde: 0.1, tensao: 440, pontos: [{ ik: 1, i2t: 2 }], ...outra }).texto).toContain('os dados da linha do disjuntor mudaram');
+      }
+    });
+
     test.each<[string, DisjuntorParticular]>([
       ['disparo', { disparo: 150 }], ['capacidade', { capacidade: { ka: 20, tensao: 380 } }], ['energia', { energia: { ik: 1, i2t: 1, tensao: 380 } }],
     ])('mudou %s próprio do disjuntor: não vale mais', (_, meu) => {
@@ -604,6 +626,60 @@ describe('o que falta', () => {
     expect(situacaoDoProjeto(p, r).texto).toBe('ATENDE');
   });
 
+  describe('só reservas, mas com o que resolver: continua pendente', () => {
+    const comReserva = (mudar: (c: Circuito) => void = () => {}) => {
+      const p = caso({ secao: 4 });
+      p.circuitos.push(circuito('r', 'QDG', 'A', [carga({ reserva: true })], { trecho: cabo({ comprimento: 5 }) }));
+      mudar(p.circuitos[1]);
+      return p;
+    };
+    const pendente = (r: ReturnType<typeof calcularProjeto>, alvo = 'r') => {
+      expect(r.curto!.linhas[alvo]?.interrupcao.classe).toBe('pendente');
+      expect(r.curto!.avisos.some((x) => x.includes('só há cargas de reserva'))).toBe(false);
+      expect(r.atende).toBe(false);
+    };
+
+    test('sem nada a resolver, não há linha', () => {
+      const r = calcularProjeto(comReserva());
+      expect([r.atende, Object.keys(r.curto!.linhas)]).toEqual([true, ['QDG', 'c']]);
+    });
+
+    test('com pendência no trecho', () => {
+      pendente(calcularProjeto(comReserva((c) => { c.trecho.comprimento = undefined as never; })));
+    });
+
+    test('com pendência só no trecho depois do transformador', () => {
+      const p = comReserva((c) => { c.comNeutro = true; c.transformador = monofasico({ comNeutro: true, secundario: cabo({ comprimento: undefined }) }); });
+      pendente(calcularProjeto(p), 'r:secundario');
+    });
+
+    test('com campo por terminar nele', () => {
+      pendente(calcularComRascunhos(comReserva(), { r: { comprimento: '5,' } }));
+    });
+
+    test('à espera de um campo de outro trecho', () => {
+      pendente(calcularProjeto(comReserva(), { campos: new Set(), esperam: new Set(['r']) }));
+    });
+
+    test('um quadro sem circuito nenhum', () => {
+      const p = comReserva();
+      p.quadros.push(quadro('QV', { paiId: 'QDG', alimentador: cabo({ comprimento: 10 }) }));
+      const { curto: k, r } = dados(p);
+      for (const id of ['QV', 'QV:geral']) expect(k.linhas[id].interrupcao.classe, id).toBe('pendente');
+      expect(r.atende).toBe(false);
+    });
+
+    test('um circuito sem carga nenhuma não é de reserva, nem o quadro que o tem', () => {
+      const p = comReserva();
+      p.quadros.push(quadro('QV', { paiId: 'QDG', alimentador: cabo({ comprimento: 10 }) }));
+      p.circuitos.push({ ...p.circuitos[1], id: 'v', quadroId: 'QV', cargas: [] }, { ...p.circuitos[1], id: 'w', quadroId: 'QV', cargas: [carga({ reserva: true })] });
+      const { curto: k, r } = dados(p);
+      for (const id of ['v', 'QV', 'QV:geral']) expect(k.linhas[id].interrupcao.classe, id).toBe('pendente');
+      expect(k.linhas).not.toHaveProperty('w');
+      expect(r.atende).toBe(false);
+    });
+  });
+
   test('sem dimensionamento por outro motivo continua pendente', () => {
     const vazio = caso({ secao: 4 });
     vazio.quadros.push(quadro('QV', { paiId: 'QDG', alimentador: cabo({ comprimento: 10 }) }));
@@ -725,4 +801,133 @@ test('o lugar de um dado do curto num arquivo recusado', () => {
   expect(lugar('disjuntores[0].capacidades[1].ka')).toContain('linha de disjuntores 1');
   expect(lugar('particulares.c:secundario.capacidade')).toContain('dados próprios de um disjuntor');
   expect(lugar('particulares.c:secundario.capacidade')).not.toContain('c:secundario');
+});
+
+describe('sugestão de seção depois do transformador de um circuito, com a de antes automática', () => {
+  // O trecho 1 diminui quando o 2 aumenta, porque os dois dividem a queda.
+  const comDois = (dadosDoTrafo: Parameters<typeof trafoDaCarga>[0], doCurto: Partial<Curto>, primeiro: Partial<Trecho>, potencia = 7000, segundo: Partial<Trecho> = {}) => {
+    const p = caso({}, doCurto);
+    p.circuitos = [circuito('c', 'QDG', 'ABC', [carga({ potencia })], {
+      numero: '7', nome: 'Torno', comNeutro: false, trecho: cabo({ comprimento: 60, disjuntor: 25, ...primeiro }),
+      transformador: trafoDaCarga({ ...dadosDoTrafo, secundario: cabo({ comprimento: 60, disjuntor: 25, ...segundo }) }),
+    })];
+    return p;
+  };
+  const sugerida = (textos: string[]) => {
+    const [, secao] = /^Aumente a seção para (\S+) mm²/.exec(textos.find((x) => x.startsWith('Aumente')) ?? '') ?? [];
+    return secao === undefined ? null : Number(secao.replace(',', '.'));
+  };
+  const comSecoes = (p: Projeto, segunda: number, primeira: number | null = null) => {
+    const novo = structuredClone(p);
+    novo.circuitos[0].transformador!.secundario.secao = segunda;
+    novo.circuitos[0].trecho.secao = primeira;
+    return calcularProjeto(novo);
+  };
+
+  test('de um disparo reprovado, só sai a que resolve mesmo, ou a ordem de fixar o trecho 1', () => {
+    const vistos = { simples: 0, fixando: 0, nenhuma: 0 };
+    for (const comprimento of [40, 80, 120]) {
+      for (const depois of [20, 40, 70]) {
+        for (let disparo = 100; disparo <= 420; disparo += 8) {
+          const p = comDois({}, { particulares: { 'c:secundario': { disparo } } }, { comprimento }, 7000, { comprimento: depois });
+          const r = calcularProjeto(p);
+          const { disparo: v, sugestoes } = r.curto!.linhas['c:secundario'];
+          if (v!.classe !== 'nao-atende') continue;
+          const secao = sugerida(sugestoes);
+          if (secao === null) { vistos.nenhuma++; continue; }
+          const primeira = r.circuitos.c.dimensionado!.secao;
+          const fixar = sugestoes.find((x) => x.startsWith('Aumente'))!.includes('fixe');
+          vistos[fixar ? 'fixando' : 'simples']++;
+          expect(comSecoes(p, secao, fixar ? primeira : null).curto!.linhas['c:secundario'].disparo!.classe, `${comprimento} ${depois} ${disparo}`).toBe('atende');
+          if (fixar) expect(sugestoes.join(' ')).toContain(`fixe em ${String(primeira).replace('.', ',')} mm² a seção de ${nomeDoAlvo(p, 'c')}`);
+        }
+      }
+    }
+    expect(vistos.simples).toBeGreaterThan(0);
+    expect(vistos.fixando).toBeGreaterThan(0);
+  });
+
+  test('com a de antes fixada, a sugestão é a de sempre', () => {
+    const p = comDois({}, { particulares: { 'c:secundario': { disparo: 450 } } }, { secao: 10 });
+    const { disparo, sugestoes } = calcularProjeto(p).curto!.linhas['c:secundario'];
+    expect(disparo!.classe).toBe('nao-atende');
+    expect(comSecoes(p, sugerida(sugestoes)!, 10).curto!.linhas['c:secundario'].disparo!.classe).toBe('atende');
+    expect(sugestoes.join(' ')).not.toContain('fixe');
+  });
+});
+
+describe('curto ausente ou danificado', () => {
+  const classes = (p: Projeto) => {
+    const { atende, curto: k, pendencias } = calcularProjeto(p);
+    return { atende, semLer: pendencias.some((x) => /não puderam ser lid|dado ausente/.test(x.mensagem)), linhas: Object.fromEntries(Object.entries(k?.linhas ?? {}).map(([id, l]) => [id, [l.interrupcao, l.disparo, l.cabo].map((v) => v?.classe)])) };
+  };
+
+  test.each([['nulo', null], ['texto', 'x'], ['lista', []], ['vazio', {}], ['ligado de outro tipo', { ...curto(), ligado: 'sim' }], ['ligado nulo', { ...curto(), ligado: null }]])(
+    '%s: não quebra, não atende e diz o que há', (_, valor) => {
+      const r = calcularProjeto({ ...caso({ secao: 4 }), curto: valor as never });
+      expect(r.atende).toBe(false);
+      expect(r.pendencias).toContainEqual({ alvoId: null, mensagem: expect.stringContaining('curto-circuito') });
+      expect(calcularComRascunhos({ ...caso({ secao: 4 }), curto: valor as never }, { c: { comprimento: '1,' } }).atende).toBe(false);
+    });
+
+  // Troca cada valor do curto por outro de tipo errado.
+  test('qualquer valor de tipo errado: não quebra, e nada que reprovava ou estava pendente passa a atender', () => {
+    type Solto = Record<string, unknown>;
+    const inteiro = projetoComCurto();
+    const reprovado = projetoComCurto();
+    Object.assign(reprovado.curto!.particulares, { c1: {}, c2: { linhaId: 'l1' }, 'QD1:geral': { capacidade: { ka: 1, tensao: 380 } } });
+    const lugares = (v: unknown, caminho: string[] = []): string[][] => (v && typeof v === 'object'
+      ? Object.entries(v).flatMap(([k, x]) => [[...caminho, k], ...lugares(x, [...caminho, k])]) : []);
+    for (const base of [inteiro, reprovado]) {
+      const antes = classes(base);
+      for (const caminho of lugares(base.curto)) {
+        if (base === inteiro && caminho[1] !== 'c1') continue; // só a conferência difere entre os dois
+        for (const valor of [null, undefined, 'x', 0, [], {}, [null]]) {
+          const p = structuredClone(base);
+          const dono = caminho.slice(0, -1).reduce((x, k) => x[k] as Solto, p.curto as unknown as Solto);
+          const original = dono[caminho.at(-1)!];
+          dono[caminho.at(-1)!] = valor;
+          const onde = `${caminho.join('.')} = ${JSON.stringify(valor)}`;
+          let depois: ReturnType<typeof classes>;
+          try { depois = classes(p); } catch (erro) { throw new Error(`${onde}: ${String(erro)}`, { cause: erro }); }
+          if (caminho[0] === 'ligado' && valor !== true) expect(depois.atende, onde).toBe(false);
+          // Sem os dados próprios valem os da linha, e a falta deles é admitida; o que não se lê deixa uma pendência no projeto.
+          if (caminho[0] === 'particulares' && caminho.length < 4 && (valor === undefined || JSON.stringify(valor) === '{}')) continue;
+          // Um número ou uma lista no lugar de outros é um dado que se lê: a linha pode deixar de servir, e valer a seguinte.
+          if (caminho[0] === 'disjuntores' && ((valor === 0 && typeof original === 'number') || (Array.isArray(valor) && !valor.length && Array.isArray(original)))) continue;
+          if (depois.semLer) {
+            expect(depois.atende, onde).toBe(false);
+            continue;
+          }
+          for (const [id, vs] of Object.entries(antes.linhas)) {
+            vs.forEach((v, i) => { if (v !== 'atende') expect(depois.linhas[id]?.[i], `${onde}, ${id}`).not.toBe('atende'); });
+          }
+        }
+      }
+    }
+  });
+
+  test('sanear tira os dados próprios de disjuntor que não existe mais, e só eles', () => {
+    const p = projetoComCurto();
+    const antes = structuredClone(p.curto!);
+    expect(sanear(p).projeto.curto).toEqual(antes);
+    Object.assign(p.curto!.particulares, { sumiu: { disparo: 1 }, 'QDG:geral': {}, 'c1:secundario': {}, 'c3:trafo': {} });
+    const { projeto: limpo, faltas } = sanear(p);
+    expect(limpo.curto).toEqual(antes);
+    expect(faltas).toEqual([]);
+    expect(p.curto!.particulares).toHaveProperty('sumiu');
+    p.quadros[1].geral = null;
+    delete p.circuitos[2].transformador;
+    expect(Object.keys(sanear(p).projeto.curto!.particulares)).toEqual(['c2', 'c3', 'c1']);
+  });
+
+  test('sanear não conserta calado: lista e dados próprios ilegíveis viram pendência', () => {
+    for (const parte of [{ disjuntores: null }, { particulares: undefined }, { particulares: [] }]) {
+      const p = projetoComCurto();
+      Object.assign(p.curto!, parte);
+      expect(sanear(p).faltas, JSON.stringify(parte)).toHaveLength(1);
+      p.curto!.ligado = false;
+      expect(sanear(p).faltas).toEqual([]);
+    }
+  });
 });

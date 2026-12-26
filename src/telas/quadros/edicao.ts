@@ -5,7 +5,7 @@ import { classeDaIsolacao, sugerirTipo, type Instalacao } from '../../modulos/am
 import { METODOS } from '../../modulos/ampacidade/metodos';
 import {
   motivoDoRecomeco,
-  alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, novoCircuito, tensoesDaEntrada, trechosDoProjeto,
+  alvoDoGeral, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, copiarParticulares, semParticularesSoltos, novoCircuito, tensoesDaEntrada, trechosDoProjeto,
   type Circuito, type DadosDoUnifilar, type Dps, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga, type Transformador,
   type Trecho, alvosDoTrafo, donoDoTrafo,
 } from '../../modulos/quadros/projeto';
@@ -20,7 +20,9 @@ import type { Cabo } from '../../nucleo/tipos';
 export type Mudanca = (e: EstudoQuadros) => EstudoQuadros;
 
 export const noProjeto = (mudar: (p: Projeto) => Projeto): Mudanca => (e) => {
-  const projeto = mudar(e.projeto);
+  const mudado = mudar(e.projeto);
+  // Com o quadro, o circuito, o transformador ou o disjuntor geral que sai, saem os dados próprios do disjuntor dele.
+  const projeto = mudado === e.projeto ? mudado : semParticularesSoltos(mudado);
   return projeto === e.projeto ? e : { ...e, projeto };
 };
 
@@ -371,7 +373,7 @@ export const duplicarCircuito = (id: string, novoId: string = crypto.randomUUID(
   };
   // O transformador da cópia é outro: o nome automático segue a numeração.
   if (copia.transformador && /^TR\d+$/.test(copia.transformador.nome.trim())) copia.transformador.nome = proximoNome(e.projeto);
-  let novo = noProjeto((p) => ({ ...p, circuitos: p.circuitos.toSpliced(i + 1, 0, copia) }))(e);
+  let novo = noProjeto((p) => copiarParticulares({ ...p, circuitos: p.circuitos.toSpliced(i + 1, 0, copia) }, ids))(e);
   for (const [de, para] of ids) {
     if (e.rascunhos[de]) novo = { ...novo, rascunhos: { ...novo.rascunhos, [para]: { ...e.rascunhos[de] } } };
     for (const campo of ['fator', 'motivo']) {
@@ -443,7 +445,7 @@ export const excluirQuadro = (id: string): Mudanca => (e) => {
   let novo = e;
   for (const circuito of fora.circuitos) novo = excluirCircuito(circuito)(novo);
   novo = noProjeto((p) => semRecomecoSemTrafo({ ...p, quadros: p.quadros.filter((q) => !fora.quadros.includes(q.id)) }))(novo);
-  return semRascunhosDe(novo, fora.quadros.flatMap((x) => [x, alvoDoTrafo(x), alvoDoSecundario(x)]));
+  return semRascunhosDe(novo, fora.quadros.flatMap((x) => [x, ...alvosDoTrafo(x), alvoDoGeral(x)]));
 };
 
 // ---- Transformador ----
@@ -555,10 +557,10 @@ export const escolherRecomeco = (motivo: string | null): Mudanca => noProjeto(({
 // ---- Disjuntor geral na entrada ----
 
 // Sem o campo, há o geral e ele é automático: o projeto só guarda o que difere disso.
-export const escolherGeral = (quadroId: string, geral: Quadro['geral']): Mudanca => noProjeto((p) => ({
+export const escolherGeral = (quadroId: string, geral: Quadro['geral']): Mudanca => (e) => semRascunhosDe(noProjeto((p) => ({
   ...p,
   quadros: naLista(p.quadros, quadroId, ({ geral: _, ...q }) => (geral === undefined ? q : { ...q, geral })),
-}));
+}))(e), geral === null ? [alvoDoGeral(quadroId)] : []);
 
 // ---- Dados do unifilar ----
 
