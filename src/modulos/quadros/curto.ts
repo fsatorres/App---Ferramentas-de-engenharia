@@ -9,11 +9,11 @@ import type { PorTerminar, ResultadoProjeto, ResultadoTrecho } from './calculo';
 import { secaoDoNeutro, type Dimensionado } from './dimensionamento';
 import { carregadosDe, familiaDoTrecho, indexarCabos } from './familias';
 import {
-  comprimentoPara, daCorrente, daMediaTensao, estender, FATOR_DE_TENSAO, faltasDe, limitesDeCurto, modulo, passarPeloTrafo, piorFalta,
-  type Condutor, type Condutores, type Extremo, type Falta, type Rede, type TipoDeCurto,
+  comprimentoPara, correnteNoNeutro, daCorrente, daMediaTensao, estender, FATOR_DE_TENSAO, faltasDe, faltasNaMaxima, limitesDeCurto, modulo, passarPeloTrafo, piorFalta,
+  type Condutor, type Condutores, type Extremo, type Falta, type FaltaDupla, type Rede, type TipoDeCurto,
 } from './impedancia';
 import {
-  alimentadorComNeutro, alvoDoGeral, alvoDoSecundario, alvoDoTrafo, chaveDeTexto, geralDoQuadro, nomeDoAlvo, nomeDoQuadro, nomeDoTrafo, ordemDosQuadros,
+  alimentadorComNeutro, alvoDoGeral, alvoDoSecundario, alvoDoTrafo, chaveDeTexto, circuitosAbaixo, geralDoQuadro, nomeDoAlvo, nomeDoQuadro, nomeDoTrafo, ordemDosQuadros,
   tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Circuito, type Conferencia, type Curto, type FaixaDeCorrente, type FonteDeCurto,
   type LinhaDeDisjuntor, type PontoDeEnergia, type Projeto, type Quadro, type Trecho,
 } from './projeto';
@@ -67,10 +67,10 @@ const nosDois = (f: (extremo: Extremo) => SeHouver<{ rede: Rede }>) => Object.fr
 const seguir = (ponto: Ponto, f: (rede: Rede, extremo: Extremo) => SeHouver<{ rede: Rede }>) =>
   nosDois((x) => { const antes = ponto[x]; return falta(antes) ? antes : f(antes.rede, x); });
 
-type Corrente = { ik: number; pior: Falta };
+type Corrente = { ik: number; pior: Falta | FaltaDupla };
 function correnteEm(ponto: SeHouver<{ rede: Rede }>, condutor: Condutor, extremo: Extremo): SeHouver<Corrente> {
   if (falta(ponto)) return ponto;
-  const faltas = faltasDe(ponto.rede, condutor);
+  const faltas = (extremo === 'maxima' ? faltasNaMaxima : faltasDe)(ponto.rede, condutor);
   if (!faltas) return { falta: 'A corrente fase-neutro não se conhece: não há caminho do neutro até a fonte.' };
   const { ik, falta: pior } = piorFalta(faltas, extremo);
   return positivo(ik) ? { ik, pior } : { falta: 'Corrente de curto-circuito fora do que dá para calcular: confira a fonte, os cabos e os transformadores.' };
@@ -80,8 +80,20 @@ const noPonto = (c: SeHouver<Corrente>): CurtoNoPonto => (falta(c) ? { maxima: n
 
 // ---- Memória ----
 
-function passoDaIk(titulo: string, { ik, pior: { tipo, tensao, z, de } }: Corrente, extremo: Extremo): Passo {
+function passoDaIk(titulo: string, { ik, pior }: Corrente, extremo: Extremo): Passo {
   const c = FATOR_DE_TENSAO[extremo];
+  const { tipo, tensao } = pior;
+  if (!('z' in pior)) {
+    const { z1, z0 } = pior;
+    const escrita = (nome: string, { r, x }: typeof z1) => `${nome} com R = ${computado(r)} e X = ${computado(x)}`;
+    return {
+      titulo, formula: 'Ik = c · U / Zcc', substituicao: `Ik = ${formatar(c, 2)} · ${computado(tensao)} / ${computado((c * tensao) / ik)}`, valor: ik, unidade: 'A',
+      referencia: `Falta ${tipo}, na fase que leva mais corrente. Zcc: |Z1 · (Z1 + 2 · Z0)| / |Z0 − k · Z1|, em Ω, com k = 1∠120° ou 1∠240°, o que der a maior corrente; `
+        + `${escrita('Z1', z1)}, ${escrita('Z0', z0)}${z1.w ? `, mais ${computado(z1.w)} da fonte em Z1${z0.w ? ` e ${computado(z0.w)} em Z0` : ''}, no ângulo mais desfavorável` : ''}. `
+        + 'c: fator de tensão da IEC 60909',
+    };
+  }
+  const { z, de } = pior;
   const [u, zcc] = [de === 'Z1' ? tensao * Math.sqrt(3) : de === '2 · Z1 + Z0' ? tensao / Math.sqrt(3) : tensao, modulo(z, extremo)];
   const conta = (letra: string, tensaoDita: string, impedancia: string) => (de === 'Z1' ? `Ik = ${letra} · ${tensaoDita} / (√3 · ${impedancia})`
     : `Ik = ${de === '2 · Z1 + Z0' ? '√3 · ' : ''}${letra} · ${tensaoDita} / ${impedancia}`);
@@ -130,7 +142,11 @@ const PROPRIO = 'valor informado para este disjuntor';
 
 function capacidadeDe(curto: Curto, d: Disjuntor, achada: SeHouver<Achada>): SeHouver<{ ka: number; de: string }> {
   const { capacidade } = curto.particulares?.[d.alvo] ?? {};
-  if (capacidade !== undefined) return positivo(capacidade) ? { ka: capacidade, de: PROPRIO } : { falta: 'Informe a capacidade de interrupção deste disjuntor, em kA, maior que zero.' };
+  if (capacidade !== undefined) {
+    if (!positivo(capacidade?.ka) || !positivo(capacidade.tensao)) return { falta: 'Informe a capacidade de interrupção deste disjuntor, em kA, maior que zero, e a tensão dela.' };
+    return cabe(d.tensao, capacidade.tensao) ? { ka: capacidade.ka, de: PROPRIO }
+      : { falta: `A capacidade de interrupção informada para este disjuntor é a de até ${paraCampo(capacidade.tensao)} V, e ele está em ${paraCampo(d.tensao)} V: informe a desta tensão.` };
+  }
   if (falta(achada)) return achada;
   const ka = capacidadeEm(achada.linha, d.tensao)?.ka;
   return positivo(ka) ? { ka, de: citar(achada.linha) }
@@ -165,7 +181,8 @@ function energiaDe(curto: Curto, d: Disjuntor, achada: SeHouver<Achada>, ik: num
   const { energia: propria } = curto.particulares?.[d.alvo] ?? {};
   const valida = (x: PontoDeEnergia | null | undefined): x is PontoDeEnergia => positivo(x?.ik) && positivo(x?.i2t);
   if (propria !== undefined) {
-    if (!valida(propria)) return { falta: 'o I²t informado para este disjuntor está incompleto' };
+    if (!valida(propria) || !positivo(propria.tensao)) return { falta: 'o I²t informado para este disjuntor está incompleto' };
+    if (!cabe(d.tensao, propria.tensao)) return { falta: `o I²t informado para este disjuntor é o de até ${paraCampo(propria.tensao)} V, e ele está em ${paraCampo(d.tensao)} V` };
     return cabe(ka, propria.ik) ? { ...propria, de: PROPRIO } : { falta: `o I²t informado para este disjuntor vale até ${paraCampo(propria.ik)} kA, abaixo da Ik de ${ditos}` };
   }
   if (falta(achada)) return { falta: 'não há linha de disjuntores que o traga' };
@@ -181,6 +198,11 @@ function energiaDe(curto: Curto, d: Disjuntor, achada: SeHouver<Achada>, ik: num
   return ponto ? { ...ponto, de: citar(linha) } : { falta: `o da ${nome.slice(2)} não chega à Ik de ${ditos}` };
 }
 
+// O que a conferência guarda da linha usada, para saber se mudou.
+const dadosDaLinha = (achada: SeHouver<Achada>, tensao: number): string | null => (falta(achada) ? null : JSON.stringify([
+  escrito(achada.linha.nome), escrito(achada.linha.fonte), capacidadeEm(achada.linha, tensao)?.ka, achada.faixa.disparo, achada.faixa.energia,
+]));
+
 // Por que a conferência deixou de valer; null: vale.
 function conferenciaVencida(c: Conferencia, agora: Omit<Conferencia, 'referencia'>): string | null {
   if (!escrito(c.referencia)) return 'falta a referência do catálogo';
@@ -192,7 +214,9 @@ function conferenciaVencida(c: Conferencia, agora: Omit<Conferencia, 'referencia
   if (typeof c.origemCabo !== 'string' || chaveDeTexto(c.origemCabo) !== chaveDeTexto(agora.origemCabo)) return 'o cabo mudou';
   if (c.in !== agora.in) return 'a corrente do disjuntor mudou';
   if (c.curva !== agora.curva) return 'a curva do disjuntor mudou';
-  return c.linhaId !== agora.linhaId ? 'a linha do disjuntor mudou' : null;
+  if (c.tensao !== agora.tensao) return 'a tensão mudou';
+  if (c.linhaId !== agora.linhaId) return 'a linha do disjuntor mudou';
+  return c.dadosDaLinha !== agora.dadosDaLinha ? 'os dados da linha do disjuntor mudaram' : null;
 }
 
 // ---- Cabos ----
@@ -275,6 +299,7 @@ function calcularFonte(p: Projeto, fonte: FonteDeCurto, indice: ReturnType<typeo
 type Linha = {
   alvo: string; trecho: Trecho; resultado: ResultadoTrecho | undefined; condutor: Condutor; carregados: number;
   tensao: number | undefined; // entre fases
+  avisos: string[];
   inicio: Ponto; onde: string; // onde o cabo começa
   noPonto: Condutor; // o que há ali: o disjuntor interrompe qualquer falta naquele ponto, e não só as dos condutores dele
 };
@@ -301,13 +326,27 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
 
   const pendente = (texto: string, passos: Passo[] = []): Verificacao => ({ classe: 'pendente', texto, passos });
 
+  // Só com cargas de reserva, o trecho não é dimensionado: não há o que verificar, e isso não é pendência.
+  const soReservas = (circuitos: Circuito[]) => circuitos.length > 0 && circuitos.every((c) => c.cargas.length > 0 && c.cargas.every((x) => x.reserva));
+  const semCarga = new Set<string>();
+  const deReserva = [
+    ...(semGerais ? [] : ordem).filter((q) => soReservas(circuitosAbaixo(p, ordem!, q.id))).map(({ id }) => ({ id, resultado: r.quadros[id] })),
+    ...(semGerais ? [] : p.circuitos).filter((c) => soReservas([c])).map(({ id }) => ({ id, resultado: r.circuitos[id] })),
+  ].filter(({ id, resultado }) => {
+    const partes = [[id, resultado], [alvoDoSecundario(id), resultado?.secundario]] as const;
+    return resultado && partes.every(([alvo, x]) => !x || (!x.dimensionado && !x.pendencias.length && !digitando(alvo) && !porTerminar.esperam.has(alvo)));
+  }).map(({ id }) => id);
+  for (const id of deReserva) for (const alvo of [id, alvoDoSecundario(id), alvoDoGeral(id)]) semCarga.add(alvo);
+
+
   // Os condutores de um trecho, com a seção que o dimensionamento deu.
   function condutoresDe({ alvo, trecho, resultado, carregados, condutor }: Linha): SeHouver<{ c: Condutores; familia: Cabo[]; d: Dimensionado }> {
     if (semGerais) return { falta: 'Curto-circuito não calculado: corrija antes os dados gerais do projeto.' };
+    if (semCarga.has(alvo)) return { falta: SEM_SECAO };
     if (digitando(alvo) || porTerminar.esperam.has(alvo)) return { falta: POR_TERMINAR };
     const d = resultado?.dimensionado;
     if (!d) {
-      // Com pendência, o trecho já diz o que lhe falta; sem ela, só tem cargas de reserva.
+      // Com pendência, o trecho já diz o que lhe falta.
       if (!resultado?.pendencias.length) listar(alvo, SEM_SECAO);
       return { falta: SEM_SECAO };
     }
@@ -369,6 +408,7 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
 
   // O disjuntor que fica no barramento: o geral e o do trecho 2 de um quadro. Só a interrupção.
   function noBarramento(alvo: string, trecho: Trecho, corrente: number | null, tensao: number | undefined, q: Quadro, chegada: Ponto, avisos: string[]) {
+    if (semCarga.has(alvo)) return;
     const ik = correnteEm(chegada.maxima, DO_QUADRO, 'maxima');
     const motivo = travado(alvo) ?? (corrente === null || tensao === undefined ? `Espera ${nomeDoAlvo(p, q.id)}, sem disjuntor calculado.` : null);
     if (motivo !== null) {
@@ -382,129 +422,164 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
     fechar(alvo, { noInicio: noPonto(ik), minimaNoFim: null, tipoDaMinima: null, interrupcao: v, sugestoes, avisos, linha: usada(achada), capacidade }, daEspera);
   }
 
+  // O que as verificações do disparo e do cabo usam de uma linha já dimensionada.
+  type Feita = Linha & {
+    c: Condutores; familia: Cabo[]; dimensionado: Dimensionado; d: Disjuntor; achada: SeHouver<Achada>; ik: SeHouver<Corrente>;
+    limites: ReturnType<typeof suportavel>; // null: isolação fora da Tabela 30
+    daEspera: Set<Verificacao>;
+  };
+  const foraDaTabela = ({ c }: Feita) =>
+    `A isolação ${c.fase[0].isolacao.trim() || 'do cabo'} não está na Tabela 30 da NBR 5410: escolha um cabo de PVC, LSHF/A, EPR, HEPR ou XLPE.`;
+
+  // As seções maiores da família, cada uma com o neutro que o dimensionamento daria a ela.
+  function maioresQue({ c, familia, dimensionado, trecho, condutor, carregados }: Feita): Condutores[] {
+    const neutroDe = (secao: number) => secaoDoNeutro(secao, {
+      sistema: condutor.fases === 3 ? 'tri' : 'mono', comNeutro: condutor.neutro, neutroReduzido: trecho.neutroReduzido && carregados !== 4,
+    });
+    return [...new Set(familia.map((k) => k.secao))].filter((x) => x > dimensionado.secao).sort((x, y) => x - y)
+      .flatMap((secao) => comSecao(familia, secao, neutroDe(secao), c) ?? []);
+  }
+
+  // O cabo da linha vai à temperatura final de curto; os de cima, à de serviço.
+  const noFimCom = ({ inicio, trecho, condutor }: Linha, condutores: Condutores): SeHouver<Corrente> => (falta(inicio.minima) ? inicio.minima
+    : correnteEm({ rede: estender(inicio.minima.rede, condutores, trecho.comprimento!, 'minima', 'curto') }, condutor, 'minima'));
+
+  function dispara(f: Feita): { v: Verificacao; minima: SeHouver<Corrente>; comprimentoMaximo?: number; sugestoes: string[] } {
+    const { c, trecho, condutor, d, limites } = f;
+    const minima = limites ? noFimCom(f, c) : { falta: foraDaTabela(f) };
+    const garantia = disparoDe(curto, d, f.achada);
+    if (falta(minima) || falta(garantia)) {
+      const v = pendente(limites && falta(garantia) ? garantia.falta : (minima as { falta: string }).falta,
+        falta(minima) ? [] : [passoDaIk('Ik mínima no fim da linha', minima, 'minima')]);
+      if (limites && !falta(garantia)) f.daEspera.add(v);
+      return { v, minima, sugestoes: [] };
+    }
+    const { corrente, de, daCurva } = garantia;
+    const { rede } = f.inicio.minima as { rede: Rede };
+    // No início, só as faltas que estes condutores permitem.
+    const comUm = faltasDe(estender(rede, c, 1, 'minima', 'curto'), condutor)!;
+    const comprimentos = faltasDe(rede, condutor)!.map((x, i) => comprimentoPara(corrente, x, comUm[i]));
+    const comprimentoMaximo = comprimentos.every((x) => x !== null) ? Math.min(...comprimentos) : undefined;
+    const atende = cabe(corrente, minima.ik);
+    const par = parComparado(minima.ik, corrente, TOLERANCIA);
+    const texto = `Ik mínima de ${par.a} A no fim da linha, ${atende ? 'maior ou igual aos' : 'menor que os'} ${par.b} A que garantem o disparo instantâneo (${de}).`;
+    const passos: Passo[] = [
+      { ...passoDaIk('Ik mínima no fim da linha', minima, 'minima'), limite: corrente, comparacao: texto },
+      {
+        titulo: 'Disparo instantâneo', formula: daCurva ? 'Id = m · In' : 'Id',
+        substituicao: daCurva ? `Id = ${MULTIPLOS[d.curva]} · ${paraCampo(d.in)}` : `Id = ${paraCampo(corrente)}`, valor: corrente, unidade: 'A', referencia: de,
+      },
+      ...(comprimentoMaximo === undefined ? [] : [{
+        titulo: 'Comprimento máximo pelo disparo', formula: 'Ik(Lmax) = Id', substituicao: `Ik(Lmax) = ${paraCampo(corrente)}`,
+        valor: comprimentoMaximo, unidade: 'm', paraBaixo: true,
+      }]),
+    ];
+    const v: Verificacao = { classe: atende ? 'atende' : 'nao-atende', texto, passos };
+    const resto = { v, minima, ...(comprimentoMaximo !== undefined && { comprimentoMaximo }) };
+    if (atende) return { ...resto, sugestoes: [] };
+
+    // Outra curva pode levar a outra linha de disjuntores, com outro disparo.
+    const outra = daCurva && (['C', 'B'] as const).flatMap((curva) => {
+      const outro = { ...d, curva };
+      const x = MULTIPLOS[curva] < MULTIPLOS[d.curva] ? disparoDe(curto, outro, linhaDoDisjuntor(curto, outro)) : { falta: '' };
+      return !falta(x) && cabe(x.corrente, minima.ik) ? [{ curva, corrente: x.corrente }] : [];
+    })[0];
+    const resolve = maioresQue(f).find((m) => { const x = noFimCom(f, m); return !falta(x) && cabe(corrente, x.ik); });
+    const metros = comprimentoMaximo === undefined ? 0 : Math.floor(comprimentoMaximo * 10) / 10;
+    return {
+      ...resto,
+      sugestoes: [
+        ...(outra ? [`Use um disjuntor de ${paraCampo(d.in)} A de curva ${outra.curva}, que dispara com ${paraCampo(outra.corrente)} A.`] : []),
+        ...(daCurva ? [] : [`Use um disjuntor de disparo instantâneo garantido até ${formatar(Math.floor(minima.ik), 0)} A ou, se for ajustável, informe o ajuste, com a tolerância.`]),
+        resolve ? `Aumente a seção para ${mm2(resolve.fase[0].secao)}: a Ik mínima passa a garantir o disparo.`
+          : `Nenhuma seção maior desta família garante o disparo com ${paraCampo(trecho.comprimento!)} m.`,
+        ...(metros > 0 ? [`Com esta seção e este disjuntor, o comprimento máximo é de ${formatar(metros, 1)} m.`] : []),
+      ],
+    };
+  }
+
+  // Com a Ik máxima no início da linha.
+  function aquece(f: Feita, disparou: boolean): { v: Verificacao; aConferir?: CurtoNaLinha['aConferir']; sugestoes: string[] } {
+    const { alvo, trecho, condutor, dimensionado, d, achada, ik, limites, inicio, noPonto: doPonto } = f;
+    if (falta(ik)) {
+      const v = pendente(limites ? ik.falta : foraDaTabela(f));
+      if (limites) f.daEspera.add(v);
+      return { v, sugestoes: [] };
+    }
+    const aConferir = {
+      ik: ik.ik, secao: dimensionado.secao, neutro: condutor.neutro ? dimensionado.neutro : null, origemCabo: trecho.origemCabo, in: d.in, curva: d.curva,
+      tensao: d.tensao, linhaId: usada(achada)?.id ?? null, dadosDaLinha: dadosDaLinha(achada, d.tensao),
+    };
+    if (!limites) return { v: pendente(foraDaTabela(f)), aConferir, sugestoes: [] };
+
+    const { k, secao, energia: suporta } = limites;
+    energiaNaoNormalizada ||= secao < 10;
+    comLshf ||= f.c.fase[0].isolacao.trim().toUpperCase() === 'LSHF/A';
+    const passoDoCabo: Passo = {
+      titulo: 'Energia que o cabo suporta', formula: 'k² · S²', substituicao: `${paraCampo(k)}² · ${paraCampo(secao)}²`, valor: suporta, unidade: 'A²s',
+      referencia: 'NBR 5410, Tabela 30; S é a de um só condutor, a menor entre fase e neutro',
+    };
+    const comparar = (energia: number, titulo: string, de: string, passo: Passo): Verificacao => {
+      const atende = cabe(energia, suporta);
+      const par = parComparado(energia, suporta, TOLERANCIA);
+      const texto = `${titulo} de ${par.a} A²s (${de}), ${atende ? 'dentro dos' : 'acima dos'} ${par.b} A²s que o cabo de ${mm2(secao)} suporta.`;
+      return { classe: atende ? 'atende' : 'nao-atende', texto, passos: [passoDoCabo, { ...passo, limite: suporta, comparacao: texto }] };
+    };
+
+    const dupla = condutor.neutro && condutor.fases > 1 ? faltasNaMaxima((inicio.maxima as { rede: Rede }).rede, doPonto)?.find((x) => !('z' in x)) : undefined;
+    const noNeutro = dupla ? correnteNoNeutro(dupla as FaltaDupla) : 0;
+    const corrente = Math.max(ik.ik, noNeutro);
+    const em100ms = corrente ** 2 * TEMPO;
+    if (disparou && cabe(em100ms, suporta)) {
+      return { aConferir, sugestoes: [], v: comparar(em100ms, 'Energia em 0,1 s', 'disparo instantâneo', {
+        titulo: 'Energia em 0,1 s', formula: 'I² · t', substituicao: `${computado(corrente)}² · 0,1`, valor: em100ms, unidade: 'A²s',
+        referencia: `Supõe o disparo instantâneo concluído em até 0,1 s; I é ${corrente > ik.ik ? 'a corrente do neutro na falta de duas fases a ele, maior que a Ik máxima,'
+          : 'a Ik máxima'} no início da linha`,
+      }) };
+    }
+    const energia = energiaDe(curto, d, achada, ik.ik);
+    if (!falta(energia)) {
+      const v = comparar(energia.i2t, 'I²t do disjuntor', energia.de, {
+        titulo: 'I²t do disjuntor', formula: 'I²t', substituicao: `I²t em ${paraCampo(energia.ik)} kA`, valor: energia.i2t, unidade: 'A²s', referencia: energia.de,
+      });
+      if (v.classe === 'atende') return { v, aConferir, sugestoes: [] };
+      const resolve = maioresQue(f).find((m) => { const x = suportavel(m); return x !== null && cabe(energia.i2t, x.energia); });
+      return { v, aConferir, sugestoes: [resolve
+        ? `Aumente a seção para ${mm2(resolve.fase[0].secao)}, que suporta o I²t deste disjuntor, ou use um disjuntor com I²t menor.`
+        : 'Nenhuma seção maior desta família suporta o I²t deste disjuntor: use um com I²t menor.'] };
+    }
+    const conferido = curto.particulares?.[alvo]?.conferido;
+    const vencida = conferido && conferenciaVencida(conferido, aConferir);
+    if (conferido && !vencida) {
+      return { aConferir, sugestoes: [], v: { classe: 'atende', texto: `Conferido no catálogo do fabricante: ${conferido.referencia.trim()}.`, passos: [passoDoCabo] } };
+    }
+    return { aConferir, sugestoes: [], v: pendente(`${vencida ? `A conferência do cabo no catálogo não vale mais: ${vencida}. ` : ''}Informe o I²t do ${nomeDoDisjuntor(d)}, para ${emKa(ik.ik)} kA: `
+      + `${energia.falta}. O cabo suporta ${formatar(suporta, 0)} A²s. Ou confira no catálogo e escreva a referência.`, [passoDoCabo]) };
+  }
+
   // A linha com o disjuntor no início: as três verificações.
   function verificar(l: Linha) {
-    const { alvo, trecho, condutor, inicio, onde, tensao } = l;
-    const ik = correnteEm(inicio.maxima, l.noPonto, 'maxima');
+    const { alvo, trecho, tensao, avisos } = l;
+    if (semCarga.has(alvo)) return;
+    const ik = correnteEm(l.inicio.maxima, l.noPonto, 'maxima');
     const x = condutoresDe(l);
     const motivo = falta(x) ? x.falta : travado(alvo) ?? (tensao === undefined ? 'Espera a tensão do trecho.' : null);
     if (falta(x) || motivo !== null) {
-      saida.linhas[alvo] = semResultado(motivo!, noPonto(ik), false, []);
+      saida.linhas[alvo] = semResultado(motivo!, noPonto(ik), false, avisos);
       return;
     }
-    const { c, familia, d: dimensionado } = x;
-    const daEspera = new Set<Verificacao>();
-    const d = disjuntorDe(alvo, trecho, dimensionado.in, tensao!);
+    const d = disjuntorDe(alvo, trecho, x.d.in, tensao!);
     const achada = achar(d);
-    const { v: interrupcao, sugestoes, capacidade } = interromper(d, achada, ik, onde, daEspera);
-
-    // Disparo. O cabo da linha vai à temperatura final de curto; os de cima, à de serviço.
-    const limites = suportavel(c);
-    const FORA_DA_TABELA = `A isolação ${c.fase[0].isolacao.trim() || 'do cabo'} não está na Tabela 30 da NBR 5410: escolha um cabo de PVC, LSHF/A, EPR, HEPR ou XLPE.`;
-    const noFimCom = (condutores: Condutores, comprimento: number) => (falta(inicio.minima) ? inicio.minima
-      : correnteEm({ rede: estender(inicio.minima.rede, condutores, comprimento, 'minima', 'curto') }, condutor, 'minima'));
-    const minima = limites ? noFimCom(c, trecho.comprimento!) : { falta: FORA_DA_TABELA };
-    const deDisparo = disparoDe(curto, d, achada);
-    let comprimentoMaximo: number | undefined;
-    let disparo: Verificacao;
-    const neutroPara = (secao: number) => (c.neutro === null ? null : secaoDoNeutro(secao, {
-      sistema: condutor.fases === 3 ? 'tri' : 'mono', comNeutro: true, neutroReduzido: dimensionado.neutro! < dimensionado.secao,
-    }));
-    const maiores = [...new Set(familia.map((k) => k.secao))].filter((s) => s > dimensionado.secao).sort((a, b) => a - b)
-      .flatMap((secao) => comSecao(familia, secao, neutroPara(secao), c) ?? []);
-    if (falta(minima) || falta(deDisparo)) {
-      const passos = falta(minima) ? [] : [passoDaIk('Ik mínima no fim da linha', minima, 'minima')];
-      const proprio = !limites ? FORA_DA_TABELA : falta(deDisparo) ? deDisparo.falta : null;
-      disparo = pendente(proprio ?? (minima as { falta: string }).falta, passos);
-      if (proprio === null) daEspera.add(disparo);
-    } else {
-      const { corrente, de, daCurva } = deDisparo;
-      const atende = cabe(corrente, minima.ik);
-      const par = parComparado(minima.ik, corrente, TOLERANCIA);
-      const rede = (inicio.minima as { rede: Rede }).rede;
-      const comUm = faltasDe(estender(rede, c, 1, 'minima', 'curto'), condutor)!;
-      // No início, só as faltas que estes condutores permitem.
-      const comprimentos = faltasDe(rede, condutor)!.map((f, i) => comprimentoPara(corrente, f, comUm[i]));
-      if (comprimentos.every((v) => v !== null)) comprimentoMaximo = Math.min(...comprimentos);
-      const texto = `Ik mínima de ${par.a} A no fim da linha, ${atende ? 'maior ou igual aos' : 'menor que os'} ${par.b} A que garantem o disparo instantâneo (${de}).`;
-      disparo = {
-        classe: atende ? 'atende' : 'nao-atende', texto,
-        passos: [
-          { ...passoDaIk('Ik mínima no fim da linha', minima, 'minima'), limite: corrente, comparacao: texto },
-          {
-            titulo: 'Disparo instantâneo', formula: daCurva ? 'Id = m · In' : 'Id',
-            substituicao: daCurva ? `Id = ${MULTIPLOS[d.curva]} · ${paraCampo(d.in)}` : `Id = ${paraCampo(corrente)}`, valor: corrente, unidade: 'A', referencia: de,
-          },
-          ...(comprimentoMaximo === undefined ? [] : [{
-            titulo: 'Comprimento máximo pelo disparo', formula: 'Ik(Lmax) = Id', substituicao: `Ik(Lmax) = ${paraCampo(corrente)}`,
-            valor: comprimentoMaximo, unidade: 'm', paraBaixo: true,
-          }]),
-        ],
-      };
-      if (!atende) {
-        const outra = daCurva && (['C', 'B'] as const).find((q) => MULTIPLOS[q] < MULTIPLOS[d.curva] && cabe(MULTIPLOS[q] * d.in, minima.ik));
-        if (outra) sugestoes.push(`Use um disjuntor de ${paraCampo(d.in)} A de curva ${outra}, que dispara com ${paraCampo(MULTIPLOS[outra] * d.in)} A.`);
-        if (!daCurva) sugestoes.push(`Use um disjuntor de disparo instantâneo garantido até ${formatar(Math.floor(minima.ik), 0)} A ou, se for ajustável, informe o ajuste, com a tolerância.`);
-        const resolve = maiores.find((m) => { const i = noFimCom(m, trecho.comprimento!); return !falta(i) && cabe(corrente, i.ik); });
-        sugestoes.push(resolve ? `Aumente a seção para ${mm2(resolve.fase[0].secao)}: a Ik mínima passa a garantir o disparo.`
-          : `Nenhuma seção maior desta família garante o disparo com ${paraCampo(trecho.comprimento!)} m.`);
-        if (comprimentoMaximo !== undefined) sugestoes.push(`Com esta seção e este disjuntor, o comprimento máximo é de ${formatar(Math.floor(comprimentoMaximo * 10) / 10, 1)} m.`);
-      }
-    }
-
-    // Cabo, com a Ik máxima no início da linha.
-    const aConferir = falta(ik) ? undefined : {
-      ik: ik.ik, secao: dimensionado.secao, neutro: condutor.neutro ? dimensionado.neutro : null, origemCabo: trecho.origemCabo, in: d.in, curva: d.curva,
-      linhaId: usada(achada)?.id ?? null,
-    };
-    let cabo: Verificacao;
-    if (!limites) {
-      cabo = pendente(FORA_DA_TABELA);
-    } else if (falta(ik)) {
-      cabo = pendente(ik.falta);
-      daEspera.add(cabo);
-    } else {
-      const { k, secao, energia: suporta } = limites;
-      energiaNaoNormalizada ||= secao < 10;
-      comLshf ||= c.fase[0].isolacao.trim().toUpperCase() === 'LSHF/A';
-      const passoDoCabo: Passo = {
-        titulo: 'Energia que o cabo suporta', formula: 'k² · S²', substituicao: `${paraCampo(k)}² · ${paraCampo(secao)}²`, valor: suporta, unidade: 'A²s',
-        referencia: 'NBR 5410, Tabela 30; S é a de um só condutor, a menor entre fase e neutro',
-      };
-      const em100ms = ik.ik ** 2 * TEMPO;
-            const comparar = (energia: number, titulo: string, de: string, passo: Passo): Verificacao => {
-        const atende = cabe(energia, suporta);
-        const par = parComparado(energia, suporta, TOLERANCIA);
-        const texto = `${titulo} de ${par.a} A²s (${de}), ${atende ? 'dentro dos' : 'acima dos'} ${par.b} A²s que o cabo de ${mm2(secao)} suporta.`;
-        return { classe: atende ? 'atende' : 'nao-atende', texto, passos: [passoDoCabo, { ...passo, limite: suporta, comparacao: texto }] };
-      };
-      const energia = energiaDe(curto, d, achada, ik.ik);
-      const conferido = curto.particulares?.[alvo]?.conferido;
-      const vencida = conferido && conferenciaVencida(conferido, aConferir!);
-      if (cabe(em100ms, suporta) && disparo.classe === 'atende') {
-        cabo = comparar(em100ms, 'Energia em 0,1 s', 'disparo instantâneo', {
-          titulo: 'Energia em 0,1 s', formula: 'I² · t', substituicao: `${computado(ik.ik)}² · 0,1`, valor: em100ms, unidade: 'A²s',
-          referencia: 'Supõe o disparo instantâneo concluído em até 0,1 s; I é a Ik máxima no início da linha',
-        });
-      } else if (!falta(energia)) {
-        cabo = comparar(energia.i2t, 'I²t do disjuntor', energia.de, {
-          titulo: 'I²t do disjuntor', formula: 'I²t', substituicao: `I²t em ${paraCampo(energia.ik)} kA`, valor: energia.i2t, unidade: 'A²s', referencia: energia.de,
-        });
-        if (cabo.classe === 'nao-atende') {
-          const resolve = maiores.find((m) => { const s = suportavel(m); return s !== null && cabe(energia.i2t, s.energia); });
-          sugestoes.push(resolve ? `Aumente a seção para ${mm2(resolve.fase[0].secao)}, que suporta o I²t deste disjuntor, ou use um disjuntor com I²t menor.`
-            : 'Nenhuma seção maior desta família suporta o I²t deste disjuntor: use um com I²t menor.');
-        }
-      } else if (conferido && !vencida) {
-        cabo = { classe: 'atende', texto: `Conferido no catálogo do fabricante: ${conferido.referencia.trim()}.`, passos: [passoDoCabo] };
-      } else {
-        cabo = pendente(`${vencida ? `A conferência do cabo no catálogo não vale mais: ${vencida}. ` : ''}Informe o I²t do ${nomeDoDisjuntor(d)}, para ${emKa(ik.ik)} kA: `
-          + `${energia.falta}. O cabo suporta ${formatar(suporta, 0)} A²s. Ou confira no catálogo e escreva a referência.`, [passoDoCabo]);
-      }
-    }
+    const daEspera = new Set<Verificacao>();
+    const feita: Feita = { ...l, c: x.c, familia: x.familia, dimensionado: x.d, d, achada, ik, limites: suportavel(x.c), daEspera };
+    const interrupcao = interromper(d, achada, ik, l.onde, daEspera);
+    const { v: disparo, minima, comprimentoMaximo, sugestoes } = dispara(feita);
+    const cabo = aquece(feita, disparo.classe === 'atende');
     fechar(alvo, {
-      noInicio: noPonto(ik), minimaNoFim: falta(minima) ? null : minima.ik, tipoDaMinima: falta(minima) ? null : minima.pior.tipo, interrupcao, disparo, cabo,
-      ...(comprimentoMaximo !== undefined && { comprimentoMaximo }), sugestoes, avisos: [], linha: usada(achada), capacidade, ...(aConferir && { aConferir }),
+      noInicio: noPonto(ik), minimaNoFim: falta(minima) ? null : minima.ik, tipoDaMinima: falta(minima) ? null : minima.pior.tipo,
+      interrupcao: interrupcao.v, disparo, cabo: cabo.v, ...(comprimentoMaximo !== undefined && { comprimentoMaximo }),
+      sugestoes: [...interrupcao.sugestoes, ...sugestoes, ...cabo.sugestoes], avisos, linha: usada(achada), capacidade: interrupcao.capacidade,
+      ...(cabo.aConferir && { aConferir: cabo.aConferir }),
     }, daEspera);
   }
 
@@ -525,7 +600,8 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
     const pai = p.quadros.find((x) => x.id === paiId);
     const inicio = paiId === null ? fonte.ponto : chegadas.get(paiId) ?? NENHUM;
     const primeiro: Linha = {
-      alvo: q.id, trecho: q.alimentador, resultado: doQuadro, condutor: { fases: 3, neutro: alimentadorComNeutro(q) }, carregados: 3,
+      alvo: q.id, trecho: q.alimentador, resultado: doQuadro, condutor: { fases: 3, neutro: alimentadorComNeutro(q) },
+      carregados: alimentadorComNeutro(q) ? carregadosDe(3, true, q.alimentador.neutroCarregado) : 3, avisos: [],
       tensao: tensoesDaEntrada(p, q.id)?.linha, inicio, noPonto: DO_QUADRO, onde: pai ? `no quadro ${nomeDoQuadro(pai)}` : 'na origem',
     };
     verificar(primeiro);
@@ -537,7 +613,8 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
       });
       const segundo = alvoDoSecundario(q.id);
       chegada = fimDe({
-        alvo: segundo, trecho: trafo.secundario, resultado: doQuadro?.secundario, condutor: DO_QUADRO, carregados: 3, tensao: tensoes?.linha,
+        alvo: segundo, trecho: trafo.secundario, resultado: doQuadro?.secundario, condutor: DO_QUADRO, avisos: [],
+        carregados: carregadosDe(3, true, trafo.secundario.neutroCarregado), tensao: tensoes?.linha,
         inicio: saiu, noPonto: DO_QUADRO, onde: `na saída do ${nomeDoTrafo(q)}`,
       });
       noBarramento(segundo, trafo.secundario, doQuadro?.secundario?.dimensionado?.in ?? null, tensoes?.linha, q, chegada, [
@@ -557,7 +634,7 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
     const quadro = p.quadros.find((q) => q.id === c.quadroId);
     const n = c.fases.length;
     const primeiro: Linha = {
-      alvo: c.id, trecho: c.trecho, resultado: doCircuito, condutor: { fases: n, neutro: c.comNeutro },
+      alvo: c.id, trecho: c.trecho, resultado: doCircuito, condutor: { fases: n, neutro: c.comNeutro }, avisos: [],
       carregados: trafo?.ligacao === 'triangulo-estrela' ? 3 : carregadosDe(n, c.comNeutro, c.trecho.neutroCarregado),
       tensao: tensoesDoQuadro(p, c.quadroId)?.linha, inicio: chegadas.get(c.quadroId) ?? NENHUM, noPonto: DO_QUADRO, onde: `no quadro ${quadro ? nomeDoQuadro(quadro) : 'sem nome'}`,
     };
@@ -573,7 +650,8 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
     const condutor: Condutor = { fases: monofasico ? 2 : 3, neutro: trafo.comNeutro };
     verificar({
       alvo: segundo, trecho: trafo.secundario, resultado: doCircuito?.secundario, condutor, noPonto: condutor,
-      carregados: monofasico ? 2 : 3, tensao: tensoes?.linha, onde: `na saída do ${nomeDoTrafo(c)}`,
+      carregados: monofasico ? 2 : carregadosDe(3, trafo.comNeutro, trafo.secundario.neutroCarregado), tensao: tensoes?.linha,
+      avisos: [`Um curto entre o ${nomeDoTrafo(c)} e o disjuntor do trecho depois dele não é verificado.`], onde: `na saída do ${nomeDoTrafo(c)}`,
       inicio: semDados ? semTrafo(c) : semRetorno ? nosDois(() => ({ falta: SEM_RETORNO })) : seguir(fimDe(primeiro), (rede) => {
         const depois = passarPeloTrafo(rede, trafo.ligacao, trafo as Placa, tensoes!.linha, n);
         return depois ? { rede: depois } : { falta: SEM_RETORNO };
@@ -584,6 +662,7 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar: PorT
   const motores = p.circuitos.some((c) => ativas(c.cargas).some((x) => x.tipo === 'motor-tri' || x.tipo === 'motor-mono'));
   saida.avisos = [
     ...fonte.avisos,
+    ...deReserva.map((id) => `${nomeDoAlvo(p, id)}: só há cargas de reserva, e o trecho não tem o que verificar no curto-circuito.`),
     ...(motores ? ['Há motores no projeto: a contribuição deles para o curto-circuito não entra na conta e aumenta a Ik máxima.'] : []),
     ...(comLshf ? ['Isolação LSHF/A: não está na Tabela 30 da NBR 5410; o k e a temperatura final são os do PVC, como no guia da Prysmian.'] : []),
     ...(energiaNaoNormalizada ? ['Cabos abaixo de 10 mm²: o k da NBR 5410 ainda não está normalizado para essas seções.'] : []),

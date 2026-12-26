@@ -5,11 +5,13 @@ import { carga, circuito, HEPR, projeto, quadro, trafoDaCarga, transformador, mo
 import { calcularProjeto } from './calculo';
 import { LINHAS_PRONTAS } from './linhasProntas';
 import { ondeNoEstudo } from './onde';
+import { nomeDoAlvo } from './projeto';
 import type { Circuito, Curto, DisjuntorParticular, FonteDeCurto, LinhaDeDisjuntor, Projeto, Trecho } from './projeto';
 import { calcularComRascunhos, type Rascunhos } from './rascunhos';
 import { avisosDo, situacaoDoProjeto, situacaoDoQuadro } from './resumo';
 
 const linha = (nome: string): LinhaDeDisjuntor => ({ id: nome, ...structuredClone(LINHAS_PRONTAS.find((x) => x.nome === nome)!) });
+const PIOR_ANGULO = 9816.73; // A, no QDG com 10 kA na origem: a conta de malhas de 0° a 90°, de 0,1° em 0,1°
 const FONTE = { modo: 'transformador', potencia: 150, impedancia: 3.5, perdasVazio: 0, perdasTotais: 1850, potenciaDeCurto: null, cabo: null } as const;
 // Uma linha que serve a tudo, com I²t folgado: isola o que o teste quer ver.
 const TUDO: LinhaDeDisjuntor = {
@@ -43,8 +45,8 @@ describe('correntes de referência', () => {
     const { curto: k, c } = dados(caso());
     emA(k.origem.maxima, 6837.0);
     expect(k.origem.tipo).toBe('trifásica');
-    emA(k.quadros.QDG.maxima, 6304.9);
-    expect(k.quadros.QDG.tipo).toBe('trifásica');
+    emA(k.quadros.QDG.maxima, 6421.3); // a trifásica é de 6.304,9 A
+    expect(k.quadros.QDG.tipo).toBe('duas fases-neutro');
     expect(c.noInicio).toEqual(k.quadros.QDG);
     emA(c.minimaNoFim, 324.9);
     expect(c.tipoDaMinima).toBe('fase-neutro');
@@ -62,7 +64,6 @@ describe('correntes de referência', () => {
   test('fonte por corrente e rede de 100 MVA', () => {
     const { curto: k, c } = dados(caso({}, { fonte: { modo: 'corrente', maxima: 10, minima: 6 } }));
     emA(k.origem.maxima, 10000);
-    emA(k.quadros.QDG.maxima, 9323.4);
     emA(c.minimaNoFim, 314.3);
     // Com a média tensão, a fase-neutro passa da trifásica (6.538,7 A, em impedancia.test.ts): a Z0 é só a do transformador.
     const { origem } = dados(caso({}, { fonte: { ...FONTE, potenciaDeCurto: 100 } })).curto;
@@ -72,7 +73,193 @@ describe('correntes de referência', () => {
 
   test('o cabo entre a fonte e a origem entra na conta', () => {
     const k = dados(caso({}, { fonte: { ...FONTE, cabo: { origemCabo: ORIGEM_PADRAO, arranjo: null, secao: 70, neutro: 70, condutoresPorFase: 1, comprimento: 15 } } })).curto;
-    emA(k.origem.maxima, 6304.9);
+    emA(k.origem.maxima, 6421.3);
+  });
+});
+
+describe('duas fases ao neutro', () => {
+  const comAlimentador = (comprimento: number, doCurto: Partial<Curto> = {}, trecho: Partial<Trecho> = {}) => {
+    const p = caso(trecho, doCurto);
+    p.quadros[0].alimentador.comprimento = comprimento;
+    return dados(p);
+  };
+
+  test('a que passa da trifásica: com 25 m de alimentador, o Easy9 de 6 kA não atende', () => {
+    const { curto: k, c } = comAlimentador(25, { disjuntores: [linha('Easy9 6 kA')] });
+    emA(k.quadros.QDG.maxima, 6057.2); // trifásica: 5.970,4 A
+    expect(c.noInicio.tipo).toBe('duas fases-neutro');
+    expect(c.interrupcao.classe).toBe('nao-atende');
+    expect(c.interrupcao.passos[0].referencia).toContain('Falta duas fases-neutro');
+    expect(c.interrupcao.passos[0].valor).toBe(c.noInicio.maxima);
+    emA(comAlimentador(26).curto.quadros.QDG.maxima, 6020.3);
+  });
+
+  test('fonte só em kA: nunca abaixo do pior ângulo, e perto dele', () => {
+    const { maxima, tipo } = dados(caso({}, { fonte: { modo: 'corrente', maxima: 10, minima: 6 } })).curto.quadros.QDG;
+    expect(tipo).toBe('duas fases-neutro');
+    expect(maxima!).toBeGreaterThanOrEqual(PIOR_ANGULO);
+    expect(maxima! / PIOR_ANGULO).toBeLessThan(1.005);
+  });
+
+  test('o neutro leva mais que as fases depois do triângulo-estrela: conta nos 0,1 s do cabo', () => {
+    const c1 = (secao: number, comNeutro: boolean) => {
+      const p = comTrafo({ disjuntores: [{ ...TUDO, correntes: [{ de: 1, ate: 1000, disparo: null, energia: null }] }] });
+      Object.assign(p.circuitos[0], { comNeutro, trecho: { ...p.circuitos[0].trecho, secao } });
+      return dados(p).curto.linhas.c1;
+    };
+    emA(c1(16, true).noInicio.maxima, 3375.7);
+    emA(Math.sqrt(c1(16, true).cabo!.passos[1].valor / 0.1), 3826.7);
+    emA(Math.sqrt(c1(16, false).cabo!.passos[1].valor / 0.1), 3375.7);
+    // 10 mm² suportam 3.637 A por 0,1 s.
+    expect([c1(10, false), c1(10, true)].map((x) => x.cabo!.classe)).toEqual(['atende', 'pendente']);
+  });
+});
+
+// Valores de uma conta de malhas nas três fases, feita fora do app sobre a resistência e a reatância do catálogo.
+describe('valores de fora', () => {
+  const EASY9 = { disjuntores: [linha('Easy9 3 kA')] }; // 5 kA até 230 V e 3 kA até 400 V: diz a tensão usada
+  const doCircuito = (fases: string, comNeutro: boolean, trafo?: ReturnType<typeof trafoDaCarga>, doCurto: Partial<Curto> = {}) => {
+    const p = caso({}, doCurto);
+    p.circuitos = [circuito('c', 'QDG', fases, [carga({ potencia: 500 })], { comNeutro, ...(trafo && { transformador: trafo }),
+      trecho: cabo(trafo ? { comprimento: 20, secao: 4, disjuntor: 20 } : { comprimento: 25, secao: 2.5, disjuntor: 16 }) })];
+    return dados(p).curto.linhas;
+  };
+  const DEPOIS = cabo({ comprimento: 10, secao: 6, disjuntor: 32 });
+
+  test('alimentador com dois condutores por fase', () => {
+    const p = caso();
+    p.quadros[0].alimentador = { ...p.quadros[0].alimentador, condutoresPorFase: 2, paralelosConferidos: true, disjuntor: 160 };
+    emA(dados(p).curto.quadros.QDG.maxima, 6665.4);
+  });
+
+  test('os trechos de cima à temperatura de serviço na mínima', () => {
+    const p = caso();
+    p.quadros[0].alimentador.comprimento = 100;
+    emA(dados(p).c.minimaNoFim, 298.6, 0.05);
+    const abaixo = comTrafo();
+    abaixo.circuitos[0].comNeutro = true;
+    emA(dados(abaixo).curto.linhas.c1.minimaNoFim, 1450.4);
+  });
+
+  test('circuito de duas fases sem neutro', () => {
+    const { c } = doCircuito('AB', false);
+    emA(c.minimaNoFim, 550.3);
+    expect(c.tipoDaMinima).toBe('fase-fase');
+  });
+
+  test.each<[string, string, boolean, Parameters<typeof trafoDaCarga>[0], number, number, string]>([
+    ['monofásico entre fases, com neutro', 'AB', false, { ligacao: 'monofasico', comNeutro: true }, 321.1, 256.7, 'fase-neutro'],
+    ['monofásico entre fases, sem neutro', 'AB', false, { ligacao: 'monofasico', comNeutro: false }, 321.1, 256.7, 'fase-fase'],
+    ['monofásico entre fase e neutro', 'A', true, { ligacao: 'monofasico', comNeutro: true }, 273.9, 216.1, 'fase-neutro'],
+    ['estrela-estrela com neutro', 'ABC', true, { ligacao: 'estrela-estrela', comNeutro: true }, 831.2, 415.8, 'fase-neutro'],
+    ['triângulo-estrela sem neutro', 'ABC', false, { ligacao: 'triangulo-estrela', comNeutro: false }, 818.6, 502.0, 'fase-fase'],
+    ['triângulo-estrela com neutro', 'ABC', false, { ligacao: 'triangulo-estrela', comNeutro: true }, 889.8, 502.0, 'fase-fase'],
+  ])('transformador de circuito: %s', (_, fases, comNeutro, trafo, maxima, minima, tipo) => {
+    const t = trafo!.ligacao === 'monofasico' ? monofasico({ ...trafo, secundario: DEPOIS }) : trafoDaCarga({ ...trafo, secundario: DEPOIS });
+    const { c, 'c:secundario': dois } = doCircuito(fases, comNeutro, t, EASY9);
+    emA(dois.noInicio.maxima, maxima, 0.1);
+    emA(dois.minimaNoFim, minima, 0.1);
+    expect(dois.tipoDaMinima).toBe(tipo);
+    expect([c.capacidade, dois.capacidade]).toEqual([3, 5]);
+    expect(dois.avisos.join()).toMatch(/entre o transformador.*não é verificado/i);
+  });
+
+  test('quadro com transformador: cada disjuntor na tensão do lado dele', () => {
+    const { linhas } = dados(comTrafo(EASY9, { secundario: cabo({ comprimento: 5, secao: 70, disjuntor: 63 }) })).curto;
+    expect([linhas.QD2.capacidade, linhas['QD2:secundario'].capacidade]).toEqual([3, 5]);
+  });
+
+  test('linha sem curva e sem o disparo: pendente, e não o múltiplo', () => {
+    expect(dados(caso({}, { disjuntores: [{ ...TUDO, curvas: null }] })).c.disparo).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('não tem curva') });
+  });
+});
+
+describe('valores próprios e a tensão', () => {
+  test.each([['capacidade', { capacidade: { ka: 20, tensao: 380 } }, 'interrupcao'], ['energia', { energia: { ik: 20, i2t: 20000, tensao: 380 } }, 'cabo']] as const)(
+    '%s: vale até a tensão guardada', (_, meu, qual) => {
+      const em = (tensaoLinha: number, tensaoFase: number, x: DisjuntorParticular = meu) =>
+        dados(caso({}, { ...particular(x), disjuntores: [] }, { tensaoLinha, tensaoFase })).c[qual]!;
+      expect(em(380, 220).classe).toBe('atende');
+      expect(em(220, 127).classe).toBe('atende');
+      expect(em(440, 254)).toMatchObject({ classe: 'pendente', texto: expect.stringMatching(/380 V.*440 V/) });
+      const [chave, valor] = Object.entries(meu)[0];
+      for (const tensao of [undefined, NaN, 0]) expect(em(380, 220, { [chave]: { ...valor, tensao } } as never).classe).toBe('pendente');
+    });
+});
+
+// Aplica cada sugestão e confere que a verificação passa.
+function aplicar(p: Projeto, alvo: string, texto: string): { p: Projeto; qual: 'interrupcao' | 'disparo' | 'cabo' } | null {
+  const novo = structuredClone(p);
+  const dono = [...novo.quadros, ...novo.circuitos].find((x) => alvo === x.id || alvo === `${x.id}:secundario`)!;
+  const t = alvo.endsWith(':secundario') ? dono.transformador!.secundario : 'alimentador' in dono ? dono.alimentador : dono.trecho;
+  const { dimensionado } = [...Object.entries(calcularProjeto(p).quadros), ...Object.entries(calcularProjeto(p).circuitos)]
+    .map(([id, r]) => (id === alvo ? r : `${id}:secundario` === alvo ? r.secundario : undefined)).find(Boolean)!;
+  t.secao = dimensionado!.secao;
+  t.disjuntor = dimensionado!.in;
+  const n = (re: RegExp) => { const m = re.exec(texto); return m && Number(m[1].replaceAll('.', '').replace(',', '.')); };
+  const secao = n(/^Aumente a seção para ([\d.,]+) mm²/);
+  if (secao) { t.secao = secao; return { p: novo, qual: texto.includes('Ik mínima') ? 'disparo' : 'cabo' }; }
+  const curva = /curva ([BC]),/.exec(texto);
+  if (curva) { t.curva = curva[1] as 'B'; return { p: novo, qual: 'disparo' }; }
+  const metros = n(/comprimento máximo é de ([\d.,]+) m/);
+  if (metros !== null) { t.comprimento = metros; return { p: novo, qual: 'disparo' }; }
+  const meu = (x: DisjuntorParticular) => { novo.curto!.particulares[alvo] = { ...novo.curto!.particulares[alvo], ...x }; };
+  const disparo = n(/garantido até ([\d.,]+) A/);
+  if (disparo) { meu({ disparo }); return { p: novo, qual: 'disparo' }; }
+  const ka = n(/pelo menos ([\d.,]+) kA/);
+  if (ka) { meu({ capacidade: { ka, tensao: n(/kA em ([\d.,]+) V/)! } }); return { p: novo, qual: 'interrupcao' }; }
+  return null; // as que só dizem que não há seção
+}
+const conferirSugestoes = (p: Projeto) => Object.entries(calcularProjeto(p).curto!.linhas).flatMap(([alvo, l]) => l.sugestoes.flatMap((texto) => {
+  if (alvo.endsWith(':geral')) return [];
+  const feito = aplicar(p, alvo, texto);
+  if (!feito) return texto.startsWith('Nenhuma') ? [] : [`não reconhecida: ${texto}`];
+  const v = calcularProjeto(feito.p).curto!.linhas[alvo][feito.qual];
+  return v === undefined || v.classe === 'atende' ? [] : [`${alvo}: ${texto} -> ${v.classe}: ${v.texto}`];
+}));
+
+describe('sugestões', () => {
+  const reduzido = (neutroCarregado = false, comprimento = 60) => {
+    const p = caso();
+    p.circuitos = [circuito('c', 'QDG', 'ABC', [carga({ potencia: 20000 })], { comNeutro: true,
+      trecho: cabo({ comprimento, secao: 25, disjuntor: 50, neutroReduzido: true, neutroCarregado }) })];
+    return p;
+  };
+
+  test('25 mm² com neutro reduzido: conta com o neutro que a seção maior teria', () => {
+    const p = reduzido();
+    // Com 35 mm² o neutro continua de 25 mm².
+    const { minimaNoFim } = dados({ ...p, circuitos: [{ ...p.circuitos[0], trecho: { ...p.circuitos[0].trecho, secao: 35 } }] }).c;
+    const comNeutroCheio = dados({ ...reduzido(true), circuitos: [{ ...p.circuitos[0], trecho: { ...p.circuitos[0].trecho, secao: 35, neutroCarregado: true } }] }).c.minimaNoFim!;
+    expect(comNeutroCheio).toBeGreaterThan(minimaNoFim! + 5);
+    const disparo = (minimaNoFim! + comNeutroCheio) / 2; // só passa com o neutro igual à fase
+    const texto = (carregado: boolean) => dados({ ...reduzido(carregado), curto: curto({ particulares: { c: { disparo } } }) }).c.sugestoes.join(' ');
+    expect(texto(true)).toContain('para 35 mm²');
+    expect(texto(false)).toMatch(/para (50|70) mm²/);
+    for (const carregado of [false, true]) expect(conferirSugestoes({ ...reduzido(carregado), curto: curto({ particulares: { c: { disparo } } }) })).toEqual([]);
+  });
+
+  test('duas fases com neutro: o neutro reduzido não se aplica', () => {
+    const p = reduzido();
+    p.circuitos[0] = { ...p.circuitos[0], fases: ['A', 'B'], cargas: [carga({ potencia: 5000 })] };
+    const com35 = dados({ ...p, circuitos: [{ ...p.circuitos[0], trecho: { ...p.circuitos[0].trecho, secao: 35 } }] }).c.minimaNoFim!;
+    expect(dados({ ...p, curto: curto({ particulares: { c: { disparo: com35 - 1 } } }) }).c.sugestoes.join(' ')).toContain('para 35 mm²');
+  });
+
+  test('sorteio: toda sugestão, aplicada, resolve', () => {
+    let semente = 7;
+    const r = () => { semente = (semente * 48271) % 2147483647; return semente / 2147483647; };
+    const um = <T,>(x: readonly T[]) => x[Math.floor(r() * x.length)];
+    let quantas = 0;
+    for (let i = 0; i < 80; i++) {
+      const t = () => cabo({ comprimento: 5 + 90 * r(), curva: um(['B', 'C', 'D']), neutroReduzido: r() < 0.5, neutroCarregado: r() < 0.3, ...(r() < 0.5 && { secao: um([4, 10, 25, 35]) }) });
+      const p = caso({}, { disjuntores: [um([linha('ComPacT NSXm F'), linha('Easy9 6 kA'), linha('Easy9 3 kA'), TUDO])] });
+      p.quadros[0].alimentador = { ...p.quadros[0].alimentador, ...t(), secao: null, disjuntor: null };
+      p.circuitos = [0, 1, 2].map((j) => circuito(`c${j}`, 'QDG', um(['A', 'AB', 'ABC']), [carga({ potencia: um([800, 3000]) })], { comNeutro: true, trecho: t() }));
+      quantas += Object.values(calcularProjeto(p).curto!.linhas).reduce((n, l) => n + l.sugestoes.length, 0);
+      expect(conferirSugestoes(p), `caso ${i}`).toEqual([]);
+    }
+    expect(quantas).toBeGreaterThan(100);
   });
 });
 
@@ -124,10 +311,10 @@ describe('disparo', () => {
 describe('interrupção', () => {
   test('Easy9 de 6 kA no QDG não atende; a de 10 kA informada atende', () => {
     const { c, r } = dados(caso({}, { disjuntores: [linha('Easy9 6 kA')] }));
-    expect(c.interrupcao).toMatchObject({ classe: 'nao-atende', texto: expect.stringContaining('6,3') });
+    expect(c.interrupcao).toMatchObject({ classe: 'nao-atende', texto: expect.stringContaining('6,42') });
     expect(c.linha!.nome).toBe('Easy9 6 kA');
     expect(situacaoDoProjeto(caso({}, { disjuntores: [linha('Easy9 6 kA')] }), r).texto).toMatch(/^NÃO ATENDE/);
-    expect(dados(caso({}, { ...particular({ capacidade: 10 }), disjuntores: [linha('Easy9 6 kA')] })).c.interrupcao.classe).toBe('atende');
+    expect(dados(caso({}, { ...particular({ capacidade: { ka: 10, tensao: 380 } }), disjuntores: [linha('Easy9 6 kA')] })).c.interrupcao.classe).toBe('atende');
   });
 
   test('NSXm F de 16 A: interrompe, não dispara, e o cabo depende da seção', () => {
@@ -160,7 +347,7 @@ describe('interrupção', () => {
   });
 
   test('o disjuntor geral: só a interrupção, no barramento, e é do quadro', () => {
-    const p = caso({}, { disjuntores: [TUDO], particulares: { 'QD1:geral': { capacidade: 1 } } });
+    const p = caso({}, { disjuntores: [TUDO], particulares: { 'QD1:geral': { capacidade: { ka: 1, tensao: 380 } } } });
     p.quadros.push(quadro('QD1', { paiId: 'QDG', alimentador: cabo({ comprimento: 10, secao: 16, disjuntor: 50 }) }));
     p.circuitos.push(circuito('d', 'QD1', 'ABC', [carga({ potencia: 3000 })], { trecho: cabo({ comprimento: 5, secao: 2.5, disjuntor: 16 }) }));
     const { curto: k, r } = dados(p);
@@ -190,15 +377,15 @@ describe('cabo', () => {
     const com = (outra: object) => dados(caso({}, { disjuntores: [{ ...TUDO, correntes: [{ de: 1, ate: 1000, disparo: null, energia: { ...energia, ...outra } }] }] })).c.cabo!;
     expect(com({}).passos[1].valor).toBe(80000);
     expect(com({ pontos: [{ ik: 6.2, i2t: 1 }] }).classe).toBe('pendente'); // acima do último
-    expect(com({ desde: 6.4 }).classe).toBe('pendente');
+    expect(com({ desde: 6.43 }).classe).toBe('pendente');
     expect(com({ tensao: 230 }).classe).toBe('pendente');
     expect(com({ pontos: [{ ik: 7, i2t: 82657 }] }).classe).toBe('nao-atende');
   });
 
   test('o I²t digitado só vale até a Ik dele', () => {
-    const com = (ik: number) => dados(caso({}, particular({ energia: { ik, i2t: 20000 } }))).c.cabo!;
-    expect(com(6.31).classe).toBe('atende');
-    expect(com(6.3)).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('6,3') });
+    const com = (ik: number) => dados(caso({}, particular({ energia: { ik, i2t: 20000, tensao: 380 } }))).c.cabo!;
+    expect(com(6.43).classe).toBe('atende');
+    expect(com(6.42)).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('6,42') });
   });
 
   test('a menor entre fase e neutro', () => {
@@ -233,6 +420,7 @@ describe('cabo', () => {
       ['outra linha', { linhaId: 'outra' }, /linha do disjuntor/], ['neutro acrescentado', { neutro: null }, /ganhou neutro/],
       ...[null, 0, NaN, undefined].map((v): [string, object, RegExp] => [`seção ${v}`, { secao: v }, /faltam/]),
       ...[0, NaN, undefined].map((v): [string, object, RegExp] => [`neutro ${v}`, { neutro: v }, /faltam/]), ['Ik perdida', { ik: NaN }, /faltam/],
+      ['outra tensão', { tensao: 220 }, /tensão/], ['tensão perdida', { tensao: undefined }, /tensão/], ['dados da linha perdidos', { dadosDaLinha: undefined }, /linha/],
     ])('deixa de valer: %s', (_, outra, motivo) => {
       expect(com(outra)).toMatchObject({ classe: 'pendente', texto: expect.stringMatching(motivo) });
     });
@@ -242,8 +430,22 @@ describe('cabo', () => {
       expect(com({}, { secao: 4 }).classe).toBe('atende');
     });
 
+    const com1 = (mudar: (x: LinhaDeDisjuntor) => void) => { const x = structuredClone(semEnergia); mudar(x); return com({}, {}, [x]); };
+    test.each<[string, (x: LinhaDeDisjuntor) => void]>([
+      ['nome', (x) => { x.nome = 'Outra'; }], ['fonte', (x) => { x.fonte = 'outra'; }], ['capacidade', (x) => { x.capacidades[0].ka = 60; }],
+      ['disparo', (x) => { x.correntes[0].disparo = 150; }],
+      ['energia', (x) => { x.correntes[0].energia = { desde: 0.1, tensao: 440, pontos: [{ ik: 1, i2t: 1 }] }; }],
+    ])('mudou %s da linha usada, com o mesmo id: não vale mais', (_, mudar) => {
+      expect(com1(mudar)).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('os dados da linha do disjuntor mudaram') });
+    });
+
+    test('a tensão do quadro mudou: não vale mais, mesmo com a Ik menor', () => {
+      const p = caso({}, { disjuntores: [semEnergia], particulares: { c: { conferido: { ...conferido(), ik: 9000 } } } }, { tensaoLinha: 440, tensaoFase: 254 });
+      expect(dados(p).c.cabo).toMatchObject({ classe: 'pendente', texto: expect.stringContaining('a tensão mudou') });
+    });
+
     test('não passa por cima de um I²t que reprova', () => {
-      expect(com({ linhaId: 'tudo' }, {}, [{ ...TUDO, correntes: [{ ...TUDO.correntes[0], energia: { desde: 1, tensao: 440, pontos: [{ ik: 50, i2t: 9e9 }] } }] }]).classe).toBe('nao-atende');
+      expect(com({}, {}, [{ ...TUDO, correntes: [{ ...TUDO.correntes[0], energia: { desde: 1, tensao: 440, pontos: [{ ik: 50, i2t: 9e9 }] } }] }]).classe).toBe('nao-atende');
     });
   });
 });
@@ -299,7 +501,7 @@ describe('transformadores', () => {
     const { curto: k } = noCircuito(trafoDaCarga({ comNeutro: true, secundario: DEPOIS }));
     const dois = k.linhas['c:secundario'];
     expect(Object.values(dois).length).toBeGreaterThan(8);
-    expect(dois).toMatchObject({ noInicio: { tipo: 'fase-neutro' }, disparo: { classe: expect.any(String) }, cabo: { classe: expect.any(String) } });
+    expect(dois).toMatchObject({ noInicio: { tipo: 'duas fases-neutro' }, disparo: { classe: expect.any(String) }, cabo: { classe: expect.any(String) } });
     expect(dois.noInicio.maxima!).toBeLessThan(k.quadros.QDG.maxima!);
   });
 
@@ -330,16 +532,35 @@ describe('transformadores', () => {
 });
 
 describe('o que falta', () => {
-  test('quadro só com reservas: “–” nele e no que vem abaixo', () => {
-    const p = caso();
-    p.quadros.push(quadro('QR', { paiId: 'QDG', alimentador: cabo({ comprimento: 10 }) }), quadro('QS', { paiId: 'QR', alimentador: cabo({ comprimento: 10 }) }));
+  test('só reservas: “–”, sem pendência, com um aviso que diz quem é', () => {
+    const p = caso({ secao: 4 });
+    p.quadros.push(quadro('QR', { paiId: 'QDG', alimentador: cabo({ comprimento: 10 }), geral: { corrente: 63 } }), quadro('QS', {
+      paiId: 'QR', alimentador: cabo({ comprimento: 10 }), transformador: transformador({ secundario: cabo({ comprimento: 5 }) }) }));
     p.circuitos.push(circuito('r', 'QS', 'A', [carga({ reserva: true })], { trecho: cabo({ comprimento: 5 }) }));
     const { curto: k, r } = dados(p);
     for (const id of ['QR', 'QS']) expect(k.quadros[id]).toEqual({ maxima: null, tipo: null });
-    expect(k.linhas.r).toMatchObject({ minimaNoFim: null, interrupcao: { classe: 'pendente' } });
+    expect(Object.keys(k.linhas).sort()).toEqual(['QDG', 'c']);
+    expect(k.pendencias).toEqual([]);
+    const avisos = k.avisos.filter((x) => x.includes('só há cargas de reserva'));
+    expect(avisos).toHaveLength(3);
+    for (const nome of ['QR', 'QS', nomeDoAlvo(p, 'r')]) expect(avisos.some((x) => x.includes(nome)), nome).toBe(true);
     expect(JSON.stringify(r)).not.toMatch(/NaN|Infinity/);
-    expect(r.atende).toBe(false);
-    expect(k.linhas.c.interrupcao.classe).toBe('atende'); // o que não depende dele continua
+    expect(r.atende).toBe(true);
+    expect(situacaoDoProjeto(p, r).texto).toBe('ATENDE');
+  });
+
+  test('sem dimensionamento por outro motivo continua pendente', () => {
+    const vazio = caso({ secao: 4 });
+    vazio.quadros.push(quadro('QV', { paiId: 'QDG', alimentador: cabo({ comprimento: 10 }) }));
+    const semCabo = caso({ secao: 4 });
+    semCabo.circuitos.push(circuito('r', 'QDG', 'A', [carga()], { trecho: cabo({ comprimento: null }) }));
+    const misto = caso({ secao: 4 });
+    misto.circuitos.push(circuito('r', 'QDG', 'A', [carga({ reserva: true }), carga({ potencia: NaN })], { trecho: cabo({ comprimento: 5 }) }));
+    for (const [p, id] of [[vazio, 'QV'], [semCabo, 'r'], [misto, 'r']] as const) {
+      const { curto: k, r } = dados(p);
+      expect(k.linhas[id].interrupcao.classe).toBe('pendente');
+      expect(r.atende).toBe(false);
+    }
   });
 
   test('campo por terminar: a linha e o que vem abaixo esperam, e o resto continua', () => {
@@ -361,6 +582,27 @@ describe('o que falta', () => {
       expect(r.circuitos.c.dimensionado).toEqual(certo.circuitos.c.dimensionado);
       expect(r.curto!.linhas.c.interrupcao.classe).toBe('pendente');
     }
+  });
+
+  test('rascunhos do curto: só com ele ligado, e nunca os de um geral que não existe mais', () => {
+    const DO_CURTO = { curto: { 'fonte.potencia': '' }, c: { 'curto:capacidade': '1,' } };
+    const p = caso({ secao: 4 });
+    const desligado = { ...p, curto: { ...p.curto!, ligado: false } };
+    const { curto: _, ...sem } = p;
+    for (const x of [desligado, sem as Projeto]) {
+      const { guardado, ...r } = calcularComRascunhos(x, DO_CURTO);
+      expect(r).toEqual(guardado);
+      expect(r.atende).toBe(true);
+    }
+    expect(calcularComRascunhos(p, { 'QDG:geral': { 'curto:capacidade': '1,' }, 'x:geral': { 'curto:capacidade': '' }, sumiu: { 'curto:capacidade': '' } }).atende).toBe(true);
+    const comGeral = structuredClone(p);
+    comGeral.quadros.push(quadro('QD1', { paiId: 'QDG', alimentador: cabo({ comprimento: 10, secao: 16, disjuntor: 50 }) }));
+    comGeral.circuitos.push(circuito('d', 'QD1', 'ABC', [carga({ potencia: 3000 })], { trecho: cabo({ comprimento: 5, secao: 4, disjuntor: 16 }) }));
+    const rascunho = { 'QD1:geral': { 'curto:capacidade': '1,' } };
+    expect(calcularProjeto(comGeral).atende).toBe(true);
+    expect(calcularComRascunhos(comGeral, rascunho).atende).toBe(false);
+    comGeral.quadros[1].geral = null;
+    expect(calcularComRascunhos(comGeral, rascunho).atende).toBe(true);
   });
 
   test.each<[string, Partial<Circuito>]>([['uma fase sem neutro', { comNeutro: false }], ['sem fases', { fases: [] }], ['quadro que não existe', { quadroId: 'x' }]])(

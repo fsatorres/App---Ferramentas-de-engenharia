@@ -12,7 +12,7 @@ import { agruparEletrodutos, chaveDoEletroduto, pendenciaDoNome, type Membro } f
 import { carregadosDe, familiaDoTrecho, indexarCabos, type Indice } from './familias';
 import { TABELA_5 } from './ndu';
 import {
-  alimentadorComNeutro, alvoDaChegada, alvoDoGeral, alvoDoSecundario, alvoDoTrafo, chaveDeTexto, donoDaTensao, donoDoTrafo, nomeDoQuadro,
+  alimentadorComNeutro, alvoDaChegada, alvoDoGeral, alvoDoSecundario, alvoDoTrafo, chaveDeTexto, circuitosAbaixo, donoDaTensao, donoDoTrafo, nomeDoQuadro,
   ordemDosQuadros, QUEDA_TOTAL, tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Circuito, type Fase, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from './projeto';
 import {
@@ -31,6 +31,7 @@ import { correntesPorLinha, erroDasTensoes, fasesValidas, type PorFase, type Ten
 export { correnteDoCircuito, type CausaDoIb } from './rede';
 export { fasesValidas } from './transformador';
 export { carregadosDe } from './familias';
+export { circuitosAbaixo } from './projeto';
 
 export type ResultadoTrecho = {
   repetida?: string; // a espera que, no circuito, é do campo por terminar já contado
@@ -132,13 +133,6 @@ export function desequilibrio(correntes: Record<Fase, number>): number {
   const valores = FASES.map((f) => correntes[f]);
   const media = soma(valores) / 3;
   return media > 0 ? ((Math.max(...valores) - Math.min(...valores)) / media) * 100 : 0;
-}
-
-// Os circuitos do quadro e de todos os que estão abaixo dele. `ordem` traz os pais antes.
-export function circuitosAbaixo(p: Projeto, ordem: Quadro[], quadroId: string): Circuito[] {
-  const abaixo = new Set([quadroId]);
-  for (const q of ordem) if (q.paiId !== null && abaixo.has(q.paiId)) abaixo.add(q.id);
-  return p.circuitos.filter((c) => abaixo.has(c.quadroId));
 }
 
 // O fator médio das tabelas: é o `daTabela` de um fator próprio do quadro.

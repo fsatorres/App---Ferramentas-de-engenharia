@@ -3,7 +3,7 @@
 import { calcularProjeto, resultadoDoAlvo, type ResultadoProjeto, type ResultadoTrecho } from './calculo';
 import { dependencias } from './dependencias';
 import {
-  alvoDoSecundario, alvoDoTrafo, donoDoTrafo, nomeDaChegada, nomeDoAlvo, nomeDoQuadro, type Projeto, type TrafoDaCarga, type Transformador, type Trecho,
+  alvoDoGeral, alvoDoSecundario, alvoDoTrafo, donoDoTrafo, geralDoQuadro, nomeDaChegada, nomeDoAlvo, nomeDoQuadro, type Projeto, type TrafoDaCarga, type Transformador, type Trecho,
   DO_UNIFILAR, doUnifilar,
 } from './projeto';
 import type { Ajuste, Carga } from './tiposDeCarga';
@@ -13,6 +13,10 @@ export const DO_PROJETO = 'projeto'; // alvo dos dados gerais e dos fatores das 
 // Alvo dos dados do curto-circuito, com os campos `fonte.<campo>` e `disjuntores.<...>`; os de um disjuntor vão no alvo dele, com
 // o prefixo `curto:`. Por terminar, só prendem o que o curto verifica.
 export const DO_CURTO = 'curto';
+const doCurto = (alvo: string, campo: string) => alvo === DO_CURTO || campo.startsWith(`${DO_CURTO}:`);
+// O geral pode ter sido retirado, e o trecho, apagado.
+const temDisjuntor = (p: Projeto, alvo: string) => p.circuitos.some((c) => c.id === alvo) || donoDoTrafo(p, alvo) !== undefined
+  || p.quadros.some((q) => q.id === alvo || (alvoDoGeral(q.id) === alvo && geralDoQuadro(q, { dimensionado: null }) !== null));
 export const ESPECIFICO = 'especifico-'; // o id da parcela de uma carga específica é este mais o da carga
 
 export { DO_UNIFILAR, doUnifilar };
@@ -104,6 +108,7 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
   // O fator por terminar de uma parcela que deixou de existir, ou que o fator único do quadro substitui, não prende nada.
   const vale = (alvo: string, campo: string) => {
     if (doUnifilar(campo) || semTrafo(alvo)) return false;
+    if (doCurto(alvo, campo)) return p.curto?.ligado === true && (alvo === DO_CURTO || temDisjuntor(p, alvo));
     const parcela = doAjuste(campo)?.[1];
     if (!parcela) return true;
     if (p.quadros.some((q) => q.id === alvo && q.ajuste)) return false;
@@ -193,7 +198,7 @@ function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem
 
   return Object.entries(r).flatMap(([alvo, campos]) => Object.entries(campos).map(([campo, texto]): Origem => {
     const mensagem = mensagemDe(campo, texto);
-    if (alvo === DO_CURTO || campo.startsWith(`${DO_CURTO}:`)) {
+    if (doCurto(alvo, campo)) {
       return { chave: `${alvo}.${campo}`, alvoId: alvo === DO_CURTO ? null : alvo, origem: 'Curto-circuito', mensagem: `Curto-circuito: ${mensagemDe(campo.split(/[.:]/).at(-1)!, texto)}`, esperam: [] };
     }
     const [, , parcela] = /^(fator|motivo):(.+)$/.exec(campo) ?? [];

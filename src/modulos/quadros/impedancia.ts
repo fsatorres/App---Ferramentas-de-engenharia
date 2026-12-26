@@ -94,10 +94,12 @@ export function passarPeloTrafo(rede: Rede, ligacao: LigacaoDaCarga, placa: Plac
 
 // ---- Correntes ----
 
-export type TipoDeCurto = 'trifásica' | 'fase-fase' | 'fase-neutro';
+export type TipoDeCurto = 'trifásica' | 'fase-fase' | 'fase-neutro' | 'duas fases-neutro';
 // Ik = c · tensao / |z|, com a tensão já multiplicada pelo que a falta pede.
 // `de`: o que é `z`, na memória.
 export type Falta = { tipo: TipoDeCurto; tensao: number; z: Z; de: 'Z1' | '2 · Z1' | '2 · Z1 + Z0' | 'ida e volta' };
+// Duas fases ao neutro, só na máxima: Ik = c · tensao · |Z0 − k·Z1| / |Z1 · (Z1 + 2·Z0)|, a maior entre k = a e k = a².
+export type FaltaDupla = { tipo: 'duas fases-neutro'; tensao: number; z1: Z; z0: Z };
 export type Condutor = { fases: number; neutro: boolean };
 
 // As faltas que os condutores permitem. null: há neutro, mas o caminho dele até a fonte não é conhecido.
@@ -112,10 +114,42 @@ export function faltasDe(rede: Rede, { fases, neutro }: Condutor): Falta[] | nul
   ];
 }
 
-export const correnteDaFalta = ({ tensao, z }: Falta, extremo: Extremo) => (FATOR_DE_TENSAO[extremo] * tensao) / modulo(z, extremo);
+export function faltasNaMaxima(rede: Rede, condutor: Condutor): (Falta | FaltaDupla)[] | null {
+  const faltas = faltasDe(rede, condutor);
+  if (!faltas || 'laco' in rede || condutor.fases < 2 || !condutor.neutro) return faltas;
+  return [...faltas, { tipo: 'duas fases-neutro', tensao: rede.u, z1: rede.z1, z0: rede.z0! }];
+}
+
+// O neutro leva 3 · c · Uf / |Z1 + 2 · Z0| na falta de duas fases a ele: mais que as fases quando Z0 é menor que Z1.
+export const correnteNoNeutro = ({ tensao, z1, z0 }: FaltaDupla) =>
+  (FATOR_DE_TENSAO.maxima * RAIZ3 * tensao) / modulo(somar(z1, vezes(2, z0)), 'maxima');
+
+const PASSO = 0.25; // graus
+// Com a fonte só em kA, o ângulo dela muda o numerador e o denominador juntos: percorre de 0° a 90° e soma ao maior valor o maior
+// salto entre dois ângulos vizinhos, para que o que ficou entre eles nunca passe do resultado.
+function correnteDaDupla({ tensao, z1, z0 }: FaltaDupla): number {
+  const em = (graus: number) => {
+    const [cos, sen] = [Math.cos((graus * Math.PI) / 180), Math.sin((graus * Math.PI) / 180)];
+    const [r1, x1, r0, x0] = [z1.w * cos + z1.r, z1.w * sen + z1.x, z0.w * cos + z0.r, z0.w * sen + z0.x];
+    // k = −1/2 ± j·√3/2
+    const comK = (s: number) => Math.hypot(r0 + r1 / 2 + (s * RAIZ3 * x1) / 2, x0 + x1 / 2 - (s * RAIZ3 * r1) / 2);
+    return Math.max(comK(1), comK(-1)) / (Math.hypot(r1, x1) * Math.hypot(r1 + 2 * r0, x1 + 2 * x0));
+  };
+  const c = FATOR_DE_TENSAO.maxima * tensao;
+  if (z1.w === 0 && z0.w === 0) return c * em(0);
+  let [maior, salto, antes] = [em(0), 0, em(0)];
+  for (let graus = PASSO; graus <= 90; graus += PASSO) {
+    const valor = em(graus);
+    [maior, salto, antes] = [Math.max(maior, valor), Math.max(salto, Math.abs(valor - antes)), valor];
+  }
+  return c * (maior + salto);
+}
+
+export const correnteDaFalta = (falta: Falta | FaltaDupla, extremo: Extremo) => ('z' in falta
+  ? (FATOR_DE_TENSAO[extremo] * falta.tensao) / modulo(falta.z, extremo) : correnteDaDupla(falta));
 
 // Na máxima, a maior das faltas; na mínima, a menor. No empate, a primeira.
-export function piorFalta(faltas: Falta[], extremo: Extremo): { falta: Falta; ik: number } {
+export function piorFalta<F extends Falta | FaltaDupla>(faltas: F[], extremo: Extremo): { falta: F; ik: number } {
   const passa = (a: number, b: number) => (extremo === 'maxima' ? a > b * (1 + 1e-9) : a < b * (1 - 1e-9));
   return faltas.map((falta) => ({ falta, ik: correnteDaFalta(falta, extremo) })).reduce((a, b) => (passa(b.ik, a.ik) ? b : a));
 }

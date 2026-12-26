@@ -2,7 +2,7 @@ import { ORIGEM_PADRAO } from '../../catalogo/fabrica';
 import type { Cabo } from '../../nucleo/tipos';
 import { corfio } from '../../testes/quadros';
 import {
-  comprimentoPara, correnteDaFalta, daCorrente, daMediaTensao, estender, faltasDe, limitesDeCurto, modulo, naTemperatura, passarPeloTrafo, piorFalta,
+  comprimentoPara, correnteDaFalta, daCorrente, daMediaTensao, estender, faltasDe, faltasNaMaxima, limitesDeCurto, modulo, naTemperatura, passarPeloTrafo, piorFalta,
   type Condutores, type Extremo, type Rede, type TipoDeCurto,
 } from './impedancia';
 
@@ -96,4 +96,15 @@ test('o comprimento que dá a corrente, conferido de volta', () => {
   expect(correnteDaFalta(linha(l), 'minima')).toBeCloseTo(160, 6);
   expect(comprimentoPara(1e6, linha(0), linha(1))).toBeNull();
   expect(piorFalta(faltasDe(QDG, { fases: 3, neutro: true })!, 'minima').falta.tipo).toBe('fase-fase');
+});
+
+test('duas fases ao neutro: igual às outras se Z0 = Z1, e a maior das fases no exemplo', () => {
+  const dupla = (rede: Rede) => piorFalta(faltasNaMaxima(rede, { fases: 3, neutro: true })!.filter((f) => f.tipo === 'duas fases-neutro'), 'maxima').ik;
+  perto(dupla(fonte()), 6837.0);
+  perto(dupla(QDG), 6421.3);
+  perto(dupla(fonte(100)), 6610.3);
+  expect(dupla(daCorrente(10, 380, 'maxima'))).toBeCloseTo(10000, 6);
+  expect(faltasNaMaxima(QDG, { fases: 1, neutro: true })).toHaveLength(1);
+  expect(faltasNaMaxima(QDG, { fases: 3, neutro: false })).toHaveLength(2);
+  expect(faltasNaMaxima(QDG, { fases: 2, neutro: true })!.at(-1)!.tipo).toBe('duas fases-neutro');
 });

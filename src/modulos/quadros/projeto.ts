@@ -114,13 +114,16 @@ export type LinhaDeDisjuntor = {
   capacidades: { ate: number; ka: number }[]; // V entre fases, em ordem crescente
   correntes: FaixaDeCorrente[];
 };
-// O que havia quando o usuário conferiu o cabo no catálogo. `ik` em A, como em `CurtoNoPonto`.
+// O que havia quando o usuário conferiu o cabo no catálogo. `ik` em A, como em `CurtoNoPonto`; `tensao` entre fases, onde o
+// disjuntor está; `dadosDaLinha`: os da linha de disjuntores usada, só para comparar.
 export type Conferencia = {
-  referencia: string; ik: number; secao: number; neutro: number | null; origemCabo: string; in: number; curva: string; linhaId: string | null;
+  referencia: string; ik: number; secao: number; neutro: number | null; origemCabo: string; in: number; curva: string; tensao: number;
+  linhaId: string | null; dadosDaLinha: string | null;
 };
 export type DisjuntorParticular = {
   linhaId?: string; // outra linha que não a primeira que serve
-  capacidade?: number; disparo?: number; energia?: PontoDeEnergia; // valores próprios, em kA, A e como acima; a energia vale até a `ik` dela
+  // Valores próprios. A capacidade, em kA, e a energia valem até a `tensao`, entre fases; a energia, também só até a `ik` dela.
+  capacidade?: { ka: number; tensao: number }; disparo?: number; energia?: PontoDeEnergia & { tensao: number };
   conferido?: Conferencia;
 };
 export type Curto = {
@@ -216,6 +219,13 @@ export function ordemDosQuadros(p: Projeto): Quadro[] | null {
   }
   // Quem está num ciclo, ou abaixo de um pai que não existe, não é alcançado a partir da origem.
   return ordem.length === p.quadros.length ? ordem : null;
+}
+
+// Os circuitos do quadro e de todos os que estão abaixo dele. `ordem` traz os pais antes.
+export function circuitosAbaixo(p: Projeto, ordem: Quadro[], quadroId: string): Circuito[] {
+  const abaixo = new Set([quadroId]);
+  for (const q of ordem) if (q.paiId !== null && abaixo.has(q.paiId)) abaixo.add(q.id);
+  return p.circuitos.filter((c) => abaixo.has(c.quadroId));
 }
 
 // O transformador e o trecho 2, de um quadro ou de um circuito, têm alvo próprio em pendências, rascunhos e textos.
