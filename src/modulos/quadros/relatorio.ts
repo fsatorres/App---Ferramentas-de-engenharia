@@ -198,7 +198,8 @@ function entradaDoQuadro(c: Contexto, q: Quadro): Bloco[] {
   const { r } = c;
   if (q.transformador) {
     const d = r.quadros[q.id].secundario!.dimensionado;
-    return [{ texto: `${nomeDoQuadro(q)}: disjuntor geral na entrada de ${d ? `${paraCampo(d.in)} A` : '–'}, 3 polos, no trecho ${depoisDo(c, q)}.` }];
+    const dele = d ? `de ${paraCampo(d.in)} A` : 'não calculado';
+    return [{ texto: `${nomeDoQuadro(q)}: disjuntor geral na entrada ${dele}, 3 polos, no trecho ${depoisDo(c, q)}.` }];
   }
   if (q.paiId === null) return [];
   const geral = geralDoQuadro(q, r.quadros[q.id]);
@@ -397,7 +398,7 @@ const TIPOS: Record<Transformador['tipo'], string> = { isolador: 'Isolador', aut
 const LIGACOES: Record<Transformador['ligacao'], string> = { 'triangulo-estrela': 'Triângulo-estrela', 'estrela-estrela': 'Estrela-estrela' };
 // Como no desenho: sem a conta, “NÃO CALCULADO”.
 function situacaoDoTrafoEmTexto({ p, e, r }: Contexto, q: Quadro): string {
-  const s = situacaoDoTransformador(p, q.id, r.quadros[q.id].trafo!, e.rascunhos);
+  const s = situacaoDoTransformador(p, r, q.id, e.rascunhos);
   return s.classe === 'sem' ? 'NÃO CALCULADO' : s.texto;
 }
 // Na linha do quadro de cima, que mostra o trecho 1: quando ele atende, onde está o que falha no alimentador.
@@ -406,7 +407,7 @@ function ondeNoAlimentador({ p, e, r }: Contexto, q: Quadro): string {
   if (!trafo || situacaoDoTrecho(p, primeiro).classe !== 'atende') return '';
   const falha = ({ classe }: { classe: string }) => classe === 'nao-atende' || classe === 'pendente';
   const onde = [
-    falha(situacaoDoTransformador(p, q.id, trafo, e.rascunhos)) && 'no transformador',
+    falha(situacaoDoTransformador(p, r, q.id, e.rascunhos)) && 'no transformador',
     falha(situacaoDoTrecho(p, secundario!)) && 'depois do transformador',
   ].filter(Boolean).join(' e ');
   return onde && `(${onde})`;
@@ -462,6 +463,8 @@ function transformadores(c: Contexto): Bloco[] {
       }), [14, 9, 11, 9, 9, 8, 8, 9, 10, 13]),
     { texto: 'Demanda: a do quadro, com a reserva para crescimento e as perdas dos transformadores abaixo dele, como se compara com a '
       + 'potência da placa.' },
+    { texto: 'Carregamento: a corrente da fase mais carregada do secundário, ou a do maior circuito, sobre a nominal. Por isso pode '
+      + 'passar da demanda dividida pela potência.' },
     { texto: contagemDaQueda(c) },
     ...(r.perdas ? [{ texto: `Perdas de todos os transformadores, com a carga que os quadros ligados à origem supõem: `
       + `${formatar(r.perdas.kw, 2)} kW e ${formatar(r.perdas.kvar, 2)} kvar. Pode passar da soma das perdas de cada um. Entram nas `
@@ -506,6 +509,18 @@ function arvore(c: Contexto): Bloco[] {
   } }, { texto: 'A situação de um quadro junta o alimentador, os circuitos dele e o que está abaixo dele.' }, ...aDistribuir(c)];
 }
 
+// As perdas que entraram nas correntes, para a soma se refazer pela página.
+function perdasNasCorrentes(c: Contexto): Bloco[] {
+  const ditas = c.quadros.flatMap((q) => {
+    const { perdasAbaixo, trafo } = c.r.quadros[q.id];
+    return [
+      ...(perdasAbaixo ? [`${nomeDoQuadro(q)}, ${emPerdas(perdasAbaixo)}, dos transformadores abaixo`] : []),
+      ...(trafo && calculado(c, q) ? [`${nomeDoQuadro(q)}, antes do ${nomeDoTrafo(q)}, ${emPerdas(trafo.perdas)}, dele`] : []),
+    ];
+  });
+  return ditas.length ? [{ texto: `Perdas somadas às correntes: ${ditas.join('; ')}.` }] : [];
+}
+
 function fases(c: Contexto): Bloco[] {
   const linha = (nome: string, f: Record<'A' | 'B' | 'C', number> | undefined, desequilibrio?: number) => {
     const calculada = f !== undefined && f.A + f.B + f.C > 0;
@@ -525,7 +540,7 @@ function fases(c: Contexto): Bloco[] {
       ];
     }),
   } }, { texto: `Com a demanda e a reserva para crescimento${temTrafo(c) ? '; antes de um transformador, com as perdas dele' : ''}.` },
-  ...aDistribuir(c)];
+  ...perdasNasCorrentes(c), ...aDistribuir(c)];
 }
 
 function quedas(c: Contexto): Bloco[] {
@@ -576,30 +591,45 @@ function pendenciasEAvisos(c: Contexto): Bloco[] {
 
 // ---- Memória ----
 
-// Da demanda por fase ao Ib: a maior das três, sem ficar abaixo do maior circuito ou quadro ligado diretamente (o piso).
-// Com transformador, cada lado tem as suas correntes: antes dele, as do primário, sem piso.
+// Da demanda por fase ao Ib: a maior das três, ou o que o cálculo disse que passa delas. Sem transformador no quadro
+// nem abaixo, só pode ser o piso: a corrente do maior circuito ou quadro ligado diretamente.
+// Com transformador, cada lado tem as suas correntes: antes dele, as do primário.
+const emPerdas = ({ kw, kvar }: { kw: number; kvar: number }) => `${formatar(kw, 2)} kW e ${formatar(kvar, 2)} kvar`;
 function passoDoIb(c: Contexto, { quadro: q, lado, r: t }: Lado): Passo {
   const { p, r } = c;
-  const { correntePorFase, correntePorFaseNoPrimario } = r.quadros[q.id];
+  const doQuadro = r.quadros[q.id];
+  const { correntePorFase, correntePorFaseNoPrimario, perdasAbaixo, trafo } = doQuadro;
+  const causa = lado === 'antes' ? doQuadro.causaDoIbNoPrimario : doQuadro.causaDoIb;
   const { A, B, C } = lado === 'antes' ? correntePorFaseNoPrimario! : correntePorFase;
+  const maior = Math.max(A, B, C);
   const diretos = lado === 'antes' ? [] : [
-    ...p.circuitos.filter((x) => x.quadroId === q.id).map((x) => ({ nome: nomeDoAlvo(p, x.id), ib: r.circuitos[x.id].ib })),
-    ...p.quadros.filter((x) => x.paiId === q.id).map((x) => ({ nome: `o alimentador de ${nomeDoQuadro(x)}`, ib: r.quadros[x.id].ib })),
+    ...p.circuitos.filter((x) => x.quadroId === q.id).map((x) => ({ id: x.id, nome: nomeDoAlvo(p, x.id), ib: r.circuitos[x.id].ib })),
+    ...p.quadros.filter((x) => x.paiId === q.id).map((x) => ({ id: x.id, nome: `o alimentador de ${nomeDoQuadro(x)}`, ib: r.quadros[x.id].ib })),
   ];
-  const piso = t.ib > Math.max(A, B, C) ? diretos.find((x) => x.ib === t.ib) : undefined;
-  // Só com transformador: a pior posição do grupo de ligação, ou um circuito ligado sozinho, passa das três.
-  const pior = !piso && temTrafo(c) && t.ib > Math.max(A, B, C) * (1 + 1e-9);
+  const piso = !(t.ib > maior) ? undefined
+    : !causa ? diretos.find((x) => x.ib === t.ib)
+      : causa.tipo !== 'demanda' && causa.tipo !== 'grupo' && !causa.sozinho ? diretos.find((x) => x.id === causa.id) : undefined;
+  const passa = !piso && t.ib > maior * (1 + 1e-9);
+  const sozinho = passa && causa && causa.tipo !== 'demanda' && causa.tipo !== 'grupo' ? causa : undefined;
+  const grupo = passa && causa?.tipo === 'grupo';
+  const [termo, motivo] = piso
+    ? ['Ipiso', `Vale o piso: a corrente de ${piso.nome}, o maior circuito ou quadro ligado diretamente a este.`]
+    : sozinho ? ['Isozinho', `Vale ${sozinho.tipo === 'circuito' ? `${nomeDoAlvo(p, sozinho.id)} ligado sozinho, a plena carga`
+      : `a demanda de ${nomeDoAlvo(p, sozinho.id)} ligada sozinha`}, com as perdas do caminho (Isozinho).`]
+      : grupo ? ['Ipior', 'Ipior: a pior combinação das cargas depois do transformador, cujo grupo de ligação não é pedido.']
+        : [null, lado === 'antes' ? 'Vale a maior das três.' : 'O maior circuito ou quadro ligado diretamente não passa dessas correntes.'];
   const reserva = `com a reserva para crescimento de ${paraCampo(q.reservaPct)}%`;
-  const fases = lado === 'antes' ? `IA, IB e IC: correntes por linha do primário, ${antesDo(c, q)}, ${reserva} e as perdas. `
-    : `IA, IB e IC: correntes por fase da demanda do quadro, ${reserva}. `;
+  const abaixo = perdasAbaixo ? `as perdas dos transformadores abaixo (${emPerdas(perdasAbaixo)})` : '';
+  const fases = lado === 'antes'
+    ? `IA, IB e IC: correntes por linha do primário, ${antesDo(c, q)}, ${reserva} e as perdas do ${nomeDoTrafo(q)} (${emPerdas(trafo!.perdas)})`
+      + `${abaixo && ` e ${abaixo}`}. `
+    : `IA, IB e IC: correntes por fase da demanda do quadro, ${reserva}${abaixo && ` e ${abaixo}`}. `;
   return {
     titulo: 'Corrente de projeto do alimentador',
-    formula: piso ? 'Ib = máx(IA; IB; IC; Ipiso)' : pior ? 'Ib = máx(IA; IB; IC; Ipior)' : 'Ib = máx(IA; IB; IC)',
-    substituicao: `Ib = máx(${[A, B, C, ...(piso || pior ? [t.ib] : [])].map(computado).join('; ')})`,
+    formula: `Ib = máx(IA; IB; IC${termo ? `; ${termo}` : ''})`,
+    substituicao: `Ib = máx(${[A, B, C, ...(termo ? [t.ib] : [])].map(computado).join('; ')})`,
     valor: t.ib, unidade: 'A',
-    referencia: fases + (piso ? `Vale o piso: a corrente de ${piso.nome}, o maior circuito ou quadro ligado diretamente a este.`
-      : pior ? 'Ipior: a pior combinação das cargas depois do transformador, cujo grupo de ligação não é pedido.'
-        : lado === 'antes' ? 'Vale a maior das três.' : 'O maior circuito ou quadro ligado diretamente não passa dessas correntes.'),
+    referencia: fases + motivo,
   };
 }
 

@@ -25,7 +25,7 @@ type PartesDoQuadro = DoTrecho & {
   entrada: string; comprimento: number | null; isolacao: string; reservaPct: number;
   instalada: Potencia | null; demanda: Potencia | null;
   // Só com transformador: o cabo depois dele, que o desenho também mostra.
-  neutroDepois?: number; isolacaoDepois?: string;
+  neutroDepois?: number; isolacaoDepois?: string; quedaInterna?: number;
 };
 type PartesDoProjeto = {
   medidor: boolean; tensaoLinha: number | null; tensaoFase: number | null; aDistribuir: number;
@@ -80,6 +80,7 @@ export function unifilarDe({ projeto: p, rascunhos }: Pick<EstudoQuadros, 'proje
       demanda: demanda && demanda.instaladaKw > 0 ? potencia(demanda.demandaKw, demanda.demandaKva) : null,
       ...(q.transformador && {
         neutroDepois: r.quadros[q.id].secundario!.dimensionado?.neutro ?? 0, isolacaoDepois: isolacaoDoCabo(p, q.transformador.secundario),
+        quedaInterna: r.quadros[q.id].trafo!.quedaPct,
       }),
     };
   };

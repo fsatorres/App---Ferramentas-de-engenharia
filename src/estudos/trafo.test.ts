@@ -426,3 +426,17 @@ test('o desenho guarda o neutro e a isolação do trecho depois do transformador
   qd2.isolacaoDepois = 'PVC';
   expect(doAlvo(e, 'QD2')!.campos).toEqual(['neutroDepois', 'isolacaoDepois']);
 });
+
+test.each<[string, (p: Solto) => void, string]>([
+  ['o fator do quadro', (p) => { p.quadros[1].ajuste = { fator: 0.9, motivo: 'Medição', daTabela: null }; }, 'demandaKva'],
+  ['a reserva', (p) => { p.quadros[1].reservaPct = 5; }, 'demandaKva'],
+  ['a tensão de fase do primário', (p) => { p.tensaoFase = 219; }, 'tensaoFaseNoPrimario'],
+])('sem o diagrama, mudar %s dá aviso no transformador; revisão sem o campo não dá', (_, mudar, campo) => {
+  const e = emitir(semEmissao());
+  mudar(e.projeto);
+  expect(doAlvo(e, 'QD2:trafo')!.campos).toContain(campo);
+  const [emitido] = e.emissoes[0].trafos!;
+  delete emitido.demandaKva;
+  delete emitido.tensaoFaseNoPrimario;
+  expect(doAlvo(e, 'QD2:trafo')?.campos ?? []).not.toContain(campo);
+});

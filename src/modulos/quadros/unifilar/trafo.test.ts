@@ -1,3 +1,4 @@
+import { unifilarDe } from '../../../estudos/unifilarEmitido';
 import type { EstudoQuadros } from '../../../estudos/tipos';
 import { ler, n, sobreposicoes, caixas } from '../../../testes/desenho';
 import { carga, circuito, estudoQuadros, projetoComTrafo, quadro } from '../../../testes/quadros';
@@ -32,7 +33,7 @@ describe('exemplo do projeto', () => {
     expect(qd2.entrada!.detalhes).toEqual(['LSHF/A 70 °C · 30 m', 'queda 0,95%']);
     expect(qd2.entrada!.trafo).toMatchObject({
       tipo: 'isolador', marca: null,
-      linhas: ['TR1 · Isolador', '75 kVA · Z 4%', 'Primário 380/220 V', 'Secundário 220/127 V', 'Triângulo-estrela'],
+      linhas: ['TR1 · Isolador', '75 kVA · Z 4%', 'Primário 380/220 V', 'Secundário 220/127 V', 'Triângulo-estrela', 'queda interna 2,07%'],
       depois: {
         tensoes: '220/127 V · 3F+N+T', disjuntor: '3P 160 A C', condutores: { fases: 3, neutro: true }, marca: null,
         cabo: expect.stringMatching(/^3×70 \(\d+\) \+ T \d+ mm²$/), detalhes: ['LSHF/A 70 °C · 5 m', 'queda 0,17%'],
@@ -51,17 +52,17 @@ describe('exemplo do projeto', () => {
   });
 
   test('a folha de cima: corrente do primário, “via” e as perdas à parte', () => {
-    expect(qdg.saidas[0]).toMatchObject({ destino: 'QD2', via: 'via TR1, 75 kVA, 380/220 V', disjuntor: '3P 80 A C', condutores: { fases: 3, neutro: false }, marca: null });
+    expect(qdg.saidas[0]).toMatchObject({ destino: 'QD2', via: 'via TR1, 75 kVA, 380 V para 220 V', disjuntor: '3P 80 A C', condutores: { fases: 3, neutro: false }, marca: null });
     expect(celula(qdg, 'QD2', 'Tensão (V)')).toBe('380');
     expect(celula(qdg, 'QD2', 'Ib (A)')).toBe('78,11');
     expect(celula(qdg, 'QD2', 'Neutro (mm²)')).toBe('não há');
     expect(celula(qdg, 'QD2', 'A (A)')).toBe('78,11');
     expect(celula(qdg, 'QD2', 'Pot. (W)')).toBe('46.000');
-    expect(qdg.linhas[0].extra).toContain('via TR1, 75 kVA, 380/220 V');
+    expect(qdg.linhas[0].extra).toContain('via TR1, 75 kVA, 380 V para 220 V');
     expect(total(qdg, 'Soma total').celulas[COLUNAS.indexOf('Pot. (W)')]).toBe('46.000');
     // 400 W em vazio mais 1400 W · (131,22 / 196,82)².
     expect(total(qdg, 'Perdas dos transformadores abaixo').celulas[COLUNAS.indexOf('Pot. (W)')]).toBe('1.022');
-    for (const svg of [desenharFolha(qdg), desenharDiagrama(qdg)]) expect(textos(svg).join('|')).toContain('via TR1, 75 kVA, 380/220 V');
+    for (const svg of [desenharFolha(qdg), desenharDiagrama(qdg)]) expect(textos(svg).join('|')).toContain('via TR1, 75 kVA, 380 V para 220 V');
   });
 
   test.each([['isolador', 'transformador'], ['auto', 'autotransformador']] as const)('símbolo do %s', (tipo, simbolo) => {
@@ -71,7 +72,7 @@ describe('exemplo do projeto', () => {
       const raiz = ler(svg);
       expect(raiz.querySelectorAll(`[data-simbolo="${simbolo}"]`)).toHaveLength(1);
       // O disjuntor do trecho 1 e o geral, que é o do trecho 2.
-      expect(raiz.querySelectorAll('[data-parte="diagrama"] > [data-simbolo="disjuntor"], [data-parte="diagrama"] > [data-simbolo="disjuntor"]').length).toBe(2);
+      expect(raiz.querySelectorAll('[data-parte="diagrama"] > [data-simbolo="disjuntor"]').length).toBe(2);
       expect(textos(svg)).toEqual(expect.arrayContaining(['Geral', '3P 160 A C', '75 kVA · Z 4%']));
       expect(sobreposicoes(svg)).toEqual([]);
     }
@@ -108,9 +109,9 @@ describe('nunca ATENDE sem transformador em ordem', () => {
     expect(qd2.entrada!.trafo!.marca).toContain('PENDENTE');
     const ditos = qd2.entrada!.trafo!.linhas.join('|');
     expect(ditos).toContain({ potencia: '– kVA', tensaoLinha: 'Secundário –/127 V', impedancia: 'Z –%' }[campo]!);
-    if (campo === 'potencia') expect(qdg.saidas[0].via).toBe('via TR1, – kVA, 380/220 V');
+    if (campo === 'potencia') expect(qdg.saidas[0].via).toBe('via TR1, – kVA, 380 V para 220 V');
     if (campo === 'tensaoLinha') {
-      expect(qdg.saidas[0].via).toBe('via TR1, 75 kVA, 380/– V');
+      expect(qdg.saidas[0].via).toBe('via TR1, 75 kVA, 380 V para – V');
       expect(celula(qd2, 'c1', 'Tensão (V)')).toBe('–');
     }
   });
@@ -133,7 +134,7 @@ describe('a corrente maior que as fases, sem circuito que a explique', () => {
     });
     const [qdg] = folhasDe(e);
     const ditos = [...qdg.resumo, ...qdg.totais.map((t) => t.rotulo)].join('|');
-    expect(ditos).toContain('pior caso do transformador abaixo');
+    expect(ditos).toContain('pior posição do grupo de ligação abaixo');
     expect(ditos).not.toContain('maior trecho');
   });
 });
@@ -177,4 +178,22 @@ test('quadro de cima cheio, com as perdas na soma: a tabela não entra no carimb
     const { tracos: tabela } = caixas(raiz.querySelector('[data-parte="tabela"]')!);
     expect(Math.max(...tabela.map((x) => x.y2))).toBeLessThan(267);
   }
+});
+
+test('ao lado do transformador, a queda interna; e a comparação de revisões a enxerga', () => {
+  const e = exemplo();
+  expect(folhasDe(e)[1].entrada!.trafo!.linhas).toContain('queda interna 2,07%');
+  const [, qd2] = unifilarDe(e, calcularComRascunhos(e.projeto, e.rascunhos)).quadros;
+  expect(qd2.quedaInterna).toBeCloseTo(2.07, 2);
+});
+
+test('o nome comprido não fica sob a marca comprida no desenho do Word', () => {
+  const e = exemplo((p) => {
+    p.quadros[1].nome = 'Quadro de distribuição de um nome bem comprido';
+    p.circuitos[0].trecho.disjuntor = 10;
+    p.circuitos.push(circuito('sem', 'QD2', 'A', [carga({ potencia: 100 })], { trecho: { comprimento: null } }));
+  });
+  const [qdg] = folhasDe(e);
+  expect(qdg.saidas[0].marca).toBe('NÃO ATENDE, PENDENTE NO QUADRO');
+  for (const svg of [desenharFolha(qdg), desenharDiagrama(qdg)]) expect(sobreposicoes(svg)).toEqual([]);
 });

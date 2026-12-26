@@ -722,3 +722,48 @@ describe('o que a tela precisa saber de cada mensagem', () => {
     }
   });
 });
+
+describe('a causa do Ib, dita pelo cálculo', () => {
+  const causas = (mudar: (p: Projeto) => void) => {
+    const p = projetoComTrafo();
+    mudar(p);
+    const r = calcularProjeto(p);
+    return { qdg: r.quadros.QDG, qd2: r.quadros.QD2 };
+  };
+  const comFator = (p: Projeto) => {
+    Object.assign(p.quadros[1].transformador!, { ligacao: 'estrela-estrela' });
+    p.quadros[1].ajuste = { fator: 0.5, motivo: 'Medição', daTabela: null };
+  };
+
+  test.each(['isolador', 'auto'] as const)('estrela-estrela (%s) com fator 0,5: o circuito sozinho, e nunca o grupo', (tipo) => {
+    const { qdg, qd2 } = causas((p) => { comFator(p); p.quadros[1].transformador!.tipo = tipo; });
+    expect(qd2.causaDoIbNoPrimario).toEqual({ tipo: 'circuito', id: 'c1', sozinho: true });
+    expect(qd2.causaDoIb).toEqual({ tipo: 'circuito', id: 'c1', sozinho: false });
+    expect(qdg.causaDoIb!.tipo).not.toBe('grupo');
+  });
+
+  test('um circuito do quadro de cima, somado às perdas, é a causa lá, com o nome', () => {
+    const { qdg } = causas((p) => { p.circuitos.push(circuito('g', 'QDG', 'ABC', va(90000))); p.quadros[0].ajuste = { fator: 0.2, motivo: 'Medição', daTabela: null }; });
+    expect(qdg.causaDoIb).toEqual({ tipo: 'circuito', id: 'g', sozinho: true });
+  });
+
+  test('triângulo-estrela com o aviso de grupo: a causa é o grupo', () => {
+    const { qdg } = causas((p) => { p.circuitos = [circuito('c1', 'QD2', 'A', va(12700)), circuito('g', 'QDG', 'C', va(11000))]; });
+    expect(qdg.causaDoIb).toEqual({ tipo: 'grupo' });
+    expect(qdg.avisos.join()).toContain('grupo de ligação');
+  });
+
+  test('sem nada acima das fases, é a demanda; sem transformador no quadro nem abaixo, nada se diz', () => {
+    const { qd2 } = causas((p) => { p.circuitos = [circuito('c1', 'QD2', 'ABC', va(20000)), circuito('c2', 'QD2', 'ABC', va(20000))]; });
+    expect(qd2.causaDoIb).toEqual({ tipo: 'demanda' });
+    const sem = causas((p) => { delete p.quadros[1].transformador; });
+    expect(sem.qdg).not.toHaveProperty('causaDoIb');
+  });
+});
+
+test('sem o resultado do projeto, o campo por terminar do quadro inteiro ainda fica à parte, e só com transformador', () => {
+  const p = projetoComTrafo({ quedaInicialPct: -1 });
+  expect(calcularComRascunhos(p, { QD2: { reservaPct: '1,' } }).quadros.QD2.doQuadroTodo!.join()).toContain('Reserva');
+  delete p.quadros[1].transformador;
+  expect(calcularComRascunhos(p, { QD2: { reservaPct: '1,' } }).quadros.QD2).not.toHaveProperty('doQuadroTodo');
+});

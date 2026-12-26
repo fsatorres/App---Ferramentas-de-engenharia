@@ -1,5 +1,5 @@
 // O que a tela (e o relatório) mostra além do resultado do cálculo, para que nenhuma conta fique nela.
-import { computado, formatar, formatarContraLimite, paraCampo } from '../../nucleo/numeros';
+import { computado, formatar, formatarContraLimite, paraCampo, parComparado } from '../../nucleo/numeros';
 import { distinguir } from '../../nucleo/nomes';
 import type { Cabo, Passo } from '../../nucleo/tipos';
 import { classeDaIsolacao } from '../ampacidade/calculo';
@@ -194,12 +194,22 @@ function situacaoDe(p: ComOrigem, trechos: (ResultadoTrecho | ResultadoTrafo)[],
 
 export const situacaoDoTrecho = (p: ComOrigem, r: ResultadoTrecho): Situacao => situacaoDe(p, [r], r.dimensionado);
 
-// O transformador sozinho, no desenho e no relatório. Sem a conta, ou com um campo por terminar, nunca ATENDE.
-export function situacaoDoTransformador(p: ComOrigem, quadroId: string, r: ResultadoTrafo, rascunhos: Rascunhos): Situacao {
-  const s = situacaoDe(p, [r], null);
+// O transformador, no desenho e no relatório. ATENDE sem ressalva só com o quadro inteiro em ordem; e a queda até a
+// saída dele acima do total reprova. Recomeçando no secundário a saída conta do zero, e o limite vale até o primário,
+// no trecho que chega a ele.
+export function situacaoDoTransformador(p: Projeto, r: ResultadoProjeto, quadroId: string, rascunhos: Rascunhos): Situacao {
+  const trafo = r.quadros[quadroId].trafo!;
+  const s = situacaoDe(p, [trafo], null);
+  if (s.classe === 'nao-atende') return s;
+  const total = QUEDA_TOTAL[p.origem];
+  if (trafo.quedaAcumuladaPct > total * (1 + TOLERANCIA)) {
+    const par = parComparado(trafo.quedaAcumuladaPct, total, TOLERANCIA);
+    return { classe: 'nao-atende', texto: `NÃO ATENDE: queda acumulada de ${par.a}% na saída, acima do total de ${formatar(total, 0)}%` };
+  }
   if (s.classe !== 'sem') return s;
   if (rascunhos[alvoDoTrafo(quadroId)]) return { classe: 'pendente', texto: 'PENDENTE' };
-  return r.carregamentoPct > 0 ? { classe: 'atende', texto: 'ATENDE' } : s;
+  if (!(trafo.carregamentoPct > 0)) return s;
+  return { classe: 'atende', texto: situacaoDoQuadro(p, r, quadroId).classe === 'atende' ? 'ATENDE' : 'ATENDE (só a potência)' };
 }
 
 // O alimentador inteiro de um quadro: com transformador, os dois trechos e ele. Nunca ATENDE só pelo primeiro.

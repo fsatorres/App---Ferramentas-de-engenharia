@@ -114,7 +114,7 @@ function entradaComTrafo(f: Folha, e: Entrada, x: Leiaute, aposAsNotas: number):
   const doDisjuntor = ESQUERDA + (e.medidor ? 13 : 4);
   const depoisDele = doDisjuntor + LARGURA_DO_DISJUNTOR;
   const auto = trafo.tipo === 'auto';
-  const meiaAltura = auto ? 4 : 6.5;
+  const meiaAltura = 6.5; // os dois símbolos têm a mesma altura
   return {
     y,
     fim: Math.max(yDaObs + observacao.length * 3.2, y + 28),
@@ -148,7 +148,7 @@ function comGeral(dele: string, y: number, x: Leiaute): string {
 const observacaoDa = (e: Entrada, x: Leiaute) => quebrar(e.observacao, x.quadro - x.cabo - 2, 20);
 const yDaObservacao = (e: Entrada, x: Leiaute) => x.entrada + (e.marca ? 15.8 : 12.2);
 
-function desenharSaida(s: Saida, y: number, x: Leiaute, doNumero: number): string {
+function desenharSaida(s: Saida, y: number, x: Leiaute, doNumero: number, comTrafo: boolean): string {
   const y0 = y - 1.1;
   const fases = x.barra + 2;
   if (s.tipo === 'reserva') return linha(x.barra, y, x.barra + 32, y) + texto(fases, y0, s.destino);
@@ -157,6 +157,11 @@ function desenharSaida(s: Saida, y: number, x: Leiaute, doNumero: number): strin
   const daMarca = s.marca ? larguraDoTexto(s.marca, LETRA, true) + 2 : 0;
   const destino = x.borda + 2;
   const cabo = x.numero + doNumero;
+  // Então a marca vai em duas linhas, e o nome na segunda, ao lado do fim dela.
+  const partida = semLugar(x, daMarca, comTrafo) && s.marca!.endsWith(NO_QUADRO);
+  const marcas = partida ? [s.marca!.slice(0, -NO_QUADRO.length), NO_QUADRO.trim()] : s.marca ? [s.marca] : [];
+  const nomes = partida ? ['', caber(s.destino, x.direita - destino - larguraDoTexto(NO_QUADRO.trim(), LETRA, true) - 2)]
+    : doDestino(s, x, x.direita - destino, daMarca);
   return `<g data-alvo="${escapar(s.alvoId ?? '')}">${[
     linha(x.barra, y, doDisjuntor, y), disjuntor(doDisjuntor, y),
     texto(fases, y0, s.fases, { negrito: true }), texto(fim + 1.5, y0, caber(s.disjuntor, 18.5)),
@@ -164,11 +169,17 @@ function desenharSaida(s: Saida, y: number, x: Leiaute, doNumero: number): strin
     texto(x.numero, y0, numeroCurto(s.numero), { negrito: true }),
     texto(cabo, y0, caber([s.cabo, s.eletroduto].filter(Boolean).join(' · '), x.numero + 11 + DO_CABO - cabo)),
     x.compacto ? linha(fim, y, x.direita, y) + texto(x.observacao, y + 2.9, caber(comDono(s), x.borda - x.observacao - 2)) : comObservacao(s, y, fim, x),
-    s.marca ? texto(x.direita, y0, s.marca, { ...alerta, ancora: 'end' }) : '',
+    marcas.map((m, i) => texto(x.direita, i ? y + 2.9 : y0, m, { ...alerta, ancora: 'end' })).join(''),
     // Na folha as saídas são mais juntas: a segunda linha do destino sobe um pouco, para não tocar a de baixo.
-    linhas(destino, y0, doDestino(s, x, x.direita - destino, daMarca), (x.compacto ? y + 2.9 : y + 2.45) - y0),
+    linhas(destino, y0, nomes, (x.compacto ? y + 2.9 : y + 2.45) - y0),
   ].join('')}</g>`;
 }
+
+const NO_QUADRO = ' NO QUADRO';
+// A marca que não deixa lugar nenhum ao nome, ao lado dela: só no Word, onde o destino é estreito. Sem transformador,
+// o desenho não muda.
+const semLugar = (x: Leiaute, daMarca: number, comTrafo: boolean) =>
+  comTrafo && x.compacto && larguraDoTexto('…', LETRA) > x.direita - x.borda - 2 - daMarca;
 
 // O destino, ao lado da marca. No Word, o nome cortado sai inteiro na linha livre de baixo ou, se nem
 // nela couber, continua nela.
@@ -270,7 +281,7 @@ function diagrama(f: Folha, leiaute: Leiaute): { svg: string; altura: number } {
       f.saidas.length ? '' : texto(fases + 2, daEntrada - 1.1, 'Sem saídas'),
       f.continuacaoDa ? texto(fases, TOPO + 5, f.continuacaoDa) : '',
       f.continuaNa ? texto(fases, ultima + 5, f.continuaNa) : '',
-      ...f.saidas.map((s, i) => desenharSaida(s, primeira + i * x.passo, x, doNumero)),
+      ...f.saidas.map((s, i) => desenharSaida(s, primeira + i * x.passo, x, doNumero, f.comTrafo === true)),
     ].join(''),
   };
 }

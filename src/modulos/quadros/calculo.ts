@@ -15,14 +15,14 @@ import {
 } from './projeto';
 import {
   ativas, avisosDoTrafo, cargasDoQuadro, correnteDe, correnteDoCircuito, errosDoTrafo, fpComPerdas, linhasComPerdas, maiorCorrente, nasDuas,
-  parcelaDoCircuito, passarPeloTrafo, perdasComAsCargas, perdasComoCarga, SEM_PERDAS, SOBRECARGA, somaDasCargas, somarPerdas, type Cargas, type Ligado,
+  causaDe, parcelaDoCircuito, passarPeloTrafo, perdasComAsCargas, perdasComoCarga, SEM_PERDAS, SOBRECARGA, somaDasCargas, somarPerdas, type Candidato, type Cargas, type CausaDoIb, type Ligado,
   type NoTrafo, type Potencia,
 } from './rede';
 import { faltasDaCarga, sanear } from './sanear';
 import { ROTULOS_DE_CARGA, type Ajuste, type Carga, type TipoCarga } from './tiposDeCarga';
 import { correntesPorLinha, erroDasTensoes, fasesValidas, type PorFase, type Tensoes } from './transformador';
 
-export { correnteDoCircuito } from './rede';
+export { correnteDoCircuito, type CausaDoIb } from './rede';
 export { fasesValidas } from './transformador';
 
 export type ResultadoTrecho = {
@@ -58,6 +58,9 @@ export type ResultadoQuadro = ResultadoTrecho & {
   correntePorFaseNoPrimario?: Record<Fase, number>; // só com transformador calculado: como `correntePorFase`, no trecho 1 e com as perdas dele
   perdasAbaixo?: Potencia; // dos transformadores abaixo do barramento, com a carga que este quadro supõe; ausente sem eles, ou sem a conta de algum
   doQuadroTodo?: string[]; // só com transformador: as pendências e os avisos que não são do trecho 1, mas do quadro inteiro
+  // Só em quadro com transformador nele ou abaixo dele: o que deu o Ib do barramento e, com o dele, o do primário.
+  causaDoIb?: CausaDoIb;
+  causaDoIbNoPrimario?: CausaDoIb;
 };
 export type ResultadoProjeto = {
   demanda: Demanda | null;
@@ -343,7 +346,7 @@ function casoDoCircuito(
   return montarCaso(p, c.id, porTerminar, c.trecho, carregados, eletrico, indice, pendencias, avisos);
 }
 
-type DoQuadro = Pick<ResultadoQuadro, 'demanda' | 'correntePorFase' | 'desequilibrioPct' | 'ibDaTabela' | 'perdasAbaixo' | 'correntePorFaseNoPrimario' | 'doQuadroTodo'>;
+type DoQuadro = Pick<ResultadoQuadro, 'demanda' | 'correntePorFase' | 'desequilibrioPct' | 'ibDaTabela' | 'perdasAbaixo' | 'correntePorFaseNoPrimario' | 'doQuadroTodo' | 'causaDoIb' | 'causaDoIbNoPrimario'>;
 
 // Comparar médias em kW não basta: o alimentador sai da fase mais carregada. O aviso leva as duas correntes e vai na
 // frase do fator alterado, quando ela é uma só.
@@ -379,6 +382,7 @@ function circuitoSozinho(p: Projeto, c: Circuito, { ib, fp }: Caso): Ligado[] {
   // Os ângulos de todas as opções: duas fases com e sem neutro, ou cargas de FP diferentes, não caem o mesmo.
   const angulos = ('opcoes' in parcela ? parcela.opcoes.flat() : [parcela]).map((x) => ('atraso' in x ? x.atraso : '')).join(' ');
   return [{
+    de: { tipo: 'circuito', id: c.id },
     nome: `só com o circuito ${[c.numero.trim(), c.nome.trim() && `“${c.nome.trim()}”`].filter(Boolean).join(' ') || 'sem nome'} ligado`,
     cargas, daTabela: cargas, fp, chave: `${FASES.filter((f) => c.fases.includes(f)).join('')} ${angulos}`,
   }];
@@ -424,10 +428,10 @@ function eletricoDoAlimentador({ ib, tensoes, casos, perdas, comNeutro, triangul
   };
 }
 
-// `piso`: a maior corrente entre os circuitos e os quadros ligados diretamente a este.
+// `piso`: a maior corrente entre os circuitos e os quadros ligados diretamente a este; `diretos`: a de cada um.
 function casoDoQuadro(
   p: Projeto, ordem: Quadro[], q: Quadro, piso: { alterado: number; daTabela: number }, abaixo: Abaixo, comErro: Map<string, string[]>, indice: Indice,
-  porTerminar: PorTerminar,
+  porTerminar: PorTerminar, diretos: Candidato[],
 ): NivelDoQuadro {
   const { transformador: trafo } = q;
   const circuitos = circuitosAbaixo(p, ordem, q.id);
@@ -538,8 +542,18 @@ function casoDoQuadro(
       // O que os alimentadores acima veem deste quadro.
       const demandasAcima = ([minha, ...outras]: Ligado[]): Pick<Abaixo, 'sozinhos' | 'demandas'> => ({
         sozinhos: outras.slice(0, abaixo.sozinhos.length),
-        demandas: [{ ...minha, nome: `com a demanda do quadro ${q.nome.trim() || q.id}` }, ...outras.slice(abaixo.sozinhos.length)],
+        demandas: [{ ...minha, de: { tipo: 'quadro', id: q.id }, nome: `com a demanda do quadro ${q.nome.trim() || q.id}` },
+          ...outras.slice(abaixo.sozinhos.length)],
       });
+
+      if (trafo || abaixo.temTrafo) {
+        doQuadro.causaDoIb = causaDe(ib, [
+          { corrente: maiorCorrente(porFase), causa: { tipo: 'demanda' } },
+          { corrente: maiorCorrente(linhasDe(parcelas, true)), causa: { tipo: 'grupo' } },
+          ...diretos,
+          ...outros.map((x): Candidato => ({ corrente: maiorCorrente(linhasDe(x.cargas, true)), causa: { ...x.de!, sozinho: true } })),
+        ]);
+      }
 
       let ibFinal: number | null = ib;
       let ibDaTabela = daTabela ? maiorIb(daTabela, piso.daTabela, (x) => x.daTabela) : null;
@@ -554,6 +568,7 @@ function casoDoQuadro(
             ibFinal = passou.ib;
             ibDaTabela &&= passou.ibDaTabela;
             doQuadro.correntePorFaseNoPrimario = passou.linhas;
+            doQuadro.causaDoIbNoPrimario = passou.causa;
             const daqui = perdasComoCarga(perdas, entrada);
             doPrimario = eletricoDoAlimentador({
               ib: passou.ib, tensoes: entrada, casos: passou.casos, perdas: totais, comNeutro: !semNeutro, trianguloAbaixo: abaixo.temTriangulo,
@@ -756,7 +771,13 @@ function calcularTrechos(
   for (const q of [...ordem].reverse()) {
     const deste = { ...abaixo.get(q.id)!, sozinhos: maioresCasos(abaixo.get(q.id)!.sozinhos) };
     const pisos = { alterado: piso.get(q.id) ?? 0, daTabela: pisoDaTabela.get(q.id) ?? 0 };
-    const nivel = casoDoQuadro(p, ordem, q, pisos, deste, errosPorCircuito, indice, porTerminar);
+    // Os mesmos que fizeram o piso, na ordem em que o relatório os lista.
+    const direto = (tipo: 'circuito' | 'quadro', id: string, corrente: number): Candidato => ({ corrente, causa: { tipo, id, sozinho: false } });
+    const diretos = [
+      ...comQuadro.filter((c) => c.quadroId === q.id).map((c) => direto('circuito', c.id, casos.get(c.id)!.ib)),
+      ...p.quadros.filter((x) => x.paiId === q.id && niveis.has(x.id)).map((x) => direto('quadro', x.id, niveis.get(x.id)!.acima.ib)),
+    ];
+    const nivel = casoDoQuadro(p, ordem, q, pisos, deste, errosPorCircuito, indice, porTerminar, diretos);
     niveis.set(q.id, nivel);
     casos.set(q.id, nivel.caso);
     if (nivel.secundario) casos.set(alvoDoSecundario(q.id), nivel.secundario);

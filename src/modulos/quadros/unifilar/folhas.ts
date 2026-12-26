@@ -4,9 +4,9 @@ import { normalizarRevisao } from '../../../nucleo/nomes';
 import { computado, formatar, paraCampo } from '../../../nucleo/numeros';
 import { classeDaIsolacao } from '../../ampacidade/calculo';
 import { METODOS } from '../../ampacidade/metodos';
-import { fasesValidas, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrecho } from '../calculo';
+import { fasesValidas, type CausaDoIb, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrecho } from '../calculo';
 import {
-  alimentadorComNeutro, alvoDoSecundario, alvoDoTrafo, donoDaTensao, nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto,
+  alimentadorComNeutro, alvoDoSecundario, alvoDoTrafo, donoDaTensao, nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto,
   type Quadro, type Transformador, type Trecho,
 } from '../projeto';
 import { DO_PROJETO, DO_UNIFILAR } from '../rascunhos';
@@ -64,6 +64,7 @@ export type Folha = {
   continuaNa: string | null;
   continuacaoDa: string | null;
   quadro: string;
+  comTrafo?: true; // o projeto tem transformador
   resumo: string[];
   situacao: Destaque;
   entrada: Entrada | null; // só na primeira folha do quadro
@@ -97,20 +98,22 @@ const LIGACOES: Record<Transformador['ligacao'], string> = { 'triangulo-estrela'
 // O trecho que chega ao barramento: com transformador, o segundo. A corrente dele é a do quadro.
 const noBarramento = (r: ResultadoQuadro): ResultadoTrecho => r.secundario ?? r;
 
-// Por que o Ib do barramento passa das correntes por fase. 'trecho': é o de um circuito ou quadro ligado, maior que a
-// demanda, e não leva a reserva. 'trafo': é o pior caso de um transformador abaixo, e não se atribui a trecho nenhum.
-function acimaDasFases({ p, r }: Contexto, q: Quadro): 'trecho' | 'trafo' | null {
-  const { correntePorFase } = r.quadros[q.id];
-  const { ib } = noBarramento(r.quadros[q.id]);
-  if (!(ib > Math.max(...Object.values(correntePorFase)) * (1 + 1e-9))) return null;
-  if (!temTrafoAbaixo(p, q)) return 'trecho';
-  const diretos = [
-    ...p.circuitos.filter((x) => x.quadroId === q.id).map((x) => r.circuitos[x.id].ib),
-    ...p.quadros.filter((x) => x.paiId === q.id).map((x) => r.quadros[x.id].ib),
-  ];
-  return diretos.includes(ib) ? 'trecho' : 'trafo';
+// Por que o Ib passa das correntes por fase mostradas, pelo que o cálculo disse: `nota` vai junto da corrente, e
+// `noTotal`, na linha da corrente demandada. Sem transformador no quadro nem abaixo, só pode ser o maior trecho ligado.
+type Porque = { nota: string; noTotal: string };
+function porqueDoIb({ p }: Contexto, ib: number, linhas: Record<Fase, number> | undefined, causa: CausaDoIb | undefined): Porque | null {
+  if (!linhas || !(ib > Math.max(...Object.values(linhas)) * (1 + 1e-9))) return null;
+  if (causa?.tipo === 'demanda') return null;
+  if (causa?.tipo === 'grupo') return { nota: 'pior posição do grupo de ligação abaixo', noTotal: 'Ib: grupo de ligação' };
+  if (!causa?.sozinho) return { nota: 'a do maior trecho ligado', noTotal: 'Ib: maior trecho' };
+  const quem = caber(nomeDoAlvo(p, causa.id), 40);
+  return causa.tipo === 'circuito' ? { nota: `a de ${quem}, ligado sozinho`, noTotal: 'Ib: um circuito sozinho' }
+    : { nota: `a da demanda de ${quem}, ligada sozinha`, noTotal: 'Ib: um quadro sozinho' };
 }
-const PIOR_CASO = 'pior caso do transformador abaixo';
+const doIbDoBarramento = (c: Contexto, q: Quadro) => {
+  const r = c.r.quadros[q.id];
+  return porqueDoIb(c, noBarramento(r).ib, r.correntePorFase, r.causaDoIb);
+};
 
 const temTrafoAbaixo = (p: Projeto, q: Quadro) => {
   const { quadros } = subarvore(p, q.id);
@@ -146,7 +149,7 @@ const depoisDoTrafo = (c: Contexto, q: Quadro): NoTrecho =>
   noTrecho(c, alvoDoSecundario(q.id), q.transformador!.secundario, c.r.quadros[q.id].secundario!, { fases: 3, neutro: true });
 
 function marcaDoTrafo({ p, r, e }: Contexto, q: Quadro): string | null {
-  const s = situacaoDoTransformador(p, q.id, r.quadros[q.id].trafo!, e.rascunhos);
+  const s = situacaoDoTransformador(p, r, q.id, e.rascunhos);
   return s.classe === 'sem' ? 'NÃO CALCULADO' : marcaDe(s);
 }
 // As marcas de tudo o que chega ao barramento do quadro, sem repetir.
@@ -198,6 +201,8 @@ function trafoDo(c: Contexto, q: Quadro): TrafoNaFolha {
   const t = q.transformador!;
   const depois = depoisDoTrafo(c, q);
   const valor = (campo: 'potencia' | 'impedancia') => (c.porTerminar(alvoDoTrafo(q.id), campo) ? NADA : numero(t[campo]));
+  const { carregamentoPct, quedaPct } = c.r.quadros[q.id].trafo!;
+  const situacao = situacaoDoTransformador(c.p, c.r, q.id, c.e.rascunhos).texto;
   return {
     tipo: t.tipo,
     linhas: [
@@ -206,8 +211,10 @@ function trafoDo(c: Contexto, q: Quadro): TrafoNaFolha {
       `Primário ${tensoesDe(c, q.paiId)}`,
       `Secundário ${tensoesDe(c, q.id)}`,
       LIGACOES[t.ligacao],
+      `queda interna ${carregamentoPct > 0 ? `${formatar(quedaPct, 2)}%` : NADA}`,
     ],
-    marca: marcaDoTrafo(c, q),
+    // Ao lado dele a reprovação leva o motivo, quando é a queda na saída.
+    marca: situacao.startsWith('NÃO ATENDE:') ? situacao : marcaDoTrafo(c, q),
     depois: {
       tensoes: condutoresEm(c, q.id, true), cabo: textoDoCabo(depois), detalhes: detalhesDo(c, alvoDoSecundario(q.id), depois),
       disjuntor: textoDoDisjuntor(depois), condutores: { fases: 3, neutro: true }, marca: depois.marca,
@@ -239,14 +246,15 @@ function resumoDo(c: Contexto, q: Quadro): string[] {
   const { demanda } = c.r.quadros[q.id];
   const calculada = demanda && demanda.instaladaKw > 0 ? demanda : null;
   const reserva = reservaEmTexto(q);
-  const porque = acimaDasFases(c, q);
-  const nota = porque === 'trecho' ? ' (a do maior trecho ligado)' : porque === 'trafo' ? ` (${PIOR_CASO})`
-    : reserva && ` (com reserva de ${reserva})`;
+  const porque = doIbDoBarramento(c, q);
+  const nota = porque ? ` (${porque.nota})` : reserva && ` (com reserva de ${reserva})`;
+  const { correntePorFaseNoPrimario, causaDoIbNoPrimario } = c.r.quadros[q.id];
+  const noPrimario = porqueDoIb(c, c.r.quadros[q.id].ib, correntePorFaseNoPrimario, causaDoIbNoPrimario);
   const emAmperes = (r: ResultadoTrecho, depois = '') => (correnteDe(r) === NADA ? NADA : `${correnteDe(r)} A${depois}`);
   const nome = caber(q.transformador?.nome.trim() || 'transformador', 32);
   // Com transformador, cada lado com a sua tensão; a do barramento só se escreve quando o projeto tem mais de uma.
   const correntes = q.transformador ? [
-    `Corrente antes do ${nome} (${tensaoDe(c, q.paiId, 'tensaoLinha')} V): ${emAmperes(doAlimentador(c, q).r)}`,
+    `Corrente antes do ${nome} (${tensaoDe(c, q.paiId, 'tensaoLinha')} V): ${emAmperes(doAlimentador(c, q).r, noPrimario ? ` (${noPrimario.nota})` : '')}`,
     `Corrente no quadro (${tensaoDe(c, q.id, 'tensaoLinha')} V): ${emAmperes(depoisDoTrafo(c, q).r, nota)}`,
   ] : [`Corrente do alimentador: ${emAmperes(doAlimentador(c, q).r, nota)}`];
   return [
@@ -379,11 +387,11 @@ function doQuadroLigado(c: Contexto, q: Quadro): NoTrecho {
   return { ...x, marca: situacao.onde && !x.marca ? `${marcaDe(situacao)} NO QUADRO` : marcaDe(situacao) };
 }
 
-// “via TR1, 75 kVA, 380/220 V”: as tensões de linha do primário e do secundário.
+// “via TR1, 75 kVA, 380 V para 220 V”: as tensões de linha do primário e do secundário.
 function viaDe(c: Contexto, q: Quadro): string {
   const t = q.transformador!;
   const potencia = c.porTerminar(alvoDoTrafo(q.id), 'potencia') ? NADA : numero(t.potencia);
-  return `via ${caber(t.nome.trim() || 'transformador', 24)}, ${potencia} kVA, ${tensaoDe(c, q.paiId, 'tensaoLinha')}/${tensaoDe(c, q.id, 'tensaoLinha')} V`;
+  return `via ${caber(t.nome.trim() || 'transformador', 24)}, ${potencia} kVA, ${tensaoDe(c, q.paiId, 'tensaoLinha')} V para ${tensaoDe(c, q.id, 'tensaoLinha')} V`;
 }
 
 // Os números são os do alimentador: com transformador, os do primário, já com as perdas dele.
@@ -434,8 +442,7 @@ function totaisDo(c: Contexto, q: Quadro, linhas: LinhaDaTabela[], folhas: [numb
   const { ib } = noBarramento(c.r.quadros[q.id]);
   const demandada = ib > 0 ? correntePorFase : null;
   const reserva = demandada && reservaEmTexto(q);
-  const porque = acimaDasFases(c, q);
-  const doIb = porque === 'trecho' ? 'Ib: maior trecho' : porque === 'trafo' ? `Ib: ${PIOR_CASO}` : '';
+  const doIb = doIbDoBarramento(c, q)?.noTotal ?? '';
   const comTensao = c.p.quadros.some((x) => x.transformador) ? ` (${tensaoDe(c, q.id, 'tensaoLinha')} V)` : '';
   const [primeira, ultima] = folhas;
   return [
@@ -506,6 +513,7 @@ export function montarFolhas(e: EstudoQuadros, resultado: ResultadoProjeto, quan
     const primeira = folhas.length + 1;
     const ultima = folhas.length + partes.length;
     const nome = nomeDoQuadro(q);
+    const comTrafo = p.quadros.some((x) => x.transformador);
     const comum = {
       quadroId: q.id, titulo: `Diagrama unifilar · ${nome}`, quadro: nome, resumo: resumoDo(c, q), situacao: situacaoDaFolha(c, q),
       notas: notasDo(c, q), carimbo,
@@ -513,7 +521,7 @@ export function montarFolhas(e: EstudoQuadros, resultado: ResultadoProjeto, quan
     partes.forEach((parte, i) => {
       const n = primeira + i;
       folhas.push({
-        ...comum, numero: n, continua: n < ultima,
+        ...comum, ...(comTrafo && { comTrafo: true as const }), numero: n, continua: n < ultima,
         continuaNa: n < ultima ? `continua na folha ${n + 1}` : null, continuacaoDa: i ? `continuação da folha ${n - 1}` : null,
         entrada: i ? null : entradaDo(c, q), barramento: i ? null : barramentoDo(c, q), dps: i ? null : dpsDo(c, q),
         ...parte,

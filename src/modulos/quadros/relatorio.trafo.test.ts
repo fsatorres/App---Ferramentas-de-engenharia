@@ -3,7 +3,9 @@ import { novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import { gerarWord } from '../../relatorio/modelo';
 import { estudoQuadros, projetoComTrafo } from '../../testes/quadros';
 import { abrirDocx } from '../../testes/word';
+import { calcularComRascunhos } from './rascunhos';
 import { montarConteudo } from './relatorio';
+import { situacaoDoQuadro } from './resumo';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { Projeto } from './projeto';
 
@@ -20,6 +22,7 @@ function exemplo(mudar: (p: Projeto) => void = () => {}): EstudoQuadros {
   return estudoQuadros({ nome: 'Obra fictícia', rascunhos: {}, emissoes: [], projeto: p });
 }
 type Doc = Awaited<ReturnType<typeof gerar>>;
+const calcular = (e: EstudoQuadros) => calcularComRascunhos(e.projeto, e.rascunhos);
 const linhas = (doc: Doc) => doc.tabelas.flat().map((l) => l.join(' | '));
 const linhasCom = (doc: Doc, inicio: string) => linhas(doc).filter((l) => l.startsWith(inicio));
 
@@ -94,4 +97,54 @@ test.each([
   const doc = await gerar(exemplo(mudar));
   const [, protecao] = linhasCom(doc, ' | Quadro QD2, antes do transformador TR1 (380 V) | ');
   expect(protecao).toContain(onde);
+});
+
+const resultadosDoTrafo = (doc: Doc) => linhasCom(doc, 'QD2 | 50,00 | ')[0];
+// 100 m no primeiro trecho, fixado em 25 mm²: a saída do transformador passa do total.
+const comQuedaAcima = (p: Projeto) => {
+  p.quadros[0].alimentador.comprimento = 100;
+  p.quadros[0].alimentador.secao = 25;
+};
+
+test('o transformador só diz ATENDE sem ressalva quando o quadro inteiro atende', async () => {
+  const doc = await gerar(exemplo((p) => { p.quadros[1].transformador!.secundario.secao = 10; }));
+  expect(resultadosDoTrafo(doc)).toMatch(/\| ATENDE \(só a potência\)$/);
+  expect(doc.corrido).toContain('Situação: ATENDE (só a potência).');
+});
+
+test('queda na saída acima do total: o transformador NÃO ATENDE, com o motivo', async () => {
+  const e = exemplo(comQuedaAcima);
+  expect(situacaoDoQuadro(e.projeto, calcular(e), 'QD2').classe).toBe('nao-atende');
+  const doc = await gerar(e);
+  expect(resultadosDoTrafo(doc)).toMatch(/\| NÃO ATENDE: queda acumulada de [\d,]+% na saída, acima do total de 5%$/);
+  expect(doc.corrido).toContain('Situação: NÃO ATENDE: queda acumulada de');
+  // Recomeçando no secundário, o limite vale até o primário, onde o trecho já reprova.
+  const recomeco = await gerar(exemplo((p) => { comQuedaAcima(p); p.recomecarNoTransformador = { motivo: 'Tap' }; }));
+  expect(resultadosDoTrafo(recomeco)).not.toContain('queda acumulada');
+  expect(resultadosDoTrafo(recomeco)).toMatch(/\| ATENDE$/);
+});
+
+test.each([
+  ['isolador', 'estrela-estrela'], ['auto', 'estrela-estrela'],
+] as const)('%s, fator 0,5: a memória diz o circuito que fez o Ib, e não o grupo de ligação', async (tipo, ligacao) => {
+  const doc = await gerar(exemplo((p) => {
+    Object.assign(p.quadros[1].transformador!, { tipo, ligacao });
+    p.quadros[1].ajuste = { fator: 0.5, motivo: 'Medição', daTabela: null };
+  }));
+  expect(doc.corrido).toContain('Vale QD2, Circuito 1 “c1” ligado sozinho, a plena carga');
+  expect(doc.corrido).not.toContain('cujo grupo de ligação não');
+  expect(doc.corrido).not.toContain('Ipior');
+});
+
+test('as perdas usadas nas correntes por fase estão escritas, na memória e sob a tabela', async () => {
+  const doc = await gerar(exemplo());
+  expect(doc.corrido).toContain('as perdas dos transformadores abaixo (1,02 kW e 1,18 kvar)');
+  expect(doc.corrido).toContain('Perdas somadas às correntes: QDG, 1,02 kW e 1,18 kvar, dos transformadores abaixo; '
+    + 'QD2, antes do transformador TR1, 1,02 kW e 1,18 kvar, dele.');
+  expect(doc.corrido).toContain('ou a do maior circuito');
+});
+
+test('sem a seção do trecho 2, o disjuntor geral não é escrito como “de –”', async () => {
+  const doc = await gerar(exemplo((p) => { p.quadros[1].transformador!.secundario.comprimento = null; }));
+  expect(doc.corrido).toContain('QD2: disjuntor geral na entrada não calculado, 3 polos');
 });

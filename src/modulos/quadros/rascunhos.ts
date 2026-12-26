@@ -129,7 +129,8 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
   for (const { alvoId, mensagem, doQuadroTodo } of origens) {
     dizer(alvoId, mensagem);
     anotar(alvoId, mensagem);
-    if (doQuadroTodo && alvoId !== null) saida.quadros[alvoId]?.doQuadroTodo?.push(mensagem);
+    const quadro = doQuadroTodo && alvoId !== null ? saida.quadros[alvoId] : undefined;
+    if (quadro?.trafo) (quadro.doQuadroTodo ??= []).push(mensagem);
   }
   // O que espera por um campo: uma linha em cada trecho e, na lista, uma só por origem.
   for (const origem of new Set(origens.filter((o) => o.esperam.length).map((o) => o.origem))) {

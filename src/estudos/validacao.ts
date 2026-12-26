@@ -241,7 +241,7 @@ const unifilarEmitido = comOutrasPartes(objeto<UnifilarEmitido>({
     id, nome: opcional(texto), local: opcional(texto), paiId: opcional(ouNulo(id)), saidas: ids, ...trechoEmitido,
     geral: opcional(ouNulo(numero)), barramento: opcional(ouPorTerminar(ouNulo(numero))), reservas: opcional(ouPorTerminar(numero)), dps: opcional(dps), entrada: opcional(texto),
     comprimento: opcional(ouNulo(numero)), isolacao: opcional(texto), reservaPct: opcional(numero), instalada: potencia, demanda: potencia,
-    neutroDepois: opcional(numero), isolacaoDepois: opcional(texto),
+    neutroDepois: opcional(numero), isolacaoDepois: opcional(texto), quedaInterna: opcional(numero),
   }))))),
   circuitos: opcional(comIdsUnicos(lista(comOutrasPartes(objeto<CircuitoEmitido>({
     id, quadroId: opcional(id), numero: opcional(texto), nome: opcional(texto), fases: opcional(texto), observacao: opcional(texto), ...trechoEmitido,
@@ -252,6 +252,7 @@ const { instalacao: ____, secao: secaoFixada, disjuntor: disjuntorFixado, ...doS
 const trafoEmitido = ligacaoCoerente(objeto<TrafoEmitido>({
   ...placa, quadroId: id, atende: booleano, carregamentoPct: numero, quedaPct: numero, quedaAcumuladaPct: numero,
   perdas: objeto<TrafoEmitido['perdas']>({ kw: numero, kvar: numero }),
+  demandaKva: opcional(numero), tensaoFaseNoPrimario: opcional(ouNulo(numero)),
   secundario: objeto<SecundarioEmitido>({
     ...doSecundario, ...daInstalacaoDoTrecho, secaoFixada, disjuntorFixado, condutoresPorFase: ouNulo(numero),
     tempCondutor: ouNulo(numero), temperatura: ouNulo(numero), resistividadeSolo: ouNulo(numero), disposicao: ouNulo(disposicao), distancia: ouNulo(distancia),

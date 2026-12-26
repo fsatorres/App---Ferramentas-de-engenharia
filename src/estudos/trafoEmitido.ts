@@ -1,7 +1,9 @@
 // O que a emissão guarda de cada transformador e do trecho depois dele, com ou sem o diagrama no relatório.
-import type { ResultadoProjeto, ResultadoTrafo } from '../modulos/quadros/calculo';
-import { alvoDoSecundario, alvoDoTrafo, type Projeto, type Transformador, type Trecho } from '../modulos/quadros/projeto';
-import type { Rascunhos } from '../modulos/quadros/rascunhos';
+import { demandaNoTrafo, type ResultadoProjeto, type ResultadoTrafo } from '../modulos/quadros/calculo';
+import {
+  alvoDoSecundario, alvoDoTrafo, donoDaTensao, tensoesDaEntrada, type Projeto, type Transformador, type Trecho,
+} from '../modulos/quadros/projeto';
+import { DO_PROJETO, type Rascunhos } from '../modulos/quadros/rascunhos';
 
 type Instalacao = Trecho['instalacao'];
 type PodemFaltar = 'temperatura' | 'resistividadeSolo' | 'disposicao' | 'distancia';
@@ -12,7 +14,9 @@ export type SecundarioEmitido = Omit<Trecho, 'instalacao' | 'secao' | 'disjuntor
 
 export type TrafoEmitido = Omit<Transformador, 'secundario'>
   & Pick<ResultadoTrafo, 'carregamentoPct' | 'quedaPct' | 'quedaAcumuladaPct' | 'perdas'> // 0 no que não foi calculado
-  & { quadroId: string; atende: boolean; secundario: SecundarioEmitido };
+  & { quadroId: string; atende: boolean; secundario: SecundarioEmitido }
+  // Ausentes nas revisões de antes deles, que não os comparam.
+  & { demandaKva?: number; tensaoFaseNoPrimario?: number | null };
 
 // Os números que a emissão aceita em branco; a classe da isolação, por exemplo, não é um deles.
 const PODEM_FICAR_EM_BRANCO = new Set([
@@ -35,10 +39,16 @@ function doSecundario({ instalacao, secao, disjuntor, ...resto }: Trecho, porTer
 export const trafosDe = (p: Projeto, rascunhos: Rascunhos, r: ResultadoProjeto): TrafoEmitido[] => p.quadros.flatMap((q) => {
   if (!q.transformador) return [];
   const { secundario, ...placa } = q.transformador;
-  const { carregamentoPct, quedaPct, quedaAcumuladaPct, perdas, pendencias } = r.quadros[q.id].trafo!;
+  const { trafo, demanda, perdasAbaixo } = r.quadros[q.id];
+  const { carregamentoPct, quedaPct, quedaAcumuladaPct, perdas, pendencias } = trafo!;
+  // A tensão do primário é a do projeto ou a do secundário do transformador acima.
+  const acima = q.paiId === null ? null : donoDaTensao(p, q.paiId);
+  const porTerminar = rascunhos[acima ? alvoDoTrafo(acima.id) : DO_PROJETO]?.tensaoFase !== undefined;
   return [{
     quadroId: q.id, ...escritos(placa, rascunhos[alvoDoTrafo(q.id)]),
     carregamentoPct, quedaPct, quedaAcumuladaPct, perdas, atende: carregamentoPct > 0 && pendencias.length === 0,
+    demandaKva: carregamentoPct > 0 && demanda ? demandaNoTrafo(q, demanda, perdasAbaixo) : 0,
+    tensaoFaseNoPrimario: porTerminar ? null : tensoesDaEntrada(p, q.id)?.fase ?? null,
     secundario: doSecundario(secundario, rascunhos[alvoDoSecundario(q.id)]),
   }];
 });

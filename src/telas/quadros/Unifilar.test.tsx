@@ -269,7 +269,7 @@ describe('revisão já emitida', () => {
 test('a descrição em texto diz o transformador, o trecho depois dele e o “via” na saída de cima', async () => {
   const usuario = await abrir(pronto({ projeto: projetoComTrafo({ cabos: corfio }) }));
   await aba(usuario, 'Unifilar');
-  expect(document.body).toHaveTextContent('· via TR1, 75 kVA, 380/220 V');
+  expect(document.body).toHaveTextContent('· via TR1, 75 kVA, 380 V para 220 V');
   await usuario.click(screen.getByRole('button', { name: /└ QD2/ }));
   expect(document.body).toHaveTextContent('TR1 · Isolador · 75 kVA · Z 4% · Primário 380/220 V · Secundário 220/127 V · Triângulo-estrela');
   expect(document.body).toHaveTextContent('disjuntor geral 3P 160 A C');

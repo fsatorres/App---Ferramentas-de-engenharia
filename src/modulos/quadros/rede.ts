@@ -158,8 +158,17 @@ export function linhasComPerdas({ direta, inversa }: Cargas, pior: boolean, p: P
 
 // ---- O que pode estar ligado ao mesmo tempo ----
 
+// Que caso deu o Ib: a demanda; a pior posição de um grupo de ligação, que o app não pede; ou um circuito ou quadro,
+// pela corrente própria dele (ligado direto) ou `sozinho`, somado às perdas do caminho.
+export type CausaDoIb = { tipo: 'demanda' } | { tipo: 'grupo' } | { tipo: 'circuito' | 'quadro'; id: string; sozinho: boolean };
+export type Candidato = { corrente: number; causa: CausaDoIb };
+// O primeiro, na ordem dada, que chega ao Ib: sai da mesma comparação que o fez. A demanda vem antes.
+export const causaDe = (ib: number, candidatos: Candidato[]): CausaDoIb =>
+  candidatos.find((x) => x.corrente >= ib * (1 - TOLERANCIA))?.causa ?? { tipo: 'demanda' };
+
 // Um conjunto de cargas, sem as perdas dos transformadores.
 export type Ligado = {
+  de?: { tipo: 'circuito' | 'quadro'; id: string }; // ausente: a demanda do próprio quadro
   nome: string; // "com a demanda"
   cargas: Cargas;
   daTabela: Cargas; // o mesmo, sem fatores alterados
@@ -230,6 +239,7 @@ export type NoTrafo = {
   ibDaTabela: number;
   linhas: PorFase; // do primário, com a demanda e as perdas
   linhasPiores: PorFase; // as mesmas, na pior posição dos grupos de ligação abaixo
+  causa: CausaDoIb; // do `ib`
 };
 
 // `ib`: a do secundário, com a reserva e o piso. `casos`: tudo o que pode estar ligado abaixo, com a demanda primeiro.
@@ -249,6 +259,13 @@ export function passarPeloTrafo(
   const debaixo = perdasComoCarga(perdasAbaixo, primario);
   const linhasDe = (cargas: Cargas, pior: boolean) => linhasComPerdas(comElas(cargas, debaixo), pior, { kw, kvar }, primario);
   const maior = (quais: (x: Ligado) => Cargas) => Math.max(...acima.map((caso) => maiorCorrente(linhasDe(quais(caso), true))));
+  const [linhas, linhasPiores] = [linhasDe(acima[0].cargas, false), linhasDe(acima[0].cargas, true)];
+  const doIb = maior((x) => x.cargas);
+  const causa = causaDe(doIb, [
+    { corrente: maiorCorrente(linhas), causa: { tipo: 'demanda' } },
+    { corrente: maiorCorrente(linhasPiores), causa: { tipo: 'grupo' } },
+    ...acima.slice(1).map((x): Candidato => ({ corrente: maiorCorrente(linhasDe(x.cargas, true)), causa: { ...x.de!, sozinho: true } })),
+  ]);
 
   const [S, I, In] = [placa.potencia, ib, nominal.secundario].map(computado);
   const [P0, Pt, Zp, Rp, Xp] = [placa.perdasVazio, placa.perdasTotais, placa.impedancia, r, x].map(computado);
@@ -277,8 +294,8 @@ export function passarPeloTrafo(
     },
   ];
   return {
-    carregamento, nominal, perdas: { kw, kvar }, queda, passos, casos: acima, ib: maior((x) => x.cargas), ibDaTabela: maior((x) => x.daTabela),
-    linhas: linhasDe(acima[0].cargas, false), linhasPiores: linhasDe(acima[0].cargas, true),
+    carregamento, nominal, perdas: { kw, kvar }, queda, passos, casos: acima, ib: doIb, ibDaTabela: maior((x) => x.daTabela),
+    linhas, linhasPiores, causa,
   };
 }
 

@@ -136,13 +136,19 @@ export const barraDeTerra = (x: number, y: number) => grupo('terra',
   fundo(x, y, 18, 1.4, '#2e9e44') + retangulo(x, y, 18, 1.4) + linha(x + 4, y + 1.4, x + 4, y + 6)
   + [2.2, 1.4, 0.6].map((meia, i) => linha(x + 4 - meia, y + 6 + i, x + 4 + meia, y + 6 + i)).join(''));
 
-// Transformador de dois enrolamentos (IEC 60617, forma de círculos que se cruzam), na vertical, centrado em y: ocupa
-// de y - 6,5 a y + 6,5. O número da ficha na base da IEC não foi conferido.
+// S00841 (forma 1), transformador de dois enrolamentos: dois círculos que se cruzam. Na vertical, centrado em y:
+// ocupa de y - 6,5 a y + 6,5. Conferido em 25/12/2026.
 const circulo = (x: number, y: number, raio: number) =>
   `<circle cx="${mm(x)}" cy="${mm(y)}" r="${raio}" fill="none" stroke="${PRETO}" stroke-width="0.35"/>`;
 export const transformador = (x: number, y: number) => grupo('transformador', circulo(x, y - 2.5, 4) + circulo(x, y + 2.5, 4));
 
-// Autotransformador (IEC 60617): um círculo e o arco até o outro terminal. De y - 4 a y + 4, com o arco até
-// y + 8, junto da linha que sai. O número da ficha na base da IEC não foi conferido.
-export const autotransformador = (x: number, y: number) => grupo('autotransformador', circulo(x, y, 4)
-  + `<path d="M${mm(x + 4)} ${mm(y)}Q${mm(x + 7.5)} ${mm(y + 6)} ${mm(x)} ${mm(y + 8)}" fill="none" stroke="${PRETO}" stroke-width="0.35"/>`);
+// S00846 (forma 1), autotransformador, nos mesmos limites: o terminal de cima para antes do círculo, a 0,85 do raio
+// dele, e o arco sai dali para a direita até tocá-lo de lado, sem passar dele. O de baixo toca o círculo. Conferido em
+// 25/12/2026.
+export const autotransformador = (x: number, y: number) => {
+  const [raio, centro] = [4, y + 1.5];
+  const ponta = centro - raio * 1.85;
+  return grupo('autotransformador', linha(x, y - 6.5, x, ponta) + circulo(x, centro, raio)
+    + `<path d="M${mm(x)} ${mm(ponta)}Q${mm(x + raio)} ${mm(ponta)} ${mm(x + raio)} ${mm(centro)}" fill="none" stroke="${PRETO}" stroke-width="0.35"/>`
+    + linha(x, centro + raio, x, y + 6.5));
+};
