@@ -34,7 +34,7 @@ Se mais de uma linha serve a um disjuntor, vale a primeira da sua lista, e você
 
 ## Cálculo
 1. **Impedâncias somadas em R e X** da fonte até o ponto: transformador, cabos e transformadores internos, com os dados já lançados.
-2. **Ik máxima:** cabos a 20 °C e tensão x 1,05. É a maior entre a trifásica e a fase-neutro, porque depois de um transformador triângulo-estrela a fase-neutro pode passar da trifásica.
+2. **Ik máxima:** cabos a 20 °C e tensão x 1,05. É a maior entre a trifásica, a fase-neutro e a de duas fases ao neutro. A fase-neutro pode passar da trifásica depois de um transformador triângulo-estrela, e a de duas fases ao neutro, em qualquer quadro com neutro. Esta última entrou em 26/12/2026, na revisão do cálculo.
 3. **Ik mínima:** no fim da linha, tensão x 0,95. O cabo da linha verificada fica na temperatura final de curto (160 °C para PVC e LSHF/A, 250 °C para EPR/XLPE/HEPR); os anteriores, na de serviço. Usa a falta fase-neutro se a linha tem neutro e a fase-fase se não tem.
 4. **Fonte informada só em kA:** sem o ângulo, o app usa o caso mais desfavorável em cada verificação.
 5. **Transformadores internos:** a corrente de falta passa de um lado para o outro conforme a ligação. No autotransformador e na estrela-estrela, o caminho do neutro segue até a fonte.
@@ -67,14 +67,14 @@ Transformador de 150 kVA, 380/220 V, Z = 3,5%, 1.850 W de perdas em carga, rede 
 | Ponto | Ik máxima | Ik mínima |
 |---|---|---|
 | Bornes do transformador | 6,84 kA | – |
-| QDG | 6,30 kA | – |
+| QDG | 6,42 kA, duas fases ao neutro (trifásica: 6,30 kA) | – |
 | Fim do circuito | 0,55 kA | 325 A |
 
 | Verificação do C16 | Resultado |
 |---|---|
-| Interrupção | Um disjuntor de 3 kA não atende; é preciso pelo menos 6,30 kA, ou seja, 10 kA na prática |
+| Interrupção | Um disjuntor de 3 kA não atende; é preciso pelo menos 6,42 kA, ou seja, 10 kA na prática |
 | Disparo | 325 A ≥ 160 A: atende. Comprimento máximo: 51,7 m |
-| Cabo | k²S² = 82.656 A²s. Pede o I²t do catálogo a 6,30 kA |
+| Cabo | k²S² = 82.656 A²s. Pede o I²t do catálogo a 6,42 kA |
 
 Com 60 m, a Ik mínima cairia para 138 A e o C16 **não atenderia**, mesmo que a queda de tensão passasse. Um B16 (80 A) atenderia até 104 m, e o cabo de 4 mm² com C16, até 83 m.
 

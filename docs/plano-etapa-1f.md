@@ -22,7 +22,7 @@
 ## Regras do cálculo
 1. **Tensão:** 1,05 na Ik máxima e 0,95 na mínima, sobre a tensão nominal do trecho.
 2. **Z1 e Z0.** Cabo: Z1 = R + jX da fase; Z0 = Z1 + 3 Zn, com Zn a do neutro na seção dele; sem neutro, não há caminho fase-neutro. Condutores em paralelo dividem a impedância.
-3. **Correntes:** Ik3 = cUf/|Z1|; Ik2 = √3·cUf/|2 Z1|; Ik1 = 3cUf/|2 Z1 + Z0|.
+3. **Correntes:** Ik3 = cUf/|Z1|; Ik2 = √3·cUf/|2 Z1|; Ik1 = 3cUf/|2 Z1 + Z0|; duas fases ao neutro, só na máxima: √3·cUf·|Z0 − k·Z1|/|Z1·(Z1 + 2·Z0)|, a maior entre k = a e k = a².
 4. **Transformador:** Z = R + jX da placa, com R das perdas em carga (totais menos em vazio), referida ao secundário. Z1 passa por ele com a relação de tensões ao quadrado, mais Z. Z0: no triângulo-estrela só a Z do transformador; na estrela-estrela e no autotransformador, a Z0 de cima, referida, mais Z, e exige neutro no trecho de cima. Sem esse neutro, a corrente fase-neutro fica pendente. Monofásico: o laço do primário (2 Z1 entre fases; (2 Z1 + Z0)/3 fase-neutro), referido ao secundário, mais Z.
 5. **Temperatura dos cabos.** R corrigida pelo coeficiente do material (cobre 0,00393 e alumínio 0,00403, a 20 °C) a partir da temperatura do catálogo. Máxima: 20 °C. Mínima: no trecho verificado, a final de curto (160 °C; 140 °C em PVC acima de 300 mm²; 250 °C em EPR, HEPR e XLPE); nos de cima, a de serviço.
 6. **Ik máxima de um ponto:** a maior das que podem ocorrer nele. **Ik mínima no fim da linha:** a menor das possíveis com os condutores dela (com neutro, a fase-neutro também; duas ou mais fases, a fase-fase).
@@ -157,7 +157,7 @@ export function calcularCurto(p: Projeto, r: ResultadoProjeto, porTerminar?: Por
 | Ponto | Ik máxima | Ik mínima |
 |---|---|---|
 | Origem | 6.837,0 A, trifásica | |
-| QDG | 6.304,9 A, trifásica (fase-neutro: 5.810,5) | |
+| QDG | 6.421 A, duas fases ao neutro (trifásica: 6.304,9; fase-neutro: 5.810,5) | |
 | Fim do circuito F-N de 2,5 mm², 25 m | | 324,9 A |
 | O mesmo com 60 m | | 138,3 A |
 | TR1, 75 kVA, 4%, 1.400 W em carga, trecho 1 de 25 mm² e 30 m sem neutro | | 2.821,3 A, fase-fase, no fim do trecho 1 |
