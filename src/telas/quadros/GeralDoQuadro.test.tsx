@@ -21,6 +21,7 @@ async function abrirAlimentador(quadro: string) {
   await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
   await usuario.selectOptions(screen.getByRole('combobox', { name: 'Quadro' }), quadro);
   await usuario.click(screen.getByRole('button', { name: 'Alimentador: cabo, proteção e memória' }));
+  await screen.findByRole('region', { name: /^Detalhe/ });
   return usuario;
 }
 const gravado = async () => ((await banco.estudos.get('quadros-1')) as EstudoQuadros).projeto.quadros[1];
@@ -33,7 +34,7 @@ test('marcado por padrão; escolher, retirar e recolocar sem perguntar; aviso qu
   expect(corrente()).toHaveDisplayValue(/^Automático \(\d+ A\)$/);
   await usuario.selectOptions(corrente(), '10');
   const aviso = 'Disjuntor geral de 10 A menor que a corrente do quadro, de 18,72 A.';
-  expect(within(screen.getByRole('region', { name: /^Detalhe/ })).getByText(aviso)).toBeInTheDocument();
+  expect(within(await screen.findByRole('region', { name: /^Detalhe/ })).getByText(aviso)).toBeInTheDocument();
   await usuario.click(marca());
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.queryByRole('combobox', { name: 'Corrente do disjuntor geral' })).not.toBeInTheDocument();
@@ -48,7 +49,7 @@ test('marcado por padrão; escolher, retirar e recolocar sem perguntar; aviso qu
 
 test('no primeiro quadro o campo não aparece', async () => {
   await abrirAlimentador('QDG');
-  expect(screen.getByRole('region', { name: /^Detalhe/ })).toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: /^Detalhe/ })).toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: 'Disjuntor geral na entrada do quadro' })).not.toBeInTheDocument();
 });
 

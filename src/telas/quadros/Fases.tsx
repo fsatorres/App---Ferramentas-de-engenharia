@@ -1,12 +1,12 @@
 // A sugestão de fases de um quadro: antes e depois, e só muda com a confirmação.
 import { useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { proporFases, type Proposta } from '../../modulos/quadros/fases';
+import { proporFases, trafoIncompleto, type Proposta } from '../../modulos/quadros/fases';
 import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import { formatar } from '../../nucleo/numeros';
 import { Dialogo } from '../Dialogo';
 import { aplicarFases } from './edicao';
-import { textoDasFases } from './rotulos';
+import { nomeDoQuadro, textoDasFases } from './rotulos';
 import type { Editar } from './useProjeto';
 
 export function Fases({ estudo, resultado, quadroId, editar }: {
@@ -16,9 +16,11 @@ export function Fases({ estudo, resultado, quadroId, editar }: {
   const [aberta, definirAberta] = useState<{ proposta: Proposta | null }>();
   const porTerminar = projeto.circuitos.some((c) => c.quadroId === quadroId
     && [c.id, ...c.cargas.map((x) => x.id)].some((id) => rascunhos[id]));
+  const incompleto = trafoIncompleto(projeto, quadroId);
   const motivo = porTerminar ? 'Para sugerir fases, termine os campos em aberto dos circuitos deste quadro.'
-    : resultado.quadros[quadroId].ib > 0 ? ''
-      : 'Para sugerir fases é preciso ter a corrente do quadro: veja as pendências.';
+    : incompleto ? `Para sugerir fases, complete antes os dados do transformador do quadro ${nomeDoQuadro(incompleto)}.`
+      : resultado.quadros[quadroId].ib > 0 ? ''
+        : 'Para sugerir fases é preciso ter a corrente do quadro: veja as pendências.';
   const proposta = aberta?.proposta;
   const muda = Boolean(proposta?.mudancas.length);
 

@@ -52,10 +52,12 @@ function sortear(semente: number): Sorteado {
       perdasTotais: perdasVazio + potencia * 10 * impedancia * r(), secundario: trecho(),
     });
   };
+  // O fator do quadro vale para todas as cargas dele, e a conta de conferência o sabe sem as tabelas de demanda.
+  const uso = () => ({ reservaPct: um([0, 0, 10, 25]), ajuste: { fator: um([0.4, 0.6, 0.8, 1, 1]), motivo: 'medição', daTabela: null } });
   // QDG -> Q1 -> Q2, com 0 a 2 transformadores em série, e às vezes um terceiro ao lado do Q1.
-  const quadros = [quadro('QDG', { alimentador: trecho() }), quadro('Q1', { paiId: 'QDG', alimentador: trecho(), ...(r() < 0.7 && { trafo: trafo() }) }),
-    quadro('Q2', { paiId: 'Q1', alimentador: trecho(), ...(r() < 0.6 && { trafo: trafo() }) }),
-    ...(r() < 0.4 ? [quadro('Q3', { paiId: 'QDG', alimentador: trecho(), trafo: trafo() })] : [])];
+  const quadros = [quadro('QDG', { ...uso(), alimentador: trecho() }), quadro('Q1', { ...uso(), paiId: 'QDG', alimentador: trecho(), ...(r() < 0.7 && { trafo: trafo() }) }),
+    quadro('Q2', { ...uso(), paiId: 'Q1', alimentador: trecho(), ...(r() < 0.6 && { trafo: trafo() }) }),
+    ...(r() < 0.4 ? [quadro('Q3', { ...uso(), paiId: 'QDG', alimentador: trecho(), trafo: trafo() })] : [])];
   const circuitos = quadros.flatMap((q) => Array.from({ length: (q.id === 'Q2' || q.id === 'Q3' ? 1 : 0) + Math.floor(r() * 3) }, (_, i) => {
     const fases = um(['A', 'B', 'C', 'AB', 'BC', 'CA', 'ABC']);
     const cargas = Array.from({ length: um([1, 1, 2]) }, () => carga({ potencia: 500 + 7000 * r(), unidade: 'VA', fp: misto ? 0.5 + 0.5 * r() : fpComum }));
@@ -69,10 +71,11 @@ function sortear(semente: number): Sorteado {
 }
 
 // As correntes de um circuito, na tensão nominal do quadro.
-function doCircuito(c: Circuito, linha: number, fase: number, entreFases: boolean): Tres {
+function doCircuito(c: Circuito, linha: number, fase: number, entreFases: boolean, inversa: boolean, vezes: number): Tres {
   return c.cargas.map((x): Tres => {
-    const [va, atraso] = [x.potencia, Math.acos(x.fp)];
-    const ligadas = c.fases.map((f) => FASES.indexOf(f));
+    const [va, atraso] = [x.potencia * vezes, Math.acos(x.fp)];
+    // Sequência A-C-B: as cargas de B e C trocam de lugar. Com os três grupos de ligação, é a rede inteira invertida.
+    const ligadas = c.fases.map((f) => (inversa ? [0, 2, 1] : [0, 1, 2])[FASES.indexOf(f)]);
     if (ligadas.length === 2 && (!c.comNeutro || entreFases)) {
       const [de, para] = ligadas;
       const u = menos(polar(1, -de * TERCO), polar(1, -para * TERCO));
@@ -84,15 +87,18 @@ function doCircuito(c: Circuito, linha: number, fase: number, entreFases: boolea
   }).reduce(somar, NADA);
 }
 
-type Falha = { semente: number; onde: string; app: number; real: number };
+type Falha = { semente: number; caso: string; onde: string; app: number; real: number };
 
 function conferir(semente: number): { falhas: Falha[]; trechos: number; acumuladas: number; semTrafo: boolean } {
   const { p, grupo, entreFases } = sortear(semente);
   const r = calcularProjeto(p);
   const falhas: Falha[] = [];
   let [trechos, acumuladas] = [0, 0];
+  let caso = '';
+  let inversa = false;
+  let ligado: (c: Circuito) => number = () => 1; // que parte de cada circuito está ligada
   const naoAbaixo = (onde: string, app: number, real: number) => {
-    if (!(app >= real * (1 - 1e-9) - 1e-9)) falhas.push({ semente, onde, app, real });
+    if (!(app >= real * (1 - 1e-9) - 1e-9)) falhas.push({ semente, caso, onde, app, real });
   };
   const tensaoDe = (q: Quadro): { linha: number; fase: number } => (q.trafo ? { linha: q.trafo.tensaoLinha!, fase: q.trafo.tensaoFase! }
     : q.paiId === null ? { linha: p.tensaoLinha, fase: p.tensaoFase } : tensaoDe(p.quadros.find((x) => x.id === q.paiId)!));
@@ -109,11 +115,13 @@ function conferir(semente: number): { falhas: Falha[]; trechos: number; acumulad
     return tres((m) => menos(enrolamento[m], enrolamento[(m + 2) % 3]));
   };
 
+  // Até a origem, contando o próprio.
+  const caminho = (id: string | null): string[] => (id === null ? [] : [id, ...caminho(p.quadros.find((q) => q.id === id)!.paiId)]);
   const barra: Record<string, Tres> = {};
   const primario: Record<string, Tres> = {};
   const subir = (q: Quadro): Tres => {
     const t = tensaoDe(q);
-    const proprias = p.circuitos.filter((c) => c.quadroId === q.id).map((c) => doCircuito(c, t.linha, t.fase, entreFases[c.id])).reduce(somar, NADA);
+    const proprias = p.circuitos.filter((c) => c.quadroId === q.id).map((c) => doCircuito(c, t.linha, t.fase, entreFases[c.id], inversa, ligado(c))).reduce(somar, NADA);
     const i = filhos(q.id).map(subir).reduce(somar, proprias);
     barra[q.id] = i;
     if (!q.trafo) return primario[q.id] = i;
@@ -135,7 +143,8 @@ function conferir(semente: number): { falhas: Falha[]; trechos: number; acumulad
     const doNeutro: Fasor = comNeutro ? vezes([secao / neutro!, 0], vezes(z, i.reduce<Fasor>(mais, [0, 0]))) : [0, 0];
     return tres((k) => menos(menos(v[k], vezes(z, i[k])), doNeutro));
   };
-  const descer = (q: Quadro, chega: Tres | null) => {
+  const descer = (q: Quadro, chega: Tres | null, conferidos: string[]) => {
+    if (!conferidos.includes(q.id)) return;
     const t = tensaoDe(q);
     const entrada = q.paiId === null ? { linha: p.tensaoLinha, fase: p.tensaoFase } : tensaoDe(p.quadros.find((x) => x.id === q.paiId)!);
     const doQuadro = r.quadros[q.id];
@@ -176,18 +185,30 @@ function conferir(semente: number): { falhas: Falha[]; trechos: number; acumulad
       v = trecho(`${q.id} trecho 2`, doQuadro.secundario!, trafo.secundario, barra[q.id], t.linha, true, v);
       acumulada(`${q.id} trecho 2`, doQuadro.secundario!.quedaAcumuladaPct, t.linha);
     }
-    for (const filho of filhos(q.id)) descer(filho, v);
+    for (const filho of filhos(q.id)) descer(filho, v, conferidos);
   };
   const [raiz] = p.quadros;
-  subir(raiz);
-  descer(raiz, equilibrado(p.tensaoLinha / Math.sqrt(3)));
+  const ver = (nome: string, quadroId: string, parte: typeof ligado) => {
+    [caso, ligado] = [nome, parte];
+    for (inversa of [false, true]) {
+      subir(raiz);
+      descer(raiz, equilibrado(p.tensaoLinha / Math.sqrt(3)), caminho(quadroId));
+    }
+  };
+  // A demanda de cada quadro, com a reserva, e cada circuito cheio, com todo o resto desligado: valem dali para cima.
+  for (const q of p.quadros) {
+    const vezes = q.ajuste!.fator * (1 + q.reservaPct / 100);
+    ver(`demanda ${q.id}`, q.id, (c) => (caminho(c.quadroId).includes(q.id) ? vezes : 0));
+  }
+  for (const c of p.circuitos) ver(`só ${c.id}`, c.quadroId, (x) => (x === c ? 1 : 0));
   return { falhas, trechos, acumuladas, semTrafo: !p.quadros.some((q) => q.trafo) };
 }
 
 test('correntes e quedas nunca abaixo das calculadas com fasores, em qualquer grupo de ligação', () => {
   const total = { trechos: 0, acumuladas: 0, semTrafo: 0 };
   const falhas: Falha[] = [];
-  for (let semente = 1; semente <= 400; semente++) {
+  // 2049: uma carga só, adiantada numa linha do triângulo, em que as perdas com menos kvar somam mais.
+  for (const semente of [...Array.from({ length: 400 }, (_, i) => i + 1), 2049]) {
     const x = conferir(semente);
     falhas.push(...x.falhas);
     total.trechos += x.trechos;

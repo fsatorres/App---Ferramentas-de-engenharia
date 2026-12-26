@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { banco } from '../../estudos/banco';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { carga, circuito, corfio, estudoQuadros, HEPR, projeto, quadro } from '../../testes/quadros';
+import { carga, circuito, corfio, estudoQuadros, HEPR, projeto, quadro, transformador } from '../../testes/quadros';
 import { campo, limparBanco, simularCelular, simularTela } from '../../testes/tela';
 import { PREMISSAS_DO_CALCULO } from '../../modulos/quadros/resumo';
 import { App } from '../App';
@@ -61,7 +61,7 @@ test('novo estudo de quadros nasce com o QDG e a cópia do cabo, e grava na prim
   // Falta o alimentador: a queda acumulada ainda não existe.
   expect(linha(1).getByRole('button', { name: /detalhar circuito 1/ })).toHaveTextContent('1 pendência');
   await usuario.click(screen.getByRole('button', { name: /^Alimentador/ }));
-  const alimentador = within(screen.getByRole('region', { name: 'Detalhe: Alimentador de QDG' }));
+  const alimentador = within(await screen.findByRole('region', { name: 'Detalhe: Alimentador de QDG' }));
   await usuario.type(alimentador.getByLabelText('Comprimento'), '10');
   await usuario.type(alimentador.getByLabelText('Circuitos agrupados'), '1');
   expect(linha(1).getByRole('button', { name: /detalhar circuito 1/ })).toHaveTextContent('ATENDE');
@@ -112,7 +112,7 @@ test('seção fixada que não atende: o detalhe diz por quê e oferece a que ate
   const botao = linha(1).getByRole('button', { name: /detalhar/ });
   expect(botao).toHaveTextContent('NÃO ATENDE');
   await usuario.click(botao);
-  const detalhe = within(screen.getByRole('region', { name: /^Detalhe: Circuito 1/ }));
+  const detalhe = within(await screen.findByRole('region', { name: /^Detalhe: Circuito 1/ }));
   expect(detalhe.getAllByText(/maior que a capacidade do cabo/).length).toBeGreaterThan(0);
   await usuario.click(detalhe.getByRole('button', { name: /^Usar .* mm² e .* A$/ }));
   expect(linha(1).getByRole('button', { name: /detalhar/ })).toHaveTextContent('ATENDE');
@@ -152,7 +152,7 @@ test('verificações: as pendências levam ao trecho, e o aviso geral aparece um
   expect(screen.getAllByText(/Não verifica curto-circuito/)).toHaveLength(1);
   expect(screen.getByText(/monofásica a três fios/)).toBeInTheDocument();
   await usuario.click(screen.getAllByRole('button', { name: 'Ir para QD1, Circuito 1 “Três”' })[0]);
-  expect(screen.getByRole('region', { name: /^Detalhe: Circuito 1 “Três”/ })).toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: /^Detalhe: Circuito 1 “Três”/ })).toBeInTheDocument();
 });
 
 test('duplicar e excluir circuito', async () => {
@@ -269,7 +269,7 @@ test('a tabela explica o tipo de carga escolhido', async () => {
 const detalhar = async (usuario: Usuario) => {
   await aba(usuario, 'Quadros');
   await usuario.click(screen.getByRole('button', { name: 'Detalhar circuito 1' }));
-  return within(screen.getByRole('region', { name: /^Detalhe: Circuito 1/ }));
+  return within(await screen.findByRole('region', { name: /^Detalhe: Circuito 1/ }));
 };
 
 test('neutro reduzido: só com as três condições', async () => {
@@ -472,6 +472,15 @@ test('sugerir fases fica desligado com campo por terminar em um circuito do quad
   expect(screen.getByText(/termine os campos/i)).toBeInTheDocument();
 });
 
+test('sugerir fases diz que falta o dado do transformador, e de qual quadro', async () => {
+  const e = pronto();
+  e.projeto.quadros.push(quadro('QT', { paiId: 'QDG', trafo: transformador({ potencia: null }) }));
+  const { usuario } = await abrir(e);
+  await aba(usuario, 'Quadros');
+  expect(screen.getByRole('button', { name: 'Sugerir fases' })).toBeDisabled();
+  expect(screen.getByText('Para sugerir fases, complete antes os dados do transformador do quadro QT.')).toBeInTheDocument();
+});
+
 test('no celular não há colar nem sugerir fases', async () => {
   simularCelular();
   const { usuario } = await abrir();
@@ -558,7 +567,7 @@ test('queda acumulada acima do total: NÃO ATENDE na árvore, no detalhe e no ca
   expect(situacao()).toHaveTextContent('NÃO ATENDE');
   expect(screen.getByRole('button', { name: /^QDG/ })).toHaveTextContent('NÃO ATENDE');
   await usuario.click(screen.getByRole('button', { name: /^Alimentador/ }));
-  expect(within(screen.getByRole('region', { name: /^Detalhe/ })).getAllByText('NÃO ATENDE')).toHaveLength(1);
+  expect(within(await screen.findByRole('region', { name: /^Detalhe/ })).getAllByText('NÃO ATENDE')).toHaveLength(1);
 });
 
 test('o detalhe do alimentador avisa que passou da meta e que seção a cumpriria; o campo do eletroduto, que o nome vale no projeto todo', async () => {
@@ -568,7 +577,7 @@ test('o detalhe do alimentador avisa que passou da meta e que seção a cumpriri
   const { usuario } = await abrir(e);
   await aba(usuario, 'Quadros');
   await usuario.click(screen.getByRole('button', { name: /^Alimentador/ }));
-  const detalhe = within(screen.getByRole('region', { name: /^Detalhe/ }));
+  const detalhe = within(await screen.findByRole('region', { name: /^Detalhe/ }));
   expect(detalhe.getByText(/acima da meta de 0,99%: a seção de [\d,]+ mm² a cumpriria/)).toBeInTheDocument();
   expect(detalhe.queryByText('Comprimento máximo')).not.toBeInTheDocument();
   expect(situacao()).toHaveTextContent('ATENDE');

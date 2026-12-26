@@ -70,13 +70,43 @@ export function parcelasDoQuadro(p: Projeto, ordem: Quadro[], quadroId: string, 
   ];
 }
 
+// As mesmas cargas nas duas sequências de fases, que o app não conhece. A troca se faz nas cargas: depois de um
+// triângulo-estrela já não é só trocar os nomes, porque uma carga entre fases vira duas, com ângulos diferentes.
+export type Cargas = { direta: Parcela[]; inversa: Parcela[] };
+export const nasDuas = (parcelas: Parcela[]): Cargas => ({ direta: parcelas, inversa: naSequenciaInversa(parcelas) });
+export const cargasDoQuadro = (p: Projeto, ordem: Quadro[], quadroId: string, temTriangulo: boolean, parcelaDe: (c: Circuito) => Parcela): Cargas => {
+  const direta = parcelasDoQuadro(p, ordem, quadroId, parcelaDe);
+  return temTriangulo ? { direta, inversa: parcelasDoQuadro(p, ordem, quadroId, (c) => naSequenciaInversa([parcelaDe(c)])[0]) } : nasDuas(direta);
+};
+const comElas = ({ direta, inversa }: Cargas, outras: Elemento[]): Cargas => ({ direta: [...direta, ...outras], inversa: [...inversa, ...outras] });
+
 // ---- Perdas ----
 
 export type Potencia = { kw: number; kvar: number };
 export const SEM_PERDAS: Potencia = { kw: 0, kvar: 0 };
 export const somarPerdas = (lista: Potencia[]): Potencia => ({ kw: soma(lista.map((x) => x.kw)), kvar: soma(lista.map((x) => x.kvar)) });
 
-const kvaTrifasico = (corrente: number, t: Tensoes) => (Math.sqrt(3) * t.linha * corrente) / 1000;
+// As dos transformadores abaixo de um quadro, por quadro deles, com as cargas que o quadro supõe: a reserva e os fatores
+// dele podem carregá-los mais do que os deles próprios. Nunca menos que as `conhecidas`.
+export function perdasComAsCargas(
+  p: Projeto, ordem: Quadro[], conhecidas: ReadonlyMap<string, Potencia>, parcelaDe: (c: Circuito) => Parcela,
+): Map<string, Potencia> {
+  const saida = new Map<string, Potencia>();
+  for (const q of ordem.filter((x) => conhecidas.has(x.id)).reverse()) {
+    const [das, t] = [conhecidas.get(q.id)!, tensoesDoQuadro(p, q.id)!];
+    // Os de baixo já saíram: também passam por este.
+    const abaixo = somarPerdas([...saida].filter(([id]) => estaAbaixo(p, id, q.id)).map(([, x]) => x));
+    const linhas = correntesPorLinha([...parcelasDoQuadro(p, ordem, q.id, parcelaDe), ...perdasComoCarga(abaixo, t)], true);
+    const { kw, kvar } = perdas(q.trafo as Placa, maiorCorrente(linhas), t);
+    saida.set(q.id, { kw: Math.max(das.kw, kw), kvar: Math.max(das.kvar, kvar) });
+  }
+  return saida;
+}
+
+function estaAbaixo(p: Projeto, id: string, deId: string): boolean {
+  const { paiId } = p.quadros.find((q) => q.id === id)!;
+  return paiId !== null && (paiId === deId || estaAbaixo(p, paiId, deId));
+}
 
 // Uma carga trifásica equilibrada.
 export const perdasComoCarga = ({ kw, kvar }: Potencia, t: Tensoes): Elemento[] => (kw > 0 || kvar > 0
@@ -105,21 +135,24 @@ function atrasosPorLinha(parcelas: Parcela[], saida: Record<Fase, number[]> = { 
   return saida;
 }
 
-// As linhas do primário com as perdas do próprio transformador, uma a uma: `comPerdas` recebe a potência que as três
-// teriam com a corrente desta, e o ângulo da carga mais próximo do das perdas. Dá o valor exato com carga equilibrada e
-// nunca fica abaixo do real. Com a potência total e um fator só, ficaria, se as linhas têm FPs diferentes, e a linha
-// sem carga não teria nem as perdas em vazio.
-export function linhasComPerdas(parcelas: Parcela[], pior: boolean, p: Potencia, t: Tensoes): PorFase {
-  const linhas = correntesPorLinha(parcelas, pior);
+// As linhas do primário com as perdas do próprio transformador, uma a uma. Dá o valor exato com carga equilibrada e nunca
+// fica abaixo do real. As perdas `p` são um teto: numa linha adiantada, menos kvar pode somar mais, e o maior está sempre
+// num dos cantos entre zero e `p`. Com vários ângulos na linha, o dela está entre eles, e pode ser o das perdas.
+// Os módulos são os mesmos nas duas sequências; os ângulos, não.
+export function linhasComPerdas({ direta, inversa }: Cargas, pior: boolean, p: Potencia, t: Tensoes): PorFase {
+  const linhas = correntesPorLinha(direta, pior);
   const [das] = perdasComoCarga(p, t);
   if (!das) return linhas;
-  const atrasos = atrasosPorLinha(parcelas);
-  const comElas = (f: Fase) => {
-    if (!(linhas[f] > 0)) return das.corrente;
-    const perto = atrasos[f].reduce((a, b) => (Math.abs(b - das.atraso) < Math.abs(a - das.atraso) ? b : a));
-    return linhas[f] * comPerdas(kvaTrifasico(linhas[f], t), Math.cos(perto), p).fator;
-  };
-  return { A: comElas('A'), B: comElas('B'), C: comElas('C') };
+  const cantos = [das, ...perdasComoCarga({ kw: p.kw, kvar: 0 }, t), ...perdasComoCarga({ kw: 0, kvar: p.kvar }, t)];
+  const atrasos = atrasosPorLinha(direta);
+  const outros = Object.values(atrasosPorLinha(inversa));
+  const somada = (f: Fase) => Math.max(linhas[f], ...cantos.flatMap(({ corrente, atraso }) =>
+    [atrasos[f], ...outros].filter((x) => x.length).map((x) => {
+      const longe = Math.max(0, Math.min(...x) - atraso, atraso - Math.max(...x));
+      return Math.hypot(linhas[f] + corrente * Math.cos(longe), corrente * Math.sin(longe));
+    })));
+  const comAsPerdas = (f: Fase) => (linhas[f] > 0 ? somada(f) : das.corrente);
+  return { A: comAsPerdas('A'), B: comAsPerdas('B'), C: comAsPerdas('C') };
 }
 
 // ---- O que pode estar ligado ao mesmo tempo ----
@@ -127,27 +160,31 @@ export function linhasComPerdas(parcelas: Parcela[], pior: boolean, p: Potencia,
 // Um conjunto de cargas, sem as perdas dos transformadores.
 export type Ligado = {
   nome: string; // "com a demanda"
-  parcelas: Parcela[];
-  daTabela: Parcela[]; // o mesmo, sem fatores alterados
+  cargas: Cargas;
+  daTabela: Cargas; // o mesmo, sem fatores alterados
   fp: number;
   chave: string; // de um circuito sozinho: os de mesma chave só diferem na corrente
 };
 export const maiorCorrente = (linhas: PorFase) => Math.max(...Object.values(linhas));
 
 const noPrimarioDo = (q: Quadro, primario: Tensoes, secundario: Tensoes) => (x: Ligado): Ligado => {
-  const passar = (parcelas: Parcela[]) => parcelasNoPrimario(parcelas, q.trafo!.ligacao, primario, secundario);
-  const parcelas = passar(x.parcelas);
-  return { ...x, parcelas, daTabela: x.daTabela === x.parcelas ? parcelas : passar(x.daTabela), chave: `${x.chave}>${q.id}` };
+  const lado = (parcelas: Parcela[]) => parcelasNoPrimario(parcelas, q.trafo!.ligacao, primario, secundario);
+  const passar = ({ direta, inversa }: Cargas): Cargas => ({ direta: lado(direta), inversa: lado(inversa) });
+  const cargas = passar(x.cargas);
+  return { ...x, cargas, daTabela: x.daTabela === x.cargas ? cargas : passar(x.daTabela), chave: `${x.chave}>${q.id}` };
 };
+
+// As quedas de cada caso, nas duas sequências: com cargas entre fases a queda muda com ela.
+const quedasDosCasos = (ligados: Ligado[], perdasAbaixo: Elemento[]) => ligados.flatMap(({ nome, cargas }) => {
+  const { direta, inversa } = comElas(cargas, perdasAbaixo);
+  return [{ nome, inversa: false, queda: piorQueda(direta) }, { nome, inversa: true, queda: piorQueda(inversa) }];
+});
+const sequenciaDe = (inversa: boolean) => (inversa ? 'A-C-B' : 'A-B-C');
 
 export function somaDasCargas(
   ligados: Ligado[], perdasAbaixo: Potencia, t: Tensoes, { semNeutro, trianguloAbaixo }: { semNeutro: boolean; trianguloAbaixo: boolean },
 ): SomaDasCargas {
-  // A sequência das fases não se conhece, e com cargas entre fases a queda muda com ela: contam as duas.
-  const casos = ligados.flatMap(({ nome, parcelas }) => {
-    const todas = [...parcelas, ...perdasComoCarga(perdasAbaixo, t)];
-    return [{ nome, inversa: false, queda: piorQueda(todas) }, { nome, inversa: true, queda: piorQueda(naSequenciaInversa(todas)) }];
-  });
+  const casos = quedasDosCasos(ligados, perdasComoCarga(perdasAbaixo, t));
   return {
     pior: (z, neutro) => {
       const quedas = casos.map(({ nome, inversa, queda }) => ({ nome, inversa, ...queda(z, { trianguloAbaixo, neutro }) }));
@@ -155,7 +192,7 @@ export function somaDasCargas(
       const faseNeutro = comNeutro && !semNeutro;
       const escala = faseNeutro ? 1 : Math.sqrt(3);
       return {
-        nome, ativa: ativa * escala, reativa: reativa * escala, faseNeutro, sequencia: inversa ? 'A-C-B' : 'A-B-C',
+        nome, ativa: ativa * escala, reativa: reativa * escala, faseNeutro, sequencia: sequenciaDe(inversa),
         fases: fases.map((f) => (inversa ? ESPELHO[f] : f)).sort().join('-'),
       };
     },
@@ -190,6 +227,7 @@ export type NoTrafo = {
   casos: Ligado[]; // no primário
   ib: number; // do primário, com as perdas
   ibDaTabela: number;
+  linhas: PorFase; // do primário, com a demanda e as perdas
 };
 
 // `ib`: a do secundário, com a reserva e o piso. `casos`: tudo o que pode estar ligado abaixo, com a demanda primeiro.
@@ -202,13 +240,13 @@ export function passarPeloTrafo(
   const { r, x } = resistenciaEReatancia(placa);
   const z = { r: r / nominal.secundario, x: x / nominal.secundario };
   const abaixo = perdasComoCarga(perdasAbaixo, secundario);
-  const quedas = casos.map(({ nome, parcelas }) => ({ nome, ...piorQueda([...parcelas, ...abaixo])(z, { trianguloAbaixo }) }));
+  const quedas = quedasDosCasos(casos, abaixo).map(({ nome, inversa, queda }) => ({ nome, inversa, ...queda(z, { trianguloAbaixo }) }));
   const queda = quedas.reduce((a, b) => (b.v > a.v * (1 + TOLERANCIA) ? b : a));
 
   const acima = casos.map(noPrimarioDo(q, primario, secundario));
   const debaixo = perdasComoCarga(perdasAbaixo, primario);
-  const maior = (quais: (x: Ligado) => Parcela[]) =>
-    Math.max(...acima.map((caso) => maiorCorrente(linhasComPerdas([...quais(caso), ...debaixo], true, { kw, kvar }, primario))));
+  const linhasDe = (cargas: Cargas, pior: boolean) => linhasComPerdas(comElas(cargas, debaixo), pior, { kw, kvar }, primario);
+  const maior = (quais: (x: Ligado) => Cargas) => Math.max(...acima.map((caso) => maiorCorrente(linhasDe(quais(caso), true))));
 
   const [S, I, In] = [placa.potencia, ib, nominal.secundario].map(computado);
   const [P0, Pt, Zp, Rp, Xp] = [placa.perdasVazio, placa.perdasTotais, placa.impedancia, r, x].map(computado);
@@ -233,17 +271,31 @@ export function passarPeloTrafo(
     {
       titulo: 'Queda interna', formula: 'ΔV% = (R% · Ia + X% · Ir) / In',
       substituicao: `ΔV% = (${Rp} · ${computado(queda.ativa)} + ${Xp} · ${computado(queda.reativa)}) / ${In}`, valor: queda.v, unidade: '%',
-      referencia: `Soma carga a carga, com o ângulo de cada uma, na tensão mais prejudicada, ${queda.nome}; Ia e Ir: partes ativa e reativa, em relação à tensão de fase`,
+      referencia: `Soma carga a carga, com o ângulo de cada uma, na tensão mais prejudicada, ${queda.nome}, na sequência de fases ${sequenciaDe(queda.inversa)}; Ia e Ir: partes ativa e reativa, em relação à tensão de fase`,
     },
   ];
   return {
-    carregamento, nominal, perdas: { kw, kvar }, queda, passos, casos: acima, ib: maior((x) => x.parcelas), ibDaTabela: maior((x) => x.daTabela),
+    carregamento, nominal, perdas: { kw, kvar }, queda, passos, casos: acima, ib: maior((x) => x.cargas), ibDaTabela: maior((x) => x.daTabela),
+    linhas: linhasDe(acima[0].cargas, false),
   };
 }
 
-// Do equipamento, sempre os mesmos; `disjuntor`: o do trecho 2, se já se conhece.
-export function avisosDoTrafo({ tipo }: Transformador, nominalDoSecundario: number, disjuntor: number | undefined): string[] {
+// O que a placa aceita, mas costuma ser engano de digitação.
+function dadosEstranhos({ potencia, impedancia, perdasTotais, tensaoLinha }: Transformador, entrada: Tensoes | null): string[] {
   return [
+    ...(potencia && perdasTotais !== null && perdasTotais / 1000 < 0.003 * potencia
+      ? ['As perdas totais são menores que 0,3% da potência: confira se as perdas estão em W.'] : []),
+    ...(impedancia === 0 ? ['Impedância de 0%: o transformador fica sem queda interna. Confira o valor da placa.'] : []),
+    ...(entrada && tensaoLinha !== null && Math.abs(entrada.linha / tensaoLinha - 1) < TOLERANCIA
+      ? [`A tensão é a mesma nos dois lados, ${formatar(entrada.linha, 0)} V: confira a do secundário e o quadro de origem.`] : []),
+  ];
+}
+
+// `disjuntor`: o do trecho 2, se já se conhece; `entrada`: as tensões do primário.
+export function avisosDoTrafo(trafo: Transformador, nominalDoSecundario: number, disjuntor: number | undefined, entrada: Tensoes | null): string[] {
+  const { tipo } = trafo;
+  return [
+    ...dadosEstranhos(trafo, entrada),
     ...(disjuntor !== undefined && nominalDoSecundario > 0 && disjuntor > nominalDoSecundario * (1 + TOLERANCIA)
       ? [`O disjuntor de ${paraCampo(disjuntor)} A depois do transformador é maior que a corrente nominal do secundário, de `
         + `${formatar(nominalDoSecundario, 2)} A: ele não protege o transformador contra sobrecarga.`] : []),

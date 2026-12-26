@@ -2,7 +2,7 @@
 import {
   calcularProjeto, circuitosAbaixo, correnteDoCircuito, demandaDoQuadro, desequilibrio, fasesValidas,
 } from './calculo';
-import { ordemDosQuadros, tensoesDoQuadro, type Circuito, type Fase, type Projeto } from './projeto';
+import { ordemDosQuadros, tensoesDoQuadro, type Circuito, type Fase, type Projeto, type Quadro } from './projeto';
 import { errosDoTrafo, parcelaDoCircuito, parcelasDoQuadro } from './rede';
 import { sanear } from './sanear';
 import { correntesPorLinha } from './transformador';
@@ -31,6 +31,13 @@ export function proporFases(p: Projeto, quadroId: string): Proposta | null {
   return { mudancas, antes: so(antes), depois: so(medir(comFases(p, sugeridas))) };
 }
 
+// O quadro de um transformador com dado por corrigir, neste ou abaixo: sem ele não se conhece a corrente daqui.
+export function trafoIncompleto(p: Projeto, quadroId: string): Quadro | undefined {
+  const abaixo = new Set([quadroId]);
+  for (const q of ordemDosQuadros(p) ?? []) if (q.paiId !== null && abaixo.has(q.paiId)) abaixo.add(q.id);
+  return p.quadros.find((q) => abaixo.has(q.id) && q.trafo && errosDoTrafo(q.trafo).length);
+}
+
 // id de cada circuito do quadro → fases. Os quadros abaixo ficam como estão.
 export function sugerirFases(recebido: Projeto, quadroId: string): Record<string, Fase[]> {
   const { projeto: p } = sanear(recebido);
@@ -42,7 +49,7 @@ export function sugerirFases(recebido: Projeto, quadroId: string): Record<string
   const todos = circuitosAbaixo(p, ordem, quadroId);
   const saida = demandaDoQuadro(p, quadro, todos);
   if (!saida.ok || !todos.every((c) => fasesValidas(c.fases)) || !tensoesDoQuadro(p, quadroId)) return atuais;
-  if (p.quadros.some((q) => q.trafo && errosDoTrafo(q.trafo).length)) return atuais;
+  if (trafoIncompleto(p, quadroId)) return atuais;
 
   const parcelas = todos.map((c) => ({ circuito: c, ib: correnteDoCircuito(p, c), corrente: correnteDoCircuito(p, c, saida.fatorPorCarga) }));
   const muda = ({ circuito: c }: (typeof parcelas)[number]) => c.quadroId === quadroId && c.fases.length < 3;
@@ -65,5 +72,8 @@ export function sugerirFases(recebido: Projeto, quadroId: string): Record<string
   }
   // Sem ganho, ou com mais corrente na fase que define o alimentador, fica como está; o limiar descarta o ruído da soma.
   const maior = (correntes: Record<Fase, number>) => Math.max(...Object.values(correntes));
-  return desequilibrio(mostrada) < desequilibrio(linhas(parcelas, false)) - 1e-9 && maior(total) <= maior(linhas(parcelas, true)) * (1 + 1e-9) ? sugeridas : atuais;
+  const melhora = desequilibrio(mostrada) < desequilibrio(linhas(parcelas, false)) - 1e-9 && maior(total) <= maior(linhas(parcelas, true)) * (1 + 1e-9);
+  // O secundário pode melhorar e o primário não: cada linha dele soma duas fases, e as perdas entram com o ângulo.
+  const noPrimario = (projeto: Projeto) => calcularProjeto(projeto).quadros[quadroId].ib;
+  return melhora && (!quadro.trafo || noPrimario(comFases(p, sugeridas)) <= noPrimario(p) * (1 + 1e-9)) ? sugeridas : atuais;
 }

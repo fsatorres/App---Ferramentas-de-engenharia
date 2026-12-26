@@ -2,11 +2,11 @@
 import { carga, circuito, projeto, projetoComTrafo, quadro, transformador } from '../../testes/quadros';
 import { equacao } from '../../relatorio/equacao';
 import { calcularProjeto, QUEDA_TERMINAL, type ResultadoProjeto } from './calculo';
-import { sugerirFases } from './fases';
+import { proporFases, sugerirFases, trafoIncompleto } from './fases';
 import { ondeNoEstudo } from './onde';
-import { nomeDoAlvo, tensoesDaEntrada, tensoesDoQuadro, type Projeto, type Trecho } from './projeto';
+import { nomeDoAlvo, tensoesDaEntrada, tensoesDoQuadro, type Projeto, type Transformador, type Trecho } from './projeto';
 import { calcularComRascunhos } from './rascunhos';
-import { linhasComPerdas } from './rede';
+import { linhasComPerdas, nasDuas } from './rede';
 import { avisoDoBarramento, avisosDo, geralDoQuadro, situacaoDoProjeto, situacaoDoQuadro } from './resumo';
 import { comPerdas, type Elemento } from './transformador';
 
@@ -195,7 +195,7 @@ describe('desequilíbrio', () => {
     const cargas: Elemento[] = [{ corrente: 10, fases: ['A'], atraso: 0 }, { corrente: 10, fases: ['B'], atraso: 0 }, { corrente: 10, fases: ['C'], atraso: Math.acos(0.3) }];
     const perdas = { kw: 0.1, kvar: 1 };
     const kva = (Math.sqrt(3) * 380 * 10) / 1000;
-    const linhas = linhasComPerdas(cargas, true, perdas, t);
+    const linhas = linhasComPerdas(nasDuas(cargas), true, perdas, t);
     // Exato na fase C: 10 A com atraso acos 0,3 mais a corrente das perdas.
     const das = (1000 * Math.hypot(0.1, 1)) / (Math.sqrt(3) * 380);
     const real = Math.hypot(10 * 0.3 + das * (0.1 / Math.hypot(0.1, 1)), 10 * Math.sqrt(0.91) + das * (1 / Math.hypot(0.1, 1)));
@@ -204,7 +204,7 @@ describe('desequilíbrio', () => {
     const deUmaVez = 10 * comPerdas(Math.hypot(kw, kvar), kw / Math.hypot(kw, kvar), perdas).fator;
     expect(deUmaVez).toBeLessThan(real * 0.97);
     // A linha sem carga leva as perdas em vazio.
-    expect(linhasComPerdas([cargas[0]], true, perdas, t).B).toBeCloseTo(das, 9);
+    expect(linhasComPerdas(nasDuas([cargas[0]]), true, perdas, t).B).toBeCloseTo(das, 9);
   });
 
   test('duas fases com neutro: a queda interna é a maior das duas formas de ligar', () => {
@@ -461,6 +461,136 @@ test('o lugar de um dado do transformador num estudo recusado', () => {
   const lugar = (campo: string) => ondeNoEstudo(estudo, `projeto.quadros[1].trafo.${campo}`);
   expect(lugar('potencia')).toBe('quadro 2 “QD2”, transformador: potência');
   expect(lugar('secundario.comprimento')).toBe('quadro 2 “QD2”, depois do transformador: comprimento');
+});
+
+describe('perdas dos transformadores abaixo', () => {
+  const FATOR = (fator: number) => ({ fator, motivo: 'medição', daTabela: null });
+
+  test('o maior circuito ligado sozinho também leva as perdas: o disjuntor não fica no limite', () => {
+    const p = projetoComTrafo({ circuitos: [circuito('m', 'QDG', 'ABC', va(63 * Math.sqrt(3) * 380)), circuito('c1', 'QD2', 'ABC', va(2000))] });
+    p.quadros[0].ajuste = FATOR(0.7);
+    const { QDG } = calcularProjeto(p).quadros;
+    expect(QDG.ib).toBeCloseTo(63 + 400 / (Math.sqrt(3) * 380), 1);
+    expect(QDG.dimensionado!.in).toBeGreaterThan(63);
+  });
+
+  test('o maior circuito mais as perdas de outro transformador passam da potência: sobrecarga', () => {
+    const p = projetoComTrafo({ circuitos: [circuito('m', 'QD2', 'ABC', va(74900)), circuito('r', 'QB', 'ABC', [carga({ reserva: true })])] });
+    p.quadros[1].ajuste = FATOR(0.8);
+    p.quadros.push(quadro('QB', { paiId: 'QD2', trafo: transformador({ potencia: 45, perdasVazio: 250, perdasTotais: 1000 }) }));
+    const r = calcularProjeto(p);
+    expect(QD2(r).trafo!.carregamentoPct).toBeCloseTo((75.15 / 75) * 100, 6);
+    expect(mensagens(r, 'QD2:trafo').join()).toContain('Transformador sobrecarregado: ');
+    expect(r.atende).toBe(false);
+  });
+
+  test('com reserva ou fator maior no quadro de cima, as perdas são as do carregamento que ele supõe', () => {
+    const p = projetoComTrafo({ circuitos: [circuito('c1', 'QD2', 'ABC', va(60000, 0.92))] });
+    p.quadros[0].reservaPct = 25;
+    const r = calcularProjeto(p);
+    // Exato, com os ângulos: 118,08 A. No barramento, as cargas e as perdas se somam sem eles.
+    const kvar = Math.sqrt(4 ** 2 - (1400 / 750) ** 2) * 0.75;
+    const exata = Math.hypot(75 * 0.92 + 1.8, 75 * Math.sqrt(1 - 0.92 ** 2) + kvar) / (Math.sqrt(3) * 0.38);
+    expect(exata).toBeCloseTo(118.08, 1);
+    expect(r.quadros.QDG.ib).toBeGreaterThanOrEqual(exata);
+    expect(r.quadros.QDG.ib).toBeCloseTo((75 + Math.hypot(1.8, kvar)) / (Math.sqrt(3) * 0.38), 9);
+    // A placa inteira: 1,8 kW. O transformador, com a demanda do quadro dele, fica com as suas.
+    expect(r.quadros.QDG.perdasAbaixo!.kw).toBeCloseTo(1.8, 9);
+    expect(QD2(r).trafo!.perdas.kw).toBeCloseTo(0.4 + 1.4 * 0.64, 9);
+    // Menor em cima: valem as dele.
+    p.quadros[0].reservaPct = 0;
+    p.quadros[0].ajuste = FATOR(0.5);
+    const menor = calcularProjeto(p);
+    expect(menor.quadros.QDG.perdasAbaixo).toEqual(QD2(menor).trafo!.perdas);
+  });
+});
+
+describe('corrente do primário por fase', () => {
+  test('com carga equilibrada, a de projeto nas três; só com transformador', () => {
+    const r = calcularProjeto(projetoComTrafo());
+    for (const i of Object.values(QD2(r).correntePorFaseNoPrimario!)) expect(i).toBeCloseTo(QD2(r).ib, 9);
+    expect(r.quadros.QDG).not.toHaveProperty('correntePorFaseNoPrimario');
+  });
+
+  test('uma carga na fase A do secundário: duas linhas do primário, e a outra só com as perdas', () => {
+    const r = calcularProjeto(projetoComTrafo({ circuitos: [circuito('c1', 'QD2', 'A', va(12700))] }));
+    const { A, B, C } = QD2(r).correntePorFaseNoPrimario!;
+    expect(A).toBeCloseTo(B, 9);
+    expect(Math.max(A, B, C)).toBeCloseTo(QD2(r).ib, 9);
+    expect(A).toBeGreaterThan(12700 / 380);
+    const { kw, kvar } = QD2(r).trafo!.perdas;
+    expect(C).toBeCloseTo((1000 * Math.hypot(kw, kvar)) / (Math.sqrt(3) * 380), 9);
+  });
+});
+
+describe('avisos dos dados do transformador', () => {
+  const avisos = (dados: Partial<Transformador>, mudar: (p: Projeto) => void = () => {}) => {
+    const p = projetoComTrafo();
+    Object.assign(p.quadros[1].trafo!, dados);
+    mudar(p);
+    const r = calcularProjeto(p);
+    return { texto: QD2(r).trafo!.avisos.join('\n'), pendencias: r.pendencias };
+  };
+
+  test('perdas que parecem estar em kW, impedância zero e tensões iguais: avisam e não reprovam', () => {
+    const perdas = avisos({ perdasVazio: 0.4, perdasTotais: 1.8 });
+    expect(perdas.texto).toContain('confira se as perdas estão em W');
+    expect(perdas.pendencias).toEqual([]);
+    expect(avisos({ perdasTotais: 225, perdasVazio: 100 }).texto).not.toContain('estão em W');
+    expect(avisos({ impedancia: 0, perdasVazio: 400, perdasTotais: 400 }).texto).toContain('Impedância de 0%');
+    expect(avisos({ tensaoLinha: 380, tensaoFase: 220 }).texto).toContain('A tensão é a mesma nos dois lados, 380 V');
+    expect(avisos({}).texto).not.toMatch(/estão em W|Impedância de 0|mesma nos dois lados/);
+  });
+
+  test('o quadro muda para baixo de outro com a tensão do secundário dele: avisa', () => {
+    const mudado = avisos({}, (p) => {
+      p.quadros.push(quadro('QX', { paiId: 'QDG', trafo: transformador() }));
+      p.quadros[1].paiId = 'QX';
+    });
+    expect(mudado.texto).toContain('A tensão é a mesma nos dois lados, 220 V');
+  });
+});
+
+test('sugestão de fases que melhora o secundário e piora o primário: fica como está', () => {
+  const cargas: [string, number, number][] = [
+    ['BC', 4327, 0.67],
+    ['AB', 5363, 0.55],
+    ['C', 3896, 0.74],
+    ['A', 5250, 0.99],
+    ['AB', 4752, 0.76],
+    ['CA', 5309, 0.79],
+    ['C', 2252, 0.68],
+    ['B', 2979, 0.96],
+  ];
+  const p = projetoComTrafo({ circuitos: cargas.map(([fases, potencia, fp], i) => circuito(`c${i}`, i % 3 ? 'QD2' : 'QB', fases, va(potencia, fp))) });
+  p.quadros.push({ ...structuredClone(p.quadros[1]), id: 'QB', nome: 'QB', paiId: 'QD2' });
+  const s = sugerirFases(p, 'QD2');
+  expect(p.circuitos.filter((c) => s[c.id] && s[c.id].join() !== c.fases.join())).toEqual([]);
+});
+
+test('sugestão de fases no quadro do transformador: não aumenta a corrente do primário', () => {
+  let [r, trocas] = [12345, 0];
+  const n = () => (r = (r * 48271) % 2147483647) / 2147483647;
+  for (let i = 0; i < 60; i++) {
+    const p = projetoComTrafo({ circuitos: Array.from({ length: 2 + Math.floor(n() * 6) }, (_, k) =>
+      circuito(`c${k}`, 'QD2', ['A', 'B', 'C', 'AB', 'BC', 'CA'][Math.floor(n() * 6)], va(500 + 6000 * n(), 0.5 + 0.5 * n()))) });
+    const s = sugerirFases(p, 'QD2');
+    if (p.circuitos.some((c) => c.fases.join() !== s[c.id].join())) trocas++;
+    const antes = QD2(calcularProjeto(p));
+    const depois = QD2(calcularProjeto({ ...p, circuitos: p.circuitos.map((c) => ({ ...c, fases: s[c.id] })) }));
+    expect(depois.ib, `${i}`).toBeLessThanOrEqual(antes.ib * (1 + 1e-9));
+  }
+  expect(trocas).toBeGreaterThan(20);
+});
+
+test('sugestão de fases: um transformador incompleto só impede os quadros acima dele e o dele', () => {
+  const p = projetoComTrafo({ circuitos: ['QDG', 'QD2', 'QX'].flatMap((q) => [1, 2, 3].map((i) => circuito(`${q}${i}`, q, 'A', va(2000)))) });
+  p.quadros.push(quadro('QX', { paiId: 'QDG' }));
+  p.quadros[1].trafo!.potencia = null;
+  expect(['QDG', 'QD2', 'QX'].map((id) => trafoIncompleto(p, id)?.id)).toEqual(['QD2', 'QD2', undefined]);
+  expect(proporFases(p, 'QX')!.mudancas).toHaveLength(2);
+  expect(proporFases(p, 'QDG')).toBeNull();
+  expect(sugerirFases(p, 'QD2')).toEqual({ QD21: ['A'], QD22: ['A'], QD23: ['A'] });
 });
 
 test('sugestão de fases no quadro de cima: não conta com o grupo de ligação', () => {

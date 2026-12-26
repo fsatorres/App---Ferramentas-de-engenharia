@@ -32,7 +32,7 @@ test('o quadro abaixo é uma linha dos circuitos, abre o quadro e o detalhe do a
   const l = celulas(doQuadro('QD1')!);
   expect([l[1], l[5], l[7], l[8], l[10], l[18]]).toEqual(['Quadro QD1', '8.500', 'ABC', '20', '18,72 A', 'ATENDE']);
   await usuario.click(within(doQuadro('QD1')!).getByRole('button', { name: /detalhar o alimentador de QD1/ }));
-  expect(screen.getByRole('region', { name: 'Detalhe: Alimentador de QD1' })).toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: 'Detalhe: Alimentador de QD1' })).toBeInTheDocument();
   // Enter entre os circuitos não entra na linha do quadro.
   const tres = screen.getByLabelText('Comprimento, circuito 3');
   await usuario.click(tres);
@@ -139,7 +139,7 @@ test('demanda “–”: ao lado diz o circuito e o quadro a corrigir, e leva at
   const usuario = await abrir(incompleto(), null);
   await usuario.click(screen.getByRole('button', { name: 'QD1, Circuito 3 “Chuveiro”' }));
   expect(screen.getByRole('heading', { name: 'Circuitos de QD1' })).toBeInTheDocument();
-  expect(screen.getByRole('region', { name: /^Detalhe: Circuito 3/ })).toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: /^Detalhe: Circuito 3/ })).toBeInTheDocument();
   await usuario.click(screen.getByRole('button', { name: /^QDG/ }));
   expect(screen.getByRole('button', { name: 'QD1, Circuito 3 “Chuveiro”' })).toBeInTheDocument();
 });

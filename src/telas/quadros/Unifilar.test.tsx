@@ -91,7 +91,7 @@ test('Enter numa saída leva ao circuito, com o detalhe aberto', async () => {
   await aba(usuario, 'Unifilar');
   screen.getByRole('button', { name: 'Abrir o circuito 2, Saída 2, em Quadros' }).focus();
   await usuario.keyboard('{Enter}');
-  expect(screen.getByRole('region', { name: 'Detalhe: Circuito 2 “Saída 2”' })).toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: 'Detalhe: Circuito 2 “Saída 2”' })).toBeInTheDocument();
 });
 
 test('clique na saída de um quadro abre o quadro', async () => {

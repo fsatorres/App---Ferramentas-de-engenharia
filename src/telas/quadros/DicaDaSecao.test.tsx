@@ -32,6 +32,6 @@ test('a ampacidade aparece na seção: na linha, no quadro abaixo e no detalhe',
   await vi.waitFor(() => expect(document.getElementById('dica-da-secao')).toHaveTextContent(doQuadro.title));
 
   await usuario.click(screen.getByRole('button', { name: 'Detalhar circuito 1' }));
-  const detalhe = within(screen.getByRole('region', { name: /^Detalhe/ }));
+  const detalhe = within(await screen.findByRole('region', { name: /^Detalhe/ }));
   expect(detalhe.getByRole('combobox', { name: 'Seção' })).toHaveAccessibleDescription(secao.title);
 });

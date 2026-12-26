@@ -11,6 +11,9 @@ import * as arquivos from './arquivos';
 vi.mock('./quadros/RelatorioQuadros', () => {
   throw new Error('Failed to fetch dynamically imported module');
 });
+vi.mock('./quadros/DetalheTrecho', () => {
+  throw new Error('Failed to fetch dynamically imported module');
+});
 vi.mock('./quadros/JanelaDeColagem', () => {
   throw new Error('Failed to fetch dynamically imported module');
 });
@@ -47,4 +50,15 @@ test('a janela de colar que não carrega diz isso, e os circuitos continuam à v
   await usuario.click(screen.getByRole('button', { name: 'Colar do Excel' }));
   expect(await screen.findByText(/Não foi possível carregar a janela de colar/)).toBeInTheDocument();
   expect(screen.getByRole('list', { name: 'Quadros' })).toBeInTheDocument();
+});
+
+test('o detalhe que não carrega diz isso, e a tabela de circuitos continua em uso', async () => {
+  await banco.estudos.put(estudoDeExemplo());
+  const usuario = userEvent.setup();
+  render(<App />);
+  await screen.findByRole('group', { name: 'Partes do projeto' });
+  await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
+  await usuario.click(screen.getByRole('button', { name: 'Detalhar circuito 1' }));
+  expect(await screen.findByText(/Não foi possível carregar o detalhe/)).toBeInTheDocument();
+  expect(screen.getByLabelText('Potência, circuito 1')).toBeEnabled();
 });

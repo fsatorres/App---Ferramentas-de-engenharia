@@ -31,6 +31,7 @@ const comCargas = (e: EstudoQuadros) => {
 async function abrirDetalhe(mudar = comCargas) {
   const usuario = await abrir(mudar, 'Quadros');
   await usuario.click(screen.getByRole('button', { name: 'Detalhar circuito 1' }));
+  await screen.findByRole('region', { name: /^Detalhe/ });
   return usuario;
 }
 const tabela = () => screen.getByRole('table', { name: 'Cargas do circuito' });

@@ -38,7 +38,7 @@ test('na folha, o quadro abre em Quadros, com as partes e o título à vista; o 
   expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Quadro QD1' }));
   await usuario.click(screen.getByRole('button', { name: 'Unifilar' }));
   await usuario.click(screen.getByRole('button', { name: /^Abrir o circuito 1,/ }));
-  expect(screen.getByRole('region', { name: /^Detalhe: Circuito 1/ })).toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: /^Detalhe: Circuito 1/ })).toBeInTheDocument();
 });
 
 test('depois de "Voltar para", o foco vai para o título do quadro; a escolha da barra continua com ele', async () => {
@@ -92,5 +92,5 @@ test('com o problema no alimentador, a situação abre o detalhe dele', async ()
   e.projeto.quadros[1].alimentador.comprimento = null;
   const usuario = await abrir(e);
   await usuario.click(screen.getByRole('button', { name: /detalhar o alimentador de QD1$/ }));
-  expect(screen.getByRole('region', { name: 'Detalhe: Alimentador de QD1' })).toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: 'Detalhe: Alimentador de QD1' })).toBeInTheDocument();
 });

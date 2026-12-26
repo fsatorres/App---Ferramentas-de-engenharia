@@ -13,10 +13,10 @@ import { Campo, Selecao } from '../Campo';
 import { Dialogo } from '../Dialogo';
 import type { EstudoAberto } from '../useEstudoAberto';
 import { CamposDoAjuste } from './Ajuste';
+import { DetalheTrecho } from './AbasSobDemanda';
 import { Colar } from './Colar';
 import { DadosDoUnifilar } from './DadosDoUnifilar';
 import { OQueImpede, Parcelas } from './Demanda';
-import { DetalheTrecho } from './DetalheTrecho';
 import { adicionarQuadro, escreverNumero, excluirQuadro, mudarQuadro } from './edicao';
 import { CampoNumero } from './Entradas';
 import { Fases } from './Fases';
@@ -222,7 +222,7 @@ export function Quadros({ salvamento, estudo, resultado, catalogo, editar, quadr
         detalhado={detalhado} aoDetalhar={aoDetalhar} aoAbrir={aoAbrir} />
       <Colar key={`colar ${quadroId}`} estudo={estudo} quadroId={quadroId} editar={editar} salvamento={salvamento} />
       {aqui && (
-        <DetalheTrecho key={detalhado} alvoId={detalhado!} estudo={estudo} resultado={resultado} catalogo={catalogo} editar={editar}
+        <DetalheTrecho key={detalhado} salvamento={salvamento} alvoId={detalhado!} estudo={estudo} resultado={resultado} catalogo={catalogo} editar={editar}
           aoFechar={() => aoDetalhar(null)} />
       )}
     </>
