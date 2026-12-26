@@ -7,7 +7,7 @@ import type { Cabo } from '../../nucleo/tipos';
 import { Campo } from '../Campo';
 import type { EstudoAberto, Meta } from '../useEstudoAberto';
 import { AbaRelatorio, AbaUnifilar } from './AbasSobDemanda';
-import { AvisosDosCircuitos, useAvisosDosCircuitos } from './avisos';
+import { AvisosDosCircuitos, useAvisosDosCircuitos, type useEntradasDosAvisos } from './avisos';
 import { ConsultaDaDemanda, ConsultaDosQuadros } from './Consulta';
 import { Demanda } from './Demanda';
 import { noProjeto } from './edicao';
@@ -20,14 +20,15 @@ type Aba = keyof typeof ABAS;
 // Onde se estava no projeto. Quem guarda é o App, que continua na tela quando este sai.
 export type Visao = { estudo: string; aba: Aba; quadro: string };
 
-export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnviar, aoFalhar }: {
+export function Projeto({ aberto, estudo, catalogo, edita, visao, aoVer, aoEnviar, aoFalhar, entradasDosAvisos }: {
   aberto: EstudoAberto; estudo: EstudoQuadros; catalogo: Cabo[];
   edita: boolean; // no celular é só consulta
   visao: Visao | undefined; aoVer: (visao: Visao) => void; aoEnviar: () => void; aoFalhar: (mensagem: string) => void;
+  entradasDosAvisos: ReturnType<typeof useEntradasDosAvisos>;
 }) {
   const { resultado, editar } = useProjeto(aberto, estudo);
   const { projeto } = estudo;
-  const avisos = useAvisosDosCircuitos(estudo, editar);
+  const avisos = useAvisosDosCircuitos(estudo, editar, entradasDosAvisos);
   // O relatório é do notebook, como o Word.
   const abas = (Object.keys(ABAS) as Aba[]).filter((a) => edita || a !== 'relatorio');
   const aba = visao && abas.includes(visao.aba) ? visao.aba : 'demanda';

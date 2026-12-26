@@ -94,7 +94,8 @@ test('com as fases trocadas depois de marcar, desmarcar não traz o neutro antig
   const usuario = await detalhar(pronto(() => {}, false));
   await usuario.click(marca());
   await usuario.selectOptions(within(screen.getByRole('region', { name: /^Detalhe: Circuito 1/ })).getByRole('combobox', { name: 'Fases' }), 'A');
-  expect(screen.getByText(/O circuito ganhou neutro/)).toBeInTheDocument();
+  // O neutro voltou a ser como antes de marcar: não se fala dele.
+  expect(screen.getByText(/^As fases do circuito 1 mudaram/)).not.toHaveTextContent('circuito ganhou neutro');
   await usuario.click(marca());
   expect(screen.getByRole('checkbox', { name: 'Com neutro' })).toBeChecked();
 });
@@ -238,8 +239,7 @@ test('o aviso velho sai quando deixa de ser verdade, e voltar as fases devolve o
   const antes = structuredClone((await gravado()).projeto.circuitos[0]);
   await usuario.selectOptions(faseDe(1), 'AC');
   await usuario.selectOptions(faseDe(1), 'ABC');
-  expect(avisos()).toHaveLength(1);
-  expect(avisos()[0]).toHaveTextContent('220/127 V');
+  expect(avisos()).toHaveLength(0);
   await salvar(usuario);
   await waitFor(async () => expect((await gravado()).alteradoEm).not.toBe('2026-01-11T12:00:00.000Z'));
   expect((await gravado()).projeto.circuitos[0]).toEqual(antes);
@@ -282,4 +282,112 @@ test('a coluna Queda da tabela é a do circuito inteiro', async () => {
   const total = valor(bloco('Queda de tensão do circuito'), /^Total do circuito/).textContent!;
   expect([...linha().querySelectorAll('td')].map((td) => td.textContent)).toContain(total);
   expect(bloco('Do quadro ao transformador (380 V)').getByText('Tensão na chegada ao transformador', { exact: false })).toBeInTheDocument();
+});
+
+const TRIFASICO_PARA_MONO = /a ligação do transformador passou a monofásico; a tensão depois dele ficou em 220 V.*confira a placa/;
+const faseDoDetalhe = () => within(screen.getByRole('region', { name: /^Detalhe: Circuito 1/ })).getByRole('combobox', { name: 'Fases' });
+
+const comNeutroNaCarga = () => pronto((e) => {
+  e.projeto.circuitos[0].transformador!.comNeutro = true;
+});
+
+describe.each([
+  ['na tabela', () => abrir(comNeutroNaCarga()), () => faseDe(1)],
+  ['no detalhe', () => detalhar(comNeutroNaCarga()), () => faseDoDetalhe()],
+])('o aviso %s compara com o circuito de antes da primeira mudança', (_, comecar, controle) => {
+  test('a segunda mudança, com o mesmo número de fases, não apaga o que continua verdade', async () => {
+    const usuario = await comecar();
+    await usuario.selectOptions(controle(), 'AC');
+    await usuario.selectOptions(controle(), 'BC');
+    expect(avisos().length).toBeGreaterThan(0);
+    expect(avisos()[0]).toHaveTextContent(TRIFASICO_PARA_MONO);
+    expect(avisos()[0]).toHaveTextContent('A carga ficou sem neutro');
+  });
+
+  test('com outra mudança, diz a ligação, a tensão, os neutros e que se confira a placa', async () => {
+    const usuario = await comecar();
+    await usuario.selectOptions(controle(), 'AC');
+    await usuario.selectOptions(controle(), 'A');
+    expect(avisos()[0]).toHaveTextContent(TRIFASICO_PARA_MONO);
+    expect(avisos()[0]).toHaveTextContent('O circuito ganhou neutro. A carga ficou sem neutro.');
+  });
+
+  test('de volta ao que era, o aviso some', async () => {
+    const usuario = await comecar();
+    await usuario.selectOptions(controle(), 'AC');
+    await usuario.selectOptions(controle(), 'ABC');
+    expect(avisos()).toHaveLength(0);
+  });
+});
+
+test('“Entendi” recomeça a contagem', async () => {
+  const usuario = await abrir();
+  await usuario.selectOptions(faseDe(1), 'AC');
+  await usuario.click(screen.getByRole('button', { name: 'Entendi' }));
+  await usuario.selectOptions(faseDe(1), 'A');
+  expect(avisos()[0]).toHaveTextContent('As fases do circuito 1 mudaram: o circuito ganhou neutro.');
+  expect(avisos()[0]).not.toHaveTextContent('monofásico');
+  // A volta ao de antes das trocas continua valendo.
+  await usuario.selectOptions(faseDe(1), 'ABC');
+  expect(screen.getByRole('button', { name: /^ATENDE: detalhar circuito 1/ })).toBeInTheDocument();
+});
+
+const tres = () => pronto((e) => {
+  const [c] = e.projeto.circuitos;
+  for (const [n, potencia, fase] of [[2, 9000, 'AC'], [3, 5000, 'C']] as const) {
+    const { transformador: _, ...semTrafo } = structuredClone(c);
+    e.projeto.circuitos.push({
+      ...semTrafo, id: `c${n}`, numero: String(n), fases: [...fase] as ('A' | 'B' | 'C')[], cargas: [{ ...c.cargas[0], id: `k${n}`, potencia }],
+    });
+  }
+});
+
+test('“Sugerir fases” de AC para AB mantém o aviso: ligação, tensões e neutros não mudaram', async () => {
+  const usuario = await abrir(tres());
+  await usuario.selectOptions(faseDe(1), 'AC');
+  await usuario.click(screen.getByRole('button', { name: 'Sugerir fases' }));
+  await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Aplicar' }));
+  expect(faseDe(1)).toHaveValue('AB');
+  expect(avisos()[0]).toHaveTextContent(TRIFASICO_PARA_MONO);
+});
+
+test('com a tensão sendo digitada, o aviso não afirma a antiga', async () => {
+  const usuario = await detalhar();
+  await usuario.selectOptions(faseDoDetalhe(), 'AC');
+  const campo = screen.getByRole('textbox', { name: 'Tensão depois do transformador' });
+  await usuario.type(campo, 'x');
+  expect(avisos()[0]).toHaveTextContent('passou a monofásico; confira a placa');
+  expect(avisos()[0]).not.toHaveTextContent('220 V');
+});
+
+test('o aviso e o circuito de antes passam por “Cabos” e “Configurações”; trocar de estudo os descarta', async () => {
+  const usuario = await abrir();
+  await usuario.selectOptions(faseDe(1), 'AC');
+  for (const pagina of ['Cabos', 'Configurações']) {
+    await usuario.click(screen.getByRole('button', { name: pagina }));
+    await usuario.click(screen.getByRole('button', { name: 'Projeto' }));
+    expect((await screen.findAllByRole('combobox', { name: 'Fases, circuito 1' }))[0]).toHaveValue('AC');
+    expect(avisos()[0]).toHaveTextContent(TRIFASICO_PARA_MONO);
+  }
+  // O de antes também passou: a volta devolve a estrela ou o triângulo de antes e apaga o aviso.
+  await usuario.selectOptions(faseDe(1), 'ABC');
+  expect(avisos()).toHaveLength(0);
+  await usuario.selectOptions(faseDe(1), 'AC');
+  await usuario.click(screen.getByRole('button', { name: 'Novo estudo' }));
+  await usuario.click(screen.getByRole('button', { name: 'Quadros e demanda' }));
+  await usuario.click(await screen.findByRole('button', { name: /^Abrir Galpão de exemplo/ }));
+  await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
+  expect(avisos()).toHaveLength(0);
+});
+
+test('a volta é à última situação com aquelas fases, mesmo depois de uma ligação escolhida à mão', async () => {
+  const usuario = await detalhar();
+  await usuario.selectOptions(faseDoDetalhe(), 'AC');
+  await usuario.selectOptions(screen.getByRole('combobox', { name: 'Ligação' }), 'triangulo-estrela');
+  await usuario.selectOptions(faseDoDetalhe(), 'ABC');
+  while (avisos().length) await usuario.click(within(avisos()[0] as HTMLElement).getByRole('button', { name: 'Entendi' }));
+  await usuario.selectOptions(faseDoDetalhe(), 'AC');
+  expect(screen.getByRole('combobox', { name: 'Ligação' })).toHaveValue('monofasico');
+  await usuario.selectOptions(faseDoDetalhe(), 'ABC');
+  expect(avisos()).toHaveLength(0);
 });

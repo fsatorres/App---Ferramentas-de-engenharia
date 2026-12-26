@@ -294,7 +294,7 @@ export function TabelaCircuitos({ estudo, resultado, quadroId, editar, detalhado
                 semValor={semValor} secoes={secoes(c)} disjuntores={projeto.disjuntores} {...textos(projeto, c, resultado.circuitos[c.id], rascunhos)} ampacidade={ampacidades.get(c.id)}
                 primeiro={i === 0} ultimo={i === circuitos.length - 1} detalhado={detalhado === c.id}
                 editar={editar} aoDetalhar={aoDetalhar} aoExcluir={excluir} trocarFases={trocarFases} />
-                {ver(c.id) && (ver(c.id)!.naTabela || detalhado !== c.id) && (
+                {ver(c.id) && (ver(c.id)!.entrada.naTabela || detalhado !== c.id) && (
                   <tr className="linha-do-aviso"><td colSpan={COLUNAS.length}><AvisoDoCircuito id={c.id} lugar="tabela" /></td></tr>
                 )}
               </Fragment>

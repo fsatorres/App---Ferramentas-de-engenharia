@@ -81,7 +81,7 @@ function tensaoNaTroca({ tensaoLinha }: Tensoes, paraMonofasico: boolean): Tenso
   return { tensaoLinha: par?.[0] ?? null, tensaoFase: par?.[1] ?? null };
 }
 // A tensão meio digitada não se sabe qual é.
-const semAMeioDigitar = <T extends Tensoes>(t: T, r: Record<string, string> | undefined): T => (
+export const semAMeioDigitar = <T extends Tensoes>(t: T, r: Record<string, string> | undefined): T => (
   r?.tensaoLinha === undefined ? t : { ...t, tensaoLinha: null, tensaoFase: null });
 
 // O que a mudança de fases faz no circuito com transformador: a ligação e o neutro que deixaram de servir são
@@ -93,7 +93,9 @@ export function acertarFases(c: Circuito, fases: Fase[], antes?: Circuito): { ci
   const trifasico = fases.length === 3;
   const semTroca = { circuito: novo, semTensao: false };
   if (!t || fases.length === c.fases.length || fases.length < 1 || fases.length > 3) return semTroca;
-  const era = antes?.fases.length === fases.length ? antes.transformador : undefined;
+  const guardado = antes?.fases.length === fases.length ? antes.transformador : undefined;
+  // Só volta a ligação que serve para essas fases.
+  const era = guardado && (guardado.ligacao === 'monofasico') !== trifasico ? guardado : undefined;
   if (era) {
     const { ligacao, comNeutro, tensaoLinha, tensaoFase } = era;
     return {
@@ -121,13 +123,14 @@ const NOME_DA_LIGACAO: Record<LigacaoDaCarga, string> = {
 };
 
 // O que mudou sozinho, do circuito `antes` ao `depois`; null se nada.
-export function avisoDaMudanca(antes: Circuito, depois: Circuito, motivo: 'fases' | 'ligacao'): string | null {
+// `semTensao`: ela está sendo digitada, e não se afirma nenhuma.
+export function avisoDaMudanca(antes: Circuito, depois: Circuito, motivo: 'fases' | 'ligacao', semTensao = false): string | null {
   const [a, d] = [antes.transformador, depois.transformador];
   if (!a || !d) return null;
   const escrita = ({ tensaoLinha, tensaoFase }: Tensoes) => `${paraCampo(tensaoLinha!)}${tensaoFase === null ? '' : `/${paraCampo(tensaoFase)}`} V`;
   const mudouATensao = a.tensaoLinha !== d.tensaoLinha || a.tensaoFase !== d.tensaoFase
     || (a.ligacao === 'monofasico') !== (d.ligacao === 'monofasico');
-  const tensao = !mudouATensao ? [] : d.tensaoLinha !== null
+  const tensao = !mudouATensao || semTensao ? [] : d.tensaoLinha !== null
     ? [`a tensão depois dele ficou em ${escrita(d)}${d.ligacao === 'monofasico' ? ', entre os dois condutores' : ''}`]
     : a.tensaoLinha !== null ? [`a tensão depois dele, de ${escrita(a)}, foi apagada: informe de novo`] : [];
   const ligacao = motivo === 'fases' && a.ligacao !== d.ligacao

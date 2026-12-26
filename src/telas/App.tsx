@@ -12,6 +12,7 @@ import { Dialogo } from './Dialogo';
 import { FormularioQueda } from './FormularioQueda';
 import { ListaEstudos } from './ListaEstudos';
 import { AbaCatalogo, AbaConfiguracoes, irParaORelatorio, ParteDoRelatorio } from './quadros/AbasSobDemanda';
+import { useEntradasDosAvisos } from './quadros/avisos';
 import { Projeto, type Visao } from './quadros/Projeto';
 import { gravarPendencias, haRascunho } from './pendencias';
 import { lerPendentes } from './pendentes';
@@ -62,6 +63,8 @@ export function App() {
   const [erro, definirErro] = useState('');
   // Ir a Cabos e voltar não perde a parte nem o quadro em que se estava no projeto.
   const [visao, definirVisao] = useState<Visao>();
+  // E os avisos das mudanças automáticas continuam, enquanto o estudo for o mesmo.
+  const entradasDosAvisos = useEntradasDosAvisos(estudo?.id);
   const [baixado, definirBaixado] = useState('');
   const [destino, definirDestino] = useState<Tela>();
   const [incompleta, definirIncompleta] = useState<Copia>();
@@ -155,7 +158,8 @@ export function App() {
       if (!catalogo) return <p>Carregando…</p>;
       return (
         <Projeto key={estudo.id} aberto={aberto} estudo={estudo} catalogo={catalogo} edita={notebook}
-          visao={visao?.estudo === estudo.id ? visao : undefined} aoVer={definirVisao} aoEnviar={() => void enviar()} aoFalhar={definirErro} />
+          visao={visao?.estudo === estudo.id ? visao : undefined} aoVer={definirVisao} aoEnviar={() => void enviar()} aoFalhar={definirErro}
+          entradasDosAvisos={entradasDosAvisos} />
       );
     }
     if (!estudo || !campos || !cenarioId || !catalogo) return <p>Carregando…</p>;

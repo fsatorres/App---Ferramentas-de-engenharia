@@ -125,6 +125,8 @@ test('transformador antes da carga: o exemplo trifásico pela tela e a consulta 
   await aviso.getByRole('button', { name: 'Entendi' }).click();
   await expect(campo(page, 'Fases, circuito 1')).toBeFocused();
   await campo(page, 'Fases, circuito 1').selectOption('ABC');
+  // A volta também é uma mudança depois do “Entendi”: dispensada, a contagem recomeça dela.
+  await aviso.getByRole('button', { name: 'Entendi' }).click();
   await page.getByRole('button', { name: 'Detalhar circuito 1', exact: true }).click();
   const detalhe = page.getByRole('region', { name: /^Detalhe: Circuito 1/ });
   await detalhe.getByLabel('Fases', { exact: true }).focus();
@@ -133,12 +135,34 @@ test('transformador antes da carga: o exemplo trifásico pela tela e a consulta 
   await janela('6-aviso-fases-1366');
   await detalhe.getByLabel('Ligação', { exact: true }).focus();
   await detalhe.getByLabel('Ligação', { exact: true }).selectOption('estrela-estrela');
-  await expect(detalhe.locator('.aviso-do-circuito')).toContainText('A ligação do circuito 1 mudou');
+  // A tensão voltou à de antes da primeira troca: resta o que ainda difere dela.
+  await expect(detalhe.locator('.aviso-do-circuito')).toContainText('a carga ficou sem neutro');
   await expect(detalhe.locator('.aviso-do-circuito')).toBeInViewport({ ratio: 0.99 });
   await janela('7-aviso-ligacao-1366');
   await detalhe.locator('.aviso-do-circuito').getByRole('button', { name: 'Entendi' }).click();
   await expect(detalhe.getByLabel('Ligação', { exact: true })).toBeFocused();
   await detalhe.getByLabel('Ligação', { exact: true }).selectOption('triangulo-estrela');
+  // Pelo teclado, no detalhe e na tabela: cada seta é uma troca de fases, e o aviso continua a comparar com o começo.
+  await detalhe.getByLabel('Fases', { exact: true }).selectOption('ABC');
+  while (await aviso.count()) await aviso.first().getByRole('button', { name: 'Entendi' }).click();
+  for (const fasesDe of [detalhe.getByLabel('Fases', { exact: true }), campo(page, 'Fases, circuito 1')]) {
+    await fasesDe.focus();
+    for (const esperada of ['AC', 'BC']) {
+      await page.keyboard.press('ArrowUp');
+      await expect(fasesDe).toHaveValue(esperada);
+      await expect(aviso.first()).toContainText('passou a monofásico; a tensão depois dele ficou em 220 V');
+    }
+    for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowDown');
+    await expect(fasesDe).toHaveValue('ABC');
+    await expect(aviso).toHaveCount(0);
+  }
+  // Ir a Cabos e voltar não perde o aviso.
+  await campo(page, 'Fases, circuito 1').selectOption('AC');
+  await page.getByRole('button', { name: 'Cabos', exact: true }).click();
+  await page.getByRole('button', { name: 'Projeto', exact: true }).click();
+  await expect(aviso).toContainText('passou a monofásico');
+  await campo(page, 'Fases, circuito 1').selectOption('ABC');
+  await expect(aviso).toHaveCount(0);
   await page.getByRole('button', { name: 'Salvar' }).click();
 
   const contexto = await browser.newContext({ ...APARELHO_CELULAR, viewport: { width: 390, height: 844 }, storageState: await page.context().storageState({ indexedDB: true }) });

@@ -160,3 +160,10 @@ test('a instalação do trecho 2 alterada, ou um campo dele por terminar, també
   expect(trafoAlterado(escreverNoTrecho('c1:secundario', 'comprimento', '3x')(marcado()), 'c1')).toBe(true);
   expect(trafoAlterado(marcarTrafo('c1')(escreverNoTrecho('c1', 'temperatura', '4x')(estudo())), 'c1')).toBe(false);
 });
+
+test('a volta não repõe uma ligação que não serve para aquelas fases', () => {
+  const e = marcado('AC');
+  de(e).transformador!.ligacao = 'triangulo-estrela';
+  const tri = mudarCircuito('c1', { fases: ['A', 'B', 'C'] })(e);
+  expect(de(mudarCircuito('c1', { fases: ['A', 'C'] }, de(e))(tri)).transformador!.ligacao).toBe('monofasico');
+});
