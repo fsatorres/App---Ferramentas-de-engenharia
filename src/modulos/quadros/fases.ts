@@ -3,8 +3,9 @@ import {
   calcularProjeto, circuitosAbaixo, correnteDoCircuito, demandaDoQuadro, desequilibrio, fasesValidas,
 } from './calculo';
 import { ordemDosQuadros, tensoesDoQuadro, type Circuito, type Fase, type Projeto, type Quadro } from './projeto';
-import { errosDoTrafo, parcelaDoCircuito, parcelasDoQuadro } from './rede';
+import { errosDoTrafo, maiorCorrente, parcelaDoCircuito, parcelasDoQuadro } from './rede';
 import { sanear } from './sanear';
+import { errosDoTrafoDaCarga } from './trafoDoCircuito';
 import { correntesPorLinha } from './transformador';
 
 export type Equilibrio = { correntePorFase: Record<Fase, number>; desequilibrioPct: number };
@@ -49,9 +50,14 @@ export function sugerirFases(recebido: Projeto, quadroId: string): Record<string
   const todos = circuitosAbaixo(p, ordem, quadroId);
   const saida = demandaDoQuadro(p, quadro, todos);
   if (!saida.ok || !todos.every((c) => fasesValidas(c.fases)) || !tensoesDoQuadro(p, quadroId)) return atuais;
-  if (trafoIncompleto(p, quadroId)) return atuais;
+  if (trafoIncompleto(p, quadroId) || todos.some((c) => errosDoTrafoDaCarga(c).length)) return atuais;
 
-  const parcelas = todos.map((c) => ({ circuito: c, ib: correnteDoCircuito(p, c), corrente: correnteDoCircuito(p, c, saida.fatorPorCarga) }));
+  const parcelas = todos.map((c) => ({
+    circuito: c, ib: correnteDoCircuito(p, c),
+    // Com transformador no circuito, também as perdas dele.
+    corrente: c.transformador ? maiorCorrente(correntesPorLinha([parcelaDoCircuito(p, c, saida.fatorPorCarga)], true))
+      : correnteDoCircuito(p, c, saida.fatorPorCarga),
+  }));
   const muda = ({ circuito: c }: (typeof parcelas)[number]) => c.quadroId === quadroId && c.fases.length < 3;
   // O que vem de um transformador abaixo entra pela pior posição, porque o grupo de ligação não se conhece.
   const linhas = (quais: typeof parcelas, pior: boolean) => correntesPorLinha(parcelasDoQuadro(

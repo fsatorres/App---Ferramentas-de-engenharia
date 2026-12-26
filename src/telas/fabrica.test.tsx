@@ -150,7 +150,7 @@ test('"Restaurar cabos de fábrica" devolve os que faltam e diz quantos', async 
   await banco.cabos.bulkDelete([a.id, b.id]);
   const { usuario } = await abrirApp();
   await usuario.click(screen.getByRole('button', { name: 'Cabos' }));
-  const restaurar = screen.getByRole('button', { name: 'Restaurar cabos de fábrica' });
+  const restaurar = await screen.findByRole('button', { name: 'Restaurar cabos de fábrica' });
   await usuario.click(restaurar);
   expect(await screen.findByText('2 cabos restaurados.', {}, DEMORA)).toBeInTheDocument();
   await usuario.click(restaurar);
@@ -258,7 +258,7 @@ test('o aviso de falha no carregamento some depois de restaurar os cabos', async
   const { usuario } = await abrirApp();
   await screen.findByRole('alert', {}, DEMORA);
   await usuario.click(screen.getByRole('button', { name: 'Cabos' }));
-  await usuario.click(screen.getByRole('button', { name: 'Restaurar cabos de fábrica' }));
+  await usuario.click(await screen.findByRole('button', { name: 'Restaurar cabos de fábrica' }));
   expect(await screen.findByText('2366 cabos restaurados.', {}, DEMORA)).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

@@ -1,8 +1,8 @@
-// As contas do transformador trifásico entre dois quadros. As da placa supõem que `errosDaPlaca` não achou nada.
+// As contas do transformador, entre dois quadros ou dentro de um circuito. As da placa supõem que `errosDaPlaca` não achou nada.
 import { parComparado } from '../../nucleo/numeros';
 import type { Erro } from '../../nucleo/tipos';
 import { TOLERANCIA } from '../queda-tensao/calculo';
-import type { Fase } from './projeto';
+import type { Fase, LigacaoDaCarga } from './projeto';
 
 export type Tensoes = { linha: number; fase: number }; // V
 export type Ligacao = 'triangulo-estrela' | 'estrela-estrela'; // o autotransformador é estrela-estrela
@@ -98,20 +98,27 @@ export function correnteNominal(potencia: number, t: Tensoes): number {
   return (potencia * 1000) / (Math.sqrt(3) * t.linha);
 }
 
+export function correnteNominalDe(potencia: number, t: Tensoes, ligacao: LigacaoDaCarga): number {
+  return ligacao === 'monofasico' ? (potencia * 1000) / t.linha : correnteNominal(potencia, t);
+}
+
 export function resistenciaEReatancia({ potencia, impedancia, perdasVazio, perdasTotais }: Placa): { r: number; x: number } { // %
   const r = ((perdasTotais - perdasVazio) / 1000 / potencia) * 100;
   return { r, x: Math.sqrt(Math.max(0, impedancia ** 2 - r ** 2)) }; // r = Z pode dar um resto negativo
 }
 
-// `corrente`: a da fase mais carregada do secundário, em A.
-export function perdas(placa: Placa, corrente: number, secundario: Tensoes): { kw: number; kvar: number; carregamento: number } {
-  const carregamento = corrente / correnteNominal(placa.potencia, secundario);
+export function perdasNoCarregamento(placa: Placa, carregamento: number): { kw: number; kvar: number } {
   const { x } = resistenciaEReatancia(placa);
   return {
     kw: (placa.perdasVazio + (placa.perdasTotais - placa.perdasVazio) * carregamento ** 2) / 1000,
     kvar: (x / 100) * placa.potencia * carregamento ** 2,
-    carregamento,
   };
+}
+
+// `corrente`: a da fase mais carregada do secundário, em A.
+export function perdas(placa: Placa, corrente: number, secundario: Tensoes): { kw: number; kvar: number; carregamento: number } {
+  const carregamento = corrente / correnteNominal(placa.potencia, secundario);
+  return { ...perdasNoCarregamento(placa, carregamento), carregamento };
 }
 
 const seno = (fp: number) => Math.sqrt(Math.max(0, 1 - fp ** 2));

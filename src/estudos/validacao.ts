@@ -196,6 +196,8 @@ const formaDoProjeto = objeto<Projeto>({
   circuitos: lista(objeto<Circuito>({
     id, quadroId: id, numero: texto, nome: texto, uso: um('iluminacao', 'forca'), fases: lista(um<Fase>('A', 'B', 'C')),
     comNeutro: booleano, cargas: lista(cargaDoCircuito), trecho, observacao: opcional(texto),
+    // Ainda não é lido: melhor recusar do que perder em silêncio.
+    transformador: opcional<NonNullable<Circuito['transformador']>>((_v, c) => recusar(c)),
   })),
   aDistribuir: lista(cargaDoCircuito), disjuntores: lista(numero), cabos: lista(cabo),
   semMedidor: opcional(marcado), recomecarNoTransformador: opcional(recomeco),

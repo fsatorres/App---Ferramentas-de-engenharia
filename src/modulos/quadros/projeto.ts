@@ -52,6 +52,14 @@ export type Transformador = {
   secundario: Trecho; // trecho 2, do transformador ao quadro; o disjuntor dele é o geral do quadro
 };
 
+// O transformador dentro de um circuito, antes da carga. O `trecho` do circuito é o trecho 1, do quadro até ele, e
+// `secundario`, o trecho 2, até a carga.
+export type LigacaoDaCarga = Ligacao | 'monofasico';
+export type TrafoDaCarga = Omit<Transformador, 'ligacao'> & {
+  ligacao: LigacaoDaCarga; // monofasico: `tensaoLinha` é a tensão entre os dois condutores, e `tensaoFase` é null
+  comNeutro: boolean; // do trecho 2
+};
+
 export type Quadro = {
   id: string;
   nome: string;
@@ -79,6 +87,7 @@ export type Circuito = {
   cargas: Carga[];
   trecho: Trecho;
   observacao?: string; // no unifilar
+  transformador?: TrafoDaCarga;
 };
 
 export type Projeto = {
@@ -170,17 +179,21 @@ export function ordemDosQuadros(p: Projeto): Quadro[] | null {
   return ordem.length === p.quadros.length ? ordem : null;
 }
 
-// O transformador e o trecho 2 têm alvo próprio em pendências, rascunhos e textos.
-export const alvoDoSecundario = (quadroId: string) => `${quadroId}:secundario`;
-export const alvoDoTrafo = (quadroId: string) => `${quadroId}:trafo`;
-export const alvosDoTrafo = (quadroId: string) => [alvoDoTrafo(quadroId), alvoDoSecundario(quadroId)];
+// O transformador e o trecho 2, de um quadro ou de um circuito, têm alvo próprio em pendências, rascunhos e textos.
+export const alvoDoSecundario = (id: string) => `${id}:secundario`;
+export const alvoDoTrafo = (id: string) => `${id}:trafo`;
+export const alvosDoTrafo = (id: string) => [alvoDoTrafo(id), alvoDoSecundario(id)];
+// O quadro ou o circuito de cujo transformador é o alvo.
+export const donoDoTrafo = (p: Projeto, alvoId: string | null): Quadro | Circuito | undefined =>
+  [...p.quadros, ...p.circuitos].find((x) => x.transformador && alvosDoTrafo(x.id).includes(alvoId!));
 // O trecho que chega ao barramento do quadro.
 export const alvoDaChegada = ({ id, transformador: trafo }: Quadro) => (trafo ? alvoDoSecundario(id) : id);
 // Depois de um triângulo-estrela o neutro é outro: o alimentador só leva as fases.
 export const alimentadorComNeutro = ({ transformador: trafo }: Quadro) => trafo?.ligacao !== 'triangulo-estrela';
 
 export const trechosDoProjeto = (p: Projeto): Trecho[] => [
-  ...p.quadros.flatMap((q) => (q.transformador ? [q.alimentador, q.transformador.secundario] : [q.alimentador])), ...p.circuitos.map((c) => c.trecho),
+  ...p.quadros.flatMap((q) => (q.transformador ? [q.alimentador, q.transformador.secundario] : [q.alimentador])),
+  ...p.circuitos.flatMap((c) => (c.transformador ? [c.trecho, c.transformador.secundario] : [c.trecho])),
 ];
 
 // O quadro cujo transformador dá a tensão deste; null: vale a da origem. undefined: quadro que não existe, ou em ciclo.
@@ -225,6 +238,14 @@ export function tensoesDaEntrada(p: Projeto, quadroId: string): Tensoes | null {
   return quadro.paiId === null ? conferidas(p) : tensoesDoQuadro(p, quadro.paiId);
 }
 
+// Da carga do circuito: a do quadro ou, com transformador, a do secundário dele. null: falta, ou não serve.
+export function tensaoDaCarga(p: Projeto, { quadroId, transformador: trafo }: Circuito): Tensoes | null {
+  if (!trafo) return tensoesDoQuadro(p, quadroId);
+  if (trafo.ligacao !== 'monofasico') return conferidas(trafo);
+  const v = trafo.tensaoLinha;
+  return v !== null && Number.isFinite(v) && v > 0 && v <= 1000 ? { linha: v, fase: v } : null;
+}
+
 // Circuitos e quadros ligados direto nele.
 export const circuitosDoQuadro = (p: Projeto, quadroId: string): number =>
   p.circuitos.filter((c) => c.quadroId === quadroId).length + p.quadros.filter((q) => q.paiId === quadroId).length;
@@ -246,7 +267,10 @@ export const nomeDoCircuito = ({ numero, nome }: { numero: string; nome: string 
 export function nomeDoAlvo(p: Projeto, alvoId: string | null): string {
   const quadro = p.quadros.find((q) => q.id === alvoId);
   if (quadro) return `Quadro ${nomeDoQuadro(quadro)}`;
-  const comTrafo = p.quadros.find((q) => q.transformador && (alvoDoTrafo(q.id) === alvoId || alvoDoSecundario(q.id) === alvoId));
+  const comTrafo = donoDoTrafo(p, alvoId);
+  if (comTrafo && 'cargas' in comTrafo) {
+    return `${nomeDoAlvo(p, comTrafo.id)}, ${alvoId === alvoDoTrafo(comTrafo.id) ? nomeDoTrafo(comTrafo) : 'depois do transformador'}`;
+  }
   if (comTrafo) {
     return alvoId === alvoDoTrafo(comTrafo.id) ? `Quadro ${nomeDoQuadro(comTrafo)}, ${nomeDoTrafo(comTrafo)}` : `Quadro ${nomeDaChegada(comTrafo)}`;
   }

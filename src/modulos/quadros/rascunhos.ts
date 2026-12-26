@@ -3,7 +3,7 @@
 import { calcularProjeto, resultadoDoAlvo, type ResultadoProjeto } from './calculo';
 import { dependencias } from './dependencias';
 import {
-  alvoDoSecundario, alvoDoTrafo, nomeDaChegada, nomeDoAlvo, nomeDoQuadro, type Projeto, type Transformador, type Trecho,
+  alvoDoSecundario, alvoDoTrafo, donoDoTrafo, nomeDaChegada, nomeDoAlvo, nomeDoQuadro, type Projeto, type TrafoDaCarga, type Transformador, type Trecho,
 } from './projeto';
 import type { Ajuste, Carga } from './tiposDeCarga';
 
@@ -50,7 +50,7 @@ const trecho = (t: Trecho, campos: string[]): Trecho => campos.reduce<Trecho>((n
 }, t);
 
 const DO_TRAFO = ['tensaoLinha', 'tensaoFase', 'potencia', 'impedancia', 'perdasVazio', 'perdasTotais'];
-const trafo = (t: Transformador, campos: string[], doSecundario: string[]): Transformador => ({
+const trafo = <T extends Transformador | TrafoDaCarga>(t: T, campos: string[], doSecundario: string[]): T => ({
   ...t, ...Object.fromEntries(campos.filter((c) => DO_TRAFO.includes(c)).map((c) => [c, null])), secundario: trecho(t.secundario, doSecundario),
 });
 
@@ -63,6 +63,8 @@ function substituir(p: Projeto, r: Rascunhos): Projeto {
     const novo = campos(c.id).reduce((x, campo) => ({ ...x, [campo]: NaN }), c);
     return parcelas.includes(ESPECIFICO + c.id) ? { ...novo, ajuste: AJUSTE_INVALIDO } : novo;
   };
+  const comTrafo = <T extends Transformador | TrafoDaCarga>({ id, transformador: t }: { id: string; transformador?: T }) =>
+    t && { transformador: trafo(t, campos(alvoDoTrafo(id)), campos(alvoDoSecundario(id))) };
   return {
     ...p,
     ...Object.fromEntries(doProjeto.filter((c) => ['tensaoLinha', 'tensaoFase', 'quedaInicialPct'].includes(c)).map((c) => [c, NaN])),
@@ -70,12 +72,12 @@ function substituir(p: Projeto, r: Rascunhos): Projeto {
     ajustes: { ...p.ajustes, ...invalidas(parcelas.filter((id) => !id.startsWith(ESPECIFICO))) },
     quadros: p.quadros.map((q) => ({
       ...q, alimentador: trecho(q.alimentador, campos(q.id)),
-      ...(q.transformador && { transformador: trafo(q.transformador, campos(alvoDoTrafo(q.id)), campos(alvoDoSecundario(q.id))) }),
+      ...comTrafo(q),
       ...(campos(q.id).includes('reservaPct') && { reservaPct: NaN }),
       ...(['fator', 'motivo'].some((campo) => campos(q.id).includes(campo)) && { ajuste: AJUSTE_INVALIDO }),
       ...(parcelasDe(campos(q.id)).length && { ajustes: { ...q.ajustes, ...invalidas(parcelasDe(campos(q.id))) } }),
     })),
-    circuitos: p.circuitos.map((c) => ({ ...c, trecho: trecho(c.trecho, campos(c.id)), cargas: c.cargas.map(carga) })),
+    circuitos: p.circuitos.map((c) => ({ ...c, trecho: trecho(c.trecho, campos(c.id)), cargas: c.cargas.map(carga), ...comTrafo(c) })),
     aDistribuir: p.aDistribuir.map(carga),
   };
 }
@@ -96,7 +98,7 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
   const guardado = calcularProjeto(p);
   // Nem o que sobrou de um transformador que já não existe.
   const semTrafo = (alvo: string) => [alvoDoTrafo(''), alvoDoSecundario('')].some((fim) => alvo.endsWith(fim))
-    && !p.quadros.some((q) => q.transformador && [alvoDoTrafo(q.id), alvoDoSecundario(q.id)].includes(alvo));
+    && !donoDoTrafo(p, alvo);
   // O fator por terminar de uma parcela que deixou de existir, ou que o fator único do quadro substitui, não prende nada.
   const vale = (alvo: string, campo: string) => {
     if (doUnifilar(campo) || semTrafo(alvo)) return false;
@@ -139,12 +141,15 @@ export function calcularComRascunhos(p: Projeto, rascunhos: Rascunhos): Resultad
     const quadros = p.quadros.filter((q) => esperam.includes(q.id));
     // Do trecho 2 só se fala quando o alimentador do mesmo quadro não espera.
     const chegadas = p.quadros.filter((q) => q.transformador && esperam.includes(alvoDoSecundario(q.id)));
-    const circuitos = esperam.length - quadros.length - chegadas.length;
+    // Os dois trechos de um circuito são um só; do que tem o campo por terminar já se falou.
+    const comCampo = new Set(origens.filter((o) => o.origem === origem).map((o) => o.alvoId));
+    const circuitos = p.circuitos.filter(({ id }) => esperam.includes(id) || (esperam.includes(alvoDoSecundario(id)) && !comCampo.has(id))).length;
     const quem = [
       ...quadros.map((q) => `Alimentador de ${nomeDoQuadro(q)}`),
       ...chegadas.filter((q) => !quadros.includes(q)).map((q) => `Alimentador de ${nomeDaChegada(q)}`),
       ...(circuitos ? [`${circuitos} ${circuitos === 1 ? 'circuito' : 'circuitos'}`] : []),
     ];
+    if (!quem.length) continue;
     dizer(quadros[0]?.id ?? esperam[0], `Esperam o campo por terminar em ${origem}: ${quem.join(', ')}.`);
   }
   return { ...saida, atende: saida.atende && saida.pendencias.length === 0, guardado };
@@ -198,7 +203,8 @@ function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem
     const carga = cargas.find((c) => c.id === alvo);
     const dono = circuitoDe.get(alvo);
     const alvoId = carga ? dono?.id ?? null : alvo;
-    const comTrafo = p.quadros.find((q) => q.transformador && alvoDoTrafo(q.id) === alvo);
+    const doTrafo = donoDoTrafo(p, alvo);
+    const comTrafo = doTrafo && alvo === alvoDoTrafo(doTrafo.id) ? doTrafo : undefined;
     // As duas tensões do secundário dão um erro só.
     const doCalculo = comTrafo ? GERAIS[campo] ?? campo : campo;
     let primeiros: string[] = [];
@@ -206,7 +212,7 @@ function origensDe(p: Projeto, r: Rascunhos, guardado: ResultadoProjeto): Origem
     const daCorrente = campo === 'reservaPct' || Boolean(doAjuste(campo));
     if (carga) {
       if (dono && !carga.reserva && DA_CARGA.includes(campo)) primeiros = [topo(dono.quadroId)];
-    } else if (comTrafo) primeiros = [topo(comTrafo.id)];
+    } else if (comTrafo) primeiros = [topo('quadroId' in comTrafo ? comTrafo.quadroId : comTrafo.id)];
     else if (p.quadros.some((q) => q.id === alvo)) {
       primeiros = [daCorrente && comCarga(alvo) ? topo(alvo) : alvo];
     } else primeiros = [alvo];

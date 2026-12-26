@@ -25,6 +25,9 @@ export type Pedido = {
   disjuntores: number[];
   limiteQuedaPct: number | null; // null: a meta do alimentador ainda não se sabe
   limiteRigido: boolean; // o limite do circuito; a meta do alimentador (false) só avisa
+  // Num dos dois trechos de um circuito com transformador: o limite é a parte dele na queda do circuito. Passar da parte não
+  // recusa nem dá pendência aqui, só `atende: false`: quem reprova, e diz por quê, é o conjunto.
+  doConjunto?: true;
   tetoQuedaPct?: number; // no alimentador: a automática fica abaixo dele, se alguma seção o permite
   neutroReduzido: boolean; // o usuário confirmou as três condições de 6.2.6.2.6
   casosDeCarga?: CasoDeCarga[]; // com neutro, em duas ou três fases: a queda é a do pior caso, na pior fase
@@ -47,7 +50,7 @@ export type Dimensionado = {
   pendencias: string[];
   avisos: string[];
   sugestao?: { secao: number; in: number }; // quando algo fixado não atende
-  menorQuedaPct?: number; // no alimentador que chega ao teto: a menor queda que uma seção com capacidade daria
+  menorQuedaPct?: number; // no alimentador que chega ao teto, ou no trecho que passa da parte dele: a menor queda que uma seção com capacidade daria
 };
 
 // Vale para todo resultado: a tela e o relatório o dizem uma vez, fora de `avisos`.
@@ -177,7 +180,7 @@ function motivoComum(recusadas: string[][]): string[] {
 // Menor seção que cumpre os critérios com o disjuntor dado.
 function escolherSecao(p: Pedido, secoes: Secao[], minima: number, corrente: number): Escolha {
   const recusadas: string[][] = [];
-  let acimaDoTeto: number | undefined; // a menor que cumpre tudo, menos o teto de queda
+  let acimaDoTeto: number | undefined; // a menor que cumpre tudo, menos o teto de queda ou a parte no conjunto
   let maior: { secao: number; a: Aceita } | undefined;
   let maiorComCapacidade: typeof maior;
   for (const [indice, { secao, avaliar }] of secoes.entries()) {
@@ -192,6 +195,7 @@ function escolherSecao(p: Pedido, secoes: Secao[], minima: number, corrente: num
     maiorComCapacidade = maior;
     if (p.limiteRigido) {
       if (a.calculo.atendeQueda) return { ok: true, indice };
+      if (p.doConjunto) acimaDoTeto ??= indice;
     } else if (a.calculo.tensaoCarga > 0) {
       if (a.calculo.quedaPct < (p.tetoQuedaPct ?? Infinity)) return { ok: true, indice };
       acimaDoTeto ??= indice;
@@ -307,7 +311,8 @@ export function dimensionar(p: Pedido): { ok: true; resultado: Dimensionado } | 
     const x = s.avaliar();
     return s.secao >= minima && 'iz' in x && cabe(p.ib, x.iz) && cabe(corrente, x.iz) ? x : undefined;
   };
-  if (!a.calculo.atendeQueda) {
+  const passaDaParte = p.doConjunto === true && !a.calculo.atendeQueda;
+  if (!a.calculo.atendeQueda && !passaDaParte) {
     const { nome, valor, limite } = textoDaQueda(p, a);
     const texto = `${nome === 'queda' ? 'Queda' : 'Elevação'} de tensão de ${valor}`;
     const recusada = p.limiteRigido || a.calculo.tensaoCarga <= 0;
@@ -323,7 +328,8 @@ export function dimensionar(p: Pedido): { ok: true; resultado: Dimensionado } | 
 
   // Só vale para a seção que atende à corrente e à proteção.
   const noTeto = !pendencias.length && !p.limiteRigido && a.calculo.quedaPct >= (p.tetoQuedaPct ?? Infinity);
-  const menorQuedaPct = noTeto ? Math.min(...secoes.flatMap((s) => conduz(s)?.calculo.quedaPct ?? [])) : undefined;
+  const menorQuedaPct = noTeto || passaDaParte
+    ? Math.min(...(passaDaParte ? [a.calculo.quedaPct] : []), ...secoes.flatMap((s) => conduz(s)?.calculo.quedaPct ?? [])) : undefined;
 
   const neutro = neutroUsado(p, secao);
   if (neutroCarregado(p) && secaoDoNeutro(secao, p) !== neutro) {
@@ -334,15 +340,20 @@ export function dimensionar(p: Pedido): { ok: true; resultado: Dimensionado } | 
   }
   if (material === 'aluminio') avisos.push('O condutor de proteção indicado também é de alumínio, como as fases.');
 
-  const atende = pendencias.length === 0;
+  const atende = pendencias.length === 0 && !passaDaParte;
   const sugerida = atende ? undefined : sugerir();
+  // No conjunto, `sugerir` devolve também a que passa da parte: essa não resolve.
+  const resolve = (i: number) => {
+    const x = secoes[i].avaliar();
+    return !p.doConjunto || ('iz' in x && x.calculo.atendeQueda);
+  };
   return {
     ok: true,
     resultado: {
       secao, in: corrente, iz: a.iz, calculo: a.calculo, neutro, terra: secaoDoTerra(secao), atende, pendencias, avisos,
       criterio: p.secao === null ? criterioDaSecao(p, secoes, indice, minima, corrente) : 'fixada',
       ...(menorQuedaPct !== undefined && { menorQuedaPct }),
-      ...(sugerida?.ok && { sugestao: { secao: secoes[sugerida.indice].secao, in: sugerida.in } }),
+      ...(sugerida?.ok && resolve(sugerida.indice) && { sugestao: { secao: secoes[sugerida.indice].secao, in: sugerida.in } }),
     },
   };
 }

@@ -3,11 +3,13 @@ import { computado, formatar, paraCampo } from '../../nucleo/numeros';
 import type { Erro, Passo } from '../../nucleo/tipos';
 import { TOLERANCIA, type SomaDasCargas } from '../queda-tensao/calculo';
 import { potenciaDaCarga } from './demanda';
-import { tensoesDaEntrada, tensoesDoQuadro, type Circuito, type Fase, type Projeto, type Quadro, type Transformador } from './projeto';
+import {
+  tensoesDaEntrada, tensoesDoQuadro, type Circuito, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga, type Transformador,
+} from './projeto';
 import type { Carga } from './tiposDeCarga';
 import {
   comPerdas, correnteNominal, correntesPorLinha, emQualquerGrupo, erroDasTensoes, errosDaPlaca, ESPELHO, naSequenciaInversa, parcelasNoPrimario, perdas,
-  piorQueda, resistenciaEReatancia, type Elemento, type Parcela, type Placa, type PorFase, type Queda, type Tensoes,
+  perdasNoCarregamento, piorQueda, resistenciaEReatancia, type Elemento, type Parcela, type Placa, type PorFase, type Queda, type Tensoes,
 } from './transformador';
 
 const soma = (valores: number[]) => valores.reduce((total, v) => total + v, 0);
@@ -21,19 +23,23 @@ export function correnteDe(t: Tensoes, kva: number, numeroDeFases: number): numb
   return (kva * 1000) / tensao;
 }
 
-// Supõe cargas aceitas por calcularDemanda. Sem fatores, é o Ib do circuito. NaN: sem a tensão do quadro.
+export const kvaDe = (t: Tensoes, corrente: number, numeroDeFases: number): number =>
+  (corrente * (numeroDeFases === 1 ? t.fase : t.linha * (numeroDeFases === 3 ? Math.sqrt(3) : 1))) / 1000;
+
+// Supõe cargas aceitas por calcularDemanda. Sem fatores, é o Ib do circuito; com transformador, falta somar as perdas
+// dele, o que `parcelaDoCircuito` faz. NaN: sem a tensão do quadro.
 export function correnteDoCircuito(p: Projeto, c: Circuito, fatores?: Record<string, number>): number {
   const tensoes = tensoesDoQuadro(p, c.quadroId);
   return tensoes ? correnteDe(tensoes, soma(ativas(c.cargas).map((carga) => potenciaDaCarga(carga).kva * (fatores ? fatores[carga.id] : 1))), c.fases.length)
     : NaN;
 }
 
-// O circuito como os trechos acima o veem, na tensão do quadro dele. Com opções quando uma ligação só não basta:
-// - duas fases com neutro: entre as fases ou metade em cada fase; nenhuma das duas dá sempre a maior queda;
-// - cargas de FP diferentes: a soma dos kVA, que dá a corrente, ou a soma com os ângulos, que dá a queda.
-export function parcelaDoCircuito(p: Projeto, c: Circuito, fatores?: Record<string, number>, vezes = 1): Parcela {
+// A corrente das cargas, na tensão do quadro, e o ângulo dela. Com FP diferentes há duas formas: a soma dos kVA, que dá a
+// corrente, e a soma com os ângulos, que dá a queda. Num transformador ideal são as mesmas dos dois lados.
+export type Forma = { corrente: number; atraso: number };
+export function formasDoCircuito(p: Projeto, c: Circuito, fatores?: Record<string, number>, vezes = 1): Forma[] {
   const corrente = correnteDoCircuito(p, c, fatores) * vezes;
-  if (!(corrente > 0)) return { corrente, fases: c.fases, atraso: 0 };
+  if (!(corrente > 0)) return [{ corrente, atraso: 0 }];
   const potencias = ativas(c.cargas).map((x) => ({ ...potenciaDaCarga(x), f: fatores ? fatores[x.id] : 1 }));
   const kva = soma(potencias.map((x) => x.kva * x.f));
   const kw = soma(potencias.map((x) => x.kw * x.f));
@@ -41,6 +47,29 @@ export function parcelaDoCircuito(p: Projeto, c: Circuito, fatores?: Record<stri
   const vetorial = Math.hypot(kw, kvar);
   const formas = [{ corrente, atraso: Math.acos(Math.min(1, kw / kva)) }];
   if (vetorial < kva * (1 - TOLERANCIA)) formas.push({ corrente: corrente * (vetorial / kva), atraso: Math.atan2(kvar, kw) });
+  return formas;
+}
+
+// As perdas do transformador do circuito, no carregamento da própria forma. Sem carga, restam as em vazio.
+function comAsPerdas(p: Projeto, { quadroId, fases, transformador }: Circuito, x: Forma): Forma {
+  if (!(x.corrente >= 0)) return x;
+  const t = tensoesDoQuadro(p, quadroId)!;
+  const placa = transformador as Placa;
+  const kva = kvaDe(t, x.corrente, fases.length);
+  const { kw, kvar } = perdasNoCarregamento(placa, kva / placa.potencia);
+  const [ativa, reativa] = [kva * Math.cos(x.atraso) + kw, kva * Math.sin(x.atraso) + kvar];
+  return { corrente: correnteDe(t, Math.hypot(ativa, reativa), fases.length), atraso: Math.atan2(reativa, ativa) };
+}
+
+// O circuito como os trechos acima o veem, na tensão do quadro dele, com as perdas do transformador que houver nele, nas
+// fases dele. Com opções quando uma ligação só não basta:
+// - duas fases com neutro: entre as fases ou metade em cada fase; nenhuma das duas dá sempre a maior queda;
+// - cargas de FP diferentes: as duas formas.
+// Supõe o transformador conferido por `errosDoTrafoDaCarga`.
+export function parcelaDoCircuito(p: Projeto, c: Circuito, fatores?: Record<string, number>, vezes = 1): Parcela {
+  const dasCargas = formasDoCircuito(p, c, fatores, vezes);
+  const formas = c.transformador ? dasCargas.map((x) => comAsPerdas(p, c, x)) : dasCargas;
+  if (!(formas[0].corrente > 0)) return { corrente: formas[0].corrente, fases: c.fases, atraso: 0 };
   const opcoes = formas.flatMap((x): Elemento[][] => {
     const entreFases = [{ ...x, fases: c.fases }];
     if (c.fases.length !== 2 || !c.comNeutro) return [entreFases];
@@ -115,8 +144,7 @@ export const perdasComoCarga = ({ kw, kvar }: Potencia, t: Tensoes): Elemento[] 
 function kvaDas(parcelas: Parcela[], t: Tensoes): number {
   return soma(parcelas.map((x) => {
     if ('opcoes' in x) return x.opcoes.length ? kvaDas(x.opcoes[0], t) : 0;
-    const n = x.fases.length;
-    return (x.corrente * (n === 1 ? t.fase : t.linha * (n === 3 ? Math.sqrt(3) : 1))) / 1000;
+    return kvaDe(t, x.corrente, x.fases.length);
   }));
 }
 export const fpComPerdas = (parcelas: Parcela[], fp: number, p: Potencia, t: Tensoes) =>
@@ -212,15 +240,21 @@ export function somaDasCargas(
 
 // ---- Transformador ----
 
-export function errosDoTrafo({ tipo, ligacao, tensaoLinha, tensaoFase, potencia, impedancia, perdasVazio, perdasTotais }: Transformador): Erro[] {
+// Só um transformador de circuito pode ser monofásico.
+export function errosDoTrafo(
+  { tipo, ligacao, tensaoLinha, tensaoFase, potencia, impedancia, perdasVazio, perdasTotais }: Transformador | TrafoDaCarga, deCircuito = false,
+): Erro[] {
   const erros: Erro[] = [];
   if (tipo !== 'isolador' && tipo !== 'auto') erros.push({ campo: 'tipo', mensagem: 'Escolha o tipo do transformador: isolador ou autotransformador.' });
-  if (ligacao !== 'triangulo-estrela' && ligacao !== 'estrela-estrela') {
-    erros.push({ campo: 'ligacao', mensagem: 'Escolha a ligação do transformador: triângulo-estrela ou estrela-estrela.' });
-  } else if (tipo === 'auto' && ligacao !== 'estrela-estrela') {
+  const monofasico = deCircuito && ligacao === 'monofasico';
+  if (!monofasico && ligacao !== 'triangulo-estrela' && ligacao !== 'estrela-estrela') {
+    erros.push({ campo: 'ligacao', mensagem: `Escolha a ligação do transformador: triângulo-estrela${deCircuito ? ', estrela-estrela ou monofásico' : ' ou estrela-estrela'}.` });
+  } else if (tipo === 'auto' && ligacao === 'triangulo-estrela') {
     erros.push({ campo: 'ligacao', mensagem: 'O autotransformador é ligado em estrela: corrija a ligação.' });
   }
-  const dasTensoes = erroDasTensoes({ linha: tensaoLinha, fase: tensaoFase });
+  // Com a de fase igual à de linha sobre √3, sobra a conferência da tensão única.
+  const dasTensoes = monofasico ? (erroDasTensoes({ linha: tensaoLinha, fase: tensaoLinha && tensaoLinha / Math.sqrt(3) })
+    && 'Informe a tensão, maior que zero e até 1000 V.') : erroDasTensoes({ linha: tensaoLinha, fase: tensaoFase });
   if (dasTensoes) erros.push({ campo: 'tensaoLinha', mensagem: `Secundário do transformador: ${dasTensoes[0].toLowerCase()}${dasTensoes.slice(1)}` });
   return [...erros, ...errosDaPlaca({ potencia, impedancia, perdasVazio, perdasTotais })];
 }
@@ -241,6 +275,37 @@ export type NoTrafo = {
   linhasPiores: PorFase; // as mesmas, na pior posição dos grupos de ligação abaixo
   causa: CausaDoIb; // do `ib`
 };
+
+// Os passos que só dependem da placa e da corrente do secundário. `referencia`: que corrente é essa.
+export function passosDaPlaca(
+  placa: Placa, ligacao: LigacaoDaCarga, ib: number, tensoes: { primario: Tensoes; secundario: Tensoes }, nominal: NoTrafo['nominal'], referencia: string,
+): Passo[] {
+  const { r, x } = resistenciaEReatancia(placa);
+  const carregamento = ib / nominal.secundario;
+  const { kw, kvar } = perdasNoCarregamento(placa, carregamento);
+  const [S, I, In] = [placa.potencia, ib, nominal.secundario].map(computado);
+  const [P0, Pt, Zp, Rp, Xp] = [placa.perdasVazio, placa.perdasTotais, placa.impedancia, r, x].map(computado);
+  const de = (v: string) => (ligacao === 'monofasico' ? v : `(√3 · ${v})`);
+  return [
+    ...(['secundario', 'primario'] as const).map((lado): Passo => ({
+      titulo: `Corrente nominal do ${lado === 'primario' ? 'primário' : 'secundário'}`, formula: `In = S · 1000 / ${de('V')}`,
+      substituicao: `In = ${S} · 1000 / ${de(computado(tensoes[lado].linha))}`, valor: nominal[lado], unidade: 'A',
+    })),
+    {
+      titulo: 'Carregamento', formula: 'c = I / In · 100', substituicao: `c = ${I} / ${In} · 100`, valor: carregamento * 100, unidade: '%', limite: 100, referencia,
+    },
+    { titulo: 'Resistência', formula: 'R% = (Pt - Pv) / (10 · S)', substituicao: `R% = (${Pt} - ${P0}) / (10 · ${S})`, valor: r, unidade: '%' },
+    { titulo: 'Reatância', formula: 'X% = √(Z% · Z% - R% · R%)', substituicao: `X% = √(${Zp} · ${Zp} - ${Rp} · ${Rp})`, valor: x, unidade: '%' },
+    {
+      titulo: 'Perdas ativas', formula: 'P = (Pv + (Pt - Pv) · (I / In) · (I / In)) / 1000',
+      substituicao: `P = (${P0} + (${Pt} - ${P0}) · (${I} / ${In}) · (${I} / ${In})) / 1000`, valor: kw, unidade: 'kW',
+    },
+    {
+      titulo: 'Perdas reativas', formula: 'Q = X% / 100 · S · (I / In) · (I / In)',
+      substituicao: `Q = ${Xp} / 100 · ${S} · (${I} / ${In}) · (${I} / ${In})`, valor: kvar, unidade: 'kvar',
+    },
+  ];
+}
 
 // `ib`: a do secundário, com a reserva e o piso. `casos`: tudo o que pode estar ligado abaixo, com a demanda primeiro.
 export function passarPeloTrafo(
@@ -267,26 +332,10 @@ export function passarPeloTrafo(
     ...acima.slice(1).map((x): Candidato => ({ corrente: maiorCorrente(linhasDe(x.cargas, true)), causa: { ...x.de!, sozinho: true } })),
   ]);
 
-  const [S, I, In] = [placa.potencia, ib, nominal.secundario].map(computado);
-  const [P0, Pt, Zp, Rp, Xp] = [placa.perdasVazio, placa.perdasTotais, placa.impedancia, r, x].map(computado);
+  const [In, Rp, Xp] = [nominal.secundario, r, x].map(computado);
   const passos: Passo[] = [
-    ...([['secundário', secundario, nominal.secundario], ['primário', primario, nominal.primario]] as const).map(([lado, t, valor]): Passo => ({
-      titulo: `Corrente nominal do ${lado}`, formula: 'In = S · 1000 / (√3 · V)', substituicao: `In = ${S} · 1000 / (√3 · ${computado(t.linha)})`, valor, unidade: 'A',
-    })),
-    {
-      titulo: 'Carregamento', formula: 'c = I / In · 100', substituicao: `c = ${I} / ${In} · 100`, valor: carregamento * 100, unidade: '%', limite: 100,
-      referencia: 'I: a da fase mais carregada do secundário, com a reserva para crescimento',
-    },
-    { titulo: 'Resistência', formula: 'R% = (Pt - Pv) / (10 · S)', substituicao: `R% = (${Pt} - ${P0}) / (10 · ${S})`, valor: r, unidade: '%' },
-    { titulo: 'Reatância', formula: 'X% = √(Z% · Z% - R% · R%)', substituicao: `X% = √(${Zp} · ${Zp} - ${Rp} · ${Rp})`, valor: x, unidade: '%' },
-    {
-      titulo: 'Perdas ativas', formula: 'P = (Pv + (Pt - Pv) · (I / In) · (I / In)) / 1000',
-      substituicao: `P = (${P0} + (${Pt} - ${P0}) · (${I} / ${In}) · (${I} / ${In})) / 1000`, valor: kw, unidade: 'kW',
-    },
-    {
-      titulo: 'Perdas reativas', formula: 'Q = X% / 100 · S · (I / In) · (I / In)',
-      substituicao: `Q = ${Xp} / 100 · ${S} · (${I} / ${In}) · (${I} / ${In})`, valor: kvar, unidade: 'kvar',
-    },
+    ...passosDaPlaca(placa, q.transformador!.ligacao, ib, { primario, secundario }, nominal,
+      'I: a da fase mais carregada do secundário, com a reserva para crescimento'),
     {
       titulo: 'Queda interna', formula: 'ΔV% = (R% · Ia + X% · Ir) / In',
       substituicao: `ΔV% = (${Rp} · ${computado(queda.ativa)} + ${Xp} · ${computado(queda.reativa)}) / ${In}`, valor: queda.v, unidade: '%',
@@ -300,7 +349,7 @@ export function passarPeloTrafo(
 }
 
 // O que a placa aceita, mas costuma ser engano de digitação.
-function dadosEstranhos({ potencia, impedancia, perdasTotais, tensaoLinha }: Transformador, entrada: Tensoes | null): string[] {
+function dadosEstranhos({ potencia, impedancia, perdasTotais, tensaoLinha }: Transformador | TrafoDaCarga, entrada: Tensoes | null): string[] {
   return [
     ...(potencia && perdasTotais !== null && perdasTotais / 1000 < 0.003 * potencia
       ? ['As perdas totais são menores que 0,3% da potência: confira se as perdas estão em W.'] : []),
@@ -311,8 +360,11 @@ function dadosEstranhos({ potencia, impedancia, perdasTotais, tensaoLinha }: Tra
 }
 
 // `disjuntor`: o do trecho 2, se já se conhece; `entrada`: as tensões do primário.
-export function avisosDoTrafo(trafo: Transformador, nominalDoSecundario: number, disjuntor: number | undefined, entrada: Tensoes | null): string[] {
+export function avisosDoTrafo(
+  trafo: Transformador | TrafoDaCarga, nominalDoSecundario: number, disjuntor: number | undefined, entrada: Tensoes | null,
+): string[] {
   const { tipo } = trafo;
+  const semNeutro = 'comNeutro' in trafo && !trafo.comNeutro;
   return [
     ...dadosEstranhos(trafo, entrada),
     ...(disjuntor !== undefined && nominalDoSecundario > 0 && disjuntor > nominalDoSecundario * (1 + TOLERANCIA)
@@ -320,8 +372,8 @@ export function avisosDoTrafo(trafo: Transformador, nominalDoSecundario: number,
         + `${formatar(nominalDoSecundario, 2)} A: ele não protege o transformador contra sobrecarga.`] : []),
     'Energização: a corrente ao ligar o transformador pode desligar o disjuntor do primário, que não foi verificado para isso. '
       + 'Pode ser preciso curva D ou outro ajuste.',
-    tipo === 'auto' ? 'Autotransformador: não isola os dois lados, e o neutro é comum.'
-      : 'Isolador: defina em projeto o aterramento do neutro do secundário.',
+    tipo === 'auto' ? `Autotransformador: não isola os dois lados${semNeutro ? '' : ', e o neutro é comum'}.`
+      : `Isolador: defina em projeto o aterramento do ${semNeutro ? '' : 'neutro do '}secundário.`,
     'A corrente de magnetização não entra na conta: não está entre os dados da placa pedidos.',
   ];
 }

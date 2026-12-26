@@ -1,7 +1,9 @@
 // Um projeto vindo de arquivo pode ter campo ausente, null ou de outro tipo. Aqui cada falta vira o valor vazio
 // que o cálculo já recusa com pendência; onde ele não recusaria, vale o lado seguro e a pendência sai daqui.
 import type { Cabo } from '../../nucleo/tipos';
-import { alvoDoSecundario, type Circuito, type Fase, type Projeto, type Quadro, type Transformador, type Trecho } from './projeto';
+import {
+  alvoDoSecundario, alvoDoTrafo, type Circuito, type Fase, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
+} from './projeto';
 import type { Ajuste, Carga, TipoCarga } from './tiposDeCarga';
 
 // A mesma mensagem de `calcularAmpacidade`, para sair uma vez só.
@@ -102,15 +104,20 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
   };
 
   // O que não servir fica como está, ou vazio: o cálculo o recusa, com pendência no transformador.
-  const trafo = (t: Transformador, quadroId: string): Transformador => {
-    const o = objeto(t);
+  const trafo = <T extends Transformador | TrafoDaCarga>(t: T, donoId: string): T => {
+    const o = objeto<Transformador | TrafoDaCarga>(t);
     const valor = (v: unknown) => (ehNumero(v) ? v : null);
     return {
       ...o, nome: texto(o.nome), tensaoLinha: valor(o.tensaoLinha), tensaoFase: valor(o.tensaoFase), potencia: valor(o.potencia),
       impedancia: valor(o.impedancia), perdasVazio: valor(o.perdasVazio), perdasTotais: valor(o.perdasTotais),
-      secundario: trecho(o.secundario!, alvoDoSecundario(quadroId)),
-    } as Transformador;
+      secundario: trecho(o.secundario!, alvoDoSecundario(donoId)),
+    } as T;
   };
+
+  const trafoDaCarga = (t: TrafoDaCarga, circuitoId: string): TrafoDaCarga => ({
+    ...trafo(t, circuitoId),
+    comNeutro: simOuNao(objeto(t).comNeutro, true, alvoDoTrafo(circuitoId), 'Diga se há neutro depois do transformador. Até lá, vale como se houvesse.'),
+  });
 
   const quadro = (q: Quadro): Quadro => {
     const o = objeto(q);
@@ -133,6 +140,7 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
       cargas: Array.isArray(o.cargas) ? o.cargas.map((x) => carga(x, id)) : [],
       fases: Array.isArray(o.fases) ? o.fases as Fase[] : [], trecho: trecho(o.trecho!, id),
       comNeutro: simOuNao(o.comNeutro, true, id, 'Diga se o circuito tem neutro. Até lá, vale como se tivesse.'),
+      ...(o.transformador !== undefined && { transformador: trafoDaCarga(o.transformador, id) }),
     } as Circuito;
   };
 

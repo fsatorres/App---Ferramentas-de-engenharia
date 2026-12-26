@@ -1,6 +1,6 @@
 // Projetos sorteados, com e sem transformadores, conferidos por uma conta com fasores que não usa nada do cálculo: só as
 // cargas, os dados da placa e os cabos escolhidos.
-import { carga, circuito, projeto, quadro, transformador } from '../../testes/quadros';
+import { carga, circuito, monofasico, projeto, quadro, trafoDaCarga, transformador } from '../../testes/quadros';
 import { calcularProjeto, type ResultadoTrecho } from './calculo';
 import type { Circuito, Fase, Projeto, Quadro, Trecho } from './projeto';
 
@@ -35,7 +35,7 @@ const pior = (v: Tres, linha: number) => 100 * Math.max(...[0, 1, 2].flatMap((i)
 ]));
 
 type Sorteado = { p: Projeto; grupo: Record<string, number>; entreFases: Record<string, boolean> };
-function sortear(semente: number): Sorteado {
+function sortear(semente: number, naCarga: boolean): Sorteado {
   const r = sorteio(semente);
   const um = <T,>(lista: readonly T[]): T => lista[Math.floor(r() * lista.length)];
   const misto = r() < 0.5;
@@ -63,6 +63,7 @@ function sortear(semente: number): Sorteado {
     const cargas = Array.from({ length: um([1, 1, 2]) }, () => carga({ potencia: 500 + 7000 * r(), unidade: 'VA', fp: misto ? 0.5 + 0.5 * r() : fpComum }));
     return circuito(`${q.id}-${i}`, q.id, fases, cargas, { ...(fases.length === 2 && { comNeutro: r() < 0.5 }) });
   }));
+  if (naCarga) porNosCircuitos(circuitos, sorteio(semente + 1e6));
   return {
     p: projeto({ tensaoLinha: 380, tensaoFase: 220, quadros, circuitos, origem: 'trafo-ou-gerador' }),
     grupo: Object.fromEntries(quadros.map((q) => [q.id, Math.floor(r() * 3)])),
@@ -70,8 +71,32 @@ function sortear(semente: number): Sorteado {
   };
 }
 
-// As correntes de um circuito, na tensão nominal do quadro.
+// Transformadores dentro dos circuitos, à parte do sorteio acima, que não muda.
+function porNosCircuitos(circuitos: Circuito[], r: () => number) {
+  for (const c of circuitos) {
+    if (r() < 0.3) continue;
+    const potencia = 5 + 20 * r();
+    const impedancia = 1 + 5 * r();
+    const perdasVazio = potencia * 10 * r();
+    const dados = { potencia, impedancia, perdasVazio, perdasTotais: perdasVazio + potencia * 10 * impedancia * r() };
+    const delta = r() < 0.5;
+    c.transformador = c.fases.length === 3 ? trafoDaCarga({ ...dados, ligacao: delta ? 'triangulo-estrela' : 'estrela-estrela' }) : monofasico(dados);
+    c.comNeutro = c.fases.length === 1 || (c.fases.length === 3 && !delta);
+  }
+}
+
+// As correntes de um circuito, na tensão nominal do quadro. O transformador nele é a carga somada às perdas.
 function doCircuito(c: Circuito, linha: number, fase: number, entreFases: boolean, inversa: boolean, vezes: number): Tres {
+  if (c.transformador && vezes > 0) {
+    const { potencia, impedancia, perdasVazio, perdasTotais } = c.transformador;
+    const [w, q] = [Math.cos, Math.sin].map((f) => c.cargas.reduce((s, x) => s + x.potencia * vezes * f(Math.acos(x.fp)), 0));
+    const quadrado = (Math.hypot(w, q) / (potencia! * 1000)) ** 2;
+    const rPct = (perdasTotais! - perdasVazio!) / (10 * potencia!);
+    const [ativa, reativa] = [w + perdasVazio! + (perdasTotais! - perdasVazio!) * quadrado,
+      q + Math.sqrt(Math.max(0, impedancia! ** 2 - rPct ** 2)) * 10 * potencia! * quadrado];
+    const total = Math.hypot(ativa, reativa);
+    return doCircuito({ ...c, transformador: undefined, cargas: [carga({ potencia: total, unidade: 'VA', fp: ativa / total })] }, linha, fase, entreFases, inversa, 1);
+  }
   return c.cargas.map((x): Tres => {
     const [va, atraso] = [x.potencia * vezes, Math.acos(x.fp)];
     // Sequência A-C-B: as cargas de B e C trocam de lugar. Com os três grupos de ligação, é a rede inteira invertida.
@@ -89,8 +114,8 @@ function doCircuito(c: Circuito, linha: number, fase: number, entreFases: boolea
 
 type Falha = { semente: number; caso: string; onde: string; app: number; real: number };
 
-function conferir(semente: number): { falhas: Falha[]; trechos: number; acumuladas: number; semTrafo: boolean } {
-  const { p, grupo, entreFases } = sortear(semente);
+function conferir(semente: number, naCarga = false): { falhas: Falha[]; trechos: number; acumuladas: number; semTrafo: boolean } {
+  const { p, grupo, entreFases } = sortear(semente, naCarga);
   const r = calcularProjeto(p);
   const falhas: Falha[] = [];
   let [trechos, acumuladas] = [0, 0];
@@ -219,4 +244,16 @@ test('correntes e quedas nunca abaixo das calculadas com fasores, em qualquer gr
   expect(total.semTrafo).toBeGreaterThan(20);
   expect(total.trechos).toBeGreaterThan(1500);
   expect(total.acumuladas).toBeGreaterThan(400);
+}, 30000);
+
+test('o mesmo com transformadores também dentro dos circuitos', () => {
+  const falhas: Falha[] = [];
+  let trechos = 0;
+  for (let semente = 1; semente <= 200; semente++) {
+    const x = conferir(semente, true);
+    falhas.push(...x.falhas);
+    trechos += x.trechos;
+  }
+  expect(falhas.slice(0, 8)).toEqual([]);
+  expect(trechos).toBeGreaterThan(700);
 }, 30000);

@@ -30,6 +30,7 @@ test('celular: nenhuma tela rola na horizontal e os controles têm 44 px', async
   await preencher(page);
   for (const tela of ['Estudos', 'Cabos', 'Configurações', 'Queda de tensão']) {
     await page.getByRole('button', { name: tela, exact: true }).click();
+    await expect(page.getByText('Carregando')).toHaveCount(0); // telas sob demanda
     await semRolagemHorizontal(page);
     const baixos = await page.locator('button:visible, select:visible, input[type="text"]:visible, summary:visible')
       .evaluateAll((itens) => itens.filter((i) => i.getBoundingClientRect().height < 43.5).map((i) => i.outerHTML));

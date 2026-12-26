@@ -9,7 +9,11 @@ export function dependencias(p: Projeto) {
   const paiDe = new Map(ordem.map((q) => [q.id, q.paiId]));
   // O que chega ao barramento de cada quadro: o alimentador ou, com transformador, o trecho 2, que está abaixo dele.
   const chegada = new Map(ordem.map((q) => [q.id, alvoDaChegada(q)]));
-  const abaixoDe = new Map<string, string[]>(ordem.flatMap((q) => [q.id, chegada.get(q.id)!]).map((id) => [id, []]));
+  const abaixoDe = new Map<string, string[]>([
+    ...ordem.flatMap((q) => [q.id, chegada.get(q.id)!]), ...p.circuitos.filter((c) => c.transformador).map((c) => c.id),
+  ].map((id) => [id, []]));
+  // Os dois trechos de um circuito dividem o mesmo limite de queda: a seção do primeiro também depende do segundo.
+  const parDe = new Map<string, string>();
   const comCarga = new Set<string>();
   const grupoDe = new Map<string, string>();
   const doGrupo = new Map<string, string[]>();
@@ -29,8 +33,14 @@ export function dependencias(p: Projeto) {
   for (const c of p.circuitos) {
     if (!paiDe.has(c.quadroId)) continue;
     incluir(c.id, chegada.get(c.quadroId)!, c.trecho);
+    const segundo = c.transformador && alvoDoSecundario(c.id);
+    if (segundo) {
+      incluir(segundo, c.id, c.transformador!.secundario);
+      parDe.set(segundo, c.id);
+    }
     if (c.cargas.every((x) => x.reserva)) continue;
     comCarga.add(c.id);
+    if (segundo) comCarga.add(segundo);
     for (let id: string | null = c.quadroId; id; id = paiDe.get(id)!) comCarga.add(id).add(chegada.get(id)!);
   }
   const vizinhos = (id: string) => doGrupo.get(grupoDe.get(id) ?? '') ?? [];
@@ -38,6 +48,7 @@ export function dependencias(p: Projeto) {
   return {
     comCarga: (id: string) => comCarga.has(id),
     vizinhos,
+    parDe: (id: string) => parDe.get(id),
     logoAbaixo: (id: string) => abaixoDe.get(id) ?? [],
     acimaDe(id: string): string[] {
       const acima: string[] = [];
@@ -56,7 +67,7 @@ export function dependencias(p: Projeto) {
       for (let id = fila.pop(); id !== undefined; id = fila.pop()) {
         if (alcancados.has(id)) continue;
         alcancados.add(id);
-        fila.push(...(abaixoDe.get(id) ?? []), ...(comCarga.has(id) ? vizinhos(id) : []));
+        fila.push(...(abaixoDe.get(id) ?? []), ...(comCarga.has(id) ? vizinhos(id) : []), ...(parDe.has(id) ? [parDe.get(id)!] : []));
       }
       return [...alcancados].filter((id) => comCarga.has(id));
     },
@@ -85,7 +96,7 @@ export function esperasDe(p: Projeto, calculados: ReadonlyMap<string, Calculado>
   const origens = [...calculados].filter(([, x]) => (x.soReserva ? x.contaIncerta : !x.temSecao)).map(([id]) => id);
   if (!origens.length) return saida;
 
-  const { vizinhos, logoAbaixo, acimaDe } = dependencias(p);
+  const { vizinhos, logoAbaixo, acimaDe, parDe } = dependencias(p);
   const quadros = new Map(p.quadros.map((q) => [q.id, q]));
   const trechoDe = new Map([...p.quadros.map((q) => [q.id, q.alimentador] as const), ...p.circuitos.map((c) => [c.id, c.trecho] as const)]);
   const chegadas = new Map<string, string>();
@@ -94,6 +105,7 @@ export function esperasDe(p: Projeto, calculados: ReadonlyMap<string, Calculado>
     trechoDe.set(alvoDoSecundario(q.id), q.transformador.secundario);
     chegadas.set(alvoDoSecundario(q.id), `o alimentador de ${nomeDaChegada(q)}`);
   }
+  for (const c of p.circuitos) if (c.transformador) trechoDe.set(alvoDoSecundario(c.id), c.transformador.secundario);
   const temSecao = (id: string) => calculados.get(id)!.temSecao;
   const nome = (id: string) => (quadros.has(id) ? `o alimentador de ${nomeDoQuadro(quadros.get(id)!)}` : chegadas.get(id) ?? nomeDoAlvo(p, id));
   const fila = [...origens];
@@ -109,6 +121,10 @@ export function esperasDe(p: Projeto, calculados: ReadonlyMap<string, Calculado>
       saida.semAcumulada.add(x);
       alcancar(x);
     }
+    const par = parDe(id);
+    if (par === undefined || alcancados.has(par) || !temSecao(par)) return;
+    saida.mensagens.set(par, 'Espera o trecho depois do transformador, com que divide a queda de tensão do circuito.');
+    alcancar(par);
   };
   for (const id of origens) {
     const { soReserva, temCorrente } = calculados.get(id)!;

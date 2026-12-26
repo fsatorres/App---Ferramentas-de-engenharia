@@ -4,7 +4,7 @@ import { lerCsv } from '../catalogo/csv';
 import { ORIGEM_PADRAO } from '../catalogo/fabrica';
 import type { EstudoQuadros } from '../estudos/tipos';
 import {
-  novoCircuito, novoProjeto, type Circuito, type Fase, type Projeto, type Quadro, type Transformador, type Trecho,
+  novoCircuito, novoProjeto, type Circuito, type Fase, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from '../modulos/quadros/projeto';
 import type { Carga } from '../modulos/quadros/tiposDeCarga';
 
@@ -144,6 +144,13 @@ export const transformador = (dados: Partial<Omit<Transformador, 'secundario'>> 
   nome: 'TR1', tipo: 'isolador', ligacao: 'triangulo-estrela', tensaoLinha: 220, tensaoFase: 127, potencia: 75, impedancia: 4,
   perdasVazio: 400, perdasTotais: 1800, ...dados, secundario: trecho(dados.secundario),
 });
+
+// O transformador dentro de um circuito: o trifásico de 15 kVA, triângulo-estrela, 220/127 V, ou o que se pedir.
+export const trafoDaCarga = (dados: Partial<Omit<TrafoDaCarga, 'secundario'>> & { secundario?: Partial<Trecho> } = {}): TrafoDaCarga => ({
+  ...transformador({ potencia: 15, perdasVazio: 100, perdasTotais: 450 }), comNeutro: false, ...dados, secundario: trecho(dados.secundario),
+});
+export const monofasico = (dados: Parameters<typeof trafoDaCarga>[0] = {}): TrafoDaCarga =>
+  trafoDaCarga({ ligacao: 'monofasico', tensaoFase: null, potencia: 3, perdasVazio: 30, perdasTotais: 120, ...dados });
 
 // O exemplo do projeto: QDG em 380/220 V, QD2 em 220/127 V com 50 kVA equilibrados, FP 0,92. Dados fictícios.
 export function projetoComTrafo(dados: Partial<Projeto> = {}): Projeto {

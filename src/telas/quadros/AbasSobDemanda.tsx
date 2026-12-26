@@ -1,5 +1,6 @@
-// O relatório, o unifilar, o detalhe de um trecho e a janela de colar só são carregados quando se abrem; se não vierem, o resto do projeto continua em uso.
+// O catálogo, as configurações, o relatório, o unifilar, o detalhe de um trecho e a janela de colar só são carregados quando se abrem; se não vierem, o resto do app continua em uso.
 import { useEffect, useRef, useState, type ComponentProps, type ComponentType } from 'react';
+import type { Catalogo } from '../Catalogo';
 import { FalhaAoCarregar } from '../FalhaAoCarregar';
 import type { EstudoAberto } from '../useEstudoAberto';
 import type { DadosDoTransformador as Trafo } from './DadosDoTransformador';
@@ -46,6 +47,12 @@ function sobDemanda<P extends object>(importar: () => Promise<ComponentType<P>>,
     return <carga.Tela {...(props as unknown as P)} {...(aVista && { focar })} />;
   };
 }
+
+export const AbaCatalogo = sobDemanda<ComponentProps<typeof Catalogo>>(
+  () => import('../Catalogo').then((m) => m.Catalogo), 'o catálogo');
+
+export const AbaConfiguracoes = sobDemanda<object>(
+  () => import('../Configuracoes').then((m) => m.Configuracoes), 'as configurações');
 
 const Relatorio = sobDemanda<ComponentProps<typeof RelatorioQuadros>>(
   () => import('./RelatorioQuadros').then((m) => m.RelatorioQuadros), 'o relatório');

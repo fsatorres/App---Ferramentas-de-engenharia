@@ -11,6 +11,7 @@ afterEach(() => vi.restoreAllMocks());
 async function abrirCatalogo() {
   const saida = await abrirApp();
   await saida.usuario.click(screen.getByRole('button', { name: 'Cabos' }));
+  await screen.findByLabelText('Importar CSV'); // carregado sob demanda
   return saida;
 }
 

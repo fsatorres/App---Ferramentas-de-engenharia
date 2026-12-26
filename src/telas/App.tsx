@@ -6,13 +6,12 @@ import { backupPendente, registrarBackup } from '../estudos/estudos';
 import { entregarArquivo, mensagemDe, nomeBackup, nomeEstudo } from './arquivos';
 import { AvisoAtualizacao } from './AvisoAtualizacao';
 import { avaliar } from './campos';
-import { Catalogo } from './Catalogo';
 import { Cenarios, SeletorCenario } from './Cenarios';
-import { Configuracoes } from './Configuracoes';
 import { DescartarCabo } from './DescartarCabo';
 import { Dialogo } from './Dialogo';
 import { FormularioQueda } from './FormularioQueda';
 import { ListaEstudos } from './ListaEstudos';
+import { AbaCatalogo, AbaConfiguracoes } from './quadros/AbasSobDemanda';
 import { Projeto, type Visao } from './quadros/Projeto';
 import { gravarPendencias, haRascunho } from './pendencias';
 import { lerPendentes } from './pendentes';
@@ -316,8 +315,8 @@ export function App() {
         )}
         {tela === 'estudo' && editor()}
         {tela === 'estudos' && lista}
-        {tela === 'catalogo' && <Catalogo cabos={catalogo ?? []} aoRestaurar={fabrica.restaurados} />}
-        {tela === 'config' && <Configuracoes key={importacoes} />}
+        {tela === 'catalogo' && <AbaCatalogo cabos={catalogo ?? []} aoRestaurar={fabrica.restaurados} salvamento={salvamento} />}
+        {tela === 'config' && <AbaConfiguracoes key={importacoes} salvamento={salvamento} />}
       </main>
     </div>
   );
