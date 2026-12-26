@@ -6,7 +6,7 @@ import { classeDaIsolacao } from '../../ampacidade/calculo';
 import { METODOS } from '../../ampacidade/metodos';
 import { fasesValidas, type CausaDoIb, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrecho } from '../calculo';
 import {
-  alimentadorComNeutro, alvoDoSecundario, alvoDoTrafo, donoDaTensao, nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto,
+  alimentadorComNeutro, contaDesde, motivoDoRecomeco, alvoDoSecundario, alvoDoTrafo, donoDaTensao, nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto,
   type Quadro, type Transformador, type Trecho,
 } from '../projeto';
 import { DO_PROJETO, DO_UNIFILAR } from '../rascunhos';
@@ -55,6 +55,7 @@ export type Carimbo = {
   obra: string; cliente: string; local: string; responsavel: string; registro: string; art: string; data: string; revisao: string;
   situacao: Destaque;
 };
+export type Nota = Destaque & { linhas?: number }; // linhas: o máximo em que quebra, quando passa do usual
 export type Folha = {
   quadroId: string;
   titulo: string;
@@ -71,7 +72,7 @@ export type Folha = {
   barramento: string | null;
   dps: string[] | null;
   saidas: Saida[];
-  notas: Destaque[];
+  notas: Nota[];
   linhas: LinhaDaTabela[];
   totais: Total[];
   carimbo: Carimbo;
@@ -101,18 +102,23 @@ const noBarramento = (r: ResultadoQuadro): ResultadoTrecho => r.secundario ?? r;
 // Por que o Ib passa das correntes por fase mostradas, pelo que o cálculo disse: `nota` vai junto da corrente, e
 // `noTotal`, na linha da corrente demandada. Sem transformador no quadro nem abaixo, só pode ser o maior trecho ligado.
 type Porque = { nota: string; noTotal: string };
-function porqueDoIb({ p }: Contexto, ib: number, linhas: Record<Fase, number> | undefined, causa: CausaDoIb | undefined): Porque | null {
+function porqueDoIb(
+  { p }: Contexto, ib: number, linhas: Record<Fase, number> | undefined, causa: CausaDoIb | undefined, comPerdas: boolean,
+): Porque | null {
   if (!linhas || !(ib > Math.max(...Object.values(linhas)) * (1 + 1e-9))) return null;
   if (causa?.tipo === 'demanda') return null;
   if (causa?.tipo === 'grupo') return { nota: 'pior posição do grupo de ligação abaixo', noTotal: 'Ib: grupo de ligação' };
   if (!causa?.sozinho) return { nota: 'a do maior trecho ligado', noTotal: 'Ib: maior trecho' };
   const quem = caber(nomeDoAlvo(p, causa.id), 40);
-  return causa.tipo === 'circuito' ? { nota: `a de ${quem}, ligado sozinho`, noTotal: 'Ib: um circuito sozinho' }
-    : { nota: `a da demanda de ${quem}, ligada sozinha`, noTotal: 'Ib: um quadro sozinho' };
+  const mais = comPerdas ? ', mais as perdas dos transformadores' : '';
+  return causa.tipo === 'circuito' ? { nota: `a de ${quem}, ligado sozinho${mais}`, noTotal: 'Ib: um circuito sozinho' }
+    : { nota: `a da demanda de ${quem}, ligada sozinha${mais}`, noTotal: 'Ib: um quadro sozinho' };
 }
+// Perdas que entram nas correntes, além das cargas.
+const temPerdas = (x: { kw: number; kvar: number } | undefined) => Boolean(x && (x.kw > 0 || x.kvar > 0));
 const doIbDoBarramento = (c: Contexto, q: Quadro) => {
   const r = c.r.quadros[q.id];
-  return porqueDoIb(c, noBarramento(r).ib, r.correntePorFase, r.causaDoIb);
+  return porqueDoIb(c, noBarramento(r).ib, r.correntePorFase, r.causaDoIb, temPerdas(r.perdasAbaixo));
 };
 
 const temTrafoAbaixo = (p: Projeto, q: Quadro) => {
@@ -248,8 +254,8 @@ function resumoDo(c: Contexto, q: Quadro): string[] {
   const reserva = reservaEmTexto(q);
   const porque = doIbDoBarramento(c, q);
   const nota = porque ? ` (${porque.nota})` : reserva && ` (com reserva de ${reserva})`;
-  const { correntePorFaseNoPrimario, causaDoIbNoPrimario } = c.r.quadros[q.id];
-  const noPrimario = porqueDoIb(c, c.r.quadros[q.id].ib, correntePorFaseNoPrimario, causaDoIbNoPrimario);
+  const { ib, correntePorFaseNoPrimario, causaDoIbNoPrimario, trafo, perdasAbaixo } = c.r.quadros[q.id];
+  const noPrimario = porqueDoIb(c, ib, correntePorFaseNoPrimario, causaDoIbNoPrimario, temPerdas(trafo?.perdas) || temPerdas(perdasAbaixo));
   const emAmperes = (r: ResultadoTrecho, depois = '') => (correnteDe(r) === NADA ? NADA : `${correnteDe(r)} A${depois}`);
   const nome = caber(q.transformador?.nome.trim() || 'transformador', 32);
   // Com transformador, cada lado com a sua tensão; a do barramento só se escreve quando o projeto tem mais de uma.
@@ -283,7 +289,7 @@ function acimaDe(p: Projeto, q: Quadro): Quadro[] {
   return acima;
 }
 
-function notasDo(c: Contexto, q: Quadro): Destaque[] {
+function notasDo(c: Contexto, q: Quadro): Nota[] {
   const { p, r, e } = c;
   const abaixo = p.quadros.filter((x) => x.id !== q.id && subarvore(p, q.id).quadros.includes(x.id) && situacaoDaFolha(c, x).alerta);
   const quais = abaixo.length > 3 ? String(abaixo.length) : abaixo.map(nomeDoQuadro).join(', ');
@@ -300,7 +306,13 @@ function notasDo(c: Contexto, q: Quadro): Destaque[] {
     abaixo.length ? `Quadros abaixo deste que não atendem, têm pendência ou não foram dimensionados: ${quais}.` : null,
     notaADistribuir(p),
   ].flatMap((texto) => (texto ? [{ texto, alerta: true }] : []));
-  return [...alertas, { texto: `${NAO_VERIFICA} “${NADA}”: não calculado ou não informado.`, alerta: false }];
+  const dono = contaDesde(p, q.id);
+  // Inteiro, com o motivo do usuário: a folha é assinada e pode ir sozinha.
+  const recomeco = dono ? [{
+    texto: `ΔV acum. contada a partir do secundário do ${caber(dono, 40)}, por escolha do projeto. Motivo: ${motivoDoRecomeco(p)}`,
+    alerta: false, linhas: 10,
+  }] : [];
+  return [...alertas, ...recomeco, { texto: `${NAO_VERIFICA} “${NADA}”: não calculado ou não informado.`, alerta: false }];
 }
 
 function dpsDo({ porTerminar }: Contexto, q: Quadro): string[] | null {

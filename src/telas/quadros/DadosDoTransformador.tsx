@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto, ResultadoQuadro, ResultadoTrafo, ResultadoTrecho } from '../../modulos/quadros/calculo';
-import { alvoDoSecundario, alvoDoTrafo, tensoesDaEntrada, type Projeto, type Quadro, type Transformador, type Trecho } from '../../modulos/quadros/projeto';
+import { alvoDoSecundario, alvoDoTrafo, desdeOSecundario, tensoesDaEntrada, type Projeto, type Quadro, type Transformador, type Trecho } from '../../modulos/quadros/projeto';
 import { casas, porFase, situacaoNoAlimentador, tensaoDaEntrada, tensaoDoBarramento } from '../../modulos/quadros/resumo';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import { Campo, Selecao } from '../Campo';
@@ -79,8 +79,9 @@ function Placa({ quadro, estudo, editar }: { quadro: Quadro; estudo: EstudoQuadr
 }
 
 // Um trecho em poucas linhas, para a consulta.
-function ResumoDoTrecho({ titulo, trecho, r, alimentador, porTerminar, projeto }: {
+function ResumoDoTrecho({ titulo, trecho, r, alimentador, porTerminar, projeto, desde }: {
   titulo: string; trecho: Trecho; r: ResultadoTrecho; alimentador: ResultadoQuadro; porTerminar: boolean; projeto: Projeto;
+  desde: string; // de onde se conta a acumulada, quando não é da origem
 }) {
   const d = r.dimensionado;
   const situacao = situacaoNoAlimentador(projeto, alimentador, r);
@@ -94,7 +95,7 @@ function ResumoDoTrecho({ titulo, trecho, r, alimentador, porTerminar, projeto }
         comprimento {escrito(porTerminar ? null : trecho.comprimento, 'm')}
         {d && ` · ${porFase(trecho, d.secao)} mm² · disjuntor ${paraCampo(d.in)} A · corrente ${formatar(r.ib, 2)} A · neutro `
           + `${d.neutro === null ? '–' : `${porFase(trecho, d.neutro)} mm²`} · terra ${porFase(trecho, d.terra)} mm² · queda ${formatar(r.quedaPct, 2)}%`}
-        {d && r.quedaAcumuladaPct ? `, acumulada ${formatar(r.quedaAcumuladaPct, 2)}%` : ''}
+        {d && r.quedaAcumuladaPct ? `, acumulada ${formatar(r.quedaAcumuladaPct, 2)}%${desde}` : ''}
       </span>
       {r.pendencias.map((m) => <span key={m} className="erro">{m}</span>)}
       {r.avisos.map((m) => <span key={m} className="ajuda">{m}</span>)}
@@ -140,9 +141,9 @@ export function DadosDoTransformador({ quadro, estudo, resultado, editar }: {
           </dl>
           {calculo}
           <ResumoDoTrecho titulo={`Antes do transformador (${antes})`} trecho={quadro.alimentador} r={r} alimentador={r}
-            porTerminar={semComprimento(id)} projeto={projeto} />
+            porTerminar={semComprimento(id)} projeto={projeto} desde={desdeOSecundario(projeto, quadro.paiId)} />
           <ResumoDoTrecho titulo={`Depois do transformador (${depois})`} trecho={t.secundario} r={r.secundario!} alimentador={r}
-            porTerminar={semComprimento(alvoDoSecundario(id))} projeto={projeto} />
+            porTerminar={semComprimento(alvoDoSecundario(id))} projeto={projeto} desde={desdeOSecundario(projeto, id)} />
         </>
       )}
     </fieldset>

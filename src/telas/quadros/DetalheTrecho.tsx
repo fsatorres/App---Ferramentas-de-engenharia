@@ -283,11 +283,14 @@ function DoTrecho({ alvoId, trecho, r, carregados, fases, circuito, estudo, cata
 function TemTransformador({ quadro, estudo, editar }: { quadro: Quadro; estudo: EstudoQuadros; editar: Editar }) {
   const [perguntando, definir] = useState(false);
   const { id, transformador: trafo } = quadro;
+  // O último transformador leva o motivo de recomeçar a queda.
+  const levaOMotivo = Boolean(estudo.projeto.recomecarNoTransformador?.motivo.trim())
+    && !estudo.projeto.quadros.some((q) => q.id !== id && q.transformador);
   return (
     <>
       <Marca rotulo="Transformador antes deste quadro" marcada={Boolean(trafo)} aoMudar={(marcado) => {
         if (marcado) editar(marcarTrafo(id));
-        else if (trafoAlterado(estudo, id)) definir(true);
+        else if (trafoAlterado(estudo, id) || levaOMotivo) definir(true);
         else editar(retirarTrafo(id));
       }} />
       {perguntando && (
@@ -299,7 +302,7 @@ function TemTransformador({ quadro, estudo, editar }: { quadro: Quadro; estudo: 
               editar(retirarTrafo(id));
             },
           }]}>
-          <p>Retirar o transformador antes deste quadro? Os dados dele e do trecho depois dele serão apagados. Não há como desfazer.</p>
+          <p>Retirar o transformador antes deste quadro? Os dados dele e do trecho depois dele serão apagados.{levaOMotivo && ' O motivo de recomeçar a queda também será apagado.'} Não há como desfazer.</p>
         </Dialogo>
       )}
     </>

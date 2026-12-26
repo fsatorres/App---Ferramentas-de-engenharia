@@ -440,3 +440,9 @@ test.each<[string, (p: Solto) => void, string]>([
   delete emitido.tensaoFaseNoPrimario;
   expect(doAlvo(e, 'QD2:trafo')?.campos ?? []).not.toContain(campo);
 });
+
+test('mudar o motivo do recomeço é apontado na revisão emitida com ele', () => {
+  const e = emitir(semEmissao((x) => { x.projeto.recomecarNoTransformador = { motivo: 'Tap' }; }));
+  e.projeto.recomecarNoTransformador = { motivo: 'Tap ajustado' };
+  expect(detalharDivergenciasQuadros(e)[0].campos).toContain('recomecarNoTransformador');
+});

@@ -8,14 +8,14 @@ import { doGuia, NORMA } from '../ampacidade/calculo';
 import { carregadosDe, demandaNoTrafo, fatorDaTabela, QUEDA_TERMINAL, QUEDA_TOTAL, type ResultadoTrecho } from './calculo';
 import { AVISO_DIMENSIONAMENTO, type Criterio } from './dimensionamento';
 import {
-  alimentadorComNeutro, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, chaveDeTexto, nomeDoTrafo, ordemDosQuadros, tensoesDaEntrada,
+  alimentadorComNeutro, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, chaveDeTexto, motivoDoRecomeco, nomeDoTrafo, ordemDosQuadros, tensoesDaEntrada,
   tensoesDoQuadro, type Circuito, type Projeto, type Quadro, type Transformador, type Trecho,
 } from './projeto';
 import type { ParcelaDemanda } from './demanda';
 import { calcularComRascunhos, DO_PROJETO, doUnifilar, ESPECIFICO, unifilarPorTerminar, type ResultadoNaTela } from './rascunhos';
 import {
   acumulada, ATIVIDADES, avisosDo, cargasPorTerminar, casas, correnteDe, limiteDoTrecho, nomeDoAlvo, nomeDoQuadro, notaADistribuir,
-  geralDoQuadro, ORIGENS, passosDaMemoria, passosDosMotores, porFase, potenciaDoCircuito, motivoForaDaDemanda, potenciaDoQuadro, PREMISSAS_DO_CALCULO, quedaDoTrecho, relacaoDeCarga,
+  geralDoQuadro, ORIGENS, passosDaMemoria, passosDosMotores, porFase, potenciaDoCircuito, motivoForaDaDemanda, potenciaDoQuadro, premissasDoCalculo, quedaDoTrecho, relacaoDeCarga,
   situacaoDoProjeto, situacaoDoQuadro, situacaoDoTransformador, situacaoDoTrecho, situacaoNoAlimentador, tensaoDaEntrada, tensaoDoBarramento,
   tensoesAoLado, textoDoRendimento, ladoNaLista,
 } from './resumo';
@@ -94,6 +94,13 @@ function demandaEmTexto({ r }: Contexto): string {
     + `${formatar(d.demandaKva, 2)} kVA.` : 'A demanda da instalação não foi calculada.';
 }
 
+// Recomeçando no secundário, o que a conclusão diz sobre a queda acumulada.
+function recomecoDaQueda({ p }: Contexto): string {
+  const motivo = motivoDoRecomeco(p);
+  return motivo ? 'A queda acumulada abaixo de um transformador é contada a partir do secundário dele, por escolha do projeto; '
+    + `a queda até o transformador é suposta compensada pelo tap. Motivo: ${motivo}` : '';
+}
+
 function rascunho(c: Contexto): string {
   const { p, r } = c;
   const { texto, naoAtendem } = situacaoDoProjeto(p, r);
@@ -108,7 +115,8 @@ function rascunho(c: Contexto): string {
     `Foram dimensionados ${contar(p.quadros.filter((q) => ladosDe(c, q).every((x) => x.r.dimensionado)).length, 'alimentador', 'alimentadores')} e `
       + `${contar(dimensionados(p.circuitos, r.circuitos), 'circuito', 'circuitos')}.`,
     texto === 'ATENDE' && 'Todos os trechos dimensionados atendem aos critérios verificados: seção mínima, capacidade de condução, '
-      + 'coordenação entre corrente de projeto, disjuntor e capacidade do cabo, e queda de tensão. Não cumprir a meta de queda '
+      + 'coordenação entre corrente de projeto, disjuntor e capacidade do cabo, e queda de tensão'
+      + `${temTrafo(c) ? ', além da capacidade de cada transformador' : ''}. Não cumprir a meta de queda `
       + 'dos alimentadores só gera aviso; o que se exige é o limite de cada circuito e o total.',
     naoAtendem.length > 0 && `Não atendem aos critérios: ${enumerar(naoAtendem.map((id) => nomeDoAlvo(p, id)))}.`,
     r.pendencias.length > 0 && `Há ${contar(r.pendencias.length, 'pendência', 'pendências')}, listadas em Pendências e avisos.`
@@ -116,6 +124,7 @@ function rascunho(c: Contexto): string {
     texto === 'SEM RESULTADO' && 'Nada há a afirmar sobre a conformidade do projeto.',
     soReserva.length > 0 && `Só com cargas de reserva, sem dimensionamento: ${enumerar(soReserva.map((x) => nomeDoAlvo(p, x.id)))}.`,
     avisos > 0 && `Há ${contar(avisos, 'aviso', 'avisos')} a conferir, em Pendências e avisos.`,
+    recomecoDaQueda(c),
     AVISO_DIMENSIONAMENTO,
     NAO_VERIFICADO,
   ].filter(Boolean).join('\n');
@@ -130,7 +139,7 @@ function conclusaoDe(c: Contexto): string {
   return [
     `Situação calculada: ${situacaoDoProjeto(c.p, c.r).texto}.`,
     escrita,
-    ...[AVISO_DIMENSIONAMENTO, NAO_VERIFICADO].filter((t) => !escrita.includes(t)),
+    ...[recomecoDaQueda(c), AVISO_DIMENSIONAMENTO, NAO_VERIFICADO].filter((t) => t && !escrita.includes(t)),
   ].join('\n');
 }
 
@@ -556,7 +565,8 @@ function quedas(c: Contexto): Bloco[] {
     ];
   };
   return [
-    { texto: `Limite de cada circuito terminal: ${QUEDA_TERMINAL}%, ou o que sobrar do total. Total desde a origem: `
+    { texto: `Limite de cada circuito terminal: ${QUEDA_TERMINAL}%, ou o que sobrar do total. Total desde a origem`
+      + `${motivoDoRecomeco(p) ? ' ou, abaixo de um transformador, desde o secundário dele' : ''}: `
       + `${QUEDA_TOTAL[p.origem]}%. Nos alimentadores, a coluna traz a meta, que só gera aviso.` },
     ...(temTrafo(c) ? [{ texto: contagemDaQueda(c) }] : []),
     { tabela: {
@@ -612,10 +622,12 @@ function passoDoIb(c: Contexto, { quadro: q, lado, r: t }: Lado): Passo {
   const passa = !piso && t.ib > maior * (1 + 1e-9);
   const sozinho = passa && causa && causa.tipo !== 'demanda' && causa.tipo !== 'grupo' ? causa : undefined;
   const grupo = passa && causa?.tipo === 'grupo';
+  const comPerdas = [perdasAbaixo, lado === 'antes' ? trafo!.perdas : undefined].some((x) => x && (x.kw > 0 || x.kvar > 0));
+  const mais = (final: 'o' | 'a') => (comPerdas ? `, somad${final} às perdas escritas acima` : '');
   const [termo, motivo] = piso
     ? ['Ipiso', `Vale o piso: a corrente de ${piso.nome}, o maior circuito ou quadro ligado diretamente a este.`]
-    : sozinho ? ['Isozinho', `Vale ${sozinho.tipo === 'circuito' ? `${nomeDoAlvo(p, sozinho.id)} ligado sozinho, a plena carga`
-      : `a demanda de ${nomeDoAlvo(p, sozinho.id)} ligada sozinha`}, com as perdas do caminho (Isozinho).`]
+    : sozinho ? ['Isozinho', `Vale ${sozinho.tipo === 'circuito' ? `${nomeDoAlvo(p, sozinho.id)} ligado sozinho, a plena carga${mais('o')}`
+      : `a demanda de ${nomeDoAlvo(p, sozinho.id)} ligada sozinha${mais('a')}`} (Isozinho).`]
       : grupo ? ['Ipior', 'Ipior: a pior combinação das cargas depois do transformador, cujo grupo de ligação não é pedido.']
         : [null, lado === 'antes' ? 'Vale a maior das três.' : 'O maior circuito ou quadro ligado diretamente não passa dessas correntes.'];
   const reserva = `com a reserva para crescimento de ${paraCampo(q.reservaPct)}%`;
@@ -780,7 +792,7 @@ function premissas(c: Contexto): string[] {
       + 'reserva não entra.',
     'Cada circuito usa a potência cheia, sem fator de demanda. Cada alimentador usa a demanda das cargas abaixo dele, '
       + 'na fase mais carregada, com a reserva para crescimento, e nunca menos que o maior circuito ou quadro ligado a ele.',
-    ...PREMISSAS_DO_CALCULO,
+    ...premissasDoCalculo(p),
     'Somente alimentação trifásica em estrela, com a tensão de linha igual a √3 vezes a de fase.',
     'Num eletroduto com seções espalhadas por mais de três tamanhos consecutivos, a capacidade de todos usa o fator 1/√n '
       + '(NBR 5410, 6.2.5.5.5).',

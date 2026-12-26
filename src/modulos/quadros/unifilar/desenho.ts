@@ -1,5 +1,5 @@
 // Cada folha do unifilar em texto SVG, sem DOM: serve à tela, à impressão, ao arquivo e ao Word. Medidas em mm, numa A3 deitada.
-import type { Entrada, Folha, Saida } from './folhas';
+import type { Entrada, Folha, Nota, Saida } from './folhas';
 import {
   alerta, ALTURA_DO_DPS, autotransformador, barraDeTerra, caber, condutores, DA_OBSERVACAO, derivacao, DIREITA, disjuntor, DO_CABO, dps, escapar, ESQUERDA, fundo,
   LARGURA_DO_DISJUNTOR, LARGURA_DO_MEDIDOR, larguraDoNumero, larguraDoTexto, LETRA, linha, linhas, medidor, numeroCurto, PRETO, quebrar,
@@ -221,7 +221,7 @@ function medir(f: Folha, x: Leiaute) {
   const situacao = quebrar(`Situação do quadro: ${f.situacao.texto}`, largura, 2, LETRA, true);
   const { situacao: doProjeto } = f.carimbo;
   const avisos = [...(x.compacto && doProjeto.alerta ? [{ ...doProjeto, texto: `Situação do projeto: ${doProjeto.texto}` }] : []), ...f.notas]
-    .map(({ texto: t, alerta: emAlerta }) => ({ partes: quebrar(t, largura, 4), emAlerta }));
+    .map((nota: Nota) => ({ partes: quebrar(nota.texto, largura, nota.linhas ?? 4), emAlerta: nota.alerta }));
   const yDaSituacao = TOPO + 5 + resumo.length * 3.6;
   const depoisDaSituacao = yDaSituacao + situacao.length * 3.6 + 4;
   const daAltura = avisos.reduce((total, a) => total + a.partes.length * 3.2 + 1, 0);

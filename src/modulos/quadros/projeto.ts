@@ -194,6 +194,21 @@ export function donoDaTensao(p: Projeto, quadroId: string): Quadro | null | unde
   return id === null ? null : undefined;
 }
 
+// O motivo de recomeçar a contagem da queda, quando vale: escrito, e com transformador no projeto.
+export const motivoDoRecomeco = (p: Projeto): string | null =>
+  (p.quadros.some((q) => q.transformador) ? p.recomecarNoTransformador?.motivo.trim() || null : null);
+// Recomeçando, o nome do transformador de cujo secundário se conta a queda do que parte do barramento do quadro;
+// null: conta desde a origem.
+export function contaDesde(p: Projeto, quadroId: string | null): string | null {
+  if (quadroId === null || !motivoDoRecomeco(p)) return null;
+  const trafo = donoDaTensao(p, quadroId)?.transformador;
+  return trafo ? trafo.nome.trim() || 'transformador' : null;
+}
+export const desdeOSecundario = (p: Projeto, quadroId: string | null): string => {
+  const nome = contaDesde(p, quadroId);
+  return nome ? ` desde o secundário do ${nome}` : '';
+};
+
 const conferidas = ({ tensaoLinha: linha, tensaoFase: fase }: Pick<Transformador, 'tensaoLinha' | 'tensaoFase'>): Tensoes | null =>
   (erroDasTensoes({ linha, fase }) ? null : { linha: linha!, fase: fase! });
 

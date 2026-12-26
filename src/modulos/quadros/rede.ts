@@ -159,7 +159,7 @@ export function linhasComPerdas({ direta, inversa }: Cargas, pior: boolean, p: P
 // ---- O que pode estar ligado ao mesmo tempo ----
 
 // Que caso deu o Ib: a demanda; a pior posição de um grupo de ligação, que o app não pede; ou um circuito ou quadro,
-// pela corrente própria dele (ligado direto) ou `sozinho`, somado às perdas do caminho.
+// pela corrente própria dele (ligado direto) ou `sozinho`, somado às perdas dos transformadores que entram na conta.
 export type CausaDoIb = { tipo: 'demanda' } | { tipo: 'grupo' } | { tipo: 'circuito' | 'quadro'; id: string; sozinho: boolean };
 export type Candidato = { corrente: number; causa: CausaDoIb };
 // O primeiro, na ordem dada, que chega ao Ib: sai da mesma comparação que o fez. A demanda vem antes.

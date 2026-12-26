@@ -345,13 +345,20 @@ export const adicionarQuadro = (paiId: string | null, id: string = crypto.random
   return { ...p, quadros: [...p.quadros, { id, nome: `QD${n}`, local: '', paiId, alimentador, reservaPct: 0 }] };
 });
 
+// Sem transformador nenhum, a escolha de recomeçar a queda não tem onde valer e não fica guardada.
+function semRecomecoSemTrafo(p: Projeto): Projeto {
+  if (p.quadros.some((q) => q.transformador) || p.recomecarNoTransformador === undefined) return p;
+  const { recomecarNoTransformador: _, ...resto } = p;
+  return resto;
+}
+
 // Leva o que está abaixo. O projeto nunca fica sem quadro.
 export const excluirQuadro = (id: string): Mudanca => (e) => {
   const fora = subarvore(e.projeto, id);
   if (fora.quadros.length >= e.projeto.quadros.length) return e;
   let novo = e;
   for (const circuito of fora.circuitos) novo = excluirCircuito(circuito)(novo);
-  novo = noProjeto((p) => ({ ...p, quadros: p.quadros.filter((q) => !fora.quadros.includes(q.id)) }))(novo);
+  novo = noProjeto((p) => semRecomecoSemTrafo({ ...p, quadros: p.quadros.filter((q) => !fora.quadros.includes(q.id)) }))(novo);
   return semRascunhosDe(novo, fora.quadros.flatMap((x) => [x, alvoDoTrafo(x), alvoDoSecundario(x)]));
 };
 
@@ -386,7 +393,7 @@ export function trafoAlterado({ projeto: p, rascunhos }: EstudoQuadros, quadroId
 }
 
 export const retirarTrafo = (quadroId: string): Mudanca => (e) => semRascunhosDe(
-  noProjeto((p) => ({ ...p, quadros: naLista(p.quadros, quadroId, ({ transformador: _, ...q }) => q) }))(e),
+  noProjeto((p) => semRecomecoSemTrafo({ ...p, quadros: naLista(p.quadros, quadroId, ({ transformador: _, ...q }) => q) }))(e),
   [alvoDoTrafo(quadroId), alvoDoSecundario(quadroId)],
 );
 

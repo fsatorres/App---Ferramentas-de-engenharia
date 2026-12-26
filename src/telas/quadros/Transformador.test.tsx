@@ -192,7 +192,8 @@ test('Cargas e demanda: perdas à parte, coluna de perdas e a opção de recome�
   await usuario.type(screen.getByRole('textbox', { name: 'Motivo' }), 'Tap ajustado');
   await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
   await usuario.selectOptions(screen.getByRole('combobox', { name: 'Quadro' }), 'QD2');
-  expect(screen.getByRole('button', { name: /^└ QD2/ })).toHaveTextContent('queda 0,17%');
+  expect(screen.getByRole('button', { name: /^└ QD2/ })).toHaveTextContent('queda 0,17% desde o secundário do TR1');
+  expect(screen.getByRole('button', { name: /^QDG/ })).not.toHaveTextContent('desde o secundário');
 });
 
 test('projeto sem transformador: sem tensão nos nomes, sem coluna de perdas e sem a escolha da queda', async () => {
@@ -244,4 +245,34 @@ test('nas verificações, o que é do quadro inteiro fica com o nome simples do 
   const itens = within(screen.getByRole('list', { name: 'Pendências' })).getAllByRole('listitem').map((x) => x.textContent);
   expect(itens.find((t) => t!.includes('Informe a reserva'))).toMatch(/^Quadro QD2: /);
   expect(itens.find((t) => t!.startsWith('Quadro QD2') && t!.includes('comprimento'))).toMatch(/^Quadro QD2, antes do transformador: /);
+});
+
+test('a opção de recomeçar tem a ajuda dela; no celular, os cartões dizem de onde a queda se conta', async () => {
+  await abrir();
+  expect(screen.getByText('Use só se o tap do transformador compensar a queda até ele. A queda até o primário continua no limite total.'))
+    .toBeInTheDocument();
+});
+
+test('no celular, o cartão do circuito diz “desde o secundário do TR1”; o do quadro de baixo também, e o de cima não', async () => {
+  simularCelular();
+  const usuario = await abrir(pronto((e) => { e.projeto.recomecarNoTransformador = { motivo: 'Tap ajustado' }; }));
+  await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
+  const cartaoDoQd2 = screen.getByText('Quadro QD2', { selector: 'li strong' }).closest('li')!;
+  expect(cartaoDoQd2).toHaveTextContent('acumulada');
+  expect(cartaoDoQd2).not.toHaveTextContent('desde o secundário');
+  await usuario.click(screen.getByRole('button', { name: /^└ QD2/ }));
+  expect(document.querySelector('li[data-alvo="c1"]')).toHaveTextContent(/acumulada [\d,]+% desde o secundário do TR1/);
+  const dados = await screen.findByRole('group', { name: 'Transformador antes do quadro: TR1' });
+  expect(dados).toHaveTextContent(/acumulada [\d,]+% desde o secundário do TR1/);
+  expect(dados.textContent!.match(/desde o secundário/g)).toHaveLength(1);
+});
+
+test('retirar o transformador com o motivo escrito pede confirmação, mesmo sem a placa preenchida', async () => {
+  const usuario = await abrirAlimentador(pronto((e) => {
+    delete e.projeto.quadros[1].transformador;
+    e.projeto.recomecarNoTransformador = { motivo: 'Tap ajustado' };
+  }));
+  await usuario.click(marca());
+  await usuario.click(marca());
+  expect(screen.getByRole('dialog')).toHaveTextContent('O motivo de recomeçar a queda também será apagado.');
 });

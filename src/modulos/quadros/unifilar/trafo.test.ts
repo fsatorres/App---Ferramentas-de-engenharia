@@ -153,6 +153,7 @@ describe.each([['curtos', 'TR1'], ['longos', LONGO], ['longos sem espaço', 'W'.
       Object.assign(trafo(p), { nome, tipo, ...(tipo === 'auto' && { ligacao: 'estrela-estrela' }), potencia: 45 });
       p.circuitos = Array.from({ length: quantas }, (_, i) => circuito(`c${i}`, 'QD2', 'ABC'[i % 3], [carga({ potencia: 4000 })], { nome, numero: String(i + 1) }));
       p.aDistribuir = [carga()];
+      p.recomecarNoTransformador = { motivo: `${LONGO}. `.repeat(4).trim() };
     });
     for (const f of folhasDe(e)) {
       for (const svg of [desenharFolha(f), desenharDiagrama(f)]) expect(sobreposicoes(svg)).toEqual([]);
@@ -196,4 +197,34 @@ test('o nome comprido não fica sob a marca comprida no desenho do Word', () => 
   const [qdg] = folhasDe(e);
   expect(qdg.saidas[0].marca).toBe('NÃO ATENDE, PENDENTE NO QUADRO');
   for (const svg of [desenharFolha(qdg), desenharDiagrama(qdg)]) expect(sobreposicoes(svg)).toEqual([]);
+});
+
+const NOTA = 'ΔV acum. contada a partir do secundário do TR1, por escolha do projeto. Motivo: Tap ajustado';
+const notasDe = (f: Folha) => f.notas.map((x) => x.texto);
+const recomecado = (p: Projeto) => {
+  p.recomecarNoTransformador = { motivo: 'Tap ajustado' };
+  p.quadros.push(quadro('QD3', { paiId: 'QD2' }));
+};
+
+test('recomeçando, toda folha abaixo de um transformador diz de onde a queda se conta; a de cima não', () => {
+  const [qdg, qd2, qd3] = folhasDe(exemplo(recomecado));
+  expect(notasDe(qdg)).not.toContain(NOTA);
+  expect(notasDe(qd2)).toContain(NOTA);
+  expect(notasDe(qd3)).toContain(NOTA);
+  for (const svg of [desenharFolha(qd3), desenharDiagrama(qd3)]) {
+    expect(textos(svg).join(' ')).toContain('Tap ajustado');
+    expect(sobreposicoes(svg)).toEqual([]);
+  }
+  // Sem o motivo o recomeço não vale, e nada se diz.
+  for (const f of folhasDe(exemplo((p) => { p.recomecarNoTransformador = { motivo: ' ' }; }))) expect(notasDe(f).join()).not.toContain('ΔV acum.');
+});
+
+test('o motivo comprido quebra em linhas, inteiro', () => {
+  const motivo = 'O tap do transformador foi ajustado em campo para compensar a queda até o primário, conforme o laudo de medição feito na obra.';
+  const [, qd2] = folhasDe(exemplo((p) => { p.recomecarNoTransformador = { motivo }; }));
+  for (const svg of [desenharFolha(qd2), desenharDiagrama(qd2)]) {
+    const ditos = textos(svg).join(' ');
+    expect(ditos).toContain('laudo');
+    expect(ditos).toContain('feito na obra.');
+  }
 });

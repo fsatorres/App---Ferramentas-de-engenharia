@@ -4,6 +4,7 @@ import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import {
   cargasPorTerminar, correnteDe, linhasDosQuadrosAbaixo, potenciaDoCircuito, situacaoDoTrecho,
 } from '../../modulos/quadros/resumo';
+import { desdeOSecundario } from '../../modulos/quadros/projeto';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { EstudoAberto } from '../useEstudoAberto';
 import { DadosDoTransformador } from './AbasSobDemanda';
@@ -72,7 +73,7 @@ export function ConsultaDosQuadros({ salvamento, estudo, resultado, quadroId, ao
                 <span>
                   {paraCampo(d.secao)} mm² · disjuntor {paraCampo(d.in)} A · neutro{' '}
                   {d.neutro === null ? '–' : `${paraCampo(d.neutro)} mm²`} · terra {paraCampo(d.terra)} mm² · queda{d.calculo.faseNeutro && ' (fase-neutro)'}{' '}
-                  {formatar(r.quedaPct, 2)}%{r.quedaAcumuladaPct ? `, acumulada ${formatar(r.quedaAcumuladaPct, 2)}%` : ''}
+                  {formatar(r.quedaPct, 2)}%{r.quedaAcumuladaPct ? `, acumulada ${formatar(r.quedaAcumuladaPct, 2)}%${desdeOSecundario(projeto, c.quadroId)}` : ''}
                 </span>
               )}
               {r.pendencias.map((m) => <span key={m} className="erro">{m}</span>)}
@@ -95,7 +96,7 @@ export function ConsultaDosQuadros({ salvamento, estudo, resultado, quadroId, ao
             {q.disjuntor !== undefined && (
               <span>
                 {q.secao} mm² · disjuntor {paraCampo(q.disjuntor)} A · neutro {q.neutro === '–' ? '–' : `${q.neutro} mm²`} · terra{' '}
-                {q.terra} mm² · queda{q.faseNeutro && ' (fase-neutro)'} {q.queda}{q.acumulada !== '–' && `, acumulada ${q.acumulada}`}
+                {q.terra} mm² · queda{q.faseNeutro && ' (fase-neutro)'} {q.queda}{q.acumulada !== '–' && `, acumulada ${q.acumulada}${desdeOSecundario(projeto, quadro.id)}`}
               </span>
             )}
             {q.pendencias.map((m) => <span key={m} className="erro">{m}</span>)}

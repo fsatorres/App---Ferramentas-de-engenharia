@@ -2,7 +2,7 @@
 import { useId, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { fatorDaTabela } from '../../modulos/quadros/calculo';
-import type { Projeto, Quadro } from '../../modulos/quadros/projeto';
+import { desdeOSecundario, type Projeto, type Quadro } from '../../modulos/quadros/projeto';
 import type { Rascunhos, ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import {
   cargasPorTerminar, casas, correnteDe, instaladaNoQuadro, nomesDosQuadros, notaADistribuir, quadrosPorNivel, situacaoDoQuadro, subarvore,
@@ -50,7 +50,10 @@ export function ArvoreDeQuadros({ projeto, rascunhos, resultado, escolhido, aoEs
                   disjuntor {d ? `${paraCampo(d.in)} A` : '–'}
                   {r.secundario && ` antes do transformador, ${depois ? `${paraCampo(depois.in)} A` : '–'} depois`}
                 </span>{' '}
-                <span>queda {chegada.dimensionado && chegada.quedaAcumuladaPct ? `${formatar(chegada.quedaAcumuladaPct, 2)}%` : '–'}</span>{' '}
+                <span>
+                  queda {chegada.dimensionado && chegada.quedaAcumuladaPct
+                    ? `${formatar(chegada.quedaAcumuladaPct, 2)}%${desdeOSecundario(projeto, q.transformador ? q.id : q.paiId)}` : '–'}
+                </span>{' '}
                 <span className={`situacao-trecho ${situacao.classe}`}>{situacao.texto}</span>
               </button>
             </li>

@@ -1,11 +1,12 @@
 import { comEmissao } from '../../estudos/emissao';
 import { novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import { gerarWord } from '../../relatorio/modelo';
-import { estudoQuadros, projetoComTrafo } from '../../testes/quadros';
+import { carga, circuito, estudoQuadros, projetoComTrafo } from '../../testes/quadros';
 import { abrirDocx } from '../../testes/word';
 import { calcularComRascunhos } from './rascunhos';
-import { montarConteudo } from './relatorio';
-import { situacaoDoQuadro } from './resumo';
+import { montarFolhas } from './unifilar/folhas';
+import { conclusaoSugerida, montarConteudo } from './relatorio';
+import { situacaoDoProjeto, situacaoDoQuadro } from './resumo';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { Projeto } from './projeto';
 
@@ -147,4 +148,50 @@ test('as perdas usadas nas correntes por fase estão escritas, na memória e sob
 test('sem a seção do trecho 2, o disjuntor geral não é escrito como “de –”', async () => {
   const doc = await gerar(exemplo((p) => { p.quadros[1].transformador!.secundario.comprimento = null; }));
   expect(doc.corrido).toContain('QD2: disjuntor geral na entrada não calculado, 3 polos');
+});
+
+test('sozinho no caminho sem transformador: a memória e a folha não dizem “perdas do caminho”', async () => {
+  const e = exemplo((p) => {
+    p.circuitos.push(circuito('g', 'QDG', 'ABC', [carga({ potencia: 90000, unidade: 'VA', fp: 1 })]));
+    p.quadros[0].ajuste = { fator: 0.2, motivo: 'Medição', daTabela: null };
+  });
+  const doc = await gerar(e);
+  expect(doc.corrido).not.toContain('perdas do caminho');
+  expect(doc.corrido).toContain('“g” ligado sozinho, a plena carga, somado às perdas escritas acima (Isozinho).');
+  const [qdg] = montarFolhas(e, calcular(e), new Date(2026, 11, 25));
+  expect(qdg.resumo.join(' ')).toContain('“g”, ligado sozinho, mais as perdas dos transformadores)');
+});
+
+test('queda até a saída acima do total e o trecho depois sem conta: NÃO ATENDE, COM PENDÊNCIAS', async () => {
+  const e = exemplo((p) => { comQuedaAcima(p); p.quadros[1].transformador!.secundario.comprimento = null; });
+  const r = calcular(e);
+  expect(r.quadros.QD2.secundario!.dimensionado).toBeNull();
+  expect(situacaoDoQuadro(e.projeto, r, 'QD2').texto).toBe('NÃO ATENDE, COM PENDÊNCIAS');
+  expect(situacaoDoProjeto(e.projeto, r)).toEqual({ texto: 'NÃO ATENDE, COM PENDÊNCIAS', naoAtendem: ['QD2:trafo'] });
+  const doc = await gerar(e);
+  expect(conclusaoSugerida(e)).toContain('Não atendem aos critérios: Quadro QD2, transformador TR1.');
+  expect(resultadosDoTrafo(doc)).toContain('NÃO ATENDE: queda acumulada de');
+});
+
+const RECOMECO = 'a partir do secundário dele, por escolha do projeto; a queda até o transformador é suposta compensada pelo tap. Motivo: Tap ajustado';
+
+test('recomeçando, a conclusão, o item das quedas e a premissa dizem de onde a queda se conta', async () => {
+  const e = exemplo((p) => { p.recomecarNoTransformador = { motivo: 'Tap ajustado' }; });
+  expect(conclusaoSugerida(e)).toContain(RECOMECO);
+  const doc = await gerar(e);
+  expect(doc.corrido).toContain('Total desde a origem ou, abaixo de um transformador, desde o secundário dele: 5%.');
+  expect(doc.corrido).toContain('não chegar ao total desde a origem ou, abaixo de um transformador, desde o secundário dele.');
+  e.textos.conclusao = 'Instalação conforme.';
+  expect((await gerar(e)).corrido).toContain(RECOMECO);
+});
+
+test('somando desde a origem, nada muda nesses textos; e os critérios atendidos citam o transformador', async () => {
+  const e = exemplo();
+  expect(conclusaoSugerida(e)).not.toContain('a partir do secundário');
+  expect(conclusaoSugerida(e)).toContain('queda de tensão, além da capacidade de cada transformador.');
+  const doc = await gerar(e);
+  expect(doc.corrido).toContain('Total desde a origem: 5%.');
+  expect(doc.corrido).not.toContain('desde o secundário dele');
+  delete e.projeto.quadros[1].transformador;
+  expect(conclusaoSugerida(e)).not.toContain('capacidade de cada transformador');
 });

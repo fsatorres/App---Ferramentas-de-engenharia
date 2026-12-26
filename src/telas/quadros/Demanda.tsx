@@ -109,6 +109,7 @@ function QuedaNoTransformador({ estudo, editar }: { estudo: EstudoQuadros; edita
       <Selecao rotulo="Queda de tensão depois do transformador" valor={motivo === undefined ? 'somar' : 'recomecar'}
         opcoes={[['somar', SOMAR], ['recomecar', RECOMECAR]]}
         aoMudar={(v) => editar(escolherRecomeco(v === 'somar' ? null : ''))} />
+      <p className="ajuda">Use só se o tap do transformador compensar a queda até ele. A queda até o primário continua no limite total.</p>
       {motivo !== undefined && (
         <Campo rotulo="Motivo" valor={motivo} erro={motivo.trim() ? undefined : 'Informe o motivo.'}
           aoMudar={(t) => editar(escolherRecomeco(t))} />

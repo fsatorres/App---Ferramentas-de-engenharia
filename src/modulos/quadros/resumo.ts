@@ -12,7 +12,7 @@ import { calcularDemanda, potenciaDaCarga } from './demanda';
 import type { Dimensionado } from './dimensionamento';
 import { chaveDoEletroduto } from './eletrodutos';
 import {
-  alvoDoSecundario, alvoDoTrafo, cabosEmUso, chaveDeTexto, circuitosDoQuadro, donoDaTensao, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, nomeDoTrafo,
+  alvoDoSecundario, alvoDoTrafo, cabosEmUso, chaveDeTexto, circuitosDoQuadro, donoDaTensao, motivoDoRecomeco, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, nomeDoTrafo,
   ordemDosQuadros, reservasMinimas, tensoesDaEntrada, tensoesDoQuadro, trechosDoProjeto, type Circuito, type Projeto, type Quadro, type Trecho,
 } from './projeto';
 import { DO_PROJETO, DO_UNIFILAR, ESPERA_O_CAMPO, type Rascunhos } from './rascunhos';
@@ -167,10 +167,11 @@ export type Situacao = { classe: 'atende' | 'nao-atende' | 'pendente' | 'sem'; t
 
 // O quadro cuja queda acumulada passa do total admitido: não atende, mesmo com o alimentador dimensionado.
 type ComOrigem = Pick<Projeto, 'origem'>;
-const acimaDoTotal = (p: ComOrigem, r: ResultadoTrecho) => r.quedaAcumuladaPct > QUEDA_TOTAL[p.origem] * (1 + 1e-9);
-// O transformador só é reprovado pela sobrecarga; a queda até ele e depois dele é dos trechos.
+const acimaDoTotal = (p: ComOrigem, r: { quedaAcumuladaPct: number }) => r.quedaAcumuladaPct > QUEDA_TOTAL[p.origem] * (1 + 1e-9);
+const sobrecarregado = (r: ResultadoTrafo) => r.pendencias.some((m) => m.startsWith(SOBRECARGA));
+// O transformador é reprovado pela sobrecarga ou pela queda até a saída dele, que o trecho depois só aumentaria.
 const reprovado = (p: ComOrigem, r: ResultadoTrecho | ResultadoTrafo) => ('dimensionado' in r
-  ? r.dimensionado?.atende === false || acimaDoTotal(p, r) : r.pendencias.some((m) => m.startsWith(SOBRECARGA)));
+  ? r.dimensionado?.atende === false || acimaDoTotal(p, r) : sobrecarregado(r) || acimaDoTotal(p, r));
 
 // Pendência que não é a própria reprovação: falta um dado, e o resultado está incompleto.
 const faltaDado = (r: ResultadoTrecho | ResultadoTrafo, mensagem: string) => ('dimensionado' in r
@@ -200,9 +201,9 @@ export const situacaoDoTrecho = (p: ComOrigem, r: ResultadoTrecho): Situacao => 
 export function situacaoDoTransformador(p: Projeto, r: ResultadoProjeto, quadroId: string, rascunhos: Rascunhos): Situacao {
   const trafo = r.quadros[quadroId].trafo!;
   const s = situacaoDe(p, [trafo], null);
-  if (s.classe === 'nao-atende') return s;
+  if (sobrecarregado(trafo)) return s;
   const total = QUEDA_TOTAL[p.origem];
-  if (trafo.quedaAcumuladaPct > total * (1 + TOLERANCIA)) {
+  if (acimaDoTotal(p, trafo)) {
     const par = parComparado(trafo.quedaAcumuladaPct, total, TOLERANCIA);
     return { classe: 'nao-atende', texto: `NÃO ATENDE: queda acumulada de ${par.a}% na saída, acima do total de ${formatar(total, 0)}%` };
   }
@@ -469,6 +470,11 @@ export const NAO_VERIFICA = [
   'Partida de motores', 'Proteção contra choques e escolha de dispositivo DR', 'Dimensionamento do eletroduto',
   'Harmônicas', 'Categoria de atendimento da concessionária',
 ];
+
+// Recomeçando no secundário, o total de um alimentador abaixo de um transformador não se conta desde a origem.
+export const premissasDoCalculo = (p: Projeto): string[] => (motivoDoRecomeco(p)
+  ? PREMISSAS_DO_CALCULO.map((t) => t.replace('total desde a origem', 'total desde a origem ou, abaixo de um transformador, desde o secundário dele'))
+  : PREMISSAS_DO_CALCULO);
 
 // A memória como a tela e o relatório a mostram: a queda entre fase e neutro é dita no nome do passo.
 // No alimentador, o comprimento máximo sairia da meta de queda, que não reprova: não se mostra.

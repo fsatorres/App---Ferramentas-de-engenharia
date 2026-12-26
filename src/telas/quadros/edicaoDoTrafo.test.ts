@@ -113,3 +113,11 @@ test('recomeçar no secundário guarda o motivo; somar desde a origem retira a e
   e = escolherRecomeco(null)(e);
   expect('recomecarNoTransformador' in e.projeto).toBe(false);
 });
+
+test('sem transformador nenhum, a escolha de recomeçar sai junto; com outro no projeto, fica', () => {
+  const recomecado = () => escolherRecomeco('Tap ajustado')(comTrafo());
+  expect('recomecarNoTransformador' in retirarTrafo('QD2')(recomecado()).projeto).toBe(false);
+  expect('recomecarNoTransformador' in excluirQuadro('QD2')(recomecado()).projeto).toBe(false);
+  const dois = marcarTrafo('QDG')(recomecado());
+  expect(retirarTrafo('QD2')(dois).projeto.recomecarNoTransformador).toEqual({ motivo: 'Tap ajustado' });
+});
