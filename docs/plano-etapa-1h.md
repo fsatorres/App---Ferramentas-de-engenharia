@@ -24,27 +24,8 @@ Números conferidos nos documentos. Copiar só os números e a citação.
 - **A óleo, sem tabela:** 1000 e 1500: 5,0, sem perdas. Citar "estimativa: impedância de 750 kVA, a favor da segurança".
 - **A seco, Especificação nº 88 da Enel, v03 (01/2021), Tabela 7 (115 °C):** 75: 4,5, 480, 2170 · 112,5: 5,0, 600, 3150 · 225: 5,5, 1150, 5000 · 300: 5,5, 1300, 5800 · 500: 5,5, 1800, 9000 · 750: 6,0, 2400, 12000 · 1000: 6,0, 2900, 14600 · 1500: 6,0, 4000, 18000.
 
-## Casos de prova (Ik máxima na origem, sem cabo, rede infinita, com KT)
-Os números da saída do cálculo por fora, a 0,01 kA, estão no fim deste arquivo.
-
-## Tarefa 1: tabela, estimativa, cálculo e gravação
-Arquivos: novo `src/modulos/quadros/tabelaDeTrafos.ts`; `projeto.ts`, `curto.ts`, `sanear.ts`, `src/estudos/{validacao,arquivo}.ts` e a migração ao abrir; testes.
-Interfaces:
-- `FonteDeCurto` do transformador ganha `alimenta?: 'proprio' | 'rua'`, `tipo?: 'oleo' | 'seco'`, `automatica?: true` (potência estimada), `deTabela?: true` (impedância e perdas da tabela). Com as marcas, os números guardados ficam null; sem marcas, tudo como na 0.7.1.
-- `TRAFOS_DE_TABELA: { tipo; kva; impedancia; perdasVazio: number | null; perdasTotais: number | null; citacao: string }[]`
-- `placaAdotada(fonte, demandaKva: number | null): { potencia; impedancia; perdasVazio; perdasTotais; estimada: boolean; deTabela: boolean; citacao: string | null } | { falta: string }`, usada pelo cálculo, tela, Word e folha. Ninguém refaz a conta.
-- `ResultadoCurto.fonte` traz a placa adotada, e os avisos da regra 6.
-- `ligarCurto` começa no próprio, a óleo, automático e de tabela.
-Provas: os casos do fim; cada linha da tabela; demanda igual, logo acima e acima da maior; demanda que muda muda o kVA; rua com 0, 100, 200 e 400 kVA; perdas ausentes, uma só, com e sem disparo; R = 0 nunca dá Ik menor que com perdas, em percursos sorteados com cabos do catálogo (se falhar para seção grande, reportar com o caso, não esconder); regra 8 e 10 em projetos sorteados contra a 0.7.1; ida e volta do arquivo, 0.7.1 recusa a v11; arquivo malformado.
-
-## Tarefa 2: tela, Word, unifilar e versão 0.7.2
-Arquivos: `src/telas/quadros/Curto.tsx` e o que ele usa, `edicao.ts`, `Pendencias.tsx`, `relatorioCurto.ts`, `unifilar/folhas.ts`, `package.json`, testes e e2e.
-- Tela pela ordem das regras 1 a 4. Impedância, perdas e potência da média tensão ficam em "Ajustar dados do transformador", recolhido, com o resumo à vista: "112,5 kVA, estimado pela demanda de 98 kVA · 3,5% (ETU-109.6)".
-- Trocar quem alimenta só pergunta se houver valor digitado a perder.
-- Consulta no celular mostra o mesmo resumo.
-- Word: tabela da fonte com "Alimentação", potência, tipo, impedância, perdas, e a citação; regra 6.
-- e2e: ligar o curto em projeto com cargas e ver a corrente do quadro sem digitar nada; escolher outro kVA; digitar a impedância e voltar à tabela; rede da rua. Capturas em 1366 e 390.
-- Exemplo novo em `scratchpad\exemplo-072`.
+### Casos de prova (Ik máxima na origem, sem cabo, rede infinita, com KT)
+Os números da saída do cálculo por fora, a 0,01 kA, são:
 
 ```
 380 V, óleo 75 kVA: 3.496 kA
@@ -60,3 +41,22 @@ Arquivos: `src/telas/quadros/Curto.tsx` e o que ele usa, `edicao.ts`, `Pendencia
 220 V, óleo 1000 kVA: 56.906 kA
 220 V, seco 300 kVA: 15.546 kA
 ```
+
+### Task 1: tabela, estimativa, cálculo e gravação
+Arquivos: novo `src/modulos/quadros/tabelaDeTrafos.ts`; `projeto.ts`, `curto.ts`, `sanear.ts`, `src/estudos/{validacao,arquivo}.ts` e a migração ao abrir; testes.
+Interfaces:
+- `FonteDeCurto` do transformador ganha `alimenta?: 'proprio' | 'rua'`, `tipo?: 'oleo' | 'seco'`, `automatica?: true` (potência estimada), `deTabela?: true` (impedância e perdas da tabela). Com as marcas, os números guardados ficam null; sem marcas, tudo como na 0.7.1.
+- `TRAFOS_DE_TABELA: { tipo; kva; impedancia; perdasVazio: number | null; perdasTotais: number | null; citacao: string }[]`
+- `placaAdotada(fonte, demandaKva: number | null): { potencia; impedancia; perdasVazio; perdasTotais; estimada: boolean; deTabela: boolean; citacao: string | null } | { falta: string }`, usada pelo cálculo, tela, Word e folha. Ninguém refaz a conta.
+- `ResultadoCurto.fonte` traz a placa adotada, e os avisos da regra 6.
+- `ligarCurto` começa no próprio, a óleo, automático e de tabela.
+Provas: os casos de prova; cada linha da tabela; demanda igual, logo acima e acima da maior; demanda que muda muda o kVA; rua com 0, 100, 200 e 400 kVA; perdas ausentes, uma só, com e sem disparo; R = 0 nunca dá Ik menor que com perdas, em percursos sorteados com cabos do catálogo (se falhar para seção grande, reportar com o caso, não esconder); regra 8 e 10 em projetos sorteados contra a 0.7.1; ida e volta do arquivo, 0.7.1 recusa a v11; arquivo malformado.
+
+### Task 2: tela, Word, unifilar e versão 0.7.2
+Arquivos: `src/telas/quadros/Curto.tsx` e o que ele usa, `edicao.ts`, `Pendencias.tsx`, `relatorioCurto.ts`, `unifilar/folhas.ts`, `package.json`, testes e e2e.
+- Tela pela ordem das regras 1 a 4. Impedância, perdas e potência da média tensão ficam em "Ajustar dados do transformador", recolhido, com o resumo à vista: "112,5 kVA, estimado pela demanda de 98 kVA · 3,5% (ETU-109.6)".
+- Trocar quem alimenta só pergunta se houver valor digitado a perder.
+- Consulta no celular mostra o mesmo resumo.
+- Word: tabela da fonte com "Alimentação", potência, tipo, impedância, perdas, e a citação; regra 6.
+- e2e: ligar o curto em projeto com cargas e ver a corrente do quadro sem digitar nada; escolher outro kVA; digitar a impedância e voltar à tabela; rede da rua. Capturas em 1366 e 390.
+- Exemplo novo em `scratchpad\exemplo-072`.
