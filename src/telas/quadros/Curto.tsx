@@ -126,7 +126,7 @@ function Fonte({ estudo, editar, catalogo }: Edicao & { catalogo: Cabo[] }) {
       )}
       {fonte.modo === 'corrente' ? (
         <div className="grade larga">
-          {numero('maxima', 'Ik máxima na origem', 'kA', 'O maior curto no ponto de origem: confere a interrupção e o cabo.')}
+          {numero('maxima', 'Ik máxima na origem', 'kA', 'O maior curto no ponto de origem: confere a interrupção.')}
           {numero('minima', 'Ik mínima na origem', 'kA', 'O menor curto no ponto de origem, contando o fase-neutro: confere o disparo. Sem o fase-neutro, o disparo pode sair otimista; em branco, fica pendente.')}
         </div>
       ) : (
@@ -293,7 +293,6 @@ function EditorDaLinha({ linha, estudo, editar }: Edicao & { linha: LinhaDeDisju
         Acrescentar faixa
       </button>
       <p className="ajuda">Disparo em branco: vale o múltiplo da curva (B 5, C 10, D 20 × In), só até 125 A.</p>
-      <p className="ajuda">Com retardo intencional, a verificação do cabo em 0,1 s não vale: verifique esse disjuntor à parte.</p>
       {perguntando && (
         <Confirmar titulo={perguntando.titulo} acao={perguntando.acao} aoCancelar={() => perguntar(null)} aoConfirmar={perguntando.fazer}>
           {perguntando.texto}
@@ -385,7 +384,7 @@ function Linhas({ estudo, editar }: Edicao) {
 
 // ---- Resultado ----
 
-const COLUNAS = ['Linha', 'Disjuntor', 'Ik máx.', 'Ik mín.', 'Interrupção', 'Disparo', 'Cabo'];
+const COLUNAS = ['Linha', 'Disjuntor', 'Ik máx.', 'Ik mín.', 'Interrupção', 'Disparo'];
 
 // Uma linha da tabela; aberta, o que há nela vem logo abaixo.
 function LinhaDoResultado({ alvo, titulo, linha, aberta, abrir, estudo, editar, aoIr }: {
@@ -404,7 +403,6 @@ function LinhaDoResultado({ alvo, titulo, linha, aberta, abrir, estudo, editar, 
         <td data-rotulo="Ik mín.">{textoDaCorrente(linha.disparo ? linha.minimaNoFim : null, linha.casas?.minima)}</td>
         {veredito('Interrupção', linha.interrupcao)}
         {veredito('Disparo', linha.disparo)}
-        {veredito('Cabo', linha.cabo)}
       </tr>
       {aberta && (
         <tr className="detalhe-do-curto">
@@ -491,7 +489,7 @@ export function Curto({ estudo, resultado, catalogo, editar, aoIr }: {
     <div className="formulario curto">
       {editar ? (
         <Marca rotulo="Verificar curto-circuito" marcada={ligado} aoMudar={(v) => editar(ligarCurto(v))}
-          ajuda="Confere interrupção, disparo instantâneo e aquecimento do cabo. Não muda o dimensionamento. Desligar guarda os dados." />
+          ajuda="Confere a interrupção dos disjuntores principais. Não muda o dimensionamento. Desligar guarda os dados." />
       ) : !ligado && <p className="ajuda">A verificação de curto-circuito está desligada neste projeto.</p>}
       {ligado && editar && (
         <>

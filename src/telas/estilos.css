@@ -428,7 +428,7 @@ html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
 .linha-inteira:empty { display: none; }
 
 /* Curto-circuito: a aba, o bloco no detalhe do trecho e a consulta */
-.curto, .curto-do-trecho, .ajustes-do-disjuntor, .conferencia, .editor-da-linha, .faixa-da-linha { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.curto, .curto-do-trecho, .ajustes-do-disjuntor, .editor-da-linha, .faixa-da-linha { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .curto > *, .curto-do-trecho > * { flex-shrink: 0; }
 .curto h4, .curto-do-trecho h4 { overflow-wrap: anywhere; }
 .curto h4 { margin: 0; }

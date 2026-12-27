@@ -2,7 +2,7 @@
 import type { CurtoNoPonto, ResultadoCurto, Verificacao } from '../modulos/quadros/curto';
 import { CAMPOS } from '../modulos/quadros/onde';
 import { alvosDeDisjuntor, semParticularesSoltos, type Curto, type DisjuntorParticular } from '../modulos/quadros/projeto';
-import { DO_CURTO, doCurto } from '../modulos/quadros/rascunhos';
+import { DO_CURTO, prendeOCurto } from '../modulos/quadros/rascunhos';
 import { canonico } from './estudos';
 import type { EstudoQuadros } from './tipos';
 
@@ -10,7 +10,8 @@ export type SituacaoEmitida = Verificacao['classe'];
 type LinhaEmitida = {
   alvoId: string; maxima: number | null; minima: number | null; // A: no disjuntor e no fim da linha
   capacidade: number | null; linhaId: string | null; // kA; a linha de disjuntores usada
-  interrompe: SituacaoEmitida; dispara: SituacaoEmitida | null; aquece: SituacaoEmitida | null; // null: não se aplica
+  interrompe: SituacaoEmitida; dispara: SituacaoEmitida | null; // null: não se aplica ou não se verifica
+  aquece: SituacaoEmitida | null; // só a 0.7.0 verificava; hoje, sempre null
 };
 export type CurtoEmitido = Omit<Curto, 'ligado'> & {
   origem: CurtoNoPonto; quadros: ({ quadroId: string } & CurtoNoPonto)[]; linhas: LinhaEmitida[];
@@ -19,16 +20,16 @@ export type CurtoEmitido = Omit<Curto, 'ligado'> & {
 
 export function curtoEmitidoDe({ projeto: p, rascunhos }: EstudoQuadros, r: ResultadoCurto | undefined): CurtoEmitido | undefined {
   if (!r) return undefined;
-  const existem = alvosDeDisjuntor(p);
-  const { fonte, disjuntores, particulares } = structuredClone(semParticularesSoltos(p, existem).curto!);
-  const porTerminar = Object.entries(rascunhos).flatMap(([alvo, campos]) => Object.keys(campos).filter((campo) => doCurto(alvo, campo))
-    .flatMap((campo) => (alvo === DO_CURTO ? `${alvo}.${campo.split('.')[0]}` : existem.has(alvo) ? alvo : [])));
+  const { verificarDisparo, fonte, disjuntores, particulares } = structuredClone(semParticularesSoltos(p, alvosDeDisjuntor(p)).curto!);
+  const prende = prendeOCurto(p);
+  const porTerminar = Object.entries(rascunhos).flatMap(([alvo, campos]) => Object.keys(campos).filter((campo) => prende(alvo, campo))
+    .map((campo) => (alvo === DO_CURTO ? `${alvo}.${campo.split('.')[0]}` : alvo)));
   return {
-    fonte, disjuntores, particulares, origem: { ...r.origem },
+    ...(verificarDisparo && { verificarDisparo }), fonte, disjuntores, particulares, origem: { ...r.origem },
     quadros: Object.entries(r.quadros).map(([quadroId, ponto]) => ({ quadroId, ...ponto })),
     linhas: Object.entries(r.linhas).map(([alvoId, l]) => ({
       alvoId, maxima: l.noInicio.maxima, minima: l.minimaNoFim, capacidade: l.capacidade, linhaId: l.linha?.id ?? null,
-      interrompe: l.interrupcao.classe, dispara: l.disparo?.classe ?? null, aquece: l.cabo?.classe ?? null,
+      interrompe: l.interrupcao.classe, dispara: l.disparo?.classe ?? null, aquece: null,
     })),
     ...(porTerminar.length && { porTerminar: [...new Set(porTerminar)].sort() }),
   };
@@ -71,6 +72,11 @@ const DO_DISJUNTOR = {
 const conferencia = (antes: unknown, agora: unknown) => (mesmo(antes, agora) ? []
   : [`conferência no catálogo${antes && agora ? '' : agora ? ' (feita)' : ' (retirada)'}`]);
 
+// Uma verificação que passou a ser feita, ou deixou de ser, no projeto todo. O aquecimento do cabo só a 0.7.0 fazia, e ela não dizia se
+// fazia o disparo: fazia sempre.
+const fazia = (x: CurtoEmitido, qual: 'dispara' | 'aquece') => x.linhas.some((l) => l[qual] !== null);
+const verificacao = (nome: string, antes: boolean, agora: boolean) => (antes === agora ? [] : [`verificação ${nome} (${agora ? 'incluída' : 'retirada'})`]);
+
 export type MudancasNoCurto = { projeto: string[]; de: (alvoId: string) => string[] };
 
 export function mudancasNoCurto(antes: CurtoEmitido | undefined, agora: CurtoEmitido | undefined): MudancasNoCurto {
@@ -79,10 +85,12 @@ export function mudancasNoCurto(antes: CurtoEmitido | undefined, agora: CurtoEmi
   }
   const espera = ({ porTerminar = [] }: CurtoEmitido, lugar: string) => porTerminar.includes(lugar);
   const porTerminar = (lugar: string, onde: string) => (espera(antes, lugar) === espera(agora, lugar) ? [] : [`campo por terminar ${onde}`]);
+  const disparo = (x: CurtoEmitido) => x.verificarDisparo === true || fazia(x, 'dispara');
   const linhaDe = (x: CurtoEmitido, alvo: string) => x.linhas.find((l) => l.alvoId === alvo);
   const quadroDe = (x: CurtoEmitido, alvo: string) => x.quadros.find((q) => q.quadroId === alvo);
   return {
     projeto: [
+      ...verificacao('do disparo no fim da linha', disparo(antes), disparo(agora)), ...verificacao('do aquecimento do cabo', fazia(antes, 'aquece'), fazia(agora, 'aquece')),
       ...naFonte(antes, agora), ...porTerminar('curto.fonte', 'na fonte do curto-circuito'),
       ...(mesmo(antes.origem.maxima, agora.origem.maxima) ? [] : ['Ik máxima na origem']),
       ...nasLinhas(antes, agora), ...porTerminar('curto.disjuntores', 'nas linhas de disjuntores'),
@@ -96,11 +104,13 @@ export function mudancasNoCurto(antes: CurtoEmitido | undefined, agora: CurtoEmi
       return [
         ...noQuadro, ...proprios, ...conferencia(meu.conferido, novo.conferido), ...porTerminar(alvo, 'nos valores próprios do disjuntor'),
         ...(a && b ? diferem(a, b, {
-          maxima: 'Ik máxima no disjuntor', minima: 'Ik mínima no fim da linha',
+          maxima: 'Ik máxima no disjuntor', interrompe: 'resultado da interrupção',
           // A mudança do valor próprio ou da escolha já diz o motivo.
           ...(!proprios.includes(DO_DISJUNTOR.capacidade) && { capacidade: 'capacidade de interrupção' }),
           ...(!proprios.includes(DO_DISJUNTOR.linhaId) && { linhaId: 'linha de disjuntores usada' }),
-          interrompe: 'resultado da interrupção', dispara: 'resultado do disparo instantâneo', aquece: 'resultado do aquecimento do cabo',
+          // O que deixou de ser verificado, ou passou a ser, já está dito no projeto.
+          ...(a.dispara !== null && b.dispara !== null && { minima: 'Ik mínima no fim da linha', dispara: 'resultado do disparo instantâneo' }),
+          ...(a.aquece !== null && b.aquece !== null && { aquece: 'resultado do aquecimento do cabo' }),
         }) : []),
       ];
     },

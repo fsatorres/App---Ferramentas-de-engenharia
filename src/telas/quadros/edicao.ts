@@ -5,8 +5,8 @@ import { classeDaIsolacao, sugerirTipo, type Instalacao } from '../../modulos/am
 import { METODOS } from '../../modulos/ampacidade/metodos';
 import {
   motivoDoRecomeco,
-  alvoDoGeral, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, copiarParticulares, semParticularesSoltos, novoCircuito, tensoesDaEntrada, trechosDoProjeto,
-  type Circuito, type Conferencia, type Curto, type DadosDoUnifilar, type DisjuntorParticular, type Dps, type FaixaDeCorrente, type FonteDeCurto, type LinhaDeDisjuntor, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga, type Transformador,
+  alvoDoGeral, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, copiarParticulares, marcarOsComDados, semParticularesSoltos, novoCircuito, tensoesDaEntrada, trechosDoProjeto,
+  type Circuito, type Curto, type DadosDoUnifilar, type DisjuntorParticular, type Dps, type FaixaDeCorrente, type FonteDeCurto, type LinhaDeDisjuntor, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga, type Transformador,
   type Trecho, alvosDoTrafo, donoDoTrafo,
 } from '../../modulos/quadros/projeto';
 import { comFases } from '../../modulos/quadros/fases';
@@ -715,7 +715,7 @@ const mudarCurto = (mudar: (c: Curto) => Curto): Mudanca => noProjeto((p) => {
 
 // Desligar guarda os dados.
 export const ligarCurto = (ligado: boolean): Mudanca => noProjeto((p) => {
-  if (p.curto) return { ...p, curto: { ...p.curto, ligado } };
+  if (p.curto) return marcarOsComDados({ ...p, curto: { ...p.curto, ligado } });
   return ligado ? { ...p, curto: { ligado, fonte: FONTE_VAZIA.transformador, disjuntores: [], particulares: {} } } : p;
 });
 
@@ -858,10 +858,6 @@ export const mudarParticular = (alvo: string, mudar: (d: DisjuntorParticular) =>
 
 export const escolherLinha = (alvo: string, linhaId: string): Mudanca =>
   mudarParticular(alvo, (d) => ({ ...d, linhaId: linhaId || undefined }));
-
-export const conferir = (alvo: string, aConferir: Omit<Conferencia, 'referencia'>, referencia: string): Mudanca =>
-  mudarParticular(alvo, (d) => ({ ...d, conferido: { referencia: referencia.trim(), ...aConferir } }));
-export const desconferir = (alvo: string): Mudanca => mudarParticular(alvo, (d) => ({ ...d, conferido: undefined }));
 
 export type CampoProprio = 'ka' | 'disparo' | 'i2t' | 'ik';
 // `tensao`: a do quadro onde o disjuntor está, até onde a capacidade e o I²t informados valem.

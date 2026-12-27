@@ -32,7 +32,7 @@ export const CAMPOS: Record<string, string> = {
   trafos: 'transformadores', trafosDosCircuitos: 'transformadores dos circuitos', circuitoId: 'circuito', cargaKva: 'potência das cargas',
   tensaoNoPrimario: 'tensão no primário', carregamentoPct: 'carregamento', quedaPct: 'queda interna', perdas: 'perdas do transformador',
   secaoFixada: 'seção', disjuntorFixado: 'disjuntor', quedaInterna: 'queda interna no desenho',
-  curto: 'curto-circuito', ligado: 'verificar curto-circuito', modo: 'tipo de fonte', potenciaDeCurto: 'potência de curto-circuito da média tensão',
+  curto: 'curto-circuito', ligado: 'verificar curto-circuito', verificarDisparo: 'verificar o disparo no fim da linha', analisar: 'analisar o circuito no curto-circuito', modo: 'tipo de fonte', potenciaDeCurto: 'potência de curto-circuito da média tensão',
   cabo: 'cabo até a origem', neutro: 'seção do neutro', maxima: 'Ik máxima', minima: 'Ik mínima', particulares: 'dados próprios de um disjuntor',
   curvas: 'curvas', capacidades: 'capacidades de interrupção', ate: 'valor até', ka: 'capacidade de interrupção', correntes: 'faixas de corrente',
   de: 'valor a partir de', disparo: 'corrente de disparo', energia: 'I²t', desde: 'Ik a partir da qual o I²t vale', pontos: 'pontos do I²t', ik: 'Ik',

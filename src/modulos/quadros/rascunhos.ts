@@ -4,7 +4,7 @@ import { calcularProjeto, comCurto, dimensionarProjeto, resultadoDoAlvo, type Po
 import { sugerirSecoesNoCurto } from './curto';
 import { dependencias } from './dependencias';
 import {
-  alvoDoSecundario, alvoDoTrafo, alvosDeDisjuntor, donoDoTrafo, nomeDaChegada, nomeDoAlvo, nomeDoQuadro, type Projeto, type TrafoDaCarga, type Transformador, type Trecho,
+  alvoDoSecundario, alvoDoTrafo, alvosAnalisados, donoDoTrafo, nomeDaChegada, nomeDoAlvo, nomeDoQuadro, type Projeto, type TrafoDaCarga, type Transformador, type Trecho,
   DO_UNIFILAR, doUnifilar,
 } from './projeto';
 import type { Ajuste, Carga } from './tiposDeCarga';
@@ -15,6 +15,16 @@ export const DO_PROJETO = 'projeto'; // alvo dos dados gerais e dos fatores das 
 // o prefixo `curto:`. Por terminar, só prendem o que o curto verifica.
 export const DO_CURTO = 'curto';
 export const doCurto = (alvo: string, campo: string) => alvo === DO_CURTO || campo.startsWith(`${DO_CURTO}:`);
+// O que o curto-circuito verifica e, com o campo por terminar, espera: não o de quem não é analisado, nem o do disparo sem ele, nem
+// o do I²t, que não se verifica.
+export function prendeOCurto(p: Projeto): (alvo: string, campo: string) => boolean {
+  if (p.curto?.ligado !== true) return () => false;
+  const alvos = alvosAnalisados(p); // o geral pode ter sido retirado, e o trecho, apagado
+  const doDisparo = (campo: string) => campo === 'fonte.minima' || /[.:]disparo$/.test(campo);
+  const doI2t = (campo: string) => campo === `${DO_CURTO}:i2t` || campo === `${DO_CURTO}:ik` || campo.split('.').includes('energia');
+  return (alvo, campo) => doCurto(alvo, campo) && (alvo === DO_CURTO || alvos.has(alvo))
+    && !doI2t(campo) && (p.curto!.verificarDisparo === true || !doDisparo(campo));
+}
 export const ESPECIFICO = 'especifico-'; // o id da parcela de uma carga específica é este mais o da carga
 
 export { DO_UNIFILAR, doUnifilar };
@@ -128,11 +138,11 @@ function preparar(p: Projeto, rascunhos: Rascunhos, guardado: ResultadoProjeto):
   // Nem o que sobrou de um transformador que já não existe.
   const semTrafo = (alvo: string) => [alvoDoTrafo(''), alvoDoSecundario('')].some((fim) => alvo.endsWith(fim))
     && !donoDoTrafo(p, alvo);
-  const disjuntores = alvosDeDisjuntor(p); // o geral pode ter sido retirado, e o trecho, apagado
+  const prende = prendeOCurto(p);
   // O fator por terminar de uma parcela que deixou de existir, ou que o fator único do quadro substitui, não prende nada.
   const vale = (alvo: string, campo: string) => {
     if (doUnifilar(campo) || semTrafo(alvo)) return false;
-    if (doCurto(alvo, campo)) return p.curto?.ligado === true && (alvo === DO_CURTO || disjuntores.has(alvo));
+    if (doCurto(alvo, campo)) return prende(alvo, campo);
     const parcela = doAjuste(campo)?.[1];
     if (!parcela) return true;
     if (p.quadros.some((q) => q.id === alvo && q.ajuste)) return false;

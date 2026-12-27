@@ -211,6 +211,7 @@ const linhaDeDisjuntor = objeto<LinhaDeDisjuntor>({
   })),
 });
 const disjuntorParticular = objeto<DisjuntorParticular>({
+  analisar: opcional(marcado),
   linhaId: opcional(texto), capacidade: opcional(objeto({ ka: numero, tensao: numero })), disparo: opcional(numero),
   energia: opcional(objeto({ ik: numero, i2t: numero, tensao: numero })),
   conferido: opcional(objeto<Conferencia>({
@@ -218,7 +219,7 @@ const disjuntorParticular = objeto<DisjuntorParticular>({
     linhaId: ouNulo(texto), dadosDaLinha: ouNulo(texto), proprios: ouNulo(texto),
   })),
 });
-const dadosDoCurto = { fonte: fonteDeCurto, disjuntores: comIdsUnicos(lista(linhaDeDisjuntor)), particulares: mapa(disjuntorParticular) };
+const dadosDoCurto = { verificarDisparo: opcional(marcado), fonte: fonteDeCurto, disjuntores: comIdsUnicos(lista(linhaDeDisjuntor)), particulares: mapa(disjuntorParticular) };
 const curto = objeto<Curto>({ ligado: booleano, ...dadosDoCurto });
 
 const formaDoProjeto = objeto<Projeto>({

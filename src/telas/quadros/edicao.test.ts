@@ -318,7 +318,7 @@ describe('dados do curto-circuito de cada disjuntor', () => {
     const e = estudoQuadros({ rascunhos: {}, emissoes: [], projeto: projetoComCurto() });
     const { particulares } = e.projeto.curto!;
     const { conferido } = particulares.c1;
-    Object.assign(particulares, { c3: { linhaId: 'l2', disparo: 300, conferido }, 'c3:secundario': { ...particulares['c3:secundario'], conferido } });
+    Object.assign(particulares, { c3: { analisar: true, linhaId: 'l2', disparo: 300, conferido }, 'c3:secundario': { ...particulares['c3:secundario'], conferido } });
     return e;
   };
   const de = (e: EstudoQuadros) => e.projeto.curto!.particulares;
@@ -328,14 +328,14 @@ describe('dados do curto-circuito de cada disjuntor', () => {
   test('duplicar leva a escolha da linha e os valores próprios, nunca a conferência', async () => {
     const antes = com();
     const e = duplicarCircuito('c3', 'novo')(antes);
-    expect(de(e).novo).toEqual({ linhaId: 'l2', disparo: 300 });
+    expect(de(e).novo).toEqual({ analisar: true, linhaId: 'l2', disparo: 300 });
     expect(de(e)['novo:secundario']).toEqual({ disparo: 200, energia: { ik: 5, i2t: 30000, tensao: 220 } });
     for (const alvo of TODOS) expect(de(e)[alvo]).toBe(de(antes)[alvo]);
-    // Só com a conferência, não há o que levar, e a cópia fica pendente.
+    // A cópia de um circuito analisado também é; a conferência fica no original.
     const copia = duplicarCircuito('c1', 'novo')(antes);
-    expect(alvos(copia)).toEqual(TODOS);
+    expect(de(copia).novo).toEqual({ analisar: true });
     const { circuitos } = calcularComRascunhos(copia.projeto, {});
-    expect([circuitos.c1, circuitos.novo].map((x) => x.curto!.cabo!.classe)).toEqual(['atende', 'pendente']);
+    expect([circuitos.c1, circuitos.novo].map((x) => x.curto!.interrupcao.classe)).toEqual(['atende', 'atende']);
     await gravavel(e);
   });
 

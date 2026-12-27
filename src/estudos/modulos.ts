@@ -1,4 +1,4 @@
-import { doUnifilar } from '../modulos/quadros/projeto';
+import { doUnifilar, type Curto } from '../modulos/quadros/projeto';
 import type { Estudo, EstudoQuadros, EstudoQueda, Versao } from './tipos';
 import {
   chaveDe, estudoQuadros, estudoQueda, lugarNaQueda, lugarNosQuadros, problemaNaQueda, problemaNosQuadros, registro, type Leitor,
@@ -46,6 +46,12 @@ const temTrafoEmCircuito = ({ projeto: p, emissoes }: EstudoQuadros) => p.circui
 // recusa também o estudo guardado no aparelho.
 const temCurto = ({ projeto: p, emissoes }: EstudoQuadros) => p.curto !== undefined || emissoes.some((x) => x.curto !== undefined);
 
+// O que a 0.7.0 não conhece: a escolha dos circuitos analisados e a do disparo, também no que já se emitiu. Antes da
+// conferência do leitor, o curto pode estar danificado.
+const escolheNoCurto = (c: Pick<Curto, 'verificarDisparo' | 'particulares'> | null | undefined) =>
+  c?.verificarDisparo !== undefined || Object.values(c?.particulares ?? {}).some((x) => x?.analisar !== undefined);
+const temEscolhaNoCurto = ({ projeto: p, emissoes }: EstudoQuadros) => escolheNoCurto(p.curto) || emissoes.some((x) => escolheNoCurto(x.curto));
+
 export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo: M }>> } = {
   'queda-tensao': {
     ler: estudoQueda,
@@ -58,7 +64,7 @@ export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo
     problema: problemaNosQuadros,
     lugar: lugarNosQuadros,
     lugarNaEdicao: lugarNosQuadros,
-    versaoMinima: (e) => (temCurto(e) ? 9 : temTrafoEmCircuito(e) ? 8 : temTrafo(e) ? 7 : temGeral(e) ? 6 : temUnifilar(e) ? 5 : temFatoresPorQuadro(e) ? 4 : 3),
+    versaoMinima: (e) => (temEscolhaNoCurto(e) ? 10 : temCurto(e) ? 9 : temTrafoEmCircuito(e) ? 8 : temTrafo(e) ? 7 : temGeral(e) ? 6 : temUnifilar(e) ? 5 : temFatoresPorQuadro(e) ? 4 : 3),
   },
 };
 const moduloDe = (e: Estudo) => MODULOS[e.modulo] as Modulo<Estudo>;

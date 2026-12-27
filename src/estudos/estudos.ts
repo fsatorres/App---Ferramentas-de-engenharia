@@ -1,4 +1,4 @@
-import { alvoDoGeral, alvosDoTrafo, novoProjeto, semParticularesSoltos } from '../modulos/quadros/projeto';
+import { alvoDoGeral, alvosDoTrafo, marcarOsComDados, novoProjeto, semParticularesSoltos } from '../modulos/quadros/projeto';
 import type { Cabo } from '../nucleo/tipos';
 import { versaoApp } from '../nucleo/versao';
 import { banco } from './banco';
@@ -139,9 +139,10 @@ export function marcaDe(e: Estudo): string {
 }
 
 function mudouPorFora(guardado: Estudo, novo: Estudo, vistas: string[]): boolean {
-  if (mesmoConteudo(guardado, novo)) return false;
+  const aberto = comoSeAbre(guardado); // é a marca dele que a tela anota
+  if ([guardado, aberto].some((x) => mesmoConteudo(x, novo))) return false;
   // Sem nada anotado, vale a data que o estudo trouxe do banco.
-  return vistas.length ? !vistas.includes(marcaDe(guardado)) : guardado.alteradoEm !== novo.alteradoEm;
+  return vistas.length ? ![guardado, aberto].some((x) => vistas.includes(marcaDe(x))) : guardado.alteradoEm !== novo.alteradoEm;
 }
 
 export async function listarEstudos(): Promise<Estudo[]> {
@@ -151,10 +152,18 @@ export async function listarEstudos(): Promise<Estudo[]> {
   return estudos.sort((a, b) => alterado(b) - alterado(a));
 }
 
+// O estudo guardado como este app o abre: num projeto da 0.7.0, os circuitos com dados próprios do curto-circuito já marcados. O
+// banco e os arquivos ficam como estão até a próxima gravação.
+function comoSeAbre(guardado: Estudo): Estudo {
+  if (guardado.modulo !== 'quadros') return guardado;
+  const projeto = marcarOsComDados(guardado.projeto);
+  return projeto === guardado.projeto ? guardado : { ...guardado, projeto };
+}
+
 export async function abrirEstudo(id: string): Promise<Estudo | undefined> {
   const guardado = await banco.estudos.get(id);
   recusarMaisNovo(guardado);
-  return guardado;
+  return guardado && comoSeAbre(guardado);
 }
 
 // O registro pode ser ilegível: só a data interessa.

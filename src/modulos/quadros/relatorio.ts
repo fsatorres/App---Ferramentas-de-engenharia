@@ -13,7 +13,7 @@ import {
   tensoesDoQuadro, type Circuito, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from './projeto';
 import type { ParcelaDemanda } from './demanda';
-import { calcularComRascunhos, DO_PROJETO, doUnifilar, ESPECIFICO, unifilarPorTerminar, type ResultadoNaTela, doCurto } from './rascunhos';
+import { calcularComRascunhos, DO_PROJETO, doUnifilar, ESPECIFICO, unifilarPorTerminar, type ResultadoNaTela, doCurto, prendeOCurto } from './rascunhos';
 import {
   acumulada, ATIVIDADES, avisosDo, cargasPorTerminar, casas, correnteDe, limiteDoTrecho, nomeDoAlvo, nomeDoQuadro, notaADistribuir,
   geralDoQuadro, ORIGENS, passosDaMemoria, passosDosMotores, porFase, potenciaDoCircuito, motivoForaDaDemanda, potenciaDoQuadro, premissasDoCalculo, quedaDoTrecho, relacaoDeCarga,
@@ -30,11 +30,8 @@ export const OBJETIVO_SUGERIDO =
   'Levantar a relação de carga e a demanda da instalação e dimensionar os alimentadores e os circuitos dos quadros em '
   + 'baixa tensão: seção dos condutores, proteção contra sobrecarga e queda de tensão.';
 
-const OBJETIVO_COM_CURTO =
-  'Levantar a relação de carga e a demanda da instalação e dimensionar os alimentadores e os circuitos dos quadros em '
-  + 'baixa tensão: seção dos condutores, proteção contra sobrecarga e queda de tensão. Verificar o curto-circuito: correntes, '
-  + 'capacidade de interrupção e disparo dos disjuntores e aquecimento dos cabos.';
-export const objetivoSugerido = (p: Projeto) => (p.curto?.ligado === true ? OBJETIVO_COM_CURTO : OBJETIVO_SUGERIDO);
+export const objetivoSugerido = ({ curto }: Projeto) => (curto?.ligado !== true ? OBJETIVO_SUGERIDO
+  : `${OBJETIVO_SUGERIDO} Verificar o curto-circuito: correntes e capacidade de interrupção${curto.verificarDisparo ? ' e disparo' : ''} dos disjuntores.`);
 
 const NAO_VERIFICADO =
   'Também não foram verificados: partida de motores, dimensionamento do eletroduto, harmônicas e categoria de '
@@ -174,12 +171,12 @@ function recomecoDaQueda(c: Contexto): string {
 }
 
 // Quantas linhas o curto verificou, pela pior verificação de cada uma.
-function resumoDoCurto({ r }: Contexto): string {
-  const classes = Object.values(r.curto!.linhas).map((x) => verificacoesDe(x).map((v) => v.classe));
+function resumoDoCurto(c: Contexto): string {
+  const classes = Object.values(c.r.curto!.linhas).map((x) => verificacoesDe(x).map((v) => v.classe));
   const naoAtendem = classes.filter((x) => x.includes('nao-atende')).length;
   const pendentes = classes.filter((x) => !x.includes('nao-atende') && x.includes('pendente')).length;
   const atendem = classes.length - naoAtendem - pendentes;
-  return `Curto-circuito (interrupção, disparo instantâneo e aquecimento do cabo), em ${contar(classes.length, 'linha', 'linhas')}: `
+  return `Curto-circuito (interrupção${c.p.curto!.verificarDisparo ? ' e disparo instantâneo' : ''}), em ${contar(classes.length, 'linha', 'linhas')}: `
     + `${contar(atendem, 'atende', 'atendem')}, ${contar(naoAtendem, 'não atende', 'não atendem')} e ${contar(pendentes, 'está pendente', 'estão pendentes')}.`;
 }
 
@@ -389,10 +386,10 @@ function dados(c: Contexto, comDesenho: boolean): Bloco[] {
   const { p, r } = c;
   const d = r.demanda;
   const geral = (campo: string, valor: string) => (c.porTerminar(DO_PROJETO, campo) ? '–' : valor);
-  // Os do curto desligado ficam de fora: o relatório não fala dele.
-  const comCurto = c.p.curto?.ligado === true;
+  // Os do curto desligado, ou de quem ele não analisa, ficam de fora: o relatório não fala deles.
+  const prende = prendeOCurto(c.p);
   const porTerminar = Object.entries(c.e.rascunhos).reduce((n, [alvo, campos]) => n + Object.keys(campos)
-    .filter((x) => (comDesenho || !doUnifilar(x)) && (comCurto || !doCurto(alvo, x))).length, 0);
+    .filter((x) => (comDesenho || !doUnifilar(x)) && (!doCurto(alvo, x) || prende(alvo, x))).length, 0);
   return [
     { tabela: { titulo: 'Resumo', colunas: ['Item', 'Resultado'], proporcoes: [1, 1], linhas: [
       ['Situação do projeto', situacaoDoProjeto(p, r).texto],

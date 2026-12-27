@@ -22,6 +22,7 @@ const caboValido = (c: Cabo) => Boolean(c) && [c.origem, c.isolacao, c.arranjo].
   && (c.material === 'cobre' || c.material === 'aluminio')
   && [c.secao, c.r, c.x, c.tempRef].every(Number.isFinite) && c.secao > 0 && c.r > 0 && c.x >= 0;
 
+const marcaOuAusente = (v: unknown) => v === undefined || v === true;
 const linhaValida = (l: LinhaDeDisjuntor) => {
   const numeros = (x: unknown, ...campos: string[]) => ehObjeto(x) && campos.every((k) => Number.isFinite((x as Record<string, unknown>)[k]));
   const listaDe = <T,>(v: T[], serve: (x: T) => boolean) => Array.isArray(v) && v.every(serve);
@@ -166,7 +167,10 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
     if (exigir(Array.isArray(linhas), null, 'As linhas de disjuntores do curto-circuito não puderam ser lidas.')) {
       exigir(linhas.every(linhaValida), null, 'Há linha de disjuntores do curto-circuito com dado ausente ou inválido: corrija-a ou acrescente-a de novo.');
     }
-    exigir(ehObjeto(particulares) && Object.values(particulares).every(ehObjeto), null, 'Os dados próprios dos disjuntores, do curto-circuito, não puderam ser lidos.');
+    if (exigir(ehObjeto(particulares) && Object.values(particulares).every(ehObjeto), null, 'Os dados próprios dos disjuntores, do curto-circuito, não puderam ser lidos.')) {
+      exigir(Object.values(particulares).every((x) => marcaOuAusente(x.analisar)), null, 'Diga quais circuitos são analisados no curto-circuito.');
+    }
+    exigir(marcaOuAusente(p.curto.verificarDisparo), null, 'Diga se o disparo no fim da linha é verificado no curto-circuito.');
   }
 
   const projeto: Projeto = {

@@ -70,7 +70,7 @@ test('linha sem curva B, C ou D: o disjuntor não leva letra em lugar nenhum da 
   const p = projetoComCurto();
   const nsxm = LINHAS_PRONTAS.find((x) => x.nome === 'ComPacT NSXm E')!;
   p.curto!.disjuntores.push({ id: 'cx', ...structuredClone(nsxm) });
-  p.curto!.particulares.c1 = { linhaId: 'cx' };
+  p.curto!.particulares.c1 = { analisar: true, linhaId: 'cx' };
   const [qdg] = folhasDe(estudoCom(p));
   expect(daSaida(qdg, 'c1').disjuntor).toBe('1P 16 A');
   expect(daSaida(qdg, 'c2' in qdg ? 'c2' : 'QD1').disjuntor).toBe('3P 50 A C');

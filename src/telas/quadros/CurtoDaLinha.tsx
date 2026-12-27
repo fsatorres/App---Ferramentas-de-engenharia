@@ -1,14 +1,14 @@
-// As verificações de curto de um disjuntor e o que se ajusta nele: outra linha, valores próprios e a conferência no
-// catálogo. Servem à aba do curto, ao detalhe do trecho e à consulta. Nenhuma conta aqui: tudo vem de `curto.ts`.
-import { useMemo, useState } from 'react';
+// As verificações de curto de um disjuntor e o que se ajusta nele: outra linha e valores próprios. Servem à aba do
+// curto, ao detalhe do trecho e à consulta. Nenhuma conta aqui: tudo vem de `curto.ts`.
+import { useMemo } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { textoDaCorrente, verificacoesDe, type CurtoNaLinha, type Verificacao } from '../../modulos/quadros/curto';
 import { tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Projeto } from '../../modulos/quadros/projeto';
 import { sugerirSecoes, type Rascunhos } from '../../modulos/quadros/rascunhos';
 import { paraCampo } from '../../nucleo/numeros';
-import { Campo, Selecao } from '../Campo';
+import { Selecao } from '../Campo';
 import { Memoria } from '../ResultadoQueda';
-import { conferir, desconferir, escolherLinha, escreverProprio, type CampoProprio } from './edicao';
+import { escolherLinha, escreverProprio, type CampoProprio } from './edicao';
 import { CampoNumero } from './Entradas';
 import type { Editar } from './useProjeto';
 
@@ -17,8 +17,6 @@ export const Veredito = ({ classe }: { classe: Verificacao['classe'] }) => <span
 // A pior das verificações da linha.
 export const classeDoCurto = (x: CurtoNaLinha): Verificacao['classe'] =>
   (['nao-atende', 'pendente'] as const).find((c) => verificacoesDe(x).some((v) => v.classe === c)) ?? 'atende';
-// Pendente só pelo I²t: é o que a conferência no catálogo resolve.
-export const faltaOI2t = (x: CurtoNaLinha) => Boolean(x.aConferir && x.cabo?.classe === 'pendente' && x.cabo.passos.length);
 
 // A tensão entre fases onde está o disjuntor deste alvo, como o cálculo a toma.
 function tensaoDoAlvo(p: Projeto, alvo: string): number | undefined {
@@ -32,17 +30,12 @@ function Numero({ rotulo, valor, tipo, casas }: { rotulo: string; valor: number 
   return <div><dt>{rotulo}</dt><dd>{textoDaCorrente(valor, casas)}{tipo && <small> {tipo}</small>}</dd></div>;
 }
 
-// O catálogo da linha e, quando é outro, o do I²t dela.
-function citacao({ nome, fonte, fonteDoI2t }: NonNullable<CurtoNaLinha['linha']>): string {
-  const doCatalogo = `${nome.trim() || 'sem nome'}${fonte.trim() && ` (${fonte.trim()})`}`;
-  if (fonteDoI2t === undefined || (fonteDoI2t && fonteDoI2t === fonte.trim())) return doCatalogo;
-  return `${doCatalogo}; ${fonteDoI2t ? `Fonte do I²t: ${fonteDoI2t}` : 'fonte do I²t não informada'}`;
-}
+const citacao = ({ nome, fonte }: NonNullable<CurtoNaLinha['linha']>) => `${nome.trim() || 'sem nome'}${fonte.trim() && ` (${fonte.trim()})`}`;
 
 // Só o que o cálculo diz; `secoes`: as sugestões de seção, que só a linha aberta calcula.
 export function ResumoDoCurto({ linha, secoes = [] }: { linha: CurtoNaLinha; secoes?: string[] }) {
   const sugestoes = [...linha.sugestoes, ...secoes];
-  const verificacoes = ([['Interrupção', linha.interrupcao], ['Disparo', linha.disparo], ['Cabo', linha.cabo]] as const)
+  const verificacoes = ([['Interrupção', linha.interrupcao], ['Disparo', linha.disparo]] as const)
     .flatMap(([nome, v]) => (v ? [{ nome, ...v }] : []));
   return (
     <>
@@ -78,7 +71,6 @@ function AjustesDoDisjuntor({ alvo, linha, estudo, editar }: { alvo: string; lin
   const meu = curto.particulares[alvo] ?? {};
   const rascunhos = estudo.rascunhos[alvo];
   const tensao = tensaoDoAlvo(projeto, alvo);
-  const [referencia, definirReferencia] = useState('');
   const soInterrupcao = !linha.disparo;
   const proprio = (campo: CampoProprio, rotulo: string, unidade: string, valor: number | undefined) => (
     <CampoNumero rotulo={rotulo} unidade={unidade} valor={valor ?? null} zeroVazio={campo === 'ik' || campo === 'i2t'}
@@ -105,16 +97,6 @@ function AjustesDoDisjuntor({ alvo, linha, estudo, editar }: { alvo: string; lin
           </div>
         </>
       )}
-      {faltaOI2t(linha) && (
-        <div className="conferencia">
-          <Campo rotulo="Referência do catálogo" ajuda="Catálogo e página onde você conferiu que o cabo aguenta. Sai no relatório."
-            valor={referencia} aoMudar={definirReferencia} />
-          <button type="button" disabled={!referencia.trim()} onClick={() => editar(conferir(alvo, linha.aConferir!, referencia))}>
-            Conferido no catálogo
-          </button>
-        </div>
-      )}
-      {meu.conferido && <button type="button" onClick={() => editar(desconferir(alvo))}>Retirar a conferência</button>}
     </div>
   );
 }

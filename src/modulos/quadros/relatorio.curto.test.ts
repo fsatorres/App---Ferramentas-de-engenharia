@@ -22,12 +22,12 @@ const calculo = (e: EstudoQuadros) => calcularComRascunhos(e.projeto, e.rascunho
 const tudo = (d: Doc) => d.paragrafos.map((p) => p.texto).join('\n');
 const tabelaCom = (d: Doc, ...colunas: string[]) => d.tabelas.filter((t) => colunas.every((c) => t[0].includes(c)));
 const titulos = (d: Doc) => d.paragrafos.filter((p) => p.estilo === 'Heading1').map((p) => p.texto);
-const RESULTADO = ['Linha', 'Disjuntor', 'Ik máx.', 'Ik mín.', 'Interrupção', 'Disparo', 'Cabo'];
+const RESULTADO = ['Linha', 'Disjuntor', 'Ik máx.', 'Ik mín.', 'Interrupção', 'Disparo'];
 
-// c1 não interrompe e c2 fica sem o cabo conferido; o resto atende.
+// c1 não interrompe; o resto atende.
 function comProblemas(): Projeto {
   const p = projetoComCurto();
-  p.curto!.particulares.c1 = { capacidade: { ka: 1, tensao: 380 } };
+  p.curto!.particulares.c1 = { analisar: true, capacidade: { ka: 1, tensao: 380 } };
   return p;
 }
 
@@ -80,9 +80,9 @@ test('correntes por quadro e uma tabela de vereditos por quadro, com os números
   const l = r.curto!.linhas.c1;
   expect(qdg[2].slice(1)).toEqual([
     '16 A C · Linha A', textoDaCorrente(l.noInicio.maxima, l.casas?.maxima), textoDaCorrente(l.minimaNoFim, l.casas?.minima),
-    'NÃO ATENDE', 'ATENDE', expect.stringMatching(/ATENDE|PENDENTE/),
+    'NÃO ATENDE', 'ATENDE',
   ]);
-  expect(qd1[2].slice(3)).toEqual(['–', 'ATENDE', '–', '–']);
+  expect(qd1[2].slice(3)).toEqual(['–', 'ATENDE', '–']);
 });
 
 test('motivos e sugestões só do que não atende ou está pendente', async () => {
@@ -109,32 +109,10 @@ test('os disjuntores saem uma vez, com a fonte; no texto de cada linha, só o no
   ]));
 });
 
-test('as conferências saem com a referência e com o que foi conferido', async () => {
-  const e = estudoCom(projetoComCurto());
-  const { conferido } = e.projeto.curto!.particulares.c1;
-  const d = await gerar(e);
-  const [conferencias] = tabelaCom(d, 'Linha', 'Referência do catálogo');
-  const ik = textoDaCorrente(conferido!.ik);
-  expect(conferencias.map((l) => l.slice(0, 7))).toEqual([
-    ['Linha', 'Referência do catálogo', 'Ik no cabo', 'Ik conferida (até)', 'Seção (mm²)', 'Seção conferida (a partir de)', 'In (A)'],
-    ['QDG, Circuito 1 “Tomadas”', 'Catálogo fictício, p. 3', ik, ik, '4 (neutro 4)', '4 (neutro 4)', '16'],
-  ]);
-  // Vencida, não é citada como conferida: o motivo sai na linha.
-  e.projeto.curto!.particulares.c1.conferido!.secao = 6;
-  const vencida = await gerar(e);
-  expect(tabelaCom(vencida, 'Referência do catálogo')).toEqual([]);
-  expect(tudo(vencida)).toContain('A conferência do cabo no catálogo não vale mais');
-});
-
-test('com a seção maior e a corrente menor depois da conferência, a tabela separa o que há do que foi conferido', async () => {
-  const e = estudoCom(projetoComCurto());
-  const antes = e.projeto.curto!.particulares.c1.conferido!.ik;
-  e.projeto.circuitos[0].trecho.secao = 6;
-  Object.assign(e.projeto.curto!.fonte, { potencia: 112.5 });
-  const agora = calculo(e).curto!.linhas.c1.aConferir!.ik;
-  expect(agora).toBeLessThan(antes * 0.95);
-  const [conferencias] = tabelaCom(await gerar(e), 'Linha', 'Referência do catálogo');
-  expect(conferencias[1].slice(2, 7)).toEqual([textoDaCorrente(agora), textoDaCorrente(antes), '6 (neutro 6)', '4 (neutro 4)', '16']);
+test('a conferência da 0.7.0 não sai: nada do cabo é verificado', async () => {
+  const d = await gerar(estudoCom(projetoComCurto()), { memoriaCompleta: true });
+  expect(tabelaCom(d, 'Referência do catálogo')).toEqual([]);
+  expect(tudo(d)).not.toMatch(/Conferid[oa] no catálogo|aquecimento dos? cabos?|fica pendente/);
 });
 
 // Cada passo como o Word o recebe: a fórmula, a conta, o resultado com a unidade e a referência.
@@ -169,9 +147,8 @@ describe('a memória que o Word recebe', () => {
     }
   });
 
-  test('k²S² também com o cabo conferido, e o comprimento máximo com a conta de onde sai', async () => {
+  test('o comprimento máximo com a conta de onde sai', async () => {
     const passos = await passosNoWord(projetoComCurto(), 'Tomadas”');
-    expect(semEspaco(passos['Energia que o cabo suporta'])).toEqual(['Ecabo=k²·S²', 'Ecabo=115²·4²', 'Ecabo=211.600A²s']);
     const lmax = passos['Comprimento máximo pelo disparo'];
     const { comprimentoMaximo } = calculo(estudoCom(projetoComCurto())).curto!.linhas.c1;
     expect(semEspaco(lmax)[2]).toMatch(/^Lmax=[\d,]+m$/);
@@ -184,27 +161,9 @@ describe('a memória que o Word recebe', () => {
     expect(Math.hypot(r + dr * comprimentoMaximo!, x + dx * comprimentoMaximo!) / z).toBeCloseTo(1, 4);
   });
 
-  test('o disparo do catálogo sai em A; o I²t, com o ponto usado', async () => {
+  test('o disparo próprio sai em A', async () => {
     const depois = await passosNoWord(projetoComCurto(), 'depois do transformador TR1');
     expect(semEspaco(depois['Disparo instantâneo'])[2]).toBe('Id=200A');
-    const p = projetoComCurto();
-    p.curto!.particulares.c1 = { linhaId: 'l2' };
-    Object.assign(p.circuitos[0].trecho, { secao: 2.5 });
-    const passos = await passosNoWord(p, 'Tomadas”');
-    const doDisjuntor = passos['I²t do disjuntor'];
-    expect(semEspaco(doDisjuntor)).toEqual(['Edisj=I²t(Ik)', 'Edisj=I²t(20kA)', 'Edisj=40.000A²s']);
-    expect(doDisjuntor.referencia).toContain('Ponto usado: 20 kA');
-  });
-
-  test('a energia em 0,1 s', async () => {
-    const p = projetoComCurto();
-    p.curto!.disjuntores = [p.curto!.disjuntores[0]];
-    p.curto!.particulares = {};
-    p.circuitos[1].trecho.secao = 25;
-    const { conta } = (await passosNoWord(p, 'Forno”'))['Energia em 0,1 s'];
-    expect(conta[0].replaceAll(' ', '')).toBe('E=I²·t');
-    expect(conta[1].replaceAll(' ', '')).toMatch(/^E=[\d.,]+²·0,1$/);
-    expect(conta[2]).toMatch(/A²s$/);
   });
 
   test('o R e o X do cabo da linha, por km e na temperatura usada', async () => {
@@ -240,7 +199,10 @@ test('o objetivo sugerido cita o curto só com ele ligado; o do usuário não mu
   const p = projetoComCurto();
   const textos = { objetivo: '', conclusao: '' };
   const { objetivo } = montarConteudo(estudoCom(p, { textos }));
-  for (const dito of ['curto-circuito', 'correntes', 'capacidade de interrupção', 'disparo', 'aquecimento dos cabos']) expect(objetivo).toContain(dito);
+  for (const dito of ['curto-circuito', 'correntes', 'capacidade de interrupção', 'disparo']) expect(objetivo).toContain(dito);
+  expect(objetivo).not.toContain('aquecimento');
+  const { verificarDisparo: _, ...semDisparo } = p.curto!;
+  expect(montarConteudo(estudoCom({ ...p, curto: semDisparo }, { textos })).objetivo).not.toContain('disparo');
   const meu = estudoCom(p);
   meu.textos.objetivo = 'Meu objetivo.';
   expect(montarConteudo(meu).objetivo).toBe('Meu objetivo.');
@@ -297,24 +259,26 @@ test('a linha do transformador ao quadro: aviso no Word, e a conclusão ressalva
 test('a memória de cada linha vai com a das outras verificações', async () => {
   const d = await gerar(estudoCom(projetoComCurto()), { memoriaCompleta: true });
   const texto = tudo(d);
-  for (const dito of ['Ik máxima no quadro QDG', 'Ik mínima no fim da linha', 'Disparo instantâneo', 'Energia que o cabo suporta',
-    'Curto-circuito, interrupção:', 'Curto-circuito, disparo:', 'Curto-circuito, cabo: Conferido no catálogo']) expect(texto).toContain(dito);
+  for (const dito of ['Ik máxima no quadro QDG', 'Ik mínima no fim da linha', 'Disparo instantâneo',
+    'Curto-circuito, interrupção:', 'Curto-circuito, disparo:']) expect(texto).toContain(dito);
+  expect(texto).not.toContain('Curto-circuito, cabo:');
   expect(d.paragrafos.filter((p) => p.estilo === 'Heading2').map((p) => p.texto).join('\n')).toContain('Quadro QD1, disjuntor geral');
 });
 
 test('só reserva aparece como tal, e nunca ATENDE', async () => {
   const p = projetoComCurto();
   p.circuitos.push(circuito('r1', 'QDG', 'A', [carga({ reserva: true })], { numero: '9', nome: 'Reserva' }));
+  p.curto!.particulares.r1 = { analisar: true };
   const d = await gerar(estudoCom(p));
   const linha = tabelaCom(d, ...RESULTADO)[0].find((l) => l[0] === 'Circuito 9 “Reserva”')!;
-  expect(linha.slice(1)).toEqual(['só reserva', '–', '–', '–', '–', '–']);
+  expect(linha.slice(1)).toEqual(['só reserva', '–', '–', '–', '–']);
   expect(tudo(d)).toContain('só há cargas de reserva, e o trecho não tem o que verificar no curto-circuito');
 });
 
 test('sem curva, sem letra; e os avisos do curto', async () => {
   const p = projetoComCurto();
   p.curto!.disjuntores.push({ id: 'cx', ...structuredClone(LINHAS_PRONTAS.find((x) => x.nome === 'ComPacT NSXm E')!) });
-  p.curto!.particulares.c1 = { linhaId: 'cx' };
+  p.curto!.particulares.c1 = { analisar: true, linhaId: 'cx' };
   p.circuitos[1].cargas.push(carga({ id: 'm', tipo: 'motor-tri', cv: '1' }));
   const d = await gerar(estudoCom(p));
   expect(tabelaCom(d, ...RESULTADO)[0][2][1]).toBe('16 A · ComPacT NSXm E');
@@ -327,7 +291,7 @@ test('sem curva, sem letra; e os avisos do curto', async () => {
 test('a conclusão e a situação consideram o curto', () => {
   const ok = conclusaoSugerida(estudoCom(projetoComCurto()));
   expect(ok).toContain('Situação do projeto: ATENDE.');
-  expect(ok).toContain('interrupção, disparo instantâneo e aquecimento do cabo');
+  expect(ok).toContain('Curto-circuito (interrupção e disparo instantâneo), em 7 linhas: 7 atendem');
   expect(ok).not.toContain('Não verifica curto-circuito');
   expect(ok).toContain('coordenação de retaguarda');
   const ruim = conclusaoSugerida(estudoCom(comProblemas()));
@@ -350,8 +314,8 @@ test('o Word da revisão emitida concorda com o que foi emitido', async () => {
   expect(linhas).toHaveLength(emitido.linhas.length);
   const dito = { atende: 'ATENDE', 'nao-atende': 'NÃO ATENDE', pendente: 'PENDENTE' };
   const vereditos = (x: (string | null)[]) => x.join('|');
-  expect(linhas.map((l) => vereditos([l[2], l[4], l[5], l[6]])).sort()).toEqual(emitido.linhas.map((l) => vereditos([
-    textoDaCorrente(l.maxima), dito[l.interrompe], l.dispara ? dito[l.dispara] : '–', l.aquece ? dito[l.aquece] : '–',
+  expect(linhas.map((l) => vereditos([l[2], l[4], l[5]])).sort()).toEqual(emitido.linhas.map((l) => vereditos([
+    textoDaCorrente(l.maxima), dito[l.interrompe], l.dispara ? dito[l.dispara] : '–',
   ])).sort());
   expect(detalharDivergenciasQuadros({ ...e, emissoes: [emissao] })).toEqual([]);
 });

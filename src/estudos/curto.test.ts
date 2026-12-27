@@ -28,7 +28,17 @@ const ler = (texto: string) => {
   if (!lido.ok) throw new Error(lido.mensagem);
   return lido.conteudo;
 };
-const arquivo = (estudo: unknown, versao = 9) => JSON.stringify({ formato: 'ferramentas-eng', versao, tipo: 'estudo', estudo });
+// Como a 0.7.0 gravava: sem as escolhas, e com o que ela emitia do disparo e do aquecimento do cabo.
+const comoNa070 = (mudar?: Parameters<typeof semEmissao>[0]): EstudoQuadros => {
+  const e = emitir(semEmissao(mudar));
+  for (const c of [e.projeto.curto!, e.emissoes[0].curto!]) {
+    delete c.verificarDisparo;
+    for (const x of Object.values(c.particulares)) delete x.analisar;
+  }
+  for (const l of e.emissoes[0].curto!.linhas) if (l.dispara) l.aquece = 'atende';
+  return e;
+};
+const arquivo = (estudo: unknown, versao = 10) => JSON.stringify({ formato: 'ferramentas-eng', versao, tipo: 'estudo', estudo });
 const CORRENTE: FonteDeCurto = { modo: 'corrente', maxima: 6, minima: 4 };
 
 test('o exemplo atende: as mudanças dos testes partem daí', () => {
@@ -36,9 +46,15 @@ test('o exemplo atende: as mudanças dos testes partem daí', () => {
 });
 
 describe('versão do arquivo', () => {
-  test('9 só com curto, ligado ou não; sem ele, a de antes', () => {
-    expect(versaoMinima(semEmissao())).toBe(9);
-    expect(versaoMinima(semEmissao((p) => { p.curto!.ligado = false; }))).toBe(9);
+  test('10 só com as escolhas do disparo ou de um circuito, no projeto ou no emitido; 9 com curto, ligado ou não; sem ele, a de antes', () => {
+    expect(versaoMinima(semEmissao())).toBe(10);
+    const com = (dados: Partial<Curto>) => semEmissao((p) => { p.curto = { ...p.curto!, verificarDisparo: undefined, particulares: {}, ...dados }; });
+    expect([versaoMinima(com({})), versaoMinima(com({ ligado: false })), versaoMinima(com({ particulares: { c1: { disparo: 1 } } }))]).toEqual([9, 9, 9]);
+    expect([versaoMinima(com({ verificarDisparo: true })), versaoMinima(com({ particulares: { c1: { analisar: true } } }))]).toEqual([10, 10]);
+    const antiga = comoNa070();
+    expect(versaoMinima(antiga)).toBe(9);
+    antiga.emissoes[0].curto!.verificarDisparo = true;
+    expect(versaoMinima(antiga)).toBe(10);
     const sem = semEmissao((p) => { delete p.curto; });
     expect([versaoMinima(sem), versaoMinima(emitir(sem))]).toEqual([8, 8]);
   });
@@ -46,7 +62,7 @@ describe('versão do arquivo', () => {
   test('retirado depois de emitido: a emissão ainda o leva', () => {
     const e = emitir(semEmissao());
     delete e.projeto.curto;
-    expect(versaoMinima(e)).toBe(9);
+    expect(versaoMinima(e)).toBe(10);
     e.emissoes = [];
     expect(versaoMinima(e)).toBe(8);
   });
@@ -59,8 +75,8 @@ describe('versão do arquivo', () => {
     expect(Object.keys(emitir(semEmissao()).emissoes[0])).toEqual([...DE_ANTES, 'curto']);
   });
 
-  test('um arquivo da versão 10 pede atualização', () => {
-    expect(lerArquivo(arquivo(semEmissao(), 10))).toEqual({ ok: false, mensagem: 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.' });
+  test('um arquivo da versão 11 pede atualização', () => {
+    expect(lerArquivo(arquivo(semEmissao(), 11))).toEqual({ ok: false, mensagem: 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.' });
   });
 });
 
@@ -94,7 +110,7 @@ describe('ida e volta', () => {
     const salvo = (await abrirEstudo(e.id)) as EstudoQuadros;
     expect(doCurto(salvo)).toBe(antes);
     for (const texto of [exportarEstudo(salvo), await textoDoBackup()]) {
-      expect(JSON.parse(texto).versao).toBe(9);
+      expect(JSON.parse(texto).versao).toBe(curto(e).verificarDisparo ? 10 : 9);
       await banco.estudos.clear();
       await importar(ler(texto), 'substituir');
       const volta = (await abrirEstudo(e.id)) as EstudoQuadros;
@@ -111,17 +127,75 @@ describe('ida e volta', () => {
     const junto = (await abrirEstudo(e.id)) as EstudoQuadros;
     expect(junto.projeto).not.toHaveProperty('curto');
     expect(junto.emissoes).toStrictEqual(e.emissoes);
-    expect(JSON.parse(exportarEstudo(junto)).versao).toBe(9);
+    expect(JSON.parse(exportarEstudo(junto)).versao).toBe(10);
   });
 
-  test('o backup sobe para a 9 por causa de um só estudo, e não muda os outros', async () => {
+  test('o backup sobe para a 10 por causa de um só estudo, e não muda os outros', async () => {
     await salvarEstudo({ ...semEmissao((p) => { delete p.curto; }), id: 'outro' });
     expect(JSON.parse(await textoDoBackup()).versao).toBe(8);
     await salvarEstudo(semEmissao());
     const copia = JSON.parse(await textoDoBackup());
-    expect(copia.versao).toBe(9);
+    expect(copia.versao).toBe(10);
     expect(copia.estudos).toEqual(await banco.estudos.toArray());
   });
+});
+
+describe('estudo da 0.7.0', () => {
+  const analisados = (e: EstudoQuadros) => Object.entries(curto(e).particulares).filter(([, x]) => x.analisar).map(([alvo]) => alvo).sort();
+  const abrir = async (id: string) => (await abrirEstudo(id)) as EstudoQuadros;
+
+  test('abre com os circuitos que têm dados próprios marcados, sem perder nada; no banco e no backup, como estava', async () => {
+    const e = comoNa070((p) => { p.curto!.particulares.c2 = { analisar: true }; });
+    await banco.estudos.put(structuredClone(e));
+    expect(legivel(e)).toBe(true);
+    const aberto = await abrir(e.id);
+    expect(analisados(aberto)).toEqual(['c1', 'c3']);
+    expect(curto(aberto)).not.toHaveProperty('verificarDisparo');
+    for (const x of Object.values(curto(aberto).particulares)) delete x.analisar;
+    expect(aberto).toEqual(e);
+    expect(await banco.estudos.get(e.id)).toEqual(e);
+    expect(JSON.parse(await textoDoBackup())).toMatchObject({ versao: 9, estudos: [JSON.parse(JSON.stringify(e))] });
+  });
+
+  test('importado, também; e desligado, fica como estava', async () => {
+    const e = comoNa070();
+    await importar(ler(arquivo(e, 9)), 'substituir');
+    expect(analisados(await abrir(e.id))).toEqual(['c1', 'c2', 'c3']);
+    curto(e).ligado = false;
+    await importar(ler(arquivo(e, 9)), 'substituir');
+    expect(await abrir(e.id)).toEqual({ ...e, emissoes: expect.anything() });
+  });
+
+  test('gravar o que se abriu, ou uma edição guardada de antes, não acusa mudança em outra janela; uma mudança de verdade, sim', async () => {
+    const e = comoNa070();
+    await banco.estudos.put(structuredClone(e));
+    const aberto = await abrir(e.id);
+    await expect(salvarEstudo({ ...aberto, cliente: 'x' }, [marcaDe(aberto)])).resolves.toBeTruthy();
+    await banco.estudos.put(structuredClone(e));
+    await expect(salvarEstudo({ ...e, cliente: 'x' }, [marcaDe(e)])).resolves.toBeTruthy();
+    await banco.estudos.put({ ...structuredClone(e), cliente: 'y' });
+    await expect(salvarEstudo({ ...aberto, cliente: 'x' }, [marcaDe(aberto)])).rejects.toThrow('outra janela');
+  });
+
+  test('a revisão emitida nela: diz o que deixou de ser verificado, uma vez, e nada mais', async () => {
+    const e = comoNa070((p) => { p.curto!.particulares.c2 = { analisar: true }; });
+    await banco.estudos.put(e);
+    const aberto = await abrir(e.id);
+    const doCurto = detalharDivergenciasQuadros(aberto).filter((d) => d.curto?.length).map((d) => [d.alvoId, d.curto]);
+    expect(doCurto).toEqual([
+      [null, ['verificação do disparo no fim da linha (retirada)', 'verificação do aquecimento do cabo (retirada)']],
+      ['c2', ['verificações de curto-circuito (retiradas)']],
+    ]);
+    curto(aberto).verificarDisparo = true;
+    expect(ditos(aberto, null)).toEqual(['verificação do aquecimento do cabo (retirada)']);
+    expect(ditos(aberto, 'c1')).toEqual([]);
+  });
+});
+
+test('ligar o disparo depois de emitir é dito no projeto, sem repetir em cada linha', () => {
+  const e = emitir(semEmissao((p) => { delete p.curto!.verificarDisparo; }));
+  curto(e).verificarDisparo = true;
+  expect(detalharDivergenciasQuadros(e).filter((d) => d.curto?.length)).toMatchObject([{ alvoId: null, curto: ['verificação do disparo no fim da linha (incluída)'] }]);
 });
 
 test('dados próprios de um disjuntor que não existe mais: não são gravados nem entregues, e o resto fica', async () => {
@@ -170,6 +244,8 @@ describe('leitor estrito: recusado antes de gravar, dizendo o lugar e o campo', 
     [`${LINHA}: identificação (`, (c) => { c.disjuntores[1].id = 'l1'; }],
     ['curto-circuito: dados próprios de um disjuntor (', (c) => { delete c.particulares; }],
     ['curto-circuito: dados próprios de um disjuntor (', (c) => { c.particulares = []; }],
+    ['curto-circuito: verificar o disparo no fim da linha (', (c) => { c.verificarDisparo = false; }],
+    [`${MEU}: analisar o circuito no curto-circuito (`, (c) => { particulares(c).c2.analisar = false; }],
     [`${MEU} (`, (c) => { particulares(c).c2 = null; }],
     [`${MEU}: linha de disjuntores (`, (c) => { particulares(c).c2.linhaId = null; }],
     [`${MEU}: corrente de disparo (`, (c) => { particulares(c).c2.disparo = '5'; }],
@@ -246,7 +322,7 @@ describe('a revisão emitida', () => {
     expect(x!.linhas.map((l) => l.alvoId).sort()).toEqual(['QD1', 'QD1:geral', 'QDG', 'c1', 'c2', 'c3', 'c3:secundario']);
     expect(x!.linhas.find((l) => l.alvoId === 'c1')).toEqual({
       alvoId: 'c1', maxima: r.linhas.c1.noInicio.maxima, minima: r.linhas.c1.minimaNoFim, capacidade: 20, linhaId: 'l1',
-      interrompe: 'atende', dispara: 'atende', aquece: 'atende',
+      interrompe: 'atende', dispara: 'atende', aquece: null,
     });
     expect(x!.linhas.find((l) => l.alvoId === 'QD1:geral')).toMatchObject({ capacidade: 15, minima: null, interrompe: 'atende', dispara: null, aquece: null });
     expect(x).not.toHaveProperty('porTerminar');
@@ -319,12 +395,12 @@ describe('o que mudou desde a emissão', () => {
   });
 
   test.each<[string, string, (c: Curto) => void, string[]]>([
-    ['a escolha da linha', 'c2', (c) => { delete c.particulares.c2; }, ['escolha da linha de disjuntores', 'resultado do aquecimento do cabo']],
+    ['a escolha da linha', 'c2', (c) => { delete c.particulares.c2.linhaId; }, ['escolha da linha de disjuntores']],
     ['a capacidade própria', 'c2', (c) => { c.particulares.c2.capacidade = { ka: 12, tensao: 380 }; }, ['capacidade de interrupção própria']],
     ['o disparo próprio', 'c3:secundario', (c) => { c.particulares['c3:secundario'].disparo = 210; }, ['corrente de disparo própria']],
     ['o I²t próprio', 'c3:secundario', (c) => { c.particulares['c3:secundario'].energia!.i2t = 1; }, ['I²t próprio']],
     ['a referência da conferência', 'c1', (c) => { c.particulares.c1.conferido!.referencia = 'outra'; }, ['conferência no catálogo']],
-    ['a conferência retirada', 'c1', (c) => { delete c.particulares.c1.conferido; }, ['conferência no catálogo (retirada)', 'resultado do aquecimento do cabo']],
+    ['a conferência retirada', 'c1', (c) => { delete c.particulares.c1.conferido; }, ['conferência no catálogo (retirada)']],
     ['a conferência feita', 'c2', (c) => { c.particulares.c2.conferido = structuredClone(c.particulares.c1.conferido!); }, ['conferência no catálogo (feita)']],
     ['a capacidade do geral', 'QD1:geral', (c) => { c.particulares['QD1:geral'].capacidade!.ka = 14; }, ['capacidade de interrupção própria']],
   ])('%s: dito no disjuntor, e só nele', (_, alvo, mudar, textos) => {
@@ -334,14 +410,14 @@ describe('o que mudou desde a emissão', () => {
     expect(detalharDivergenciasQuadros(e).filter((d) => d.curto?.length).map((d) => d.alvoId)).toEqual([alvo]);
   });
 
-  test('a fonte mais forte muda a Ik, vence a conferência e reprova o geral: cada um diz o seu', () => {
+  test('a fonte mais forte muda a Ik e reprova os disjuntores: cada um diz o seu', () => {
     const e = emitir(semEmissao());
     curto(e).fonte = { modo: 'corrente', maxima: 40, minima: 4 };
     const d = detalharDivergenciasQuadros(e);
     const de = (alvo: string | null) => d.find((x) => x.alvoId === alvo)!;
     expect(de(null)).toMatchObject({ curto: ['tipo de fonte do curto-circuito', 'Ik máxima na origem'], situacao: { emitida: true, atual: false } });
     expect(de('QD1').curto).toContain('Ik máxima no quadro');
-    expect(de('c1')).toMatchObject({ situacao: { atual: false }, curto: expect.arrayContaining(['Ik máxima no disjuntor', 'Ik mínima no fim da linha', 'resultado do aquecimento do cabo']) });
+    expect(de('c1')).toMatchObject({ situacao: { atual: false }, curto: expect.arrayContaining(['Ik máxima no disjuntor', 'Ik mínima no fim da linha', 'resultado da interrupção']) });
     expect(de('c1').curto).not.toContain('conferência no catálogo');
     curto(e).particulares['QD1:geral'].capacidade!.ka = 1;
     expect(detalharDivergenciasQuadros(e).find((x) => x.alvoId === 'QD1:geral')).toMatchObject({

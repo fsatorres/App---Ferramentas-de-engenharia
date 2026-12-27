@@ -16,7 +16,7 @@ export type DoCurto = { e: EstudoQuadros; p: Projeto; r: ResultadoNaTela; quadro
 
 const VEREDITOS = { atende: 'ATENDE', 'nao-atende': 'NÃO ATENDE', pendente: 'PENDENTE' };
 const veredito = (v: Verificacao | undefined) => (v ? VEREDITOS[v.classe] : '–');
-const DAS_VERIFICACOES = (x: CurtoNaLinha) => ([['interrupção', x.interrupcao], ['disparo', x.disparo], ['cabo', x.cabo]] as const)
+const DAS_VERIFICACOES = (x: CurtoNaLinha) => ([['interrupção', x.interrupcao], ['disparo', x.disparo]] as const)
   .flatMap(([nome, v]) => (v ? [{ nome, ...v }] : []));
 
 export const BARRAMENTO_E_DPS = 'Barramento e DPS precisam suportar a Ik de cada quadro: o app não verifica.';
@@ -25,7 +25,7 @@ const tabela = (titulo: string, colunas: string[], linhas: string[][], proporcoe
   ({ tabela: { titulo, colunas, linhas, proporcoes, compacta: true } satisfies Tabela });
 
 export const normasDoCurto = [
-  'NBR 5410:2004: 5.3.5.5 (curto-circuito: interrupção e aquecimento), 6.3.4.3.2 (disparo) e Tabela 30 (k dos condutores)',
+  'NBR 5410:2004: 5.3.5.5 (curto-circuito: interrupção), 6.3.4.3.2 (disparo) e Tabela 30 (k dos condutores)',
   'IEC 60909: fatores de tensão em baixa tensão e fator KT dos transformadores',
 ];
 
@@ -68,8 +68,6 @@ export function premissasDoCurto(p: Projeto, cabos: Cabo[]): string[] {
     ...(fonte.modo === 'transformador' && fonte.cabo ? ['O cabo do transformador da fonte até a origem só entra na impedância: não é verificado em capacidade, queda nem curto-circuito.'] : []),
     'Interrupção: capacidade do disjuntor igual ou maior que a Ik máxima no ponto dele. Disparo: Ik mínima no fim da linha igual ou '
       + 'maior que a corrente que garante o instantâneo; sem o valor do fabricante, 5, 10 ou 20 × In (curvas B, C e D), só até 125 A.',
-    'Cabo: I²t do disjuntor até k²S². Com o disparo atendido, basta I² × 0,1 s caber, supondo a abertura em até 0,1 s. Sem o I²t, '
-      + 'vale a conferência no catálogo, com a referência; sem ela, fica pendente.',
     'Geradores, geração solar e baterias não entram na conta, nem a contribuição dos motores. Não se verificam a capacidade de '
       + 'interrupção do polo neutro e as faltas entre um transformador e o disjuntor do secundário dele.',
     'O aquecimento do condutor de proteção no curto-circuito não é verificado: a seção dele vem da Tabela 58 da NBR 5410.',
@@ -115,7 +113,7 @@ function pontos({ quadros }: DoCurto, curto: ResultadoCurto): Bloco {
     linhas.map(({ nome, ik }) => [nome, textoDaCorrente(ik?.maxima ?? null, casasNoPonto(curto, ik?.maxima ?? null)), ik?.tipo ?? '–']), [3, 2, 3]);
 }
 
-// ---- Disjuntores e conferências ----
+// ---- Disjuntores ----
 
 // Cada linha usada sai uma vez, com o que ela tem nas correntes e tensões em que é usada.
 function linhasUsadas({ p }: DoCurto, curto: ResultadoCurto): Bloco[] {
@@ -159,23 +157,6 @@ function proprios({ e, p }: DoCurto, curto: ResultadoCurto): Bloco[] {
     ['Linha', 'Linha escolhida', 'Capacidade própria', 'Disparo próprio', 'I²t próprio'], linhas, [30, 17, 17, 12, 24])] : [];
 }
 
-// Só as que valem: o que a linha tem hoje e, à parte, o que foi conferido. A que deixou de valer aparece no motivo da linha.
-function conferencias({ p }: DoCurto, curto: ResultadoCurto): Bloco[] {
-  const linhas = Object.entries(curto.linhas).flatMap(([alvo, x]) => {
-    const c = x.conferido ? p.curto!.particulares[alvo]?.conferido : undefined;
-    if (!c) return [];
-    const { ik, secao, neutro, in: corrente } = x.aConferir!;
-    const secoes = (fase: number, doNeutro: number | null) => `${paraCampo(fase)}${doNeutro === null ? '' : ` (neutro ${paraCampo(doNeutro)})`}`;
-    return [[
-      nomeDoAlvo(p, alvo), c.referencia.trim(), textoDaCorrente(ik), textoDaCorrente(c.ik), secoes(secao, neutro), secoes(c.secao, c.neutro), paraCampo(corrente),
-    ]];
-  });
-  return linhas.length ? [
-    tabela('Cabos conferidos no catálogo do fabricante', ['Linha', 'Referência do catálogo', 'Ik no cabo', 'Ik conferida (até)', 'Seção (mm²)', 'Seção conferida (a partir de)', 'In (A)'],
-      linhas, [23, 25, 10, 12, 12, 12, 6]),
-  ] : [];
-}
-
 // ---- Resultado por quadro ----
 
 // Sem linha no curto e só com cargas de reserva: o trecho não é dimensionado.
@@ -190,10 +171,10 @@ function doQuadro(c: DoCurto, curto: ResultadoCurto, q: Quadro): Bloco[] {
   if (!alvos.length) return [];
   const linhas = alvos.map(([alvo, titulo]) => {
     const x = curto.linhas[alvo];
-    if (!x) return [titulo, 'só reserva', '–', '–', '–', '–', '–'];
+    if (!x) return [titulo, 'só reserva', '–', '–', '–', '–'];
     return [
       titulo, textoDoConferido(x), textoDaCorrente(x.noInicio.maxima, x.casas?.maxima),
-      textoDaCorrente(x.disparo ? x.minimaNoFim : null, x.casas?.minima), veredito(x.interrupcao), veredito(x.disparo), veredito(x.cabo),
+      textoDaCorrente(x.disparo ? x.minimaNoFim : null, x.casas?.minima), veredito(x.interrupcao), veredito(x.disparo),
     ];
   });
   // Os motivos e o que resolve, só do que não atende ou está pendente; o mesmo texto em várias linhas sai uma vez.
@@ -207,8 +188,8 @@ function doQuadro(c: DoCurto, curto: ResultadoCurto, q: Quadro): Bloco[] {
     motivos.set(texto, [...(motivos.get(texto) ?? []), titulo]);
   }
   return [
-    tabela(`${nomeDoQuadro(q)}: curto-circuito`, ['Linha', 'Disjuntor', 'Ik máx.', 'Ik mín.', 'Interrupção', 'Disparo', 'Cabo'], linhas,
-      [25, 21, 10, 10, 13, 11, 11]),
+    tabela(`${nomeDoQuadro(q)}: curto-circuito`, ['Linha', 'Disjuntor', 'Ik máx.', 'Ik mín.', 'Interrupção', 'Disparo'], linhas,
+      [28, 23, 11, 11, 14, 13]),
     ...(motivos.size ? [{ topicos: [...motivos].map(([texto, titulos]) => `${titulos.join(', ')}: ${texto}`) }] : []),
   ];
 }
@@ -216,8 +197,8 @@ function doQuadro(c: DoCurto, curto: ResultadoCurto, q: Quadro): Bloco[] {
 export function secaoDoCurto(c: DoCurto): Bloco[] {
   const curto = c.r.curto!;
   return [
-    { texto: 'Em cada linha se verificam a interrupção, o disparo instantâneo e o aquecimento do cabo; no disjuntor geral e no do '
-      + 'trecho depois de um transformador entre quadros, só a interrupção. Os fatores e as hipóteses estão nas premissas.' },
+    { texto: `Nos disjuntores dos quadros e nos dos circuitos marcados se verifica a interrupção${c.p.curto!.verificarDisparo ? ' e, no fim de cada linha, o disparo instantâneo' : ''}. `
+      + 'Os fatores e as hipóteses estão nas premissas.' },
     fonte(c),
     pontos(c, curto),
     { texto: BARRAMENTO_E_DPS },
@@ -225,13 +206,12 @@ export function secaoDoCurto(c: DoCurto): Bloco[] {
     ...proprios(c, curto),
     { texto: 'Ik máx.: no ponto do disjuntor. Ik mín.: no fim da linha. “–”: não se aplica ou não calculado.' },
     ...c.quadros.flatMap((q) => doQuadro(c, curto, q)),
-    ...conferencias(c, curto),
   ];
 }
 
 // ---- Memória ----
 
-// O que o curto soma à memória de um trecho: os passos das três verificações e o veredito de cada uma.
+// O que o curto soma à memória de um trecho: os passos das verificações e o veredito de cada uma.
 export const memoriaDaLinha = (x: CurtoNaLinha | undefined): { passos: Passo[]; textos: string[] } => ({
   passos: verificacoesDe(x).flatMap((v) => v.passos),
   textos: x ? DAS_VERIFICACOES(x).map((v) => `Curto-circuito, ${v.nome}: ${v.texto}`) : [],

@@ -115,6 +115,7 @@ export type LinhaDeDisjuntor = {
   capacidades: { ate: number; ka: number }[]; // V entre fases, em ordem crescente
   correntes: FaixaDeCorrente[];
 };
+// Da 0.7.0, que verificava o cabo: fica no arquivo, sem uso.
 // O que havia quando o usuário conferiu o cabo no catálogo. `ik`: a corrente no cabo, em A; `tensao` entre fases, onde o
 // disjuntor está; `dadosDaLinha` e `proprios`: os da linha de disjuntores usada e os do disjuntor, só para comparar.
 export type Conferencia = {
@@ -123,13 +124,16 @@ export type Conferencia = {
   linhaId: string | null; dadosDaLinha: string | null; proprios: string | null;
 };
 export type DisjuntorParticular = {
+  analisar?: true; // só no alvo de um circuito: entra no curto-circuito, com os dois trechos dele
   linhaId?: string; // outra linha que não a primeira que serve
-  // Valores próprios. A capacidade, em kA, e a energia valem até a `tensao`, entre fases; a energia, também só até a `ik` dela.
+  // Valores próprios. A capacidade, em kA, vale até a `tensao`, entre fases. A energia é da 0.7.0, como a conferência.
   capacidade?: { ka: number; tensao: number }; disparo?: number; energia?: PontoDeEnergia & { tensao: number };
   conferido?: Conferencia;
 };
 export type Curto = {
-  ligado: boolean; fonte: FonteDeCurto; disjuntores: LinhaDeDisjuntor[];
+  ligado: boolean;
+  verificarDisparo?: true; // o disparo instantâneo no fim da linha; ausente: não
+  fonte: FonteDeCurto; disjuntores: LinhaDeDisjuntor[];
   particulares: Record<string, DisjuntorParticular>; // pelo alvo do trecho; o geral de um quadro, `alvoDoGeral(id)`
 };
 
@@ -317,6 +321,31 @@ export const alvosDeDisjuntor = (p: Projeto): Set<string> => new Set([
   ...[...p.quadros, ...p.circuitos].flatMap((x) => (x.transformador ? [x.id, alvoDoSecundario(x.id)] : [x.id])),
   ...p.quadros.filter((q) => geralDoQuadro(q, { dimensionado: null })).map((q) => alvoDoGeral(q.id)),
 ]);
+
+// Um circuito só entra no curto-circuito se o usuário o marcar.
+export const circuitoAnalisado = (p: Projeto, { id }: Circuito): boolean => p.curto?.particulares?.[id]?.analisar === true;
+
+// Os disjuntores que o curto-circuito verifica: os dos quadros e os dos circuitos marcados.
+export function alvosAnalisados(p: Projeto): Set<string> {
+  const alvos = alvosDeDisjuntor(p);
+  for (const c of p.circuitos) if (!circuitoAnalisado(p, c)) [c.id, alvoDoSecundario(c.id)].forEach((alvo) => alvos.delete(alvo));
+  return alvos;
+}
+
+// A 0.7.0 verificava todos os circuitos: o que tem algum dado próprio, no trecho ou no de depois do transformador, continua
+// analisado. Só com o curto-circuito ligado; sem o que marcar, devolve o mesmo projeto.
+export function marcarOsComDados(p: Projeto): Projeto {
+  if (p.curto?.ligado !== true) return p;
+  const { particulares } = p.curto;
+  const temDados = (alvo: string) => {
+    const { analisar: _, ...proprios } = particulares[alvo] ?? {};
+    return Object.keys(proprios).length > 0;
+  };
+  const marcar = p.circuitos.filter((c) => !circuitoAnalisado(p, c) && (temDados(c.id) || (c.transformador && temDados(alvoDoSecundario(c.id)))));
+  if (!marcar.length) return p;
+  const marcados = Object.fromEntries(marcar.map(({ id }) => [id, { ...particulares[id], analisar: true as const }]));
+  return { ...p, curto: { ...p.curto, particulares: { ...particulares, ...marcados } } };
+}
 
 // Os que guardam dados próprios. O disjuntor geral de um quadro que passou à origem, ou ganhou transformador, não vale mas volta
 // como era se o quadro voltar: só sai retirado, ou com o quadro.
