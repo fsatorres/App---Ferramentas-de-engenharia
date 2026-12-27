@@ -1,6 +1,6 @@
 # Ponto de retomada
 
-Atualizado em 26/12/2026. Ramo atual: `etapa-1f`, que contém os anteriores. O `main` vai até a 0.4.1; juntar versões novas depois que o usuário testar e aprovar.
+Atualizado em 26/12/2026. Ramo atual: `etapa-1g`, que contém os anteriores. O `main` vai até a 0.4.1; juntar versões novas depois que o usuário testar e aprovar.
 
 **Site publicado:** https://fsatorres.github.io/App---Ferramentas-de-engenharia/, versão 0.7.0, ramo `gh-pages` (só o `dist` e `.nojekyll`). O repositório é público: conferir o conteúdo antes de cada envio. Publicar versão nova só com a confirmação do usuário. Em http://localhost:4173 ainda está a 0.4.1.
 
@@ -10,9 +10,22 @@ Atualizado em 26/12/2026. Ramo atual: `etapa-1f`, que contém os anteriores. O `
 
 **Versão 0.6.0 (48201a9), publicada em 26/12/2026 com autorização do usuário (gh-pages 89078f9), substituída pela 0.7.0 no mesmo dia.** Transformador para carga específica, dentro de um circuito ([plano](plano-etapa-1e.md)), e correção da queda própria dos circuitos de duas fases com neutro e cargas de fatores de potência diferentes, que até a 0.5.0 podia sair até uns 6% (relativo) menor que a real. 2.478 testes e 44 no Chrome; revisões finais sem achado crítico ou importante. Compilada em `app-nova-versao-0.6.0`, ao lado do repositório.
 
+**Versão 0.7.1 (d8b58af), pronta em 26/12/2026, NÃO publicada: espera a confirmação do usuário.** Curto-circuito simplificado a pedido dele ([plano](plano-etapa-1g.md)) e disjuntor em lista na tabela de circuitos. 2.912 testes e 47 no Chrome; revisão final "pronta para publicar". Compilada em `app-nova-versao-0.7.1`, ao lado do repositório. Exemplos `exemplo-j-*`.
+
 **Versão 0.7.0 (962e9c6), publicada em 26/12/2026 com autorização do usuário (gh-pages a656d49), em teste por ele.** Curto-circuito básico ([projeto](projeto-etapa-1f.md), [plano](plano-etapa-1f.md)): interrupção, disparo e aquecimento do cabo. 2.872 testes e 47 no Chrome; revisão final "pronta para publicar". Compilada em `app-nova-versao-0.7.0`, ao lado do repositório. Exemplos `exemplo-i-*`.
 
 **Depois:** queda em média tensão e, por último, o diagrama de blocos com a geração solar e o quadro CC.
+
+## Etapa 1, entrega 6b: curto-circuito simplificado (0.7.1)
+**Vale o que está aqui; o que a entrega 6 diz de conferência no catálogo, I²t por faixa e pendência por I²t deixou de valer.**
+- Analisados: disjuntor geral e alimentador de cada quadro, e circuitos marcados. Os demais escolhem só a curva, sem pendência.
+- A verificação é o kA. O disparo no fim da linha é opcional, desligado.
+- I²t: só o máximo que o cabo suporta (k²·S²), na especificação de compra. Sem campo, pendência nem reprovação. ATENDE não quer dizer I²t conferido.
+- Aviso sobre os disjuntores dos circuitos: só na tela. O Word e a folha não listam verificações de curto não feitas.
+- Especificação de 1 polo com o par de tensões ("220/380 V").
+- Arquivo na versão 10 quando há `analisar` ou `verificarDisparo`; a 0.7.0 o recusa sem alterar nada. Dados antigos de I²t e conferência ficam guardados, sem uso.
+- Conclusão do Word escrita à mão na 0.7.0 pode citar "aquecimento do cabo": reler antes de emitir.
+- Lista de materiais com a mesma especificação: última entrega do projeto.
 
 ## Etapa 1, entrega 6: curto-circuito básico
 ### Decisões tomadas na construção, para o usuário conferir
@@ -33,7 +46,6 @@ Seletividade, retaguarda, choques, polo neutro, motores, geradores, geração so
 ### Pendências menores
 - Reabrir o mesmo estudo com uma gravação em andamento que depois falha mostra a versão anterior; a edição fica na fila, com aviso. `useSalvamento.ts`, `descarregar` deveria esperar. **Corrigir na próxima versão.**
 - Word com 80 linhas reprovadas leva de 2 a 4 s para gerar.
-- Falta do fabricante o I²t do Easy9 (EZ9F13, EZ9F33, EZ9F56), por corrente nominal.
 - KT e fatores 1,05 e 0,95 conferidos só em fontes secundárias.
 - Não testados: iPhone, Firefox, impressão real e as páginas no Word.
 
