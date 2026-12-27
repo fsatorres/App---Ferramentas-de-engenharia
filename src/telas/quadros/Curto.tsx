@@ -3,7 +3,7 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto } from '../../modulos/quadros/calculo';
-import { alvosDoQuadro, casasNoPonto, kaMinimo, nomeDoPrincipal, textoDaCorrente, textoDoCurto, type CurtoNaLinha, type ResultadoCurto } from '../../modulos/quadros/curto';
+import { alvosDoQuadro, casasNoPonto, curvaDita, kaMinimo, nomeDoPrincipal, textoDaCorrente, textoDoCurto, type CurtoNaLinha, type ResultadoCurto } from '../../modulos/quadros/curto';
 import { familiaDoTrecho, indexarCabos } from '../../modulos/quadros/familias';
 import { LINHAS_PRONTAS } from '../../modulos/quadros/linhasProntas';
 import {
@@ -353,7 +353,7 @@ function Disjuntor({ alvo, titulo, linha, de, retirar, estudo, curto, editar, ao
       </div>
       {linha ? (
         <>
-          <div className="campo"><span className="rotulo">Disjuntor</span><span>{d ? [`${paraCampo(d.in)} A`, d.curva && `curva ${d.curva}`].filter(Boolean).join(', ') : '–'}</span></div>
+          <div className="campo"><span className="rotulo">Disjuntor</span><span>{d ? [`${paraCampo(d.in)} A`, curvaDita(d.in, d.curva) && `curva ${d.curva}`].filter(Boolean).join(', ') : '–'}</span></div>
           <div className="campo"><span className="rotulo">Curto no ponto</span><strong>{textoDoCurto(linha.noInicio.maxima, linha.casas?.maxima)}</strong></div>
           <ListaDeKa alvo={alvo} linha={linha} estudo={estudo} editar={editar} de={titulo} />
           <Veredito classe={classeDoCurto(linha)} />

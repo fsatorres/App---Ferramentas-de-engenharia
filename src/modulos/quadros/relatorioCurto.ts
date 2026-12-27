@@ -97,7 +97,7 @@ function fonte({ e, p }: DoCurto): Bloco {
   const linhas = f.modo === 'corrente' ? [
     ['Modo', 'Corrente de curto conhecida'],
     ['Ik máxima na origem (kA)', valor('maxima', f.maxima, 'não informada')],
-    ['Ik mínima na origem (kA)', valor('minima', f.minima, 'não informada')],
+    ...(comDisparo(p) ? [['Ik mínima na origem (kA)', valor('minima', f.minima, 'não informada')]] : []), // só o disparo a usa
   ] : [
     ['Modo', 'Transformador'],
     ['Ligação', 'Triângulo-estrela'],

@@ -98,7 +98,7 @@ export function alvosDoQuadro(p: Projeto, q: Quadro): [alvo: string, titulo: str
 // “16 A C · Linha A”; sem curva B, C ou D, sem a letra.
 export function textoDoConferido({ disjuntor, linha }: CurtoNaLinha): string {
   if (!disjuntor) return '–';
-  return [[`${paraCampo(disjuntor.in)} A`, disjuntor.curva].filter(Boolean).join(' '), linha && (linha.nome.trim() || 'linha sem nome')]
+  return [[`${paraCampo(disjuntor.in)} A`, curvaDita(disjuntor.in, disjuntor.curva)].filter(Boolean).join(' '), linha && (linha.nome.trim() || 'linha sem nome')]
     .filter(Boolean).join(' · ');
 }
 
@@ -107,6 +107,8 @@ export const estaDigitando = ({ campos }: PorTerminar, alvo: string) => campos.s
 
 const MULTIPLOS = { B: 5, C: 10, D: 20 }; // × In: o fim da faixa de disparo instantâneo de cada curva
 const MAXIMO_DA_CURVA = 125; // A
+// Acima disso o disjuntor não se pede por curva.
+export const curvaDita = (corrente: number, curva: Trecho['curva'] | null) => (cabe(corrente, MAXIMO_DA_CURVA) ? curva : null);
 
 const positivo = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const inteiro = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1;
@@ -226,7 +228,7 @@ function passosDoComprimento({ metros, livre, r, x, dr, dx, a, b }: Alcance, { t
 
 // ---- Disjuntores ----
 
-type Disjuntor = { alvo: string; in: number; curva: Trecho['curva']; tensao: number };
+type Disjuntor = { alvo: string; in: number; curva: Trecho['curva']; tensao: number; fase?: number }; // tensao: entre fases; fase: fase-neutro, nos circuitos
 type Achada = { linha: LinhaDeDisjuntor; faixa: FaixaDeCorrente };
 // Quem não tem curva B, C ou D não a leva no nome.
 const nomeDoDisjuntor = ({ in: corrente, curva }: Disjuntor, semCurva = false) => `disjuntor de ${paraCampo(corrente)} A${semCurva ? '' : `, curva ${curva}`}`;
@@ -299,10 +301,12 @@ function disparoDe(curto: Curto, d: Disjuntor, achada: SeHouver<Achada>): SeHouv
 
 // Como se pede no balcão. `noCabo`: o I²t que o cabo suporta e a corrente nele; null: sem cabo depois, ou o limite não se conhece.
 function especificar(d: Disjuntor, semCurva: boolean, polos: number, ik: number, noCabo: { i2t: number; corrente: number } | null): string {
-  const curva = semCurva || !cabe(d.in, MAXIMO_DA_CURVA) ? '' : `, curva ${d.curva}`;
+  const dita = semCurva ? null : curvaDita(d.in, d.curva);
+  // Como nos catálogos, o de 1 polo leva o par de tensões.
+  const tensao = polos === 1 && d.fase !== undefined && d.fase !== d.tensao ? `${paraCampo(d.fase)}/${paraCampo(d.tensao)}` : paraCampo(d.tensao);
   // Um arredondamento da conta não pode tirar 1 A²s de um valor exato.
   const i2t = noCabo && Math.floor(noCabo.i2t * (1 + 1e-12));
-  return `Disjuntor ${polos}P ${paraCampo(d.in)} A${curva}, mínimo ${paraCampo(kaMinimo(ik))} kA em ${paraCampo(d.tensao)} V`
+  return `Disjuntor ${polos}P ${paraCampo(d.in)} A${dita ? `, curva ${dita}` : ''}, mínimo ${paraCampo(kaMinimo(ik))} kA em ${tensao} V`
     + `${noCabo ? `, I²t máximo de ${formatar(i2t!, 0)} A²s no curto de ${emKa(noCabo.corrente).texto}` : ''}`;
 }
 
@@ -393,6 +397,7 @@ function calcularFonte(p: Projeto, fonte: FonteDeCurto, indice: ReturnType<typeo
 type Linha = {
   alvo: string; trecho: Trecho; resultado: ResultadoTrecho | undefined; condutor: Condutor; polos: number; carregados: number;
   tensao: number | undefined; // entre fases
+  fase?: number; // fase-neutro: só nos circuitos, os únicos com disjuntor de 1 polo
   avisos: string[];
   inicio: Ponto; onde: string; // onde o cabo começa
   noPonto: Condutor; // o que há ali: o disjuntor interrompe qualquer falta naquele ponto, e não só as dos condutores dele
@@ -541,7 +546,8 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
     return { v, sugestoes, capacidade: falta(capacidade) ? null : capacidade.ka, casas: aMais };
   }
 
-  const disjuntorDe = (alvo: string, trecho: Trecho, corrente: number, tensao: number): Disjuntor => ({ alvo, in: corrente, curva: trecho.curva, tensao });
+  const disjuntorDe = (alvo: string, trecho: Trecho, corrente: number, tensao: number, fase?: number): Disjuntor => (
+    { alvo, in: corrente, curva: trecho.curva, tensao, fase });
   const achar = (d: Disjuntor): SeHouver<Achada> => linhaDoDisjuntor(curto, d);
   const usada = (achada: SeHouver<Achada>) => (falta(achada) ? null : { id: achada.linha.id, nome: achada.linha.nome, fonte: achada.linha.fonte });
   const semCurva = (achada: SeHouver<Achada>) => !falta(achada) && achada.linha.curvas === null;
@@ -708,7 +714,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
 
   // A linha com o disjuntor no início: a interrupção e, se pedido, o disparo.
   function verificar(l: Linha) {
-    const { alvo, trecho, tensao, avisos } = l;
+    const { alvo, trecho, tensao, fase, avisos } = l;
     if (semCarga.has(alvo)) return;
     const ik = correnteEm(l.inicio.maxima, l.noPonto, 'maxima');
     const x = condutoresDe(l);
@@ -717,7 +723,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
       saida.linhas[alvo] = semResultado(motivo!, noPonto(ik), false, avisos);
       return;
     }
-    const d = disjuntorDe(alvo, trecho, x.d.in, tensao!);
+    const d = disjuntorDe(alvo, trecho, x.d.in, tensao!, fase);
     const achada = achar(d);
     const daEspera = new Set<Verificacao>();
     const suporta = suportavel(x.c);
@@ -800,7 +806,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
     const primeiro: Linha = {
       alvo: c.id, trecho: c.trecho, resultado: doCircuito, condutor: { fases: n, neutro: c.comNeutro }, polos: n, avisos: [],
       carregados: trafo?.ligacao === 'triangulo-estrela' ? 3 : carregadosDe(n, c.comNeutro, c.trecho.neutroCarregado),
-      tensao: tensoesDoQuadro(p, c.quadroId)?.linha, inicio: chegadas.get(c.quadroId) ?? NENHUM, noPonto: DO_QUADRO, onde: `no quadro ${quadro ? nomeDoQuadro(quadro) : 'sem nome'}`,
+      tensao: tensoesDoQuadro(p, c.quadroId)?.linha, fase: tensoesDoQuadro(p, c.quadroId)?.fase, inicio: chegadas.get(c.quadroId) ?? NENHUM, noPonto: DO_QUADRO, onde: `no quadro ${quadro ? nomeDoQuadro(quadro) : 'sem nome'}`,
     };
     verificar(primeiro);
     if (!trafo) continue;
@@ -814,7 +820,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
     const condutor: Condutor = { fases: monofasico ? 2 : 3, neutro: trafo.comNeutro };
     verificar({
       alvo: segundo, trecho: trafo.secundario, resultado: doCircuito?.secundario, condutor, polos: polosDepoisDoTrafo(trafo), noPonto: condutor,
-      carregados: monofasico ? 2 : carregadosDe(3, trafo.comNeutro, trafo.secundario.neutroCarregado), tensao: tensoes?.linha,
+      carregados: monofasico ? 2 : carregadosDe(3, trafo.comNeutro, trafo.secundario.neutroCarregado), tensao: tensoes?.linha, fase: tensoes?.fase,
       avisos: [soNaTela(`Um curto entre o ${nomeDoTrafo(c)} e o disjuntor do trecho depois dele não é verificado.`)], onde: `na saída do ${nomeDoTrafo(c)}`,
       inicio: semDados ? semTrafo(c) : semRetorno ? nosDois(() => ({ falta: SEM_RETORNO })) : seguir(fimDe(primeiro), (rede, x) => {
         const depois = passarPeloTrafo(rede, trafo.ligacao, trafo as Placa, tensoes!.linha, n, x);

@@ -229,7 +229,7 @@ test('corrente em cada ponto: um bloco por quadro, com a Ik e o kA mínimo, e os
   expect(c1).toHaveTextContent('ATENDE');
   // Atendendo, não há motivo a mostrar.
   expect(c1).not.toHaveTextContent('Capacidade de interrupção de');
-  expect(c1).toHaveTextContent(/Disjuntor 1P 16 A, curva C, mínimo [\d,]+ kA em 380 V, I²t máximo de [\d.]+ A²s no curto de [\d,]+ kA/);
+  expect(c1).toHaveTextContent(/Disjuntor 1P 16 A, curva C, mínimo [\d,]+ kA em 220\/380 V, I²t máximo de [\d.]+ A²s no curto de [\d,]+ kA/);
   // O nome leva ao circuito.
   await usuario.click(within(c1).getByRole('button', { name: TOMADAS }));
   const detalhe = await screen.findByRole('region', { name: /^Detalhe: Circuito 1/ });
@@ -467,6 +467,27 @@ test('Verificações leva à aba certa: a fonte à do curto, o circuito ao detal
   expect(await screen.findByRole('region', { name: 'Detalhe: Alimentador de QD1' })).toBeInTheDocument();
   await ir(/Tomadas/);
   expect(await screen.findByRole('region', { name: /^Detalhe: Circuito 1/ })).toBeInTheDocument();
+});
+
+test('acima de 125 A, a linha da aba não diz a curva', async () => {
+  await abrir(estudo((p) => { Object.assign(p.quadros[0].alimentador, { disjuntor: 160, secao: 95 }); }));
+  await pontos();
+  expect(within(item(PRINCIPAL)).getByText('160 A')).toBeInTheDocument();
+  expect(item(PRINCIPAL)).not.toHaveTextContent('curva C');
+});
+
+test.each([
+  [true, false], [false, true],
+])('Verificações com disparo %s: a seletividade e os circuitos não marcados', async (disparo, soRegistrada) => {
+  await abrir(estudo((_, k) => { if (!disparo) delete k.verificarDisparo; }), 'Verificações');
+  expect(screen.getByText(soRegistrada ? 'Seletividade entre proteções (a curva é só registrada)' : 'Seletividade entre proteções')).toBeInTheDocument();
+  expect(screen.getByText('Curto-circuito nos circuitos não marcados: eles não são analisados')).toBeInTheDocument();
+});
+
+test('sem o curto, Verificações não fala em circuitos marcados', async () => {
+  await abrir(semCurto(), 'Verificações');
+  expect(screen.getByText('Seletividade entre proteções (a curva é só registrada)')).toBeInTheDocument();
+  expect(screen.queryByText(/circuitos não marcados/)).not.toBeInTheDocument();
 });
 
 test('retirar o disjuntor geral com dados próprios pede confirmação', async () => {

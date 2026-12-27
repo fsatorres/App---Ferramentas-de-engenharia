@@ -86,7 +86,7 @@ test('curto-circuito no notebook: a corrente, o kA até atender, outro circuito 
   await capturar(page, '1366-10-analisar');
   await page.getByRole('button', { name: 'Analisar', exact: true }).click();
   await kaDe(page, TOMADAS).selectOption('10');
-  await expect(item(page, TOMADAS)).toContainText('Disjuntor 1P 16 A, curva C, mínimo 10 kA em 380 V');
+  await expect(item(page, TOMADAS)).toContainText('Disjuntor 1P 16 A, curva C, mínimo 10 kA em 220/380 V');
   await noAlto(quadro(page, 'QDG'));
   await capturar(page, '1366-3-atende');
 

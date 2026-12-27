@@ -35,8 +35,10 @@ export function Verificacoes({ projeto, rascunhos, resultado, aoIr }: {
 }) {
   // Com o curto ligado, ele passa a ser verificado.
   const comCurto = projeto.curto?.ligado === true;
+  const comDisparo = comCurto && projeto.curto?.verificarDisparo === true; // com ele, a curva passa a ser usada
   const naoVerifica = comCurto ? [
-    ...NAO_VERIFICA.filter((t) => !t.startsWith('Curto-circuito')).map((t) => t.replace(' (a curva é só registrada)', '')),
+    'Curto-circuito nos circuitos não marcados: eles não são analisados',
+    ...NAO_VERIFICA.filter((t) => !t.startsWith('Curto-circuito')).map((t) => (comDisparo ? t.replace(' (a curva é só registrada)', '') : t)),
     'Coordenação de retaguarda entre disjuntores', 'Barramento e DPS na Ik do quadro: precisam suportá-la',
   ] : NAO_VERIFICA;
   const avisos = avisosDo(projeto, resultado, rascunhos);

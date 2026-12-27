@@ -1,8 +1,8 @@
 // O curto simplificado: só os disjuntores principais e os circuitos marcados, o kA mínimo e a especificação de compra.
 import { ORIGEM_PADRAO } from '../../catalogo/fabrica';
-import { carga, circuito, HEPR, projeto, projetoComCurto, quadro, trafoDaCarga, transformador } from '../../testes/quadros';
+import { carga, circuito, HEPR, monofasico, projeto, projetoComCurto, quadro, trafoDaCarga, transformador } from '../../testes/quadros';
 import { calcularProjeto } from './calculo';
-import { kaMinimo, SERIE_DE_KA } from './curto';
+import { kaMinimo, SERIE_DE_KA, textoDoConferido } from './curto';
 import { marcarOsComDados, type Curto, type DisjuntorParticular, type LinhaDeDisjuntor, type Projeto, type Trecho } from './projeto';
 import { calcularComRascunhos, type Rascunhos } from './rascunhos';
 import { avisosDo } from './resumo';
@@ -223,8 +223,46 @@ describe('I²t máximo e especificação', () => {
   });
 
   test('polos pelas fases do circuito', () => {
-    expect(curtoDe(referencia({ t: ANALISAR })).linhas.t.especificacao).toBe('Disjuntor 1P 16 A, curva C, mínimo 10 kA em 380 V, I²t máximo de 82.656 A²s no curto de 6,55 kA');
+    expect(curtoDe(referencia({ t: ANALISAR })).linhas.t.especificacao).toBe('Disjuntor 1P 16 A, curva C, mínimo 10 kA em 220/380 V, I²t máximo de 82.656 A²s no curto de 6,55 kA');
   });
+});
+
+describe('tensão do disjuntor de 1 polo', () => {
+  const particular = { analisar: true, capacidade: { ka: 10, tensao: 380 } } as const;
+
+  test('fase-neutro e entre fases; o kA e a tensão conferida continuam os entre fases', () => {
+    const t = curtoDe(referencia({ t: particular })).linhas.t;
+    expect(t.especificacao).toContain('Disjuntor 1P 16 A, curva C, mínimo 10 kA em 220/380 V,');
+    expect(t.interrupcao.classe).toBe('atende');
+    expect(t.disjuntor?.tensao).toBe(380);
+  });
+
+  test('em 220/127 V', () => {
+    const p = { ...referencia({ t: ANALISAR }), tensaoLinha: 220, tensaoFase: 127 };
+    expect(curtoDe(p).linhas.t.especificacao).toContain(' em 127/220 V,');
+  });
+
+  test('depois de um transformador monofásico com neutro, as duas são iguais: um valor só', () => {
+    const p = referencia({ t: ANALISAR });
+    p.circuitos[0].transformador = monofasico({ comNeutro: true, tensaoLinha: 220, secundario: cabo({ comprimento: 5, secao: 4, disjuntor: 16 }) });
+    expect(curtoDe(p).linhas['t:secundario'].especificacao).toMatch(/^Disjuntor 1P 16 A, curva C, mínimo \S+ kA em 220 V,/);
+  });
+
+  test('2 e 3 polos ficam com a entre fases', () => {
+    const p = referencia({ m: ANALISAR });
+    expect(curtoDe(p).linhas.m.especificacao).toContain('Disjuntor 3P 32 A, curva C, mínimo 10 kA em 380 V,');
+    Object.assign(p.circuitos[1], { fases: ['A', 'B'], cargas: [carga({ potencia: 4000 })] });
+    expect(curtoDe(p).linhas.m.especificacao).toContain('Disjuntor 2P 32 A, curva C, mínimo 10 kA em 380 V,');
+  });
+});
+
+test('acima de 125 A a curva não se diz, no disjuntor conferido como na especificação', () => {
+  const p = referencia();
+  expect(textoDoConferido(curtoDe(p).linhas.QDG)).toBe('125 A C');
+  p.quadros[0].alimentador = { ...p.quadros[0].alimentador, disjuntor: 160, secao: 95 };
+  const linha = curtoDe(p).linhas.QDG;
+  expect(textoDoConferido(linha)).toBe('160 A');
+  expect(linha.especificacao).toMatch(/^Disjuntor 3P 160 A, mínimo/);
 });
 
 describe('aviso de cada quadro', () => {

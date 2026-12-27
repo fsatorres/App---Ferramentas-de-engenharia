@@ -152,3 +152,14 @@ test('nenhum disjuntor no curto: sem tabela vazia', async () => {
   expect(tudo(d)).not.toMatch(/undefined|NaN/);
   for (const t of d.tabelas) expect(t.length).toBeGreaterThan(1);
 });
+
+test.each([
+  [false, 6], [false, null], [true, 6], [true, null],
+])('fonte em kA, disparo %s, mínima %s: a mínima só aparece com o disparo', async (disparo, minima) => {
+  const p = semDisparo();
+  if (disparo) p.curto!.verificarDisparo = true;
+  p.curto!.fonte = { modo: 'corrente', maxima: 10, minima };
+  const texto = tudo(await gerar(estudoCom(p)));
+  expect(texto).toContain('Ik máxima na origem (kA)');
+  expect(texto.includes('Ik mínima na origem')).toBe(disparo);
+});
