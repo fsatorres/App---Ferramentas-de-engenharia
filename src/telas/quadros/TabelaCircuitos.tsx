@@ -9,6 +9,7 @@ import {
 } from '../../modulos/quadros/resumo';
 import { DICAS_DE_CARGA, type TipoCarga } from '../../modulos/quadros/tiposDeCarga';
 import { formatar, paraCampo } from '../../nucleo/numeros';
+import { listaDeOpcoes } from '../Campo';
 import { Dialogo } from '../Dialogo';
 import { opcoesDeTipo, tabelaDoMotor } from './Cargas';
 import {
@@ -17,6 +18,7 @@ import {
 } from './edicao';
 import { AvisoDoCircuito, useAvisos } from './avisos';
 import { CelulaNumero, teclar } from './Entradas';
+import { escolhaDeDisjuntor, opcoesDeDisjuntor } from './ListaDeDisjuntor';
 import { FASES_POSSIVEIS, nomeDoCircuito, textoDasFases } from './rotulos';
 import type { Editar } from './useProjeto';
 
@@ -52,7 +54,7 @@ const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
       rascunho={p.daCarga?.[campo]} aoEscrever={(t) => editar(escreverCarga(id, campo, t))} />
   );
   const fixadaFora = trecho.secao !== null && !p.secoes.includes(trecho.secao) ? [trecho.secao] : [];
-  const fixadoFora = trecho.disjuntor !== null && !p.disjuntores.includes(trecho.disjuntor) ? [trecho.disjuntor] : [];
+  const disjuntor = opcoesDeDisjuntor(trecho, p.disjuntor, p.disjuntores);
 
   return (
     <tr className={p.detalhado ? 'atual' : undefined} data-id={id}>
@@ -119,10 +121,12 @@ const LinhaDoCircuito = memo(function LinhaDoCircuito(p: Linha) {
         </select>
       </td>
       <td className="disjuntor">
-        <select {...rotulo('Disjuntor')} value={trecho.disjuntor ?? ''}
-          onChange={(e) => editar(mudarTrecho(id, (t) => ({ ...t, disjuntor: e.target.value ? Number(e.target.value) : null })))}>
-          <option value="">{trecho.disjuntor === null && p.disjuntor ? `Automático (${paraCampo(p.disjuntor)} A)` : 'Automático'}</option>
-          {[...p.disjuntores, ...fixadoFora].map((d) => <option key={d} value={d}>{paraCampo(d)} A</option>)}
+        <select {...rotulo('Disjuntor')} value={disjuntor.valor}
+          onChange={(e) => {
+            const escolha = escolhaDeDisjuntor(e.target.value, trecho.curva);
+            editar(mudarTrecho(id, (t) => ({ ...t, ...escolha })));
+          }}>
+          {listaDeOpcoes(disjuntor.opcoes)}
         </select>
       </td>
       <td>{p.neutro}</td>

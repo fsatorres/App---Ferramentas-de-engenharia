@@ -58,10 +58,17 @@ export function Campo({ rotulo, unidade, erro, ajuda, aviso, valor, aoMudar, num
   );
 }
 
+// Uma opção, [valor, texto], ou um grupo delas.
+export type Opcao = [string, string] | { grupo: string; opcoes: [string, string][] };
+
+export const listaDeOpcoes = (opcoes: Opcao[]) => opcoes.map((o) => (Array.isArray(o)
+  ? <option key={o[0]} value={o[0]}>{o[1]}</option>
+  : <optgroup key={o.grupo} label={o.grupo}>{listaDeOpcoes(o.opcoes)}</optgroup>));
+
 type Lista = Base & {
   valor: string;
   aoMudar: (valor: string) => void;
-  opcoes: [string, string][];
+  opcoes: Opcao[];
   disabled?: boolean;
 };
 
@@ -74,7 +81,7 @@ export function Selecao({ rotulo, unidade, erro, ajuda, aviso, valor, aoMudar, o
         id={id} value={valor} disabled={disabled} title={title} onChange={(e) => aoMudar(e.target.value)}
         aria-invalid={erro ? true : undefined} aria-describedby={descricao(id, base)}
       >
-        {opcoes.map(([v, texto]) => <option key={v} value={v}>{texto}</option>)}
+        {listaDeOpcoes(opcoes)}
       </select>
     </Moldura>
   );

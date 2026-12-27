@@ -8,6 +8,7 @@ import { corfio, estudoQuadros, projetoComCurto, transformador } from '../../tes
 import { limparBanco, simularCelular } from '../../testes/tela';
 import { App } from '../App';
 import { calcularProjeto } from '../../modulos/quadros/calculo';
+import { kaMinimo, SERIE_DE_KA } from '../../modulos/quadros/curto';
 
 beforeEach(async () => {
   await limparBanco();
@@ -38,17 +39,21 @@ async function abrir(e: EstudoQuadros, aba: string | null = 'Curto-circuito') {
 const gravado = async (conferir: (e: EstudoQuadros) => void) =>
   waitFor(async () => conferir(await banco.estudos.get('curto') as EstudoQuadros));
 const campo = (rotulo: string) => screen.getByLabelText<HTMLInputElement>(rotulo, { exact: true });
-// A linha do resultado, pelo botão que a abre; aberta, o que interessa está no grupo "Detalhe de ...", embaixo dela.
-const botaoDaLinha = (nome: RegExp) => screen.getByRole('button', { name: nome, expanded: false });
-const linha = (nome: RegExp) => screen.getAllByRole('row').find((r) => within(r).queryByRole('button', { name: nome }))!;
-const aberta = (nome: RegExp) => screen.getByRole('group', { name: (n) => nome.test(n.replace(/^Detalhe de /, '')) });
-const abrirLinha = async (usuario: ReturnType<typeof userEvent.setup>, nome: RegExp) => {
-  await usuario.click(botaoDaLinha(nome));
-  return () => aberta(nome);
-};
-const TOMADAS = /^Circuito 1 “Tomadas”$/;
+// Cada quadro é uma região; cada disjuntor analisado, um grupo com o nome dele.
+const TOMADAS = 'Circuito 1 “Tomadas”';
+const FRACO = { analisar: true, capacidade: { ka: 1, tensao: 380 } } as const;
+const quadroDe = (nome: string) => screen.getByRole('region', { name: `Quadro ${nome}` });
+const item = (nome: string) => screen.getByRole('group', { name: nome });
+const itemQueHa = (nome: string) => screen.queryByRole('group', { name: nome });
+const kaDe = (nome: string) => within(item(nome)).getByRole<HTMLSelectElement>('combobox', { name: 'kA do disjuntor' });
+const opcoesDe = (lista: HTMLElement) => within(lista).getAllByRole('option').map((o) => o.textContent);
+const recolhido = (titulo: string) => screen.getByText(titulo, { selector: 'summary' }).closest('details')!;
+const abrirRecolhido = (usuario: ReturnType<typeof userEvent.setup>, titulo: string) => usuario.click(screen.getByText(titulo, { selector: 'summary' }));
+const DISPARO = 'Verificar o disparo no fim da linha';
+const CATALOGOS = 'Catálogos de disjuntores';
+const pontos = () => screen.findByRole('heading', { name: 'Corrente em cada ponto' });
 const fonte = () => screen.getByRole('group', { name: 'Fonte, na origem da instalação' });
-const disjuntores = () => screen.getByRole('group', { name: 'Disjuntores do projeto' });
+const disjuntores = () => recolhido(CATALOGOS);
 const marca = () => screen.getByRole('checkbox', { name: 'Verificar curto-circuito' });
 const confirmar = (usuario: ReturnType<typeof userEvent.setup>, titulo: string, acao: string) =>
   usuario.click(within(screen.getByRole('dialog', { name: titulo })).getByRole('button', { name: acao }));
@@ -86,7 +91,7 @@ test('a fonte nos dois modos, com a potência de curto em branco explicada e o c
   // Por terminar, prende o que o curto verifica.
   await usuario.type(campo('Comprimento do cabo'), 'x');
   await gravado((e) => expect(e.rascunhos.curto).toEqual({ 'fonte.cabo.comprimento': '15x' }));
-  expect(within(screen.getByRole('table', { name: 'Curto-circuito nos quadros' })).queryByText(/kA/)).not.toBeInTheDocument();
+  expect(within(quadroDe('QDG')).queryByText(/Disjuntor de .* kA ou mais/)).not.toBeInTheDocument();
 
   await usuario.selectOptions(campo('Fonte informada por'), 'corrente');
   await confirmar(usuario, 'Trocar o modo da fonte', 'Trocar');
@@ -107,9 +112,11 @@ test('a fonte nos dois modos, com a potência de curto em branco explicada e o c
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
-test('linhas de disjuntores em tabela compacta: a pronta entra uma vez, na ordem escolhida', async () => {
+test('linhas de disjuntores: recolhidas, sem I²t e sem dividir por In; a pronta entra uma vez, na ordem escolhida', async () => {
   const usuario = await abrir(estudo((_, k) => { k.disjuntores = []; k.particulares = {}; }));
-  await screen.findByRole('checkbox', { name: 'Verificar curto-circuito' });
+  await pontos();
+  expect(recolhido(CATALOGOS)).not.toHaveAttribute('open');
+  await abrirRecolhido(usuario, CATALOGOS);
   expect(disjuntores()).toHaveTextContent('Vale a primeira linha da lista que serve a cada disjuntor.');
   const prontas = () => within(campo('Linha pronta')).queryAllByRole('option').map((o) => o.textContent);
   expect(prontas().slice(1)).toEqual(LINHAS_PRONTAS.map((x) => x.nome));
@@ -122,13 +129,13 @@ test('linhas de disjuntores em tabela compacta: a pronta entra uma vez, na ordem
   expect(prontas()).not.toContain('Easy9 6 kA');
   const tabela = () => screen.getByRole('table', { name: 'Linhas de disjuntores' });
   const colunas = within(tabela()).getAllByRole('columnheader').map((c) => c.textContent);
-  expect(colunas).toEqual(['Ordem', 'Nome', 'Curvas', 'Capacidade', 'In', 'I²t', 'Ações']);
-  const celulas = () => within(tabela()).getAllByRole('row').slice(1).map((r) => [...r.children].slice(0, 6).map((c) => c.textContent));
+  expect(colunas).toEqual(['Ordem', 'Nome', 'Curvas', 'Capacidade', 'In', 'Ações']);
+  const celulas = () => within(tabela()).getAllByRole('row').slice(1).map((r) => [...r.children].slice(0, 5).map((c) => c.textContent));
   expect(celulas()).toEqual([
-    ['1', 'Easy9 6 kA', 'C', '10 kA até 230 V; 6 kA até 400 V', '6 a 63 A', 'não'],
-    ['2', 'ComPacT NSXm E', 'sem', '25 kA até 240 V; 16 kA até 415 V; 10 kA até 440 V', '16 a 160 A (10 valores)', 'sim'],
+    ['1', 'Easy9 6 kA', 'C', '10 kA até 230 V; 6 kA até 400 V', '6 a 63 A'],
+    ['2', 'ComPacT NSXm E', 'sem', '25 kA até 240 V; 16 kA até 415 V; 10 kA até 440 V', '16 a 160 A (10 valores)'],
   ]);
-  expect(disjuntores()).toHaveTextContent('I²t “não”: precisa vir do fabricante.');
+  expect(disjuntores()).not.toHaveTextContent('I²t');
   expect(disjuntores().textContent!.match(/Schneider, catálogo Easy9, p. 8 a 10/g)).toHaveLength(1);
   await usuario.click(screen.getByRole('button', { name: 'Subir ComPacT NSXm E' }));
   expect(celulas().map((c) => c[1])).toEqual(['ComPacT NSXm E', 'Easy9 6 kA']);
@@ -139,7 +146,9 @@ test('linhas de disjuntores em tabela compacta: a pronta entra uma vez, na ordem
 
 test('linha própria: digitada, com o campo por terminar prendendo, e excluída sem deixar pendência', async () => {
   const usuario = await abrir(estudo((_, k) => { k.disjuntores = []; k.particulares = {}; }));
-  await usuario.click(await screen.findByRole('button', { name: 'Acrescentar uma linha própria' }));
+  await pontos();
+  await abrirRecolhido(usuario, CATALOGOS);
+  await usuario.click(screen.getByRole('button', { name: 'Acrescentar uma linha própria' }));
   await usuario.type(campo('Nome da linha'), 'Minha');
   await usuario.click(screen.getByRole('button', { name: 'Acrescentar tensão' }));
   await usuario.type(campo('Até (V), tensão 1'), '400');
@@ -148,15 +157,10 @@ test('linha própria: digitada, com o campo por terminar prendendo, e excluída 
   await usuario.type(campo('In de (A), faixa 1'), '6');
   await usuario.type(campo('In até (A), faixa 1'), '125');
   await usuario.click(screen.getByRole('checkbox', { name: 'Curva C' }));
-  await usuario.click(screen.getByRole('checkbox', { name: 'Tem I²t, faixa 1' }));
-  await usuario.click(screen.getByRole('button', { name: 'Acrescentar ponto, faixa 1' }));
-  await usuario.type(campo('Vale a partir de (kA), faixa 1'), '1');
-  await usuario.type(campo('I²t até (V), faixa 1'), '400');
-  await usuario.type(campo('Ik (kA), faixa 1, ponto 1'), '10');
-  await usuario.type(campo('I²t (A²s), faixa 1, ponto 1'), '20000');
+  expect(screen.queryByRole('checkbox', { name: /I²t/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Dividir por In/ })).not.toBeInTheDocument();
   await gravado((e) => expect(e.projeto.curto!.disjuntores[0]).toMatchObject({
-    nome: 'Minha', curvas: ['C'], capacidades: [{ ate: 400, ka: 10 }],
-    correntes: [{ de: 6, ate: 125, disparo: null, energia: { desde: 1, tensao: 400, pontos: [{ ik: 10, i2t: 20000 }] } }],
+    nome: 'Minha', curvas: ['C'], capacidades: [{ ate: 400, ka: 10 }], correntes: [{ de: 6, ate: 125, disparo: null, energia: null }],
   }));
   await usuario.type(campo('Capacidade (kA), tensão 1'), ',,');
   await gravado((e) => expect(Object.keys(e.rascunhos.curto)).toHaveLength(1));
@@ -166,99 +170,221 @@ test('linha própria: digitada, com o campo por terminar prendendo, e excluída 
   await gravado((e) => expect([e.rascunhos.curto, e.projeto.curto!.disjuntores]).toEqual([undefined, []]));
 });
 
-test('resultado em tabela, um grupo por quadro, fechada; a linha abre os motivos e o atalho abre o circuito', async () => {
+test('editar uma linha antiga guarda o I²t dela, sem mostrá-lo; o texto por terminar dele não marca a linha', async () => {
+  const e = soEasy9((k) => { k.disjuntores[0].correntes[0].energia = { desde: 3, tensao: 400, pontos: [{ ik: 8, i2t: 20000 }] }; });
+  e.rascunhos = { curto: { 'disjuntores.e9.correntes.0.energia.desde': '3x' } };
+  const usuario = await abrir(e);
+  await pontos();
+  expect(recolhido(CATALOGOS)).not.toHaveAttribute('open');
+  await abrirRecolhido(usuario, CATALOGOS);
+  expect(screen.queryByText('Campo por terminar')).not.toBeInTheDocument();
+  await usuario.click(screen.getByRole('button', { name: 'Editar Easy9 6 kA' }));
+  expect(disjuntores()).not.toHaveTextContent('I²t');
+  await usuario.type(campo('Nome da linha'), ' novo');
+  await gravado((x) => expect(x.projeto.curto!.disjuntores[0].correntes[0].energia).toEqual({ desde: 3, tensao: 400, pontos: [{ ik: 8, i2t: 20000 }] }));
+});
+
+test('os catálogos abrem sozinhos com campo por terminar; a linha diz o campo', async () => {
+  const e = soEasy9();
+  e.rascunhos = { curto: { 'disjuntores.e9.capacidades.0.ate': '230x' } };
+  await abrir(e);
+  await pontos();
+  expect(recolhido(CATALOGOS)).toHaveAttribute('open');
+  expect(screen.getByRole('rowheader', { name: /Easy9 6 kA.*Campo por terminar/ })).toBeInTheDocument();
+});
+
+test('confirmações: excluir a linha e tirar o cabo da fonte preenchido', async () => {
+  const usuario = await abrir(soEasy9());
+  await pontos();
+  await abrirRecolhido(usuario, CATALOGOS);
+  await clicar(usuario, 'Excluir Easy9 6 kA');
+  await confirmar(usuario, 'Excluir a linha de disjuntores', 'Cancelar');
+  expect(screen.getByRole('button', { name: 'Excluir Easy9 6 kA' })).toBeInTheDocument();
+  await marcar(usuario, 'Há um cabo do transformador até a origem');
+  await confirmar(usuario, 'Retirar o cabo da fonte', 'Retirar');
+  await gravado((e) => expect(e.projeto.curto!.fonte).toMatchObject({ cabo: null }));
+  // Recém-marcado, sem nada: sai sem perguntar.
+  await marcar(usuario, 'Há um cabo do transformador até a origem');
+  await marcar(usuario, 'Há um cabo do transformador até a origem');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('corrente em cada ponto: um bloco por quadro, com a Ik e o kA mínimo, e os disjuntores analisados dentro', async () => {
   const usuario = await abrir(estudo());
-  const tabela = await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  expect(within(tabela).getAllByRole('row').map((r) => r.firstElementChild!.textContent)).toEqual(['Ponto', 'Origem', 'QDG', 'QD1']);
-  const doQdg = screen.getByRole('table', { name: 'Curto-circuito do quadro QDG' });
-  expect(screen.getByRole('table', { name: 'Curto-circuito do quadro QD1' })).toBeInTheDocument();
-  expect(within(doQdg).getAllByRole('columnheader').map((c) => c.textContent))
-    .toEqual(['Linha', 'Disjuntor', 'Ik máx.', 'Ik mín.', 'Interrupção', 'Disparo']);
-  const celulas = [...linha(TOMADAS).children].map((c) => c.textContent);
-  expect(celulas.slice(1, 2)).toEqual(['16 A C · Linha A']);
-  expect(celulas.slice(2, 4)).toEqual([expect.stringMatching(/kA$/), expect.stringMatching(/ A$/)]);
-  expect(celulas.slice(4)).toEqual(['ATENDE', 'ATENDE']);
-  // Tudo atende: o filtro vem desligado, e nada vem aberto.
-  expect(screen.getByRole('checkbox', { name: 'Só o que não atende ou está pendente' })).not.toBeChecked();
-  expect(screen.queryByText(/^Capacidade de interrupção de 20,00 kA/)).not.toBeInTheDocument();
-  const abaixo = await abrirLinha(usuario, TOMADAS);
-  expect(abaixo()).toHaveTextContent('Capacidade de interrupção de 20,00 kA (Linha A)');
-  expect(abaixo()).not.toHaveTextContent('Conferido');
-  expect(abaixo()).toHaveTextContent('Linha de disjuntores: Linha A (Catálogo fictício, p. 1)');
-  await usuario.click(screen.getByRole('button', { name: TOMADAS, expanded: true }));
-  expect(screen.queryByText(/^Capacidade de interrupção de 20,00 kA/)).not.toBeInTheDocument();
-  await abrirLinha(usuario, TOMADAS);
-  await usuario.click(screen.getByRole('button', { name: 'Abrir Circuito 1 “Tomadas” em Quadros' }));
+  await pontos();
+  const ik = calcularProjeto(estudo().projeto).curto!.quadros;
+  for (const nome of ['QDG', 'QD1']) {
+    expect(quadroDe(nome)).toHaveTextContent(`Disjuntor de ${String(kaMinimo(ik[nome].maxima!)).replace('.', ',')} kA ou mais`);
+    expect(within(quadroDe(nome)).getByRole('heading').querySelector('strong')).toHaveTextContent(/^\d+,\d+ kA$/);
+  }
+  expect(quadroDe('QDG').compareDocumentPosition(quadroDe('QD1')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(quadroDe('QDG')).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual([
+    'Alimentador de QDG', TOMADAS, 'Circuito 3 “Torno”', 'Circuito 3 “Torno”, depois do transformador',
+  ]);
+  const c1 = item(TOMADAS);
+  expect(c1).toHaveTextContent('16 A, curva C');
+  expect(c1).toHaveTextContent(/Curto no ponto\s*\d+,\d+ kA/);
+  expect(c1).toHaveTextContent('ATENDE');
+  // Atendendo, não há motivo a mostrar.
+  expect(c1).not.toHaveTextContent('Capacidade de interrupção de');
+  expect(c1).toHaveTextContent(/Disjuntor 1P 16 A, curva C, mínimo [\d,]+ kA em 380 V, I²t máximo de [\d.]+ A²s no curto de [\d,]+ kA/);
+  // O nome leva ao circuito.
+  await usuario.click(within(c1).getByRole('button', { name: TOMADAS }));
   const detalhe = await screen.findByRole('region', { name: /^Detalhe: Circuito 1/ });
-  expect(within(detalhe).getByRole('region', { name: 'Curto-circuito' })).toHaveTextContent('Capacidade de interrupção de 20,00 kA');
-  expect(within(detalhe).getByRole('region', { name: 'Curto-circuito' })).toHaveTextContent('Memória do curto-circuito');
+  const bloco = within(detalhe).getByRole('region', { name: 'Curto-circuito' });
+  expect(bloco).toHaveTextContent('Capacidade de interrupção de 20,00 kA');
+  expect(bloco).toHaveTextContent('Linha de disjuntores: Linha A (Catálogo fictício, p. 1)');
+  expect(bloco).toHaveTextContent('Memória do curto-circuito');
 });
 
-const FRACO = { analisar: true, capacidade: { ka: 1, tensao: 380 } } as const;
-test('com algo reprovado ou pendente, o filtro vem ligado e mostra só isso; desligado, mostra tudo', async () => {
-  const usuario = await abrir(estudo((_, k) => { k.particulares.c1 = FRACO; }));
-  await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  const filtro = screen.getByRole('checkbox', { name: 'Só o que não atende ou está pendente' });
-  expect(filtro).toBeChecked();
-  expect(screen.getByRole('button', { name: TOMADAS })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Alimentador de QDG' })).not.toBeInTheDocument();
-  await usuario.click(filtro);
-  expect(screen.getByRole('button', { name: 'Alimentador de QDG' })).toBeInTheDocument();
+test('a especificação se copia', async () => {
+  const usuario = await abrir(estudo());
+  await pontos();
+  const escrever = vi.spyOn(navigator.clipboard, 'writeText');
+  await usuario.click(within(item(TOMADAS)).getByRole('button', { name: `Copiar a especificação de ${TOMADAS}` }));
+  expect(escrever).toHaveBeenCalledWith(calcularProjeto(estudo().projeto).curto!.linhas.c1.especificacao);
+  expect(await within(item(TOMADAS)).findByText('Copiada.')).toBeInTheDocument();
+  escrever.mockRejectedValueOnce(new Error('negado'));
+  await usuario.click(within(item(TOMADAS)).getByRole('button', { name: `Copiar a especificação de ${TOMADAS}` }));
+  expect(await within(item(TOMADAS)).findByText('Não deu para copiar: selecione o texto.')).toBeInTheDocument();
 });
 
-test('os avisos do projeto ficam numa caixa só, depois das tabelas dos quadros', async () => {
+test('lista de kA: a série com o mínimo marcado; escolher grava o kA com a tensão do ponto, até atender', async () => {
+  const usuario = await abrir(estudo((_, k) => { k.disjuntores = []; k.particulares = { c1: { analisar: true } }; }));
+  await pontos();
+  const ik = calcularProjeto(estudo().projeto).curto!.linhas.c1.noInicio.maxima!;
+  const minimo = kaMinimo(ik);
+  expect(kaDe(TOMADAS)).toHaveValue('');
+  expect(opcoesDe(kaDe(TOMADAS))).toEqual(['Escolha…', ...SERIE_DE_KA.map((x) => `${String(x).replace('.', ',')} kA${x === minimo ? ' (mínimo)' : ''}`)]);
+  expect(item(TOMADAS)).toHaveTextContent('PENDENTE');
+  expect(item(TOMADAS)).toHaveTextContent('Escolha o kA do disjuntor');
+  await usuario.selectOptions(kaDe(TOMADAS), '3');
+  expect(item(TOMADAS)).toHaveTextContent('NÃO ATENDE');
+  expect(item(TOMADAS)).toHaveTextContent('Use um disjuntor de');
+  await usuario.selectOptions(kaDe(TOMADAS), String(minimo));
+  expect(item(TOMADAS)).toHaveTextContent('ATENDE');
+  expect(item(TOMADAS)).not.toHaveTextContent('NÃO ATENDE');
+  await gravado((e) => expect(e.projeto.curto!.particulares.c1).toEqual({ analisar: true, capacidade: { ka: minimo, tensao: 380 } }));
+  await usuario.selectOptions(kaDe(TOMADAS), '');
+  await gravado((e) => expect(e.projeto.curto!.particulares.c1).toEqual({ analisar: true }));
+});
+
+test('lista de kA: o do catálogo, o valor fora da série, o texto antigo por terminar e a tensão que mudou', async () => {
+  const e = estudo((_, k) => {
+    k.particulares = { c1: { analisar: true }, c2: { analisar: true, capacidade: { ka: 22, tensao: 380 } }, c3: { analisar: true, capacidade: { ka: 25, tensao: 220 } } };
+  });
+  e.rascunhos = { c1: { 'curto:ka': '1,' } };
+  const usuario = await abrir(e);
+  await pontos();
+  expect(opcoesDe(kaDe('Circuito 2 “Forno”'))).toContain('22 kA');
+  expect(kaDe('Circuito 2 “Forno”')).toHaveValue('22');
+  // Escolhido para 220 V e agora em 380 V: volta a pedir.
+  expect(kaDe('Circuito 3 “Torno”')).toHaveValue('');
+  expect(item('Circuito 3 “Torno”')).toHaveTextContent('escolhido para até 220 V');
+  await usuario.selectOptions(kaDe(TOMADAS), '25');
+  await gravado((x) => {
+    expect(x.rascunhos.c1).toBeUndefined();
+    expect(x.projeto.curto!.particulares.c1).toEqual({ analisar: true, capacidade: { ka: 25, tensao: 380 } });
+  });
+  await usuario.selectOptions(kaDe(TOMADAS), '');
+  expect(within(kaDe(TOMADAS)).getByRole('option', { name: 'Do catálogo: 20 kA' })).toBeInTheDocument();
+});
+
+test('analisar outro circuito acrescenta a linha; retirar apaga os dados do curto dele, nos dois trechos', async () => {
+  const e = estudo((_, k) => { k.particulares.c1.disparo = 100; });
+  e.rascunhos = { 'c3:secundario': { 'curto:disparo': '2x' }, c3: { 'curto:ka': '1x' } };
+  const usuario = await abrir(e);
+  await pontos();
+  expect(screen.queryByRole('combobox', { name: 'Analisar outro circuito' })).not.toBeInTheDocument();
+  expect(within(quadroDe('QDG')).queryByText(/Os disjuntores dos circuitos também/)).not.toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: /^Retirar da análise/ })).toHaveLength(3); // um por circuito
+  await usuario.click(screen.getByRole('button', { name: 'Retirar da análise: Circuito 3 “Torno”' }));
+  expect(itemQueHa('Circuito 3 “Torno”')).not.toBeInTheDocument();
+  expect(itemQueHa('Circuito 3 “Torno”, depois do transformador')).not.toBeInTheDocument();
+  expect(quadroDe('QDG')).toHaveTextContent(/Curto neste quadro: [\d,]+ kA\. Os disjuntores dos circuitos também precisam suportar/);
+  await gravado((x) => {
+    expect(Object.keys(x.projeto.curto!.particulares).filter((a) => a.startsWith('c3'))).toEqual([]);
+    expect(x.rascunhos).toEqual({});
+  });
+  await usuario.selectOptions(screen.getByRole('combobox', { name: 'Analisar outro circuito' }), 'c3');
+  expect(item('Circuito 3 “Torno”, depois do transformador')).toBeInTheDocument();
+  await gravado((x) => expect(x.projeto.curto!.particulares.c3).toEqual({ analisar: true }));
+});
+
+test('circuito marcado e sem carga continua na tela, para poder ser retirado', async () => {
+  const usuario = await abrir(estudo((p) => { p.circuitos[0].cargas[0].reserva = true; }));
+  await pontos();
+  expect(item(TOMADAS)).toHaveTextContent('Sem carga: nada a verificar.');
+  await usuario.click(screen.getByRole('button', { name: `Retirar da análise: ${TOMADAS}` }));
+  expect(itemQueHa(TOMADAS)).not.toBeInTheDocument();
+});
+
+test('no detalhe do circuito, a marca "Analisar curto-circuito"', async () => {
+  const usuario = await abrir(estudo((_, k) => { delete k.particulares.c1; }), 'Quadros');
+  await usuario.click(screen.getByRole('button', { name: /detalhar circuito 1/ }));
+  const detalhe = await screen.findByRole('region', { name: /^Detalhe: Circuito 1/ });
+  const marcaDoCircuito = within(detalhe).getByRole('checkbox', { name: 'Analisar curto-circuito' });
+  expect(marcaDoCircuito).not.toBeChecked();
+  expect(within(detalhe).queryByRole('region', { name: 'Curto-circuito' })).not.toBeInTheDocument();
+  await usuario.click(marcaDoCircuito);
+  expect(within(detalhe).getByRole('region', { name: 'Curto-circuito' })).toBeInTheDocument();
+  await gravado((e) => expect(e.projeto.curto!.particulares.c1).toEqual({ analisar: true }));
+  await usuario.click(marcaDoCircuito);
+  await gravado((e) => expect(e.projeto.curto!.particulares.c1).toBeUndefined());
+});
+
+test('o disparo vem recolhido e desligado, sem a Ik mínima da fonte; ligado, mostra a mínima e a situação por linha', async () => {
+  const usuario = await abrir(estudo((_, k) => {
+    delete k.verificarDisparo;
+    k.fonte = { modo: 'corrente', maxima: 10, minima: null };
+  }));
+  await pontos();
+  expect(screen.queryByLabelText('Ik mínima na origem')).not.toBeInTheDocument();
+  expect(recolhido(DISPARO)).not.toHaveAttribute('open');
+  await abrirRecolhido(usuario, DISPARO);
+  expect(screen.queryByRole('group', { name: `Disparo de ${TOMADAS}` })).not.toBeInTheDocument();
+  await usuario.click(screen.getByRole('checkbox', { name: 'Verificar o disparo' }));
+  await gravado((e) => expect(e.projeto.curto!.verificarDisparo).toBe(true));
+  expect(item(`Disparo de ${TOMADAS}`)).toHaveTextContent('PENDENTE');
+  expect(item(TOMADAS)).toHaveTextContent('PENDENTE');
+  expect(item(TOMADAS)).toHaveTextContent('O disparo no fim da linha está pendente: veja abaixo.');
+  await usuario.type(campo('Ik mínima na origem'), '6');
+  expect(item(`Disparo de ${TOMADAS}`)).toHaveTextContent(/Ik mínima no fim\s*\d/);
+  await usuario.click(screen.getByRole('checkbox', { name: 'Verificar o disparo' }));
+  await gravado((e) => expect('verificarDisparo' in e.projeto.curto!).toBe(false));
+  expect(item(TOMADAS)).not.toHaveTextContent('disparo');
+});
+
+test('com o disparo reprovado, o bloco abre sozinho, com as sugestões; o disparo próprio se informa ali', async () => {
+  const usuario = await abrir(estudo((p) => { p.circuitos[0].trecho.comprimento = 300; }));
+  await pontos();
+  expect(recolhido(DISPARO)).toHaveAttribute('open');
+  expect(item(TOMADAS)).toHaveTextContent('NÃO ATENDE');
+  expect(item(TOMADAS)).toHaveTextContent('O disparo no fim da linha não atende: veja abaixo.');
+  const disparo = () => item(`Disparo de ${TOMADAS}`);
+  expect(disparo()).toHaveTextContent(/Aumente a seção|Nenhuma seção maior/);
+  expect(disparo()).toHaveTextContent('o comprimento máximo é de');
+  await usuario.type(within(disparo()).getByLabelText('Disparo instantâneo próprio'), '50');
+  await gravado((e) => expect(e.projeto.curto!.particulares.c1.disparo).toBe(50));
+});
+
+test('os avisos do projeto ficam numa caixa só, no fim', async () => {
   await abrir(estudo());
   const caixa = await screen.findByRole('list', { name: 'Avisos do curto-circuito' });
   expect(within(caixa).getAllByRole('listitem').length).toBeGreaterThan(1);
-  const ultima = screen.getByRole('table', { name: 'Curto-circuito do quadro QD1' });
-  expect(ultima.compareDocumentPosition(caixa) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(quadroDe('QD1').compareDocumentPosition(caixa) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
-test('a linha aberta não some ao passar a atender', async () => {
-  const usuario = await abrir(estudo((_, k) => { k.particulares.c1 = FRACO; }));
-  await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  const c1 = await abrirLinha(usuario, TOMADAS);
-  await usuario.clear(within(c1()).getByLabelText('Capacidade de interrupção própria', { exact: true }));
-  expect(c1()).toHaveTextContent('Capacidade de interrupção de 20,00 kA (Linha A)');
-  expect(within(linha(TOMADAS)).getAllByRole('cell').map((x) => x.textContent).slice(3)).toEqual(['ATENDE', 'ATENDE']);
-  await gravado((e) => expect(e.projeto.curto!.particulares.c1).toEqual({ analisar: true }));
-});
-
-test('estudo da 0.7.0: o circuito com dado próprio continua no resultado, e o que não tem sai', async () => {
-  await abrir(estudo((_, k) => {
-    delete k.verificarDisparo;
-    k.particulares = { c1: { capacidade: { ka: 25, tensao: 380 } } };
+test('origem sem nenhum quadro calculado: nada de "undefined" nem NaN', async () => {
+  await abrir(estudo((p, k) => {
+    p.quadros = p.quadros.slice(0, 1);
+    p.circuitos = [];
+    k.fonte = { modo: 'corrente', maxima: null, minima: null };
+    k.particulares = {};
   }));
-  await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  expect(linha(TOMADAS)).toHaveTextContent('ATENDE–');
-  expect(screen.queryByRole('button', { name: /“Forno”|“Torno”/ })).not.toBeInTheDocument();
-});
-
-test('valores próprios: a capacidade e o I²t levam a tensão do quadro, e apagar os tira; o I²t não muda o veredito', async () => {
-  const usuario = await abrir(estudo((_, k) => { delete k.particulares.c1.conferido; }));
-  await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  const c1 = await abrirLinha(usuario, TOMADAS);
-  const nele = (rotulo: string) => within(c1()).getByLabelText(rotulo, { exact: true });
-  await usuario.type(nele('Capacidade de interrupção própria'), '25');
-  await usuario.type(nele('I²t próprio'), '1000');
-  expect(c1()).not.toHaveTextContent('PENDENTE');
-  await usuario.type(nele('Ik até onde vale o I²t'), '30');
-  expect(c1()).toHaveTextContent('Valem em 380 V');
-  await gravado((e) => expect(e.projeto.curto!.particulares.c1).toEqual({
-    analisar: true, capacidade: { ka: 25, tensao: 380 }, energia: { ik: 30, i2t: 1000, tensao: 380 },
-  }));
-  expect(c1()).toHaveTextContent('Capacidade de interrupção de 25,00 kA');
-  for (const rotulo of ['Capacidade de interrupção própria', 'I²t próprio', 'Ik até onde vale o I²t']) await usuario.clear(nele(rotulo));
-  await gravado((e) => expect(e.projeto.curto!.particulares.c1).toEqual({ analisar: true }));
-});
-
-test('reprovada por uma seção: a linha aberta mostra as duas listas de sugestões', async () => {
-  const usuario = await abrir(estudo((p) => { p.circuitos[0].trecho.comprimento = 300; }));
-  await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  expect(screen.queryByText(/o comprimento máximo é de|Aumente a seção/)).not.toBeInTheDocument();
-  const c1 = await abrirLinha(usuario, TOMADAS);
-  expect(c1()).toHaveTextContent(/Aumente a seção|Nenhuma seção maior/);
-  expect(c1()).toHaveTextContent('o comprimento máximo é de');
+  await pontos();
+  expect(quadroDe('QDG')).toHaveTextContent('–');
+  expect(document.body).not.toHaveTextContent(/undefined|NaN/);
 });
 
 test('Verificações leva à aba certa: a fonte à do curto, o circuito ao detalhe, o geral ao quadro', async () => {
@@ -303,18 +429,22 @@ test('com o cálculo desligado, o detalhe e as Verificações ficam como eram', 
   await usuario.click(screen.getByRole('button', { name: /detalhar circuito 1/ }));
   const detalhe = await screen.findByRole('region', { name: /^Detalhe: Circuito 1/ });
   expect(within(detalhe).queryByRole('region', { name: 'Curto-circuito' })).not.toBeInTheDocument();
-  expect(detalhe).toHaveTextContent('Só registrada: não é verificada.');
+  expect(detalhe).toHaveTextContent('A curva é só registrada: não é verificada.');
 });
 
-test('no celular, a consulta mostra as Ik e as verificações, sem editar', async () => {
+test('no celular, a consulta mostra a corrente, os disjuntores e a especificação, sem editar', async () => {
   simularCelular();
   const usuario = await abrir(estudo());
-  await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  expect(screen.getAllByRole('checkbox').map((c) => c.parentElement!.textContent)).toEqual(['Só o que não atende ou está pendente']);
+  await pontos();
+  expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-  const c1 = await abrirLinha(usuario, TOMADAS);
-  expect(c1()).toHaveTextContent('Ik mínima no fim');
-  expect(within(c1()).queryByRole('combobox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  expect(screen.queryByText(CATALOGOS)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Retirar da análise/ })).not.toBeInTheDocument();
+  expect(item('Alimentador de QDG')).toHaveTextContent(/kA do disjuntor\s*20 kA/);
+  expect(item(TOMADAS)).toHaveTextContent('Disjuntor 1P 16 A, curva C');
+  await abrirRecolhido(usuario, DISPARO);
+  expect(item(`Disparo de ${TOMADAS}`)).toHaveTextContent('Ik mínima no fim');
   await usuario.click(screen.getByRole('button', { name: 'Quadros' }));
   const cartao = screen.getAllByRole('listitem').find((li) => within(li).queryByText(/Tomadas/, { selector: 'strong' }))!;
   expect(cartao).toHaveTextContent('Ik mínima no fim');
@@ -329,72 +459,8 @@ const soEasy9 = (mudar: (k: Curto) => void = () => {}) => estudo((_, k) => {
   k.particulares = {};
   mudar(k);
 });
-const editarLinha = async (usuario: ReturnType<typeof userEvent.setup>, nome = 'Easy9 6 kA') =>
-  usuario.click(await screen.findByRole('button', { name: `Editar ${nome}` }));
 const marcar = (usuario: ReturnType<typeof userEvent.setup>, nome: string) => usuario.click(screen.getByRole('checkbox', { name: nome }));
 const clicar = (usuario: ReturnType<typeof userEvent.setup>, nome: string) => usuario.click(screen.getByRole('button', { name: nome }));
-
-test('o I²t da faixa continua aberto ao acrescentar o primeiro ponto', async () => {
-  const usuario = await abrir(soEasy9());
-  await editarLinha(usuario);
-  await marcar(usuario, 'Tem I²t, faixa 1');
-  expect(campo('Vale a partir de (kA), faixa 1')).toBeVisible();
-  await clicar(usuario, 'Acrescentar ponto, faixa 1');
-  expect(campo('Ik (kA), faixa 1, ponto 1')).toBeVisible();
-  expect(campo('I²t (A²s), faixa 1, ponto 1')).toBeVisible();
-});
-
-test('campo por terminar na linha: a pendência diz a linha e a tensão, e não o I²t; a tabela marca; desmarcar o I²t apaga', async () => {
-  const usuario = await abrir(soEasy9());
-  await editarLinha(usuario);
-  await marcar(usuario, 'Tem I²t, faixa 1');
-  await clicar(usuario, 'Acrescentar ponto, faixa 1');
-  await usuario.type(campo('Ik (kA), faixa 1, ponto 1'), '3x');
-  await usuario.type(campo('Até (V), tensão 1'), 'x');
-  const tabela = screen.getByRole('table', { name: 'Linhas de disjuntores' });
-  expect(within(tabela).getByRole('rowheader', { name: /Easy9 6 kA.*Campo por terminar/ })).toBeInTheDocument();
-  await clicar(usuario, 'Verificações');
-  expect(screen.getByRole('list', { name: 'Pendências' })).not.toHaveTextContent('ponto 1, Ik (kA)'); // o I²t não se verifica
-  expect(screen.getByRole('list', { name: 'Pendências' })).toHaveTextContent('linha “Easy9 6 kA”, tensão 1, Até (V): “230x”');
-  await clicar(usuario, 'Curto-circuito');
-  await editarLinha(usuario);
-  await marcar(usuario, 'Tem I²t, faixa 1');
-  await confirmar(usuario, 'Retirar o I²t', 'Retirar');
-  await gravado((e) => expect(Object.keys(e.rascunhos.curto!)).toEqual(['disjuntores.e9.capacidades.0.ate']));
-});
-
-test('confirmações: excluir a linha, tirar o I²t com pontos e tirar o cabo da fonte preenchido', async () => {
-  const usuario = await abrir(soEasy9((k) => {
-    k.disjuntores[0].correntes[0].energia = { desde: 3, tensao: 400, pontos: [{ ik: 8, i2t: 20000 }] };
-  }));
-  await editarLinha(usuario);
-  await marcar(usuario, 'Tem I²t, faixa 1');
-  await confirmar(usuario, 'Retirar o I²t', 'Cancelar');
-  expect(screen.getByRole('checkbox', { name: 'Tem I²t, faixa 1' })).toBeChecked();
-  await clicar(usuario, 'Excluir Easy9 6 kA');
-  await confirmar(usuario, 'Excluir a linha de disjuntores', 'Cancelar');
-  expect(screen.getByRole('button', { name: 'Excluir Easy9 6 kA' })).toBeInTheDocument();
-  await marcar(usuario, 'Há um cabo do transformador até a origem');
-  await confirmar(usuario, 'Retirar o cabo da fonte', 'Retirar');
-  await gravado((e) => expect(e.projeto.curto!.fonte).toMatchObject({ cabo: null }));
-  // Recém-marcado, sem nada: sai sem perguntar.
-  await marcar(usuario, 'Há um cabo do transformador até a origem');
-  await marcar(usuario, 'Há um cabo do transformador até a origem');
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-});
-
-test('faixa com vários In: avisa de que valor digitar e divide por In, sem copiar o I²t', async () => {
-  const usuario = await abrir(soEasy9());
-  await editarLinha(usuario);
-  expect(disjuntores()).toHaveTextContent('Digite os valores do maior In desta faixa.');
-  await clicar(usuario, 'Dividir por In, faixa 1');
-  await gravado((e) => expect(e.projeto.curto!.disjuntores[0].correntes.map((x) => [x.de, x.ate, x.energia])).toEqual([
-    [6, 10, null], [10, 16, null], [16, 20, null], [20, 25, null], [25, 32, null], [32, 40, null], [40, 50, null], [50, 63, null],
-  ]));
-  expect(screen.queryByRole('button', { name: /^Dividir por In/ })).not.toBeInTheDocument();
-  // A tabela continua a dizer o que a linha cobre.
-  expect(within(screen.getByRole('table', { name: 'Linhas de disjuntores' })).getByRole('cell', { name: '6 a 63 A' })).toBeInTheDocument();
-});
 
 test('a ajuda diz o que a Ik mínima precisa incluir', async () => {
   await abrir(soEasy9((k) => { k.fonte = { modo: 'corrente', maxima: 10, minima: 6 }; }));
@@ -402,98 +468,21 @@ test('a ajuda diz o que a Ik mínima precisa incluir', async () => {
 });
 
 test('a linha do transformador ao quadro aparece nos avisos da aba', async () => {
-  const e = estudoQuadros({ rascunhos: {}, projeto: projetoComCurto() });
+  const e = estudoQuadros({ id: 'curto', rascunhos: {}, projeto: projetoComCurto() });
   Object.assign(e.projeto.quadros[1], { transformador: transformador({ secundario: { ...e.projeto.quadros[1].alimentador, comprimento: 7 } }) });
   await abrir(e);
   expect(screen.getByRole('list', { name: 'Avisos do curto-circuito' })).toHaveTextContent(/7 m entre o transformador.*QD1.*5\.3\.5\.3 a\)/);
 });
 
-test('cada faixa diz a que In serve; no limite entre duas, vale a do menor', async () => {
-  const usuario = await abrir(soEasy9());
-  await editarLinha(usuario);
-  expect(disjuntores()).toHaveTextContent('Para os disjuntores de 6 a 63 A.');
-  await clicar(usuario, 'Dividir por In, faixa 1');
-  const ditos = screen.getAllByText(/^Para (o disjuntor|os disjuntores) de/).map((x) => x.textContent);
-  expect(ditos).toEqual(['Para os disjuntores de 6 e 10 A.', ...[16, 20, 25, 32, 40, 50, 63].map((x) => `Para o disjuntor de ${x} A.`)]);
-});
-
-test.each<[string, (k: Curto) => void, Record<string, string>?]>([
-  ['fonte', (k) => { k.disjuntores[0].correntes[0].energia = { desde: 0, tensao: 0, pontos: [], fonte: 'Curva X' }; }],
-  ['limites', (k) => { k.disjuntores[0].correntes[0].energia = { desde: 3, tensao: 0, pontos: [] }; }],
-  ['rascunho', (k) => { k.disjuntores[0].correntes[0].energia = { desde: 0, tensao: 0, pontos: [] }; }, { 'disjuntores.e9.correntes.0.energia.desde': '3x' }],
-])('dividir por In e tirar o I²t perguntam quando há %s dele', async (_, mudar, rascunho) => {
-  const e = soEasy9(mudar);
-  if (rascunho) e.rascunhos = { curto: rascunho };
-  const usuario = await abrir(e);
-  await editarLinha(usuario);
-  await marcar(usuario, 'Tem I²t, faixa 1');
-  await confirmar(usuario, 'Retirar o I²t', 'Cancelar');
-  await clicar(usuario, 'Dividir por In, faixa 1');
-  await confirmar(usuario, 'Dividir por In', 'Dividir');
-  expect(screen.getByLabelText('In de (A), faixa 8')).toBeInTheDocument();
-});
-
-test('fonte do I²t apagada é o mesmo que ausente', async () => {
-  const energia = { desde: 0.1, tensao: 440, pontos: [{ ik: 20, i2t: 20000 }] };
-  const usuario = await abrir(soEasy9((k) => { k.disjuntores[0].correntes[0].energia = structuredClone(energia); }));
-  await editarLinha(usuario);
-  await usuario.type(campo('Fonte do I²t, faixa 1'), 'X');
-  await gravado((e) => expect(e.projeto.curto!.disjuntores[0].correntes[0].energia!.fonte).toBe('X'));
-  await usuario.clear(campo('Fonte do I²t, faixa 1'));
-  await gravado((e) => expect(e.projeto.curto!.disjuntores[0].correntes[0].energia).toStrictEqual(energia));
-});
-
-test('excluir uma faixa não passa o aberto ou fechado dela para a seguinte', async () => {
-  const usuario = await abrir(soEasy9((k) => {
-    const com = (de: number, ate: number) => ({ de, ate, disparo: null, energia: { desde: 0.1, tensao: 440, pontos: [{ ik: 20, i2t: 20000 }] } });
-    k.disjuntores[0].correntes = [com(6, 10), com(10, 16), com(16, 63)];
-  }));
-  await editarLinha(usuario);
-  const estados = () => [1, 2, 3].flatMap((n) => screen.queryByText(new RegExp(`^I²t da faixa ${n}:`))?.closest('details')!.open ?? []);
-  expect(estados()).toEqual([false, false, false]);
-  await usuario.click(screen.getByText(/^I²t da faixa 2:/));
-  await waitFor(() => expect(estados()).toEqual([false, true, false]));
-  await clicar(usuario, 'Excluir faixa 1');
-  await waitFor(() => expect(estados()).toEqual([true, false]));
-  await clicar(usuario, 'Excluir faixa 1');
-  await waitFor(() => expect(estados()).toEqual([false]));
-});
-
-test('a fonte do I²t tem campo próprio, e o detalhe do disjuntor não fala do I²t da linha', async () => {
-  const usuario = await abrir(soEasy9((k) => {
-    k.disjuntores[0].correntes[0].energia = { desde: 0.1, tensao: 440, pontos: [{ ik: 20, i2t: 20000 }] };
-    k.particulares = { c1: { analisar: true } };
-  }));
-  await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  const c1 = await abrirLinha(usuario, TOMADAS);
-  await editarLinha(usuario);
-  await usuario.type(campo('Fonte do I²t, faixa 1'), 'Curva do fabricante');
-  expect(c1()).not.toHaveTextContent(/fonte do I²t/i);
-  await gravado((e) => expect(e.projeto.curto!.disjuntores[0].correntes[0].energia!.fonte).toBe('Curva do fabricante'));
-});
-
-test('linha sem curva: a coluna do disjuntor não mostra a letra, e a ajuda da curva diz que ela não entra', async () => {
+test('linha sem curva: o disjuntor não mostra a letra, e a ajuda diz que ela não entra', async () => {
   const usuario = await abrir(estudo((_, k) => {
     k.disjuntores[0].curvas = null;
     k.disjuntores[0].correntes[0].disparo = 100;
     k.particulares = { c1: { analisar: true } };
   }));
-  await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  expect(within(linha(TOMADAS)).getByRole('cell', { name: '16 A · Linha A' })).toBeInTheDocument();
-  await abrirLinha(usuario, TOMADAS);
-  expect(aberta(TOMADAS)).not.toHaveTextContent(/curva [BCD]/);
-  await clicar(usuario, 'Abrir Circuito 1 “Tomadas” em Quadros');
+  await pontos();
+  expect(item(TOMADAS)).not.toHaveTextContent(/curva [BCD]/);
+  await usuario.click(within(item(TOMADAS)).getByRole('button', { name: TOMADAS }));
   const detalhe = await screen.findByRole('region', { name: /^Detalhe: Circuito 1/ });
-  expect(detalhe).toHaveTextContent('Não entra na conta: a linha de disjuntores usada não tem curva.');
-});
-
-test('não atende por pouco: a coluna e os quadros mostram as casas do motivo', async () => {
-  const usuario = await abrir(estudo());
-  await screen.findByRole('table', { name: 'Curto-circuito nos quadros' });
-  const minima = calcularProjeto(estudo().projeto).curto!.linhas.c1.minimaNoFim!;
-  const c1 = await abrirLinha(usuario, TOMADAS);
-  await usuario.type(within(c1()).getByLabelText('Disparo instantâneo próprio'), (minima + 0.2).toFixed(2).replace('.', ','));
-  const dita = /Ik mínima de ([\d.]+,\d+) A/.exec(c1().textContent!)![1];
-  expect(within(linha(TOMADAS)).getByRole('cell', { name: new RegExp(`${dita.replace('.', '\\.')} A$`) })).toBeInTheDocument();
-  expect(c1()).toHaveTextContent(new RegExp(`Ik mínima no fim${dita.replace('.', '\\.')} A`));
+  expect(detalhe).toHaveTextContent('A letra não entra na conta: a linha de disjuntores usada não tem curva.');
 });

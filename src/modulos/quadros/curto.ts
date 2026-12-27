@@ -111,7 +111,7 @@ export const SERIE_DE_KA: readonly number[] = [3, 4.5, 5, 6, 10, 15, 16, 18, 20,
 // A menor que cobre a corrente; acima da série, a própria corrente, em kA inteiros para cima.
 export const kaMinimo = (ikEmA: number): number => SERIE_DE_KA.find((ka) => cabe(ikEmA / 1000, ka)) ?? Math.ceil((ikEmA / 1000) * (1 - TOLERANCIA));
 // A corrente escrita em kA, com as casas que a separam do maior kA que não a cobre.
-function emKa(ik: number): { texto: string; casas: number } {
+export function emKa(ik: number): { texto: string; casas: number } {
   const minimo = kaMinimo(ik);
   const insuficiente = SERIE_DE_KA.findLast((ka) => ka < minimo && minimo <= 100) ?? minimo - 1;
   const { b, casas } = parComparado(insuficiente, ik / 1000, TOLERANCIA);

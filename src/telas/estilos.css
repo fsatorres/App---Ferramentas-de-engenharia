@@ -428,15 +428,42 @@ html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
 .linha-inteira:empty { display: none; }
 
 /* Curto-circuito: a aba, o bloco no detalhe do trecho e a consulta */
-.curto, .curto-do-trecho, .ajustes-do-disjuntor, .editor-da-linha, .faixa-da-linha { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.curto, .curto-do-trecho, .editor-da-linha, .faixa-da-linha { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .curto > *, .curto-do-trecho > * { flex-shrink: 0; }
-.curto h4, .curto-do-trecho h4 { overflow-wrap: anywhere; }
-.curto h4 { margin: 0; }
+.curto h4, .curto-do-trecho h4 { margin: 0; overflow-wrap: anywhere; }
+.curto h3 { margin: 6px 0 0; }
 .curto th, .curto td { overflow-wrap: anywhere; }
 .curto .situacao-trecho { overflow-wrap: normal; }
 .curto .rolagem { border: 1px solid var(--borda); border-radius: 6px; }
 .curto .aviso ul { margin: 0; padding-left: 18px; }
-/* O que se abre embaixo de uma linha não alarga as colunas. */
+.curto p { margin: 0; }
+/* A corrente em cada quadro: o nome, a Ik grande e, abaixo, um disjuntor por faixa. */
+.ponto { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--cartao); border: 1px solid var(--borda); border-radius: 8px; }
+.ponto h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; font-size: 1rem; }
+.ponto h4 strong { font-size: 1.7rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ponto h4 .minimo { font-weight: 400; }
+.disjuntor-analisado { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.4fr) 7.5em; gap: 6px 12px; align-items: start; padding-top: 8px; border-top: 1px solid var(--borda); }
+.disjuntor-analisado > .nome { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.disjuntor-analisado > .situacao-trecho { justify-self: end; }
+.disjuntor-analisado > .resto { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 0.86rem; min-width: 0; }
+.disjuntor-analisado > .resto > p { flex-basis: 100%; }
+.disjuntor-analisado > span.resto { grid-column: 2 / -1; }
+.disjuntor-analisado .campo .erro:empty, .disparo-da-linha .campo .erro:empty { display: none; }
+.disjuntor-analisado .campo { gap: 0; }
+.campo > .rotulo { font-size: 0.78rem; color: var(--suave); }
+.especificacao { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.especificacao button { padding: 2px 10px; }
+@media (max-width: 899px) {
+  .disjuntor-analisado { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .disjuntor-analisado > .nome { grid-column: 1; }
+  .disjuntor-analisado > .situacao-trecho { grid-column: 2; grid-row: 1; }
+  .disjuntor-analisado > span.resto { grid-column: 1 / -1; }
+}
+.recolhido { border: 1px solid var(--borda); border-radius: 8px; padding: 8px 12px; }
+.recolhido summary { cursor: pointer; font-weight: 600; min-height: var(--toque); align-content: center; }
+.recolhido > div { display: flex; flex-direction: column; gap: 8px; }
+.disparo-da-linha { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--borda); font-size: 0.86rem; overflow-wrap: anywhere; }
+.disparo-da-linha .campo { max-width: 260px; }
 .detalhe-do-curto > td > div { contain: inline-size; display: flex; flex-direction: column; gap: 8px; }
 .detalhe-do-curto button { align-self: flex-start; }
 .linhas-de-disjuntores td.acoes button { padding: 4px 8px; }
@@ -448,13 +475,7 @@ html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
   table.linhas-curtas tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-bottom: 1px solid var(--borda); }
   table.linhas-curtas th, table.linhas-curtas td { grid-column: 1 / -1; min-width: 0; border: 0; padding: 2px 8px; }
   table.linhas-curtas td[data-rotulo]::before { content: attr(data-rotulo) ": "; color: var(--suave); }
-  table.curto-do-quadro td[data-rotulo^="Ik"] { grid-column: span 3; }
-  table.curto-do-quadro td[data-rotulo="Interrupção"], table.curto-do-quadro td[data-rotulo="Disparo"],
-  table.curto-do-quadro td[data-rotulo="Cabo"] { grid-column: span 2; }
-  table.curto-do-quadro td[data-rotulo="Interrupção"]::before, table.curto-do-quadro td[data-rotulo="Disparo"]::before,
-  table.curto-do-quadro td[data-rotulo="Cabo"]::before { display: block; font-size: 0.76rem; content: attr(data-rotulo); }
-  table.linhas-de-disjuntores td[data-rotulo="Ordem"], table.linhas-de-disjuntores td[data-rotulo="Curvas"],
-  table.linhas-de-disjuntores td[data-rotulo="I²t"] { grid-column: span 2; }
+  table.linhas-de-disjuntores td[data-rotulo="Ordem"], table.linhas-de-disjuntores td[data-rotulo="Curvas"] { grid-column: span 3; }
   table.linhas-de-disjuntores th { order: -1; }
   table.linhas-de-disjuntores td.acoes { white-space: normal; padding-bottom: 6px; }
 }
@@ -462,7 +483,7 @@ html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
 .verificacoes-do-curto { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .verificacoes-do-curto li { display: flex; flex-direction: column; gap: 2px; font-size: 0.86rem; overflow-wrap: anywhere; }
 .sugestoes { margin: 0; padding-left: 18px; font-size: 0.86rem; overflow-wrap: anywhere; }
-.conferencia > button, .ajustes-do-disjuntor > button, .editor-da-linha button, .faixa-da-linha button { align-self: flex-start; }
+.editor-da-linha button, .faixa-da-linha button { align-self: flex-start; }
 .item-da-linha { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 8px; align-items: end; }
 .faixa-da-linha { padding-top: 8px; border-top: 1px solid var(--borda); }
 .acrescentar-linha { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }

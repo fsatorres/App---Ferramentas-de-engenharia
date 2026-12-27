@@ -6,7 +6,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import type { Instalacao } from '../../modulos/ampacidade/calculo';
 import { carregadosDe, type ResultadoProjeto, type ResultadoTrecho } from '../../modulos/quadros/calculo';
 import {
-  alimentadorComNeutro, alvoDoGeral, alvoDoSecundario, cabosEmUso, chaveDeTexto, type Circuito, type Fase, type Quadro, type Trecho,
+  alimentadorComNeutro, alvoDoGeral, alvoDoSecundario, circuitoAnalisado, cabosEmUso, chaveDeTexto, type Circuito, type Fase, type Quadro, type Trecho,
 } from '../../modulos/quadros/projeto';
 import {
   avisoDoGeral, dicasDeSecao, geralDoQuadro, motivoDoConjunto, notaADistribuir, passosDaMemoria, passosDosMotores, secoesDoTrecho,
@@ -26,11 +26,12 @@ import { SeletorFamilia } from '../SeletorCabo';
 import { useConsulta } from '../useConsulta';
 import { TabelaDeCargas } from './Cargas';
 import { BlocoDoCurto } from './CurtoDaLinha';
+import { escolhaDeDisjuntor, opcoesDeDisjuntor } from './ListaDeDisjuntor';
 import { DadosDoTransformador } from './DadosDoTransformador';
 import {
   atualizarFamilia, caboDesatualizado, escolherFamilia, escolherGeral, escreverNoTrecho, escreverObservacao,
   marcarTrafo, mudarCircuito,
-  AVISO_DO_MOTIVO, levaOMotivo, mudarInstalacao, mudarTrafo, mudarTrecho, retirarTrafo, temAutomatico, trafoAlterado,
+  AVISO_DO_MOTIVO, levaOMotivo, mudarInstalacao, mudarTrafo, mudarTrecho, retirarTrafo, temAutomatico, trafoAlterado, analisar, retirarDaAnalise,
 } from './edicao';
 import { AvisoDoCircuito, useAvisos } from './avisos';
 import { CampoNumero, Marca } from './Entradas';
@@ -55,13 +56,12 @@ function camposDaInstalacao(t: Trecho, carregados: number, isolacao: string): Ca
   };
 }
 
-function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar, secoes, secao, disjuntor, dica, ajudaDoDisjuntor, semNeutro, semCurva }: {
+function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar, secoes, secao, disjuntor, dica, ajudaDoDisjuntor, semNeutro, semCurva, curvaVerificada }: {
   alvoId: string; trecho: Trecho; carregados: number; estudo: EstudoQuadros; catalogo: Cabo[]; editar: Editar;
   secoes: number[]; secao: number | undefined; disjuntor: number | undefined; dica: string | undefined;
-  ajudaDoDisjuntor?: string; semNeutro?: boolean; semCurva?: boolean;
+  ajudaDoDisjuntor?: string; semNeutro?: boolean; semCurva?: boolean; curvaVerificada?: boolean;
 }) {
   const { projeto } = estudo;
-  const curvaVerificada = projeto.curto?.ligado === true;
   const descricoes = useConsulta(lerDescricoes);
   const rascunhos = estudo.rascunhos[alvoId];
   const disponiveis = [...projeto.cabos, ...catalogo];
@@ -88,8 +88,9 @@ function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar
       aoMudar={(v) => instalar({ [chave]: campo === 'instClasse' ? Number(v) : v || undefined })} />
   );
   const fixadaFora = trecho.secao !== null && !secoes.includes(trecho.secao) ? [trecho.secao] : [];
-  const disjuntores = [...new Set([...projeto.disjuntores, ...(trecho.disjuntor === null ? [] : [trecho.disjuntor])])]
-    .sort((a, b) => a - b);
+  const doDisjuntor = opcoesDeDisjuntor(trecho, disjuntor, projeto.disjuntores);
+  const daCurva = semCurva ? 'A letra não entra na conta: a linha de disjuntores usada não tem curva.'
+    : curvaVerificada ? 'A curva entra no disparo do curto-circuito.' : 'A curva é só registrada: não é verificada.';
   const agrupamento = trecho.instalacao.agrupamento;
   const paralelos = !trecho.eletroduto.trim() && trecho.circuitosInformados !== null
     && trecho.circuitosInformados < trecho.condutoresPorFase;
@@ -123,13 +124,8 @@ function CabosEInstalacao({ alvoId, trecho, carregados, estudo, catalogo, editar
             aoMudar={(v) => mudar({ secao: v ? Number(v) : null })}
             opcoes={[['', trecho.secao === null && secao ? `Automática (${paraCampo(secao)} mm²)` : 'Automática'],
               ...[...secoes, ...fixadaFora].map((s): [string, string] => [String(s), `${paraCampo(s)} mm²`])]} />
-          <Selecao rotulo="Disjuntor" ajuda={ajudaDoDisjuntor} valor={trecho.disjuntor === null ? '' : String(trecho.disjuntor)}
-            aoMudar={(v) => mudar({ disjuntor: v ? Number(v) : null })}
-            opcoes={[['', trecho.disjuntor === null && disjuntor ? `Automático (${paraCampo(disjuntor)} A)` : 'Automático'],
-              ...disjuntores.map((d): [string, string] => [String(d), `${paraCampo(d)} A`])]} />
-          <Selecao rotulo="Curva do disjuntor" valor={trecho.curva} opcoes={[['B', 'B'], ['C', 'C'], ['D', 'D']]}
-            ajuda={semCurva ? 'Não entra na conta: a linha de disjuntores usada não tem curva.'
-              : curvaVerificada ? 'Entra no disparo do curto-circuito.' : 'Só registrada: não é verificada.'} aoMudar={(v) => mudar({ curva: v as Trecho['curva'] })} />
+          <Selecao rotulo="Disjuntor" ajuda={[ajudaDoDisjuntor, daCurva].filter(Boolean).join(' ')} valor={doDisjuntor.valor}
+            opcoes={doDisjuntor.opcoes} aoMudar={(v) => mudar(escolhaDeDisjuntor(v, trecho.curva))} />
           <Campo rotulo="Tipo do disjuntor" valor={trecho.tipoDisjuntor} aoMudar={(tipoDisjuntor) => mudar({ tipoDisjuntor })} />
         </div>
       </fieldset>
@@ -292,7 +288,8 @@ function DoTrecho({ alvoId, trecho, r, carregados, fases, circuito, motores = ci
 
       <CabosEInstalacao key={alvoId} alvoId={alvoId} trecho={trecho} carregados={carregados} estudo={estudo} catalogo={catalogo}
         editar={editar} secoes={secoesDoTrecho(trecho, projeto.cabos)} secao={d?.secao} disjuntor={d?.in}
-        dica={dicasDeSecao(projeto)(trecho, r, carregados)} ajudaDoDisjuntor={ajudaDoDisjuntor} semNeutro={semNeutro} semCurva={r.curto?.disjuntor?.curva === null} />
+        dica={dicasDeSecao(projeto)(trecho, r, carregados)} ajudaDoDisjuntor={ajudaDoDisjuntor} semNeutro={semNeutro} semCurva={r.curto?.disjuntor?.curva === null}
+        curvaVerificada={Boolean(r.curto?.disparo)} />
       {depois}
       {reduzivel && (
         <NeutroReduzido key={`neutro ${alvoId}`} marcado={trecho.neutroReduzido}
@@ -448,6 +445,10 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
             aoMudar={(comNeutro) => editar(mudarCircuito(alvoId, { comNeutro }))} />
           <Campo rotulo="Observação no unifilar" maxLength={60} valor={circuito.observacao ?? ''}
             aoMudar={(t) => editar(escreverObservacao(alvoId, t))} />
+          {projeto.curto?.ligado && (
+            <Marca rotulo="Analisar curto-circuito" marcada={circuitoAnalisado(projeto, circuito)}
+              aoMudar={(sim) => editar(sim ? analisar(alvoId) : retirarDaAnalise(alvoId))} />
+          )}
           <TabelaDeCargas key={alvoId} nome="Cargas do circuito" alvo={alvoId} cargas={circuito.cargas} rascunhos={estudo.rascunhos}
             editar={editar} adicionar="Adicionar carga" />
           <TemTransformador key={`marca ${alvoId}`} dono={circuito} estudo={estudo} editar={editar} />

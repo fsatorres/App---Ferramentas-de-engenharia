@@ -6,7 +6,7 @@ import { METODOS } from '../../modulos/ampacidade/metodos';
 import {
   motivoDoRecomeco,
   alvoDoGeral, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, copiarParticulares, marcarOsComDados, semParticularesSoltos, novoCircuito, tensoesDaEntrada, trechosDoProjeto,
-  type Circuito, type Curto, type DadosDoUnifilar, type DisjuntorParticular, type Dps, type FaixaDeCorrente, type FonteDeCurto, type LinhaDeDisjuntor, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga, type Transformador,
+  type Circuito, type Curto, type DadosDoUnifilar, type DisjuntorParticular, type Dps, type FonteDeCurto, type LinhaDeDisjuntor, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga, type Transformador,
   type Trecho, alvosDoTrafo, donoDoTrafo,
 } from '../../modulos/quadros/projeto';
 import { comFases } from '../../modulos/quadros/fases';
@@ -804,46 +804,10 @@ export const retirarDaLinha = (id: string, caminho: string, indice: number): Mud
   }, semCampos(novo, DO_CURTO, prefixo));
 };
 
-// Sem o I²t, o texto por terminar dos campos dele vai junto.
-export const marcarEnergia = (id: string, faixa: number, tem: boolean): Mudanca => (e) =>
-  semCampos(mudarLinha(id, (l) => noCaminho(l, ['correntes', String(faixa), 'energia'], () => (tem ? { desde: 0, tensao: 0, pontos: [] } : null)))(e),
-    DO_CURTO, `${DA_LINHA(id)}correntes.${faixa}.energia.`);
-
-// Apagada, a fonte é o mesmo que ausente.
-export const escreverFonteDoI2t = (id: string, faixa: number, fonte: string): Mudanca =>
-  mudarLinha(id, (l) => noCaminho(l, ['correntes', String(faixa), 'energia'], (v) => {
-    const { fonte: _, ...energia } = v as NonNullable<FaixaDeCorrente['energia']>;
-    return fonte ? { ...energia, fonte } : energia;
-  }));
-
 // Os In que a faixa serve: os da série e os limites dela, menos os que uma faixa anterior já serve.
 export const inDaFaixa = ({ correntes }: LinhaDeDisjuntor, faixa: number, serie: number[]): number[] => {
   const { de, ate } = correntes[faixa];
   return de > 0 && ate >= de ? [...new Set([de, ate, ...serie])].filter((x) => correntes.findIndex((f) => f.de > 0 && x >= f.de && x <= f.ate) === faixa).sort((a, b) => a - b) : [];
-};
-
-// Os In da série que ficam dentro da faixa: onde ela se parte.
-export const cortesDaFaixa = ({ de, ate }: FaixaDeCorrente, serie: number[]): number[] =>
-  (de > 0 && ate > de ? [...new Set(serie.filter((x) => x > de && x < ate))].sort((a, b) => a - b) : []);
-
-// Uma faixa por In da série, com o mesmo disparo e sem o I²t, que é o de cada corrente. Os limites se repetem de uma para a
-// outra, para nenhum In deixar de ser coberto: no limite vale a primeira, a do menor.
-export const dividirPorIn = (id: string, faixa: number): Mudanca => (e) => {
-  const linha = e.projeto.curto?.disjuntores.find((x) => x.id === id);
-  const antes = linha?.correntes[faixa];
-  if (!antes) return e;
-  const limites = [antes.de, ...cortesDaFaixa(antes, e.projeto.disjuntores), antes.ate];
-  if (limites.length < 3) return e;
-  const novas = limites.slice(1).map((ate, i) => ({ de: limites[i], ate, disparo: antes.disparo, energia: null }));
-  const novo = mudarLinha(id, (l) => ({ ...l, correntes: l.correntes.flatMap((x, i) => (i === faixa ? novas : [x])) }))(e);
-  const prefixo = `${DA_LINHA(id)}correntes.`;
-  const depois = Object.entries(e.rascunhos[DO_CURTO] ?? {}).filter(([campo]) => campo.startsWith(prefixo))
-    .flatMap(([campo, texto]) => {
-      const [i, ...resto] = campo.slice(prefixo.length).split('.');
-      const n = Number(i) > faixa ? Number(i) + novas.length - 1 : Number(i);
-      return Number(i) === faixa ? [] : [[`${prefixo}${[n, ...resto].join('.')}`, texto]];
-    });
-  return depois.reduce((x, [campo, texto]) => comRascunho(x, DO_CURTO, campo, texto), semCampos(novo, DO_CURTO, prefixo));
 };
 
 // ---- De um disjuntor ----
@@ -859,19 +823,23 @@ export const mudarParticular = (alvo: string, mudar: (d: DisjuntorParticular) =>
 export const escolherLinha = (alvo: string, linhaId: string): Mudanca =>
   mudarParticular(alvo, (d) => ({ ...d, linhaId: linhaId || undefined }));
 
-export type CampoProprio = 'ka' | 'disparo' | 'i2t' | 'ik';
-// `tensao`: a do quadro onde o disjuntor está, até onde a capacidade e o I²t informados valem.
-// O I²t e a Ik dele são de uma tensão só: se ela mudou, o que não se editou se apaga.
-export const escreverProprio = (alvo: string, campo: CampoProprio, texto: string, tensao: number): Mudanca => (e) => {
-  const guardada = e.projeto.curto?.particulares[alvo]?.energia;
-  const outro = campo === 'ik' ? 'i2t' : campo === 'i2t' ? 'ik' : null;
-  const mudou = outro !== null && guardada !== undefined && guardada.tensao !== tensao;
-  const novo = escreverNumero(alvo, `${DO_CURTO}:${campo}`, texto, (p, v) => mudarParticular(alvo, (d) => {
-    if (campo === 'disparo') return { ...d, disparo: v ?? undefined };
-    if (campo === 'ka') return { ...d, capacidade: v === null ? undefined : { ka: v, tensao } };
-    const antes = mudou ? undefined : d.energia;
-    const energia = { ik: antes?.ik ?? 0, i2t: antes?.i2t ?? 0, tensao, [campo]: v ?? 0 };
-    return { ...d, energia: energia.ik || energia.i2t ? energia : undefined };
-  })({ ...e, projeto: p }).projeto, true)(e);
-  return mudou && novo.projeto !== e.projeto ? comRascunho(novo, alvo, `${DO_CURTO}:${outro}`, null) : novo;
+// `tensao`: a entre fases onde o disjuntor está, até onde o kA vale. null tira o escolhido; o texto que o campo antigo deixou vai junto.
+export const escolherKa = (alvo: string, ka: number | null, tensao: number): Mudanca => (e) =>
+  comRascunho(mudarParticular(alvo, (d) => ({ ...d, capacidade: ka === null ? undefined : { ka, tensao } }))(e), alvo, `${DO_CURTO}:ka`, null);
+
+export const escreverDisparo = (alvo: string, texto: string): Mudanca => (e) =>
+  escreverNumero(alvo, `${DO_CURTO}:disparo`, texto,
+    (p, v) => mudarParticular(alvo, (d) => ({ ...d, disparo: v ?? undefined }))({ ...e, projeto: p }).projeto, true)(e);
+
+export const verificarDisparo = (verificar: boolean): Mudanca => mudarCurto(({ verificarDisparo: _, ...c }) =>
+  (verificar ? { ...c, verificarDisparo: true } : c));
+
+// Só o alvo do circuito leva a marca, que vale pelos dois trechos dele.
+export const analisar = (circuitoId: string): Mudanca => mudarParticular(circuitoId, (d) => ({ ...d, analisar: true }));
+
+// Sai tudo o que era do curto-circuito dele, nos dois trechos, com o texto por terminar: senão voltaria marcado ao abrir.
+export const retirarDaAnalise = (circuitoId: string): Mudanca => (e) => {
+  const alvos = [circuitoId, alvoDoSecundario(circuitoId)];
+  const novo = mudarCurto((c) => ({ ...c, particulares: Object.fromEntries(Object.entries(c.particulares).filter(([a]) => !alvos.includes(a))) }))(e);
+  return alvos.reduce((x, alvo) => semCampos(x, alvo, `${DO_CURTO}:`), novo);
 };
