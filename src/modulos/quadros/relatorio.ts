@@ -219,7 +219,7 @@ function rascunho(c: Contexto): string {
       + `${temAlgumTrafo(c) ? ', além da capacidade de cada transformador' : ''}${r.curto ? `, e, nos disjuntores analisados, à capacidade de interrupção${p.curto!.verificarDisparo ? ' e ao disparo no fim da linha' : ''}` : ''}. Não cumprir a meta de queda `
       + 'dos alimentadores só gera aviso; o que se exige é o limite de cada circuito e o total.',
     naoAtendem.length > 0 && `Não atendem aos critérios: ${enumerar(naoAtendem.map((id) => nomeDoAlvo(p, id)))}.`,
-    r.pendencias.length > 0 && `Há ${contar(r.pendencias.length, 'pendência', 'pendências')}, listadas em Pendências e avisos.`
+    r.pendencias.length > 0 && `Há ${contar(r.pendencias.length, 'pendência, listada', 'pendências, listadas')} em Pendências e avisos.`
       + `${texto.includes('PENDÊNCIAS') ? ' O que depende de um dado que falta não está verificado.' : ''}`,
     texto === 'SEM RESULTADO' && 'Nada há a afirmar sobre a conformidade do projeto.',
     soReserva.length > 0 && `Só com cargas de reserva, sem dimensionamento: ${enumerar(soReserva.map((x) => nomeDoAlvo(p, x.id)))}.`,

@@ -2,7 +2,7 @@ import { carga, circuito, projeto, projetoComTrafo, quadro, transformador } from
 import { calcularProjeto } from './calculo';
 import { FONTE_AUTOMATICA, type FonteDeCurto, type Projeto } from './projeto';
 import { calcularComRascunhos } from './rascunhos';
-import { demandaNaOrigem, placaAdotada, TRAFOS_DE_TABELA, type PlacaAdotada } from './tabelaDeTrafos';
+import { demandaNaOrigem, placaAdotada, resumoDaPlaca, TRAFOS_DE_TABELA, type PlacaAdotada } from './tabelaDeTrafos';
 import { errosDaPlaca } from './transformador';
 
 type DoTrafo = Extract<FonteDeCurto, { modo: 'transformador' }>;
@@ -246,4 +246,23 @@ describe('disjuntor principal fixado na origem', () => {
     expect(deOnde(p)).toMatchObject({ de: 'demanda' });
     expect(deOnde(com(125, NaN))).toBeNull();
   });
+});
+
+test('o disjuntor fixado depois do transformador do quadro da origem também segura a potência, na tensão dele', () => {
+  const p = projeto({
+    tensaoLinha: 380, tensaoFase: 220,
+    quadros: [quadro('Q', { alimentador: { comprimento: 5 }, transformador: transformador({ secundario: { comprimento: 5, disjuntor: 400 } }) })],
+    circuitos: [circuito('c', 'Q', 'ABC', [carga({ potencia: 20000 })])],
+  });
+  const { tensaoLinha } = p.quadros[0].transformador!;
+  expect(tensaoLinha).toBe(220);
+  const demanda = demandaNaOrigem(p, calcularProjeto(p))!;
+  expect(demanda).toEqual({ kva: expect.closeTo((Math.sqrt(3) * 220 * 400) / 1000, 9), de: 'disjuntor', in: 400 });
+  expect(adotar(fonte(), demanda.kva).potencia).toBe(225);
+});
+
+test('sem carga, o resumo não fala em demanda de 0 kVA; na rua, segue a suposição', () => {
+  const semCargas = { kva: 0, de: 'demanda' } as const;
+  expect(resumoDaPlaca(adotar(fonte()), false, semCargas)).toBe('15 kVA, o menor da tabela: o projeto ainda não tem cargas · 3,5% (ETU-109.6)');
+  expect(resumoDaPlaca(adotar(fonte({ alimenta: 'rua' })), true, semCargas)).toContain('suposição para o transformador da rua');
 });

@@ -656,7 +656,7 @@ test('rede da rua: 150 kVA sem nada digitado, a NDU à vista e o ramal opcional;
   expect(origem()).toMatch(/ kA$/);
   expect(screen.queryByLabelText('Tipo')).not.toBeInTheDocument();
   expect(resumo()).toBe('150 kVA, estimado: suposição para o transformador da rua · 3,5% (ETU-109.6)');
-  expect(fonte()).toHaveTextContent('A NDU 001 da Energisa pede disjuntor de entrada de no mínimo 5 kA.');
+  expect(fonte()).toHaveTextContent('A NDU 001 da Energisa pede disjuntor de entrada de no mínimo 5 kA. O valor calculado abaixo pode pedir mais.');
   await abrirRecolhido(usuario, AJUSTAR);
   await marcar(usuario, 'Ramal, do transformador até a entrada');
   expect(fonte()).toHaveTextContent('Sem ele, o curto sai maior.');
@@ -717,4 +717,13 @@ test('disjuntor principal fixado: o resumo diz que a potência veio dele', async
   await abrir(automatica((k) => { delete k.verificarDisparo; }));
   await pontos();
   expect(resumo()).toBe('112,5 kVA, estimado pelo disjuntor principal de 125 A, que equivale a 82,3 kVA · 3,5% (ETU-109.6)');
+});
+
+test('fonte da 0.7.1: o tipo não é dito até ser escolhido', async () => {
+  const usuario = await abrir(estudo());
+  await pontos();
+  expect(campo('Tipo')).toHaveValue('');
+  expect(screen.getByLabelText<HTMLSelectElement>('Tipo').selectedOptions[0]).toHaveTextContent('Não informado');
+  await usuario.selectOptions(campo('Tipo'), 'oleo');
+  await gravado((e) => expect(e.projeto.curto!.fonte).toMatchObject({ tipo: 'oleo' }));
 });

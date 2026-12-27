@@ -12,7 +12,7 @@ import {
 } from '../../modulos/quadros/projeto';
 import { DO_CURTO, prendeOCurto } from '../../modulos/quadros/rascunhos';
 import { ORIGENS } from '../../modulos/quadros/resumo';
-import { comOsCamposNovos, placaAdotada, potenciasDaTabela, resumoDaPlaca, type DemandaNaOrigem } from '../../modulos/quadros/tabelaDeTrafos';
+import { comOsCamposNovos, placaAdotada, potenciasDaTabela, resumoDaPlaca, tipoDito, type DemandaNaOrigem } from '../../modulos/quadros/tabelaDeTrafos';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
@@ -250,7 +250,8 @@ function Fonte({ estudo, editar, catalogo, curto }: Edicao & { catalogo: Cabo[];
           }} />
         {fonte.modo === 'transformador' && <Potencia key={atual} estudo={estudo} editar={editar} curto={curto} />}
         {atual === 'proprio' && fonte.modo === 'transformador' && (
-          <Selecao rotulo="Tipo" valor={fonte.tipo ?? 'oleo'} opcoes={[['oleo', 'A óleo'], ['seco', 'A seco']]}
+          <Selecao rotulo="Tipo" valor={tipoDito(fonte) ? fonte.tipo ?? 'oleo' : ''}
+            opcoes={[...(tipoDito(fonte) ? [] : [['', 'Não informado'] as [string, string]]), ['oleo', 'A óleo'], ['seco', 'A seco']]}
             aoMudar={(v) => editar(escolherTipo(v as 'oleo' | 'seco'))} />
         )}
       </div>
@@ -267,7 +268,7 @@ function Fonte({ estudo, editar, catalogo, curto }: Edicao & { catalogo: Cabo[];
         </div>
       )}
       <ResumoDaFonte estudo={estudo} curto={curto} />
-      {atual === 'rua' && <p className="ajuda">A NDU 001 da Energisa pede disjuntor de entrada de no mínimo 5 kA.</p>}
+      {atual === 'rua' && <p className="ajuda">A NDU 001 da Energisa pede disjuntor de entrada de no mínimo 5 kA. O valor calculado abaixo pode pedir mais.</p>}
       {fonte.modo === 'transformador' && <DadosDoTransformador estudo={estudo} editar={editar} catalogo={catalogo} curto={curto} />}
     </fieldset>
   );

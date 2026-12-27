@@ -67,9 +67,12 @@ export function demandaNaOrigem(p: Projeto, r: Pick<ResultadoProjeto, 'demanda' 
   if (!Number.isFinite(demanda) || !Number.isFinite(corrente)) return null;
   const pedida: DemandaNaOrigem = corrente > demanda * (1 + SOBRA_DA_CORRENTE) ? { kva: corrente, de: 'corrente' } : { kva: demanda, de: 'demanda' };
   // Quem fixou o disjuntor conta com aquela corrente: o transformador não é menor. Vários não se somam.
-  const fixado = Math.max(0, ...daOrigem.map((x) => x.alimentador.disjuntor ?? 0));
-  const doDisjuntor = (Math.sqrt(3) * p.tensaoLinha * fixado) / 1000;
-  return doDisjuntor > pedida.kva * (1 + TOLERANCIA) ? { kva: doDisjuntor, de: 'disjuntor', in: fixado } : pedida;
+  // Com transformador no quadro, também o que vem depois dele, na tensão dele.
+  const fixados = daOrigem.flatMap(({ alimentador, transformador: t }) => [
+    { corrente: alimentador.disjuntor ?? 0, tensao: p.tensaoLinha },
+    ...(t ? [{ corrente: t.secundario.disjuntor ?? 0, tensao: t.tensaoLinha ?? 0 }] : []),
+  ]).map(({ corrente, tensao }) => ({ kva: (Math.sqrt(3) * tensao * corrente) / 1000, de: 'disjuntor' as const, in: corrente }));
+  return fixados.reduce<DemandaNaOrigem>((maior, x) => (x.kva > maior.kva * (1 + TOLERANCIA) ? x : maior), pedida);
 }
 
 export type PlacaAdotada = {
@@ -149,6 +152,9 @@ export function placaAdotada(fonte: FonteTransformador, demandaKva: number | nul
 
 // ---- O que a tela e o Word dizem ----
 
+// A fonte da 0.7.1 mexida não diz o tipo: só se afirma o escolhido, ou o das tabelas usadas (a óleo).
+export const tipoDito = (fonte: FonteTransformador) => fonte.tipo !== undefined || fonte.deTabela === true || fonte.automatica === true;
+
 // Os kVA da tabela para a lista de potências. Na rua, só a óleo até 300.
 export const potenciasDaTabela = (tipo: Tipo, daRua: boolean): number[] => TRAFOS_DE_TABELA
   .filter((x) => (daRua ? x.tipo === 'oleo' && x.kva <= DA_RUA.ate : x.tipo === tipo)).map((x) => x.kva);
@@ -166,11 +172,16 @@ export function deOndeAPotencia({ kva, de, in: corrente }: DemandaNaOrigem): str
   return `${qual}, que equivale a ${kvaDito(kva)} kVA`;
 }
 
+// Sem carga nem disjuntor fixado não há demanda a citar: diz-se de onde saiu a potência.
+export const semCargas = ({ kva, de }: DemandaNaOrigem) => de === 'demanda' && kva === 0;
+export const MENOR_DA_TABELA = 'o menor da tabela: o projeto ainda não tem cargas';
+
 // A linha que resume o transformador adotado.
 export function resumoDaPlaca(placa: PlacaAdotada, daRua: boolean, demanda: DemandaNaOrigem | null): string {
   const potencia = `${paraCampo(placa.potencia)} kVA`;
   const comoSaiu = !placa.estimada || !demanda ? potencia
-    : `${potencia}, estimado${daRua ? ': suposição para o transformador da rua' : ` ${deOndeAPotencia(demanda)}`}`;
+    : daRua ? `${potencia}, estimado: suposição para o transformador da rua`
+      : semCargas(demanda) ? `${potencia}, ${MENOR_DA_TABELA}` : `${potencia}, estimado ${deOndeAPotencia(demanda)}`;
   const impedancia = `${paraCampo(placa.impedancia)}% (${placa.citacao === null ? 'digitado' : citacaoCurta(placa.citacao)})`;
   return `${comoSaiu} · ${impedancia}${placa.deTabela && !placa.estimada ? ', valores de tabela, a confirmar com a placa' : ''}`;
 }

@@ -7,7 +7,7 @@ import {
   alvosDoQuadro, capacidadeEm, casasNoPonto, escopoDoCurto, kaMinimo, nomeDoPrincipal, SEM_PERDAS, serve, textoDoConferido, textoDoCurto,
   verificacoesDe, type CurtoNaLinha, type ResultadoCurto, type Verificacao,
 } from './curto';
-import { comOsCamposNovos, deOndeAPotencia, placaAdotada, type PlacaAdotada } from './tabelaDeTrafos';
+import { comOsCamposNovos, deOndeAPotencia, MENOR_DA_TABELA, placaAdotada, semCargas, tipoDito, type PlacaAdotada } from './tabelaDeTrafos';
 import { ALFA } from '../queda-tensao/calculo';
 import { classeDaIsolacao } from '../ampacidade/calculo';
 import { limitesDeCurto } from './impedancia';
@@ -59,31 +59,42 @@ const fonteNova = (p: Projeto): Transformadora | null => {
   return f.modo === 'transformador' && comOsCamposNovos(f) ? f : null;
 };
 // O transformador adotado, com a potência dita como estimada quando é. null: falta dado, ou há campo por terminar.
-function adotadaDe({ e, p, r }: DoCurto): { placa: PlacaAdotada; comoSaiu: string | null } | null {
+// `vazio`: a potência é a menor da tabela, por não haver cargas.
+function adotadaDe({ e, p, r }: DoCurto): { placa: PlacaAdotada; comoSaiu: string | null; vazio?: true } | null {
   const f = fonteNova(p);
   if (!f || Object.keys(e.rascunhos[DO_CURTO] ?? {}).some((c) => c.startsWith('fonte.'))) return null;
   const { demandaKva, demandaDe, demandaIn } = r.curto!;
   const placa = placaAdotada(f, demandaKva);
   if ('falta' in placa) return null;
-  const comoSaiu = !placa.estimada ? null : f.alimenta === 'rua' ? 'suposição para o transformador da rua'
-    : deOndeAPotencia({ kva: demandaKva!, de: demandaDe!, in: demandaIn });
-  return { placa, comoSaiu };
+  if (!placa.estimada) return { placa, comoSaiu: null };
+  if (f.alimenta === 'rua') return { placa, comoSaiu: 'suposição para o transformador da rua' };
+  const demanda = { kva: demandaKva!, de: demandaDe!, in: demandaIn };
+  return semCargas(demanda) ? { placa, comoSaiu: MENOR_DA_TABELA, vazio: true } : { placa, comoSaiu: deOndeAPotencia(demanda) };
 }
 
 const semPerdas = (x: PlacaAdotada) => x.perdasVazio === null || x.perdasTotais === null;
+
+// Fora da tabela, a citação diz de que potência veio a impedância: vira frase, sem dois-pontos dobrados.
+function premissaDaTabela(placa: PlacaAdotada, citacao: string): string {
+  const deOutra = /^estimativa: impedância de (.+? kVA)(?: \((.+)\))?(, a favor da segurança)?$/.exec(citacao);
+  if (!deOutra) return `${semPerdas(placa) ? 'Impedância' : 'Impedância e perdas'} do transformador por tabela, classe 15 kV: ${citacao}.`;
+  const [, kva, documento, aFavor = ''] = deOutra;
+  return `Impedância do transformador, classe 15 kV: a de ${kva}${aFavor}${documento ? ` (${documento})` : ''}.`;
+}
 
 function premissasDaFonte(c: DoCurto): string[] {
   const f = fonteNova(c.p);
   const adotada = adotadaDe(c);
   if (!f || !adotada) return [];
-  const { placa, comoSaiu } = adotada;
+  const { placa, comoSaiu, vazio } = adotada;
   const daRua = f.alimenta === 'rua';
   return [
     ...(comoSaiu === null ? [] : [daRua
       ? `Rede da rua: a demanda da instalação não diz qual transformador a atende. Supõe-se um a óleo de ${paraCampo(placa.potencia)} kVA, `
         + 'de 150 kVA para cima conforme a potência pedida na origem.'
-      : `Potência do transformador estimada ${comoSaiu}: ${paraCampo(placa.potencia)} kVA, o menor da tabela que a atende.`]),
-    ...(placa.citacao === null ? [] : [`${semPerdas(placa) ? 'Impedância' : 'Impedância e perdas'} do transformador por tabela, classe 15 kV: ${placa.citacao}.`]),
+      : vazio ? `Potência do transformador estimada em ${paraCampo(placa.potencia)} kVA, ${comoSaiu}.`
+        : `Potência do transformador estimada ${comoSaiu}: ${paraCampo(placa.potencia)} kVA, o menor da tabela que a atende.`]),
+    ...(placa.citacao === null ? [] : [premissaDaTabela(placa, placa.citacao)]),
     ...(semPerdas(placa) ? [SEM_PERDAS] : []),
     ...(daRua && !f.cabo ? ['Sem o ramal, do transformador até a entrada, a origem é nos bornes do transformador, e o curto sai maior.'] : []),
   ];
@@ -148,6 +159,7 @@ function fonte(c: DoCurto): Bloco {
     return placa || !nova.deTabela ? valor(campo, v, 'não informadas') : '–';
   };
   const potencia = () => (!placa ? valor('potencia', (f as Transformadora).potencia)
+    : adotada!.vazio ? `${paraCampo(placa.potencia)}, ${adotada!.comoSaiu}`
     : `${paraCampo(placa.potencia)}${adotada!.comoSaiu === null ? '' : `, estimada${nova!.alimenta === 'rua' ? ':' : ''} ${adotada!.comoSaiu}`}`);
   const deOnde = (x: PlacaAdotada): string[] => [
     semPerdas(x) ? 'Origem da impedância' : 'Origem da impedância e das perdas',
@@ -160,7 +172,7 @@ function fonte(c: DoCurto): Bloco {
   ] : [
     ...(nova ? [
       ['Alimentação', nova.alimenta === 'rua' ? 'Rede da rua (baixa tensão)' : 'Transformador próprio'],
-      ['Tipo', nova.tipo === 'seco' ? 'A seco' : 'A óleo'],
+      ...(tipoDito(nova) ? [['Tipo', nova.tipo === 'seco' ? 'A seco' : 'A óleo']] : []),
     ] : [['Modo', 'Transformador']]),
     ['Ligação', 'Triângulo-estrela'],
     ['Potência (kVA)', potencia()],

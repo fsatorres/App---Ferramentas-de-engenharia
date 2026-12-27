@@ -3,7 +3,7 @@ import { comEmissao } from '../../estudos/emissao';
 import { novaEmissaoQuadros } from '../../estudos/emissaoQuadros';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { gerarWord } from '../../relatorio/modelo';
-import { estudoQuadros, projetoComCurto } from '../../testes/quadros';
+import { carga, circuito, estudoQuadros, projeto, projetoComCurto } from '../../testes/quadros';
 import { abrirDocx } from '../../testes/word';
 import { FONTE_AUTOMATICA, type FonteDeCurto, type Projeto } from './projeto';
 import { calcularComRascunhos } from './rascunhos';
@@ -80,3 +80,43 @@ test('fonte digitada na 0.7.1, sem os campos novos: a tabela como era', async ()
     'Potência de curto-circuito da média tensão (MVA)', 'Cabo até a origem']);
   expect(texto).not.toMatch(/por tabela, classe|estimada/);
 });
+
+test('fonte da 0.7.1 editada, sem o tipo: o Word não diz "A óleo"; com valores de tabela, diz', async () => {
+  const antiga = { modo: 'transformador', alimenta: 'proprio', potencia: 150, impedancia: 3.5, perdasVazio: 245, perdasTotais: 1500, potenciaDeCurto: null, cabo: null } as const;
+  const e = com();
+  e.projeto.curto!.fonte = antiga;
+  const { fonte } = await gerar(e);
+  expect(fonte.Alimentação).toBe('Transformador próprio');
+  expect(fonte).not.toHaveProperty('Tipo');
+  e.projeto.curto!.fonte = { ...antiga, deTabela: true, impedancia: null, perdasVazio: null, perdasTotais: null };
+  expect((await gerar(e)).fonte.Tipo).toBe('A óleo');
+});
+
+test.each([
+  [40, 'Impedância do transformador, classe 15 kV: a de 30 kVA, a favor da segurança (ETU-109.6 da Energisa, v2.0 (12/2023), Tabela 9, nível A).'],
+  [1200, 'Impedância do transformador, classe 15 kV: a de 750 kVA, a favor da segurança.'],
+])('potência fora da tabela (%s kVA): a premissa sem dois-pontos dobrados', async (potencia, premissa) => {
+  const { texto } = await gerar(com({ automatica: undefined, potencia }));
+  expect(texto).toContain(premissa);
+  expect(texto).not.toContain('por tabela, classe 15 kV: estimativa');
+});
+
+test('sem cargas e sem disjuntor fixado: o Word diz que é o menor da tabela', async () => {
+  const e = com();
+  e.projeto.circuitos = [];
+  e.projeto.quadros = [{ ...e.projeto.quadros[0], alimentador: { ...e.projeto.quadros[0].alimentador, disjuntor: null } }];
+  e.projeto.curto!.particulares = {};
+  const { texto, fonte } = await gerar(e);
+  expect(fonte['Potência (kVA)']).toBe('15, o menor da tabela: o projeto ainda não tem cargas');
+  expect(texto).toContain('Potência do transformador estimada em 15 kVA, o menor da tabela: o projeto ainda não tem cargas.');
+  expect(texto).not.toContain('demanda de 0 kVA');
+});
+
+test.each([[1, 'Há 1 pendência, listada em Pendências e avisos.'], [2, 'Há 2 pendências, listadas em Pendências e avisos.']])(
+  'conclusão com %s pendência(s)', (quantas, frase) => {
+    // Um circuito sem o comprimento é uma pendência.
+    const p = projeto({ circuitos: ['a', 'b'].map((id, i) => circuito(id, 'QDG', 'A', [carga({ id: `k${id}` })], i < quantas ? { trecho: { comprimento: null } } : {})) });
+    const e = estudoQuadros({ rascunhos: {}, projeto: p, textos: { objetivo: '', conclusao: '' } });
+    expect(calcularComRascunhos(p, {}).pendencias).toHaveLength(quantas);
+    expect(conclusaoSugerida(e)).toContain(frase);
+  });
