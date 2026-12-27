@@ -1,0 +1,1 @@
+import"./resumo-B27HL6U9.js";var e=[`A`,`B`,`C`,`AB`,`BC`,`AC`,`ABC`],t=e=>[...e].sort().join(``);export{t as n,e as t};
