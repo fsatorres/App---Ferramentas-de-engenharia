@@ -1,7 +1,9 @@
 import { estudoQuadros, projetoComCurto } from '../../testes/quadros';
 import { calcularComRascunhos } from '../../modulos/quadros/rascunhos';
-import { marcarOsComDados } from '../../modulos/quadros/projeto';
-import { analisar, escolherKa, escreverDisparo, excluirLinha, ligarCurto, retirarDaAnalise, retirarDaLinha, verificarDisparo } from './edicao';
+import { FONTE_AUTOMATICA, marcarOsComDados } from '../../modulos/quadros/projeto';
+import {
+  analisar, escolherKa, escreverDisparo, escreverNaFonte, excluirLinha, ligarCurto, retirarDaAnalise, retirarDaLinha, trocarFonte, verificarDisparo, type CampoDaFonte,
+} from './edicao';
 
 const estudo = () => estudoQuadros({ rascunhos: {}, projeto: projetoComCurto() });
 
@@ -66,4 +68,26 @@ test('ligar de novo um projeto da 0.7.0 marca os circuitos com dados próprios; 
   expect(ligarCurto(false)(e).projeto.curto).toEqual(curto);
   e.rascunhos = { c2: { 'curto:ka': '1,' } };
   expect(ligarCurto(true)(e).projeto.curto!.particulares.c2).toEqual({ analisar: true });
+});
+
+test('ligar pela primeira vez, ou voltar ao transformador, começa na fonte automática; digitar um valor tira a marca dele', () => {
+  const e = estudo();
+  delete e.projeto.curto;
+  const novo = ligarCurto(true)(e);
+  expect(novo.projeto.curto!.fonte).toEqual(FONTE_AUTOMATICA);
+  expect(trocarFonte('transformador')(trocarFonte('corrente')(novo)).projeto.curto!.fonte).toEqual(FONTE_AUTOMATICA);
+  const fonte = (campo: CampoDaFonte, texto: string) => escreverNaFonte(campo, texto)(novo).projeto.curto!.fonte;
+  expect(fonte('potencia', '150')).toEqual({ ...FONTE_AUTOMATICA, automatica: undefined, potencia: 150 });
+  expect(fonte('impedancia', '4')).toEqual({ ...FONTE_AUTOMATICA, deTabela: undefined, impedancia: 4 });
+  expect(fonte('potenciaDeCurto', '100')).toEqual({ ...FONTE_AUTOMATICA, potenciaDeCurto: 100 });
+  // Em branco, ou por terminar, nada muda.
+  for (const texto of ['', '15,']) expect(fonte('potencia', texto)).toEqual(FONTE_AUTOMATICA);
+});
+
+test('ligar de novo um curto de antes, com a fonte vazia, a preenche', () => {
+  const e = estudo();
+  Object.assign(e.projeto.curto!, {
+    ligado: false, fonte: { modo: 'transformador', potencia: null, impedancia: null, perdasVazio: null, perdasTotais: null, potenciaDeCurto: null, cabo: null },
+  });
+  expect(ligarCurto(true)(e).projeto.curto!.fonte).toEqual(FONTE_AUTOMATICA);
 });

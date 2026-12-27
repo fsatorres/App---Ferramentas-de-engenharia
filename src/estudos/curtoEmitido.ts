@@ -1,7 +1,7 @@
 // O que a emissão guarda do curto-circuito, e o que mudou nele desde então, em português.
 import type { CurtoNoPonto, ResultadoCurto, Verificacao } from '../modulos/quadros/curto';
-import { CAMPOS } from '../modulos/quadros/onde';
-import { alvosDeDisjuntor, semParticularesSoltos, type Curto, type DisjuntorParticular } from '../modulos/quadros/projeto';
+import { CAMPOS, DA_FONTE } from '../modulos/quadros/onde';
+import { alvosDeDisjuntor, semParticularesSoltos, type Curto, type DisjuntorParticular, type FonteDeCurto } from '../modulos/quadros/projeto';
 import { DO_CURTO, prendeOCurto } from '../modulos/quadros/rascunhos';
 import { canonico } from './estudos';
 import type { EstudoQuadros } from './tipos';
@@ -44,10 +44,13 @@ const enumerar = (itens: string[]) => (itens.length > 1 ? `${itens.slice(0, -1).
 const diferem = <T extends object>(a: T, b: T, nomes: { [K in keyof T]?: string }): string[] =>
   (Object.keys(nomes) as (keyof T)[]).filter((k) => !mesmo(a[k], b[k])).map((k) => nomes[k]!);
 
-function naFonte({ fonte: a }: CurtoEmitido, { fonte: b }: CurtoEmitido): string[] {
-  if (a.modo !== b.modo) return ['tipo de fonte do curto-circuito'];
-  const { modo: _, ...campos } = b;
-  const mudou = diferem<object>(a, b, Object.fromEntries(Object.keys(campos).map((k) => [k, CAMPOS[k]])));
+// Ausentes, valem o transformador próprio e a óleo.
+const porExtenso = (f: FonteDeCurto): FonteDeCurto => (f.modo === 'transformador' ? { ...f, alimenta: f.alimenta ?? 'proprio', tipo: f.tipo ?? 'oleo' } : f);
+function naFonte({ fonte: antes }: CurtoEmitido, { fonte: agora }: CurtoEmitido): string[] {
+  if (antes.modo !== agora.modo) return ['tipo de fonte do curto-circuito'];
+  const [a, b] = [porExtenso(antes), porExtenso(agora)];
+  const { modo: _, ...campos } = { ...a, ...b };
+  const mudou = diferem<object>(a, b, Object.fromEntries(Object.keys(campos).map((k) => [k, DA_FONTE[k] ?? CAMPOS[k]])));
   return mudou.length ? [`fonte do curto-circuito (${enumerar(mudou)})`] : [];
 }
 

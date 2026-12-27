@@ -52,6 +52,11 @@ const escolheNoCurto = (c: Pick<Curto, 'verificarDisparo' | 'particulares'> | nu
   c?.verificarDisparo !== undefined || Object.values(c?.particulares ?? {}).some((x) => x?.analisar !== undefined);
 const temEscolhaNoCurto = ({ projeto: p, emissoes }: EstudoQuadros) => escolheNoCurto(p.curto) || emissoes.some((x) => escolheNoCurto(x.curto));
 
+// O que a 0.7.1 não conhece: a fonte estimada ou de tabela, também no que já se emitiu.
+const fonteNova = (c: Pick<Curto, 'fonte'> | null | undefined) =>
+  c?.fonte?.modo === 'transformador' && [c.fonte.alimenta, c.fonte.tipo, c.fonte.automatica, c.fonte.deTabela].some((x) => x !== undefined);
+const temFonteNova = ({ projeto: p, emissoes }: EstudoQuadros) => fonteNova(p.curto) || emissoes.some((x) => fonteNova(x.curto));
+
 export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo: M }>> } = {
   'queda-tensao': {
     ler: estudoQueda,
@@ -64,7 +69,7 @@ export const MODULOS: { [M in Estudo['modulo']]: Modulo<Extract<Estudo, { modulo
     problema: problemaNosQuadros,
     lugar: lugarNosQuadros,
     lugarNaEdicao: lugarNosQuadros,
-    versaoMinima: (e) => (temEscolhaNoCurto(e) ? 10 : temCurto(e) ? 9 : temTrafoEmCircuito(e) ? 8 : temTrafo(e) ? 7 : temGeral(e) ? 6 : temUnifilar(e) ? 5 : temFatoresPorQuadro(e) ? 4 : 3),
+    versaoMinima: (e) => (temFonteNova(e) ? 11 : temEscolhaNoCurto(e) ? 10 : temCurto(e) ? 9 : temTrafoEmCircuito(e) ? 8 : temTrafo(e) ? 7 : temGeral(e) ? 6 : temUnifilar(e) ? 5 : temFatoresPorQuadro(e) ? 4 : 3),
   },
 };
 const moduloDe = (e: Estudo) => MODULOS[e.modulo] as Modulo<Estudo>;

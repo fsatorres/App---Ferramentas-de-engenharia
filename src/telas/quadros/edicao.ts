@@ -5,7 +5,7 @@ import { classeDaIsolacao, sugerirTipo, type Instalacao } from '../../modulos/am
 import { METODOS } from '../../modulos/ampacidade/metodos';
 import {
   motivoDoRecomeco,
-  alvoDoGeral, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, copiarParticulares, marcarOsComDados, semParticularesSoltos, novoCircuito, tensoesDaEntrada, trechosDoProjeto,
+  alvoDoGeral, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, copiarParticulares, atualizarCurto, FONTE_AUTOMATICA, semParticularesSoltos, novoCircuito, tensoesDaEntrada, trechosDoProjeto,
   type Circuito, type Curto, type DadosDoUnifilar, type DisjuntorParticular, type Dps, type FonteDeCurto, type LinhaDeDisjuntor, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga, type Transformador,
   type Trecho, alvosDoTrafo, donoDoTrafo,
 } from '../../modulos/quadros/projeto';
@@ -701,9 +701,7 @@ export const voltarTodosOsFatores: Mudanca = (e) => {
 // ---- Curto-circuito ----
 
 const FONTE_VAZIA: { [M in FonteDeCurto['modo']]: Extract<FonteDeCurto, { modo: M }> } = {
-  transformador: {
-    modo: 'transformador', potencia: null, impedancia: null, perdasVazio: null, perdasTotais: null, potenciaDeCurto: null, cabo: null,
-  },
+  transformador: FONTE_AUTOMATICA,
   corrente: { modo: 'corrente', maxima: null, minima: null },
 };
 
@@ -715,7 +713,7 @@ const mudarCurto = (mudar: (c: Curto) => Curto): Mudanca => noProjeto((p) => {
 
 // Desligar guarda os dados.
 export const ligarCurto = (ligado: boolean): Mudanca => (e) => noProjeto((p) => {
-  if (p.curto) return marcarOsComDados({ ...p, curto: { ...p.curto, ligado } }, e.rascunhos);
+  if (p.curto) return atualizarCurto({ ...p, curto: { ...p.curto, ligado } }, e.rascunhos);
   return ligado ? { ...p, curto: { ligado, fonte: FONTE_VAZIA.transformador, disjuntores: [], particulares: {} } } : p;
 })(e);
 
@@ -731,8 +729,11 @@ export const trocarFonte = (modo: FonteDeCurto['modo']): Mudanca => (e) =>
 const mudarFonte = (parte: Record<string, unknown>): Mudanca => mudarCurto((c) => ({ ...c, fonte: { ...c.fonte, ...parte } as FonteDeCurto }));
 
 export type CampoDaFonte = 'potencia' | 'impedancia' | 'perdasVazio' | 'perdasTotais' | 'potenciaDeCurto' | 'maxima' | 'minima';
+// O valor digitado passa a valer no lugar do estimado ou do de tabela.
+const semMarca = (campo: CampoDaFonte) => (campo === 'potencia' ? { automatica: undefined }
+  : campo === 'impedancia' || campo === 'perdasVazio' || campo === 'perdasTotais' ? { deTabela: undefined } : {});
 export const escreverNaFonte = (campo: CampoDaFonte, texto: string): Mudanca => (e) =>
-  escreverNumero(DO_CURTO, `fonte.${campo}`, texto, (p, v) => mudarFonte({ [campo]: v })({ ...e, projeto: p }).projeto, true)(e);
+  escreverNumero(DO_CURTO, `fonte.${campo}`, texto, (p, v) => mudarFonte({ [campo]: v, ...(v !== null && semMarca(campo)) })({ ...e, projeto: p }).projeto, true)(e);
 
 type CaboDaFonte = NonNullable<Extract<FonteDeCurto, { modo: 'transformador' }>['cabo']>;
 const caboDaFonte = (p: Projeto) => (p.curto?.fonte.modo === 'transformador' ? p.curto.fonte.cabo : null);

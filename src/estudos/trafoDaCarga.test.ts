@@ -250,8 +250,8 @@ describe('leitor estrito: recusado antes de gravar, dizendo o circuito e o campo
     expect(lerArquivo(arquivo(e, 7)).ok).toBe(true);
   });
 
-  test('um arquivo da versão 11 pede atualização', () => {
-    expect(lerArquivo(arquivo(semEmissao(), 11))).toEqual({ ok: false, mensagem: 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.' });
+  test('um arquivo da versão 12 pede atualização', () => {
+    expect(lerArquivo(arquivo(semEmissao(), 12))).toEqual({ ok: false, mensagem: 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.' });
   });
 });
 

@@ -20,8 +20,9 @@ import {
   type LinhaDeDisjuntor, type Projeto, type Quadro, type Trecho,
 } from './projeto';
 import { ativas, errosDoTrafo } from './rede';
+import { adotarPlaca, demandaNaOrigem, type PlacaAdotada } from './tabelaDeTrafos';
 import { errosDoTrafoDaCarga } from './trafoDoCircuito';
-import { erroDasTensoes, errosDaPlaca, type Placa } from './transformador';
+import { erroDasTensoes, type Placa } from './transformador';
 
 export type Verificacao = {
   classe: 'atende' | 'nao-atende' | 'pendente'; texto: string; passos: Passo[];
@@ -44,6 +45,8 @@ export type CurtoNaLinha = {
   especificacao: string | null; // o disjuntor a comprar, por extenso
 };
 export type ResultadoCurto = {
+  fonte?: PlacaAdotada; // só quando é um transformador e nada falta
+  demandaKva: number | null; // a que estima a potência da fonte, em kVA; null: não se conhece
   origem: CurtoNoPonto; quadros: Record<string, CurtoNoPonto>;
   linhas: Record<string, CurtoNaLinha>; // pelo alvo, como em `particulares`
   pendencias: { alvoId: string | null; mensagem: string }[]; // as reprovações e o que falta, uma vez cada; quem só espera por outro não entra
@@ -331,12 +334,14 @@ function suportavel({ fase, neutro }: Condutores): number | null {
 
 // ---- Fonte ----
 
-type Fonte = { ponto: Ponto; pendencias: string[]; avisos: string[] };
+type Fonte = { ponto: Ponto; pendencias: string[]; avisos: string[]; placa?: PlacaAdotada };
 const ESPERA_A_FONTE = 'Espera os dados da fonte do curto-circuito.';
 const SEM_FONTE: Ponto = { maxima: { falta: ESPERA_A_FONTE }, minima: { falta: ESPERA_A_FONTE } };
 
+const ESTIMADA = 'Potência do transformador estimada. Se a real for maior, o curto é maior: confirme com a placa ou com a concessionária.';
+
 // `comDisparo`: a mínima só interessa a ele.
-function calcularFonte(p: Projeto, fonte: FonteDeCurto, indice: ReturnType<typeof indexarCabos>, comDisparo: boolean): Fonte {
+function calcularFonte(p: Projeto, fonte: FonteDeCurto, demandaKva: number | null, indice: ReturnType<typeof indexarCabos>, comDisparo: boolean): Fonte {
   const u = p.tensaoLinha;
   if (fonte?.modo === 'corrente') {
     const { maxima } = fonte;
@@ -355,10 +360,9 @@ function calcularFonte(p: Projeto, fonte: FonteDeCurto, indice: ReturnType<typeo
   }
   if (fonte?.modo !== 'transformador') return { ponto: SEM_FONTE, avisos: [], pendencias: ['Escolha a fonte do curto-circuito: transformador ou corrente conhecida.'] };
 
-  const { impedancia, potenciaDeCurto: mva, cabo } = fonte;
-  const faltas = errosDaPlaca(fonte).map((e) => e.mensagem);
-  // Sem impedância, a corrente seria infinita.
-  if (impedancia === 0) faltas.push('Informe a impedância do transformador, em %, maior que zero.');
+  const { potenciaDeCurto: mva, cabo } = fonte;
+  const adotada = adotarPlaca(fonte, demandaKva);
+  const faltas = 'faltas' in adotada ? [...adotada.faltas] : [];
   if (mva !== null && !positivo(mva)) faltas.push('Informe a potência de curto-circuito da média tensão, em MVA, maior que zero, ou deixe-a em branco.');
   let condutores: Condutores | null = null;
   if (cabo !== null) {
@@ -376,18 +380,34 @@ function calcularFonte(p: Projeto, fonte: FonteDeCurto, indice: ReturnType<typeo
     faltas.push(...doCabo.map((m) => `Cabo até a origem: ${m[0].toLowerCase()}${m.slice(1)}`));
     if (!doCabo.length) condutores = comSecao(familia as Cabo[], secao!, neutro, { porFase: condutoresPorFase!, servico: servico! });
   }
-  if (faltas.length) return { ponto: SEM_FONTE, avisos: [], pendencias: faltas.map((m) => `Fonte do curto-circuito: ${m[0].toLowerCase()}${m.slice(1)}`) };
+  const daFonte = (m: string) => `Fonte do curto-circuito: ${m[0].toLowerCase()}${m.slice(1)}`;
+  if ('faltas' in adotada || faltas.length) return { ponto: SEM_FONTE, avisos: [], pendencias: faltas.map(daFonte) };
+  const { estimada, deTabela, perdasVazio, perdasTotais } = adotada;
+  const semPerdas = perdasVazio === null || perdasTotais === null;
+  // Sem perdas, só reatância. Serve à Ik máxima, que só com cabo de reatância bem maior que a resistência sai um pouco menor (até 3%
+  // nos cabos do catálogo: curtoEstimado.test.ts), mas pode aumentar a mínima. E um transformador da rua menor que o suposto daria
+  // uma mínima menor.
+  const semMinima = [
+    ...(estimada && fonte.alimenta === 'rua' ? ['Informe a potência do transformador da rua. Sem ela, o disparo dos disjuntores fica pendente.'] : []),
+    ...(semPerdas ? ['Informe as perdas em vazio e totais do transformador. Sem elas, o disparo dos disjuntores fica pendente.'] : []),
+  ];
+  const placa: Placa = { ...adotada, perdasVazio: perdasVazio ?? 0, perdasTotais: perdasTotais ?? 0 };
   return {
-    pendencias: [],
+    placa: adotada,
+    pendencias: comDisparo ? semMinima.map(daFonte) : [],
     ponto: nosDois((x) => {
-      const saida = daMediaTensao(fonte as Placa, mva, u, x);
+      if (x === 'minima' && semMinima.length) return SEM_FONTE.minima;
+      const saida = daMediaTensao(placa, mva, u, x);
       return {
         rede: condutores ? estender(saida, condutores, cabo!.comprimento!, x, x === 'maxima' ? 'fria' : 'servico') : saida,
-        kts: ktDe(fonte as Placa, 'transformador da fonte', x),
+        kts: ktDe(placa, 'transformador da fonte', x),
       };
     }),
-    avisos: mva === null && comDisparo ? ['Fonte do curto-circuito: sem a potência de curto-circuito da média tensão, a rede é considerada infinita. A Ik mínima '
-      + 'pode ser menor que a mostrada: confira o disparo dos disjuntores que passam com pouca folga.'] : [],
+    avisos: [
+      ...(estimada ? [ESTIMADA] : deTabela ? [`Fonte do curto-circuito: ${semPerdas ? 'impedância' : 'impedância e perdas'} do transformador com valores de tabela, a confirmar com a placa.`] : []),
+      ...(mva === null && comDisparo ? ['Fonte do curto-circuito: sem a potência de curto-circuito da média tensão, a rede é considerada infinita. A Ik mínima '
+        + 'pode ser menor que a mostrada: confira o disparo dos disjuntores que passam com pouca folga.'] : []),
+    ],
   };
 }
 
@@ -433,7 +453,8 @@ export const calcularCurto = (p: Projeto, r: ResultadoProjeto, porTerminar: PorT
 
 function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pedido?: Pedido): ResultadoCurto {
   const curto = p.curto!;
-  const saida: ResultadoCurto = { origem: { maxima: null, tipo: null }, quadros: {}, linhas: {}, pendencias: [], avisos: [], foraDoRelatorio: [], avisosDosQuadros: {}, semProtecao: {} };
+  const demandaKva = demandaNaOrigem(p, r);
+  const saida: ResultadoCurto = { demandaKva, origem: { maxima: null, tipo: null }, quadros: {}, linhas: {}, pendencias: [], avisos: [], foraDoRelatorio: [], avisosDosQuadros: {}, semProtecao: {} };
   const listar = (alvoId: string | null, mensagem: string) => {
     if (!saida.pendencias.some((x) => x.alvoId === alvoId && x.mensagem === mensagem)) saida.pendencias.push({ alvoId, mensagem });
   };
@@ -749,7 +770,8 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
   // ---- Fonte, quadros e circuitos ----
 
   const semFonte = semGerais || digitando('curto.fonte');
-  const fonte: Fonte = semFonte ? { ponto: SEM_FONTE, pendencias: [], avisos: [] } : calcularFonte(p, curto.fonte, indice, comDisparo);
+  const fonte: Fonte = semFonte ? { ponto: SEM_FONTE, pendencias: [], avisos: [] } : calcularFonte(p, curto.fonte, demandaKva, indice, comDisparo);
+  if (fonte.placa) saida.fonte = fonte.placa;
   fonte.pendencias.forEach((m) => listar(null, m));
   saida.origem = noPonto(correnteEm(fonte.ponto.maxima, DO_QUADRO, 'maxima'));
 
@@ -833,7 +855,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
   saida.avisos = [
     ...fonte.avisos,
     ...(curto.fonte?.modo === 'transformador' && curto.fonte.cabo ? [soNaTela('O cabo do transformador da fonte até a origem não é verificado em capacidade, queda nem curto-circuito.')] : []),
-    ...(p.origem === 'trafo-ou-gerador' ? [`O curto-circuito foi calculado para ${curto.fonte?.modo === 'corrente' ? 'a corrente informada' : 'o transformador informado'}. `
+    ...(p.origem === 'trafo-ou-gerador' ? [`O curto-circuito foi calculado para ${curto.fonte?.modo === 'corrente' ? 'a corrente informada' : `o transformador ${fonte.placa?.estimada ? 'estimado' : 'informado'}`}. `
       + `Com gerador, a corrente é bem menor${comDisparo ? ': verifique à parte o disparo dos disjuntores' : ''}.`] : []),
     ...deReserva.map((id) => `${nomeDoAlvo(p, id)}: só há cargas de reserva, e o trecho não tem o que verificar no curto-circuito.`),
     ...(motores ? ['Há motores no projeto: a contribuição deles para o curto-circuito não entra na conta e aumenta a Ik máxima.'] : []),

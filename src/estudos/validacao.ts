@@ -193,13 +193,23 @@ const recomeco = objeto<NonNullable<Projeto['recomecarNoTransformador']>>({ moti
 const marcado: Leitor<true> = (v, c) => (v === true ? v : recusar(c));
 
 // Do curto-circuito, também só a forma. As chaves na ordem em que o app as escreve.
-const doTrafoDaFonte = objeto<Extract<FonteDeCurto, { modo: 'transformador' }>>({
-  modo: um('transformador'), potencia: ouNulo(numero), impedancia: ouNulo(numero), perdasVazio: ouNulo(numero), perdasTotais: ouNulo(numero),
+const formaDoTrafoDaFonte = objeto<Extract<FonteDeCurto, { modo: 'transformador' }>>({
+  modo: um('transformador'), alimenta: opcional(um('proprio', 'rua')), tipo: opcional(um('oleo', 'seco')), automatica: opcional(marcado), deTabela: opcional(marcado),
+  potencia: ouNulo(numero), impedancia: ouNulo(numero), perdasVazio: ouNulo(numero), perdasTotais: ouNulo(numero),
   potenciaDeCurto: ouNulo(numero),
   cabo: ouNulo(objeto({
     origemCabo: texto, arranjo: ouNulo(texto), secao: ouNulo(numero), neutro: ouNulo(numero), condutoresPorFase: numero, comprimento: ouNulo(numero),
   })),
 });
+// Um número guardado sob uma marca que o ignora enganaria quem o lesse.
+const doTrafoDaFonte: typeof formaDoTrafoDaFonte = (v, c) => {
+  const f = formaDoTrafoDaFonte(v, c);
+  if (f.automatica && f.potencia !== null) recusar(`${c}.potencia`, 'fica em branco com a potência estimada');
+  const deTabela = f.deTabela && (['impedancia', 'perdasVazio', 'perdasTotais'] as const).find((campo) => f[campo] !== null);
+  if (deTabela) recusar(`${c}.${deTabela}`, 'fica em branco com os valores de tabela');
+  if (f.alimenta === 'rua' && f.tipo === 'seco') recusar(`${c}.tipo`, 'o transformador da rua é a óleo');
+  return f;
+};
 const daCorrente = objeto<Extract<FonteDeCurto, { modo: 'corrente' }>>({ modo: um('corrente'), maxima: ouNulo(numero), minima: ouNulo(numero) });
 const fonteDeCurto: Leitor<FonteDeCurto> = (v, c) =>
   (um('transformador', 'corrente')(registro(v, c).modo, `${c}.modo`) === 'corrente' ? daCorrente : doTrafoDaFonte)(v, c);

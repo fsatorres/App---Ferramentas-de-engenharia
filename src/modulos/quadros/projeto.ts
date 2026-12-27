@@ -97,13 +97,23 @@ export type Circuito = {
 
 export type FonteDeCurto =
   | {
-    modo: 'transformador'; potencia: number | null; impedancia: number | null; perdasVazio: number | null; perdasTotais: number | null; // da placa
+    modo: 'transformador';
+    // Da 0.7.2. Sem nenhuma, a fonte é uma da 0.7.1, com tudo digitado. Com as duas últimas, os números que elas dão ficam null.
+    alimenta?: 'proprio' | 'rua'; tipo?: 'oleo' | 'seco'; // ausentes: próprio, a óleo; da rua, só a óleo
+    automatica?: true; // a potência é estimada pela demanda
+    deTabela?: true; // a impedância e as perdas são as da tabela
+    potencia: number | null; impedancia: number | null; perdasVazio: number | null; perdasTotais: number | null; // da placa
     potenciaDeCurto: number | null; // MVA, na média tensão; null: rede infinita
     cabo: { // do transformador à origem; null: sem ele
       origemCabo: string; arranjo: string | null; secao: number | null; neutro: number | null; condutoresPorFase: number; comprimento: number | null;
     } | null;
   }
   | { modo: 'corrente'; maxima: number | null; minima: number | null }; // kA
+// Como o curto-circuito começa: transformador próprio, a óleo, com a potência pela demanda e o resto de tabela.
+export const FONTE_AUTOMATICA: Extract<FonteDeCurto, { modo: 'transformador' }> = {
+  modo: 'transformador', alimenta: 'proprio', tipo: 'oleo', automatica: true, deTabela: true,
+  potencia: null, impedancia: null, perdasVazio: null, perdasTotais: null, potenciaDeCurto: null, cabo: null,
+};
 export type PontoDeEnergia = { ik: number; i2t: number }; // kA e A²s, em ordem crescente de Ik
 export type FaixaDeCorrente = {
   de: number; ate: number; // In, em A
@@ -349,6 +359,20 @@ export function marcarOsComDados(p: Projeto, rascunhos: Record<string, Record<st
   const marcados = Object.fromEntries(marcar.map(({ id }) => [id, { ...particulares[id], analisar: true as const }]));
   return { ...p, curto: { ...p.curto, particulares: { ...particulares, ...marcados } } };
 }
+
+// Até a 0.7.1, a fonte começava vazia: a que ainda está assim, sem texto por terminar, passa à automática.
+function preencherFonteVazia(p: Projeto, rascunhos: Record<string, Record<string, string>>): Projeto {
+  const fonte = p.curto?.fonte;
+  if (p.curto?.ligado !== true || fonte?.modo !== 'transformador') return p;
+  // Com qualquer das marcas novas, a escolha já é do usuário.
+  const vazia = Object.entries(fonte).every(([campo, v]) => campo === 'modo' || v === null || v === undefined)
+    && !Object.keys(rascunhos[DO_CURTO] ?? {}).some((campo) => campo.startsWith('fonte.'));
+  return vazia ? { ...p, curto: { ...p.curto, fonte: { ...FONTE_AUTOMATICA } } } : p;
+}
+
+// O curto-circuito de uma versão anterior, como esta o abre ou o liga. Desligado, ou sem o que mudar, devolve o mesmo projeto.
+export const atualizarCurto = (p: Projeto, rascunhos: Record<string, Record<string, string>>): Projeto =>
+  preencherFonteVazia(marcarOsComDados(p, rascunhos), rascunhos);
 
 // Os que guardam dados próprios. O disjuntor geral de um quadro que passou à origem, ou ganhou transformador, não vale mas volta
 // como era se o quadro voltar: só sai retirado, ou com o quadro.

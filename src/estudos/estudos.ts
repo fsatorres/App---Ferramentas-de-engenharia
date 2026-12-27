@@ -1,4 +1,4 @@
-import { alvoDoGeral, alvosDoTrafo, marcarOsComDados, novoProjeto, semParticularesSoltos } from '../modulos/quadros/projeto';
+import { alvoDoGeral, alvosDoTrafo, atualizarCurto, novoProjeto, semParticularesSoltos } from '../modulos/quadros/projeto';
 import type { Cabo } from '../nucleo/tipos';
 import { versaoApp } from '../nucleo/versao';
 import { banco } from './banco';
@@ -153,10 +153,10 @@ export async function listarEstudos(): Promise<Estudo[]> {
 }
 
 // O estudo guardado, ou a edição por gravar, como este app o abre: num projeto da 0.7.0, os circuitos com dados próprios do
-// curto-circuito já marcados. O banco e os arquivos ficam como estão até a próxima gravação.
+// curto-circuito já marcados; até a 0.7.1, a fonte vazia já automática. O banco e os arquivos ficam como estão até a próxima gravação.
 export function comoSeAbre(guardado: Estudo): Estudo {
   if (guardado.modulo !== 'quadros') return guardado;
-  const projeto = marcarOsComDados(guardado.projeto, guardado.rascunhos);
+  const projeto = atualizarCurto(guardado.projeto, guardado.rascunhos);
   return projeto === guardado.projeto ? guardado : { ...guardado, projeto };
 }
 

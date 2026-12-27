@@ -170,6 +170,10 @@ export function sanear(p: Projeto): { projeto: Projeto; faltas: Falta[] } {
     if (exigir(ehObjeto(particulares) && Object.values(particulares).every(ehObjeto), null, 'Os dados próprios dos disjuntores, do curto-circuito, não puderam ser lidos.')) {
       exigir(Object.values(particulares).every((x) => marcaOuAusente(x.analisar)), null, 'Diga quais circuitos são analisados no curto-circuito.');
     }
+    const { alimenta, tipo, automatica, deTabela } = objeto(p.curto.fonte) as Record<string, unknown>;
+    exigir([undefined, 'proprio', 'rua'].includes(alimenta as string), null, 'Diga quem alimenta a instalação, na fonte do curto-circuito.');
+    exigir([undefined, 'oleo', 'seco'].includes(tipo as string), null, 'Diga se o transformador da fonte do curto-circuito é a óleo ou a seco.');
+    exigir(marcaOuAusente(automatica) && marcaOuAusente(deTabela), null, 'Diga se os dados do transformador da fonte do curto-circuito são estimados ou digitados.');
     exigir(marcaOuAusente(p.curto.verificarDisparo), null, 'Diga se o disparo no fim da linha é verificado no curto-circuito.');
   }
 

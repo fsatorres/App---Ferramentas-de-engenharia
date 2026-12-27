@@ -1,5 +1,5 @@
 // Projeto com curto-circuito: gravação, troca de arquivos e o que a revisão emitida guarda e compara.
-import type { Curto, FonteDeCurto, Projeto } from '../modulos/quadros/projeto';
+import { FONTE_AUTOMATICA, type Curto, type FonteDeCurto, type Projeto } from '../modulos/quadros/projeto';
 import { calcularComRascunhos } from '../modulos/quadros/rascunhos';
 import { textoDoBackup } from '../testes/backup';
 import { carga, estudoQuadros, projetoComCurto, transformador } from '../testes/quadros';
@@ -75,8 +75,8 @@ describe('versão do arquivo', () => {
     expect(Object.keys(emitir(semEmissao()).emissoes[0])).toEqual([...DE_ANTES, 'curto']);
   });
 
-  test('um arquivo da versão 11 pede atualização', () => {
-    expect(lerArquivo(arquivo(semEmissao(), 11))).toEqual({ ok: false, mensagem: 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.' });
+  test('um arquivo da versão 12 pede atualização', () => {
+    expect(lerArquivo(arquivo(semEmissao(), 12))).toEqual({ ok: false, mensagem: 'O arquivo foi criado por uma versão mais nova do app; atualize o app para importá-lo.' });
   });
 });
 
@@ -446,5 +446,69 @@ describe('o que mudou desde a emissão', () => {
     expect(ditos(e, 'QD1:geral')).toEqual(['verificações de curto-circuito (retiradas)']);
     e.projeto.circuitos[0].cargas = [carga({ reserva: true })];
     expect(ditos(e, 'c1')).toEqual(['verificações de curto-circuito (retiradas)']);
+  });
+});
+
+describe('fonte estimada ou de tabela', () => {
+  const VAZIA: FonteDeCurto = { modo: 'transformador', potencia: null, impedancia: null, perdasVazio: null, perdasTotais: null, potenciaDeCurto: null, cabo: null };
+  const comFonte = (dados: object) => semEmissao((p) => { p.curto!.fonte = { ...FONTE_AUTOMATICA, ...dados } as FonteDeCurto; });
+
+  test.each<[string, object]>([
+    ['automática', {}], ['da rua', { alimenta: 'rua', tipo: undefined }], ['a seco, com a potência escolhida', { tipo: 'seco', automatica: undefined, potencia: 300 }],
+    ['digitada', { automatica: undefined, deTabela: undefined, potencia: 150, impedancia: 3.5 }],
+  ])('%s: versão 11, e a ida e volta não muda nada nem diverge da emissão', async (_, dados) => {
+    const e = emitir(comFonte(dados));
+    await salvarEstudo(e);
+    const salvo = (await abrirEstudo(e.id)) as EstudoQuadros;
+    const texto = exportarEstudo(salvo);
+    expect(JSON.parse(texto).versao).toBe(11);
+    await banco.estudos.clear();
+    await importar(ler(texto), 'substituir');
+    const lido = (await abrirEstudo(e.id)) as EstudoQuadros;
+    const doCurto = (x: EstudoQuadros) => JSON.stringify([x.projeto.curto, x.emissoes.map((y) => y.curto)]);
+    expect(doCurto(lido)).toBe(doCurto(e));
+    expect(detalharDivergenciasQuadros(lido)).toEqual([]);
+    expect(calcularComRascunhos(lido.projeto, {})).toEqual(calcularComRascunhos(e.projeto, {}));
+  });
+
+  test('versão 11 só com um dos campos novos, no projeto ou só no emitido', () => {
+    const de = (dados: object) => versaoMinima(semEmissao((p) => { p.curto!.fonte = { ...VAZIA, ...dados } as FonteDeCurto; }));
+    expect([de({}), de({ alimenta: 'proprio' }), de({ tipo: 'oleo' }), de({ automatica: true }), de({ deTabela: true })]).toEqual([10, 11, 11, 11, 11]);
+    const e = emitir(comFonte({}));
+    delete e.projeto.curto;
+    expect(versaoMinima(e)).toBe(11);
+  });
+
+  test('a fonte vazia de antes abre automática, com o banco e a revisão emitida como estavam; a digitada fica', async () => {
+    const e = emitir(semEmissao((p) => { p.curto!.fonte = { ...VAZIA }; }));
+    await salvarEstudo(e);
+    const guardado = await banco.estudos.get(e.id) as EstudoQuadros;
+    const aberto = (await abrirEstudo(e.id)) as EstudoQuadros;
+    expect(curto(aberto).fonte).toEqual(FONTE_AUTOMATICA);
+    expect(aberto.emissoes).toEqual(guardado.emissoes);
+    expect(await banco.estudos.get(e.id)).toEqual(guardado);
+    expect(ditos(aberto, null)[0]).toBe('fonte do curto-circuito (potência estimada pela demanda e impedância e perdas de tabela)');
+    await expect(salvarEstudo({ ...aberto, cliente: 'x' }, [marcaDe(aberto)])).resolves.toBeTruthy();
+    const digitado = semEmissao();
+    await banco.estudos.put(digitado);
+    expect(await abrirEstudo(digitado.id)).toEqual(digitado);
+  });
+
+  test('o que mudou desde a emissão: os valores digitados no lugar dos estimados; próprio e a óleo valem o mesmo que ausentes', () => {
+    const e = emitir(comFonte({}));
+    curto(e).fonte = { ...VAZIA, potencia: 150, impedancia: 3.5, perdasVazio: 245, perdasTotais: 1500 };
+    expect(ditos(e, null)[0]).toBe('fonte do curto-circuito (potência estimada pela demanda, impedância e perdas de tabela, potência, impedância, perdas em vazio e perdas totais)');
+    curto(e).fonte = { ...FONTE_AUTOMATICA, tipo: 'seco' };
+    expect(ditos(e, null)[0]).toBe('fonte do curto-circuito (tipo do transformador)');
+  });
+
+  test.each<[string, object]>([
+    ['quem alimenta a instalação (', { alimenta: 'vizinho' }], ['tipo do transformador (', { tipo: 'gás' }], ['potência estimada pela demanda (', { automatica: false }],
+    ['impedância e perdas de tabela (', { deTabela: 1 }], ['potência (fica em branco com a potência estimada', { potencia: 150 }], ['impedância (fica em branco com os valores de tabela', { impedancia: 3.5 }],
+    ['perdas totais (fica em branco com os valores de tabela', { perdasTotais: 1 }], ['tipo do transformador (o transformador da rua é a óleo', { alimenta: 'rua', tipo: 'seco' }],
+  ])('malformado: %s', async (onde, dados) => {
+    const e = comFonte(dados);
+    await expect(salvarEstudo(e)).rejects.toThrow(`curto-circuito, fonte: ${onde}`);
+    expect(lerArquivo(arquivo(e, 11))).toMatchObject({ ok: false, mensagem: expect.stringContaining(`curto-circuito, fonte: ${onde}`) });
   });
 });

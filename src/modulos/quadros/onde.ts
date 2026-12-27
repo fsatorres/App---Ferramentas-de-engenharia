@@ -33,6 +33,7 @@ export const CAMPOS: Record<string, string> = {
   tensaoNoPrimario: 'tensão no primário', carregamentoPct: 'carregamento', quedaPct: 'queda interna', perdas: 'perdas do transformador',
   secaoFixada: 'seção', disjuntorFixado: 'disjuntor', quedaInterna: 'queda interna no desenho',
   curto: 'curto-circuito', ligado: 'verificar curto-circuito', verificarDisparo: 'verificar o disparo no fim da linha', analisar: 'analisar o circuito no curto-circuito', modo: 'tipo de fonte', potenciaDeCurto: 'potência de curto-circuito da média tensão',
+  alimenta: 'quem alimenta a instalação', automatica: 'potência estimada pela demanda', deTabela: 'impedância e perdas de tabela',
   cabo: 'cabo até a origem', neutro: 'seção do neutro', maxima: 'Ik máxima', minima: 'Ik mínima', particulares: 'dados próprios de um disjuntor',
   curvas: 'curvas', capacidades: 'capacidades de interrupção', ate: 'valor até', ka: 'capacidade de interrupção', correntes: 'faixas de corrente',
   de: 'valor a partir de', disparo: 'corrente de disparo', energia: 'I²t', desde: 'Ik a partir da qual o I²t vale', pontos: 'pontos do I²t', ik: 'Ik',
@@ -48,6 +49,7 @@ const DO_DPS: Record<string, string> = {
   quantidade: 'quantidade de DPS', tensao: 'tensão do DPS', classe: 'classe do DPS', corrente: 'corrente nominal do DPS',
 };
 const DO_CURTO: Record<string, string> = { tipo: 'tipo de falta', origem: 'Ik na origem' }; // do que a revisão emitida guarda
+export const DA_FONTE: Record<string, string> = { tipo: 'tipo do transformador' };
 const DO_TRAFO: Record<string, string> = { tipo: 'tipo', comNeutro: 'neutro depois do transformador' };
 // Um item de cada lista.
 const ITENS: Record<string, string> = {
@@ -96,7 +98,7 @@ export function ondeNoEstudo(estudo: unknown, caminho: string): string {
     } else if (Object.hasOwn(CAMPOS, nome)) {
       if (BLOCOS.includes(anterior) && nome !== 'secundario') partes.push(CAMPOS[anterior]);
       const doTrafo = anterior === 'transformador' || partes.at(-1)?.startsWith('transformador ');
-      campo = (doTrafo && DO_TRAFO[nome]) || (noCurto && DO_CURTO[nome]) || CAMPOS[nome];
+      campo = (doTrafo && DO_TRAFO[nome]) || (anterior === 'fonte' && DA_FONTE[nome]) || (noCurto && DO_CURTO[nome]) || CAMPOS[nome];
       if (anterior === 'energia' && nome === 'fonte') campo = 'fonte do I²t';
     } // Chaves dos ajustes e dos rascunhos não dizem nada a quem lê: fica o nome da lista.
     anterior = nome ?? '';

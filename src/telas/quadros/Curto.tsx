@@ -97,7 +97,8 @@ function Fonte({ estudo, editar, catalogo }: Edicao & { catalogo: Cabo[] }) {
   const { fonte, verificarDisparo: comDisparo } = estudo.projeto.curto!;
   const rascunhos = estudo.rascunhos[DO_CURTO];
   const [novoModo, pedirModo] = useState<FonteDeCurto['modo'] | null>(null);
-  const preenchida = () => Object.entries(fonte).some(([campo, v]) => campo !== 'modo' && v !== null) || porTerminar(estudo, 'fonte.');
+  // As escolhas e as marcas não são dados digitados.
+  const preenchida = () => Object.values(fonte).some((v) => typeof v === 'number' || (typeof v === 'object' && v !== null)) || porTerminar(estudo, 'fonte.');
   const numero = (campo: CampoDaFonte, rotulo: string, unidade: string, ajuda: string) => (
     <CampoNumero rotulo={rotulo} unidade={unidade} ajuda={ajuda} valor={(fonte as unknown as Record<string, number | null>)[campo]}
       rascunho={rascunhos?.[`fonte.${campo}`]} aoEscrever={(t) => editar(escreverNaFonte(campo, t))} />

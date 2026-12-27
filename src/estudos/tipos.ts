@@ -74,8 +74,8 @@ export type DescricoesMetodos = Record<string, string>;
 // A versão 2 leva instalação ou descrições; a 3, projeto de quadros; a 4, fatores de demanda de cada
 // quadro; a 5, dados do unifilar; a 6, o disjuntor geral na entrada dos quadros; a 7, transformador entre
 // quadros; a 8, transformador dentro de um circuito; a 9, curto-circuito; a 10, os circuitos analisados nele
-// e o disparo opcional. Um app que só lê as anteriores pede atualização em vez de descartá-los.
-export type Versao = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+// e o disparo opcional; a 11, a fonte dele estimada ou de tabela. Um app que só lê as anteriores pede atualização em vez de descartá-los.
+export type Versao = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
 type Cabecalho = { formato: 'ferramentas-eng'; versao: Versao };
 export type ArquivoEstudo = Cabecalho & { tipo: 'estudo'; estudo: Estudo };
 export type ArquivoBackup = Cabecalho & {
