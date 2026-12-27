@@ -20,7 +20,7 @@ import {
   type LinhaDeDisjuntor, type Projeto, type Quadro, type Trecho,
 } from './projeto';
 import { ativas, errosDoTrafo } from './rede';
-import { adotarPlaca, demandaNaOrigem, type PlacaAdotada } from './tabelaDeTrafos';
+import { adotarPlaca, demandaNaOrigem, type DemandaNaOrigem, type PlacaAdotada } from './tabelaDeTrafos';
 import { errosDoTrafoDaCarga } from './trafoDoCircuito';
 import { erroDasTensoes, type Placa } from './transformador';
 
@@ -46,7 +46,8 @@ export type CurtoNaLinha = {
 };
 export type ResultadoCurto = {
   fonte?: PlacaAdotada; // só quando é um transformador e nada falta
-  demandaKva: number | null; // a que estima a potência da fonte, em kVA; null: não se conhece
+  // A que estima a potência da fonte, em kVA, e se saiu da demanda ou da corrente da fase mais carregada; null: não se conhece.
+  demandaKva: number | null; demandaDe: DemandaNaOrigem['de'] | null;
   origem: CurtoNoPonto; quadros: Record<string, CurtoNoPonto>;
   linhas: Record<string, CurtoNaLinha>; // pelo alvo, como em `particulares`
   pendencias: { alvoId: string | null; mensagem: string }[]; // as reprovações e o que falta, uma vez cada; quem só espera por outro não entra
@@ -338,6 +339,7 @@ type Fonte = { ponto: Ponto; pendencias: string[]; avisos: string[]; placa?: Pla
 const ESPERA_A_FONTE = 'Espera os dados da fonte do curto-circuito.';
 const SEM_FONTE: Ponto = { maxima: { falta: ESPERA_A_FONTE }, minima: { falta: ESPERA_A_FONTE } };
 
+const SEM_PERDAS = 'Sem as perdas do transformador, o curto real pode ser até cerca de 5% maior que o calculado.';
 const ESTIMADA = 'Potência do transformador estimada. Se a real for maior, o curto é maior: confirme com a placa ou com a concessionária.';
 
 // `comDisparo`: a mínima só interessa a ele.
@@ -384,11 +386,10 @@ function calcularFonte(p: Projeto, fonte: FonteDeCurto, demandaKva: number | nul
   if ('faltas' in adotada || faltas.length) return { ponto: SEM_FONTE, avisos: [], pendencias: faltas.map(daFonte) };
   const { estimada, deTabela, perdasVazio, perdasTotais } = adotada;
   const semPerdas = perdasVazio === null || perdasTotais === null;
-  // Sem perdas, só reatância. Serve à Ik máxima, que só com cabo de reatância bem maior que a resistência sai um pouco menor (até 3%
-  // nos cabos do catálogo: curtoEstimado.test.ts), mas pode aumentar a mínima. E um transformador da rua menor que o suposto daria
-  // uma mínima menor.
+  // Sem perdas, só reatância: conforme os cabos e os transformadores abaixo, a Ik máxima pode sair até cerca de 5% menor que a real, e
+  // a mínima, maior. E um transformador menor que o estimado daria uma mínima menor.
   const semMinima = [
-    ...(estimada && fonte.alimenta === 'rua' ? ['Informe a potência do transformador da rua. Sem ela, o disparo dos disjuntores fica pendente.'] : []),
+    ...(estimada ? [`Informe a potência do transformador${fonte.alimenta === 'rua' ? ' da rua' : ''}. Sem ela, o disparo dos disjuntores fica pendente.`] : []),
     ...(semPerdas ? ['Informe as perdas em vazio e totais do transformador. Sem elas, o disparo dos disjuntores fica pendente.'] : []),
   ];
   const placa: Placa = { ...adotada, perdasVazio: perdasVazio ?? 0, perdasTotais: perdasTotais ?? 0 };
@@ -405,6 +406,7 @@ function calcularFonte(p: Projeto, fonte: FonteDeCurto, demandaKva: number | nul
     }),
     avisos: [
       ...(estimada ? [ESTIMADA] : deTabela ? [`Fonte do curto-circuito: ${semPerdas ? 'impedância' : 'impedância e perdas'} do transformador com valores de tabela, a confirmar com a placa.`] : []),
+      ...(semPerdas ? [SEM_PERDAS] : []),
       ...(mva === null && comDisparo ? ['Fonte do curto-circuito: sem a potência de curto-circuito da média tensão, a rede é considerada infinita. A Ik mínima '
         + 'pode ser menor que a mostrada: confira o disparo dos disjuntores que passam com pouca folga.'] : []),
     ],
@@ -453,8 +455,9 @@ export const calcularCurto = (p: Projeto, r: ResultadoProjeto, porTerminar: PorT
 
 function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pedido?: Pedido): ResultadoCurto {
   const curto = p.curto!;
-  const demandaKva = demandaNaOrigem(p, r);
-  const saida: ResultadoCurto = { demandaKva, origem: { maxima: null, tipo: null }, quadros: {}, linhas: {}, pendencias: [], avisos: [], foraDoRelatorio: [], avisosDosQuadros: {}, semProtecao: {} };
+  const naOrigem = demandaNaOrigem(p, r);
+  const demandaKva = naOrigem?.kva ?? null;
+  const saida: ResultadoCurto = { demandaKva, demandaDe: naOrigem?.de ?? null, origem: { maxima: null, tipo: null }, quadros: {}, linhas: {}, pendencias: [], avisos: [], foraDoRelatorio: [], avisosDosQuadros: {}, semProtecao: {} };
   const listar = (alvoId: string | null, mensagem: string) => {
     if (!saida.pendencias.some((x) => x.alvoId === alvoId && x.mensagem === mensagem)) saida.pendencias.push({ alvoId, mensagem });
   };

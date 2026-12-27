@@ -2,7 +2,7 @@
 // Classe 15 kV; perdas em W. Só os números e a citação de cada documento.
 import { paraCampo, parComparado } from '../../nucleo/numeros';
 import { TOLERANCIA } from '../queda-tensao/calculo';
-import type { ResultadoProjeto } from './calculo';
+import type { ResultadoProjeto, ResultadoQuadro } from './calculo';
 import type { FonteDeCurto, Projeto } from './projeto';
 import { ativas } from './rede';
 import { faltasDaCarga } from './sanear';
@@ -32,18 +32,37 @@ export const TRAFOS_DE_TABELA: TrafoDeTabela[] = [
 // O transformador da rua é uma hipótese: a demanda de uma instalação não diz o tamanho dele.
 const DA_RUA = { de: 150, ate: 300 }; // kVA
 
-// A demanda da instalação na origem, em kVA, com a reserva para crescimento e as perdas dos transformadores. Com mais de um quadro na
-// origem, a total da instalação, nunca abaixo da maior deles. null: falta dado, e a soma sairia menor que a real.
-export function demandaNaOrigem(p: Projeto, r: Pick<ResultadoProjeto, 'demanda' | 'quadros' | 'perdas'>): number | null {
-  const daOrigem = p.quadros.filter((q) => q.paiId === null).map((q) => ({ reservaPct: q.reservaPct, kva: r.quadros[q.id]?.demanda?.demandaKva ?? NaN }));
+export type DemandaNaOrigem = { kva: number; de: 'demanda' | 'corrente' };
+
+// √3 · U · I dos quadros da origem, em kVA, com I a da fase mais carregada, que dimensiona o alimentador: já traz a reserva e as perdas.
+// Vários quadros se somam fase a fase, sem diversidade entre eles; o que o Ib tem acima das correntes por fase, como um circuito ligado
+// sozinho, entra inteiro. NaN: há carga, e a corrente não se conhece.
+function kvaPelaCorrente(p: Projeto, daOrigem: { transformador?: unknown; r: ResultadoQuadro | undefined }[]): number {
+  const fases = { A: 0, B: 0, C: 0 };
+  let aMais = 0;
+  for (const { transformador, r } of daOrigem) {
+    if (r?.demanda?.instaladaKw === 0) continue;
+    const linhas = transformador ? r?.correntePorFaseNoPrimario : r?.correntePorFase;
+    if (!linhas || !(r!.ib > 0)) return NaN;
+    for (const f of ['A', 'B', 'C'] as const) fases[f] += linhas[f];
+    aMais += Math.max(0, r!.ib - Math.max(linhas.A, linhas.B, linhas.C));
+  }
+  return (Math.sqrt(3) * p.tensaoLinha * (Math.max(fases.A, fases.B, fases.C) + aMais)) / 1000;
+}
+
+// A potência que a instalação pede na origem: a maior entre a demanda, com a reserva para crescimento e as perdas dos transformadores,
+// e a que sai da corrente. A demanda é a total da instalação, nunca abaixo da maior entre os quadros da origem. null: falta dado, e
+// sairia menor que a real.
+export function demandaNaOrigem(p: Projeto, r: Pick<ResultadoProjeto, 'demanda' | 'quadros' | 'perdas'>): DemandaNaOrigem | null {
+  const daOrigem = p.quadros.filter((q) => q.paiId === null).map((q) => ({ ...q, r: r.quadros[q.id], kva: r.quadros[q.id]?.demanda?.demandaKva ?? NaN }));
   if (!daOrigem.length || !daOrigem.every((x) => x.reservaPct >= 0)) return null;
   if (p.circuitos.some((c) => ativas(c.cargas).some((x) => faltasDaCarga(x).length))) return null;
   if (!r.perdas && [...p.quadros, ...p.circuitos].some((x) => x.transformador)) return null;
-  const maior = Math.max(...daOrigem.map((x) => x.kva));
-  const semReserva = daOrigem.length === 1 ? maior : Math.max(maior, r.demanda?.demandaKva ?? NaN);
   const reserva = daOrigem.reduce((total, x) => total + (x.kva * x.reservaPct) / 100, 0);
-  const kva = semReserva + reserva + (r.perdas ? Math.hypot(r.perdas.kw, r.perdas.kvar) : 0);
-  return Number.isFinite(kva) ? kva : null;
+  const demanda = Math.max(r.demanda?.demandaKva ?? NaN, ...daOrigem.map((x) => x.kva)) + reserva + (r.perdas ? Math.hypot(r.perdas.kw, r.perdas.kvar) : 0);
+  const corrente = kvaPelaCorrente(p, daOrigem);
+  if (!Number.isFinite(demanda) || !Number.isFinite(corrente)) return null;
+  return corrente > demanda * (1 + TOLERANCIA) ? { kva: corrente, de: 'corrente' } : { kva: demanda, de: 'demanda' };
 }
 
 export type PlacaAdotada = {
@@ -65,10 +84,14 @@ function potenciaEstimada(tipo: Tipo, daRua: boolean, demandaKva: number | null)
   return { falta: `A demanda de ${parComparado(demandaKva, maior, TOLERANCIA).a} kVA passa do maior transformador ${qual}, de ${paraCampo(maior)} kVA: informe a potência ${dele}.` };
 }
 
-// Fora da tabela, a impedância da potência logo abaixo, que não passa da real, e sem perdas; abaixo da menor, a da menor.
-function daTabela(tipo: Tipo, potencia: number): Omit<TrafoDeTabela, 'tipo' | 'kva'> {
+// Fora da tabela, a impedância da potência logo abaixo, que não passa da real, e sem perdas. Abaixo da menor, a real pode ser menor que
+// a dela: só vale na rua, onde tudo já é hipótese.
+function daTabela(tipo: Tipo, potencia: number, daRua: boolean): Omit<TrafoDeTabela, 'tipo' | 'kva'> | { falta: string } {
   const doTipo = TRAFOS_DE_TABELA.filter((x) => x.tipo === tipo);
   const abaixo = doTipo.findLast((x) => x.kva <= potencia);
+  if (!abaixo && !daRua) {
+    return { falta: `Digite a impedância do transformador: a tabela ${tipo === 'seco' ? 'a seco' : 'a óleo'} começa em ${paraCampo(doTipo[0].kva)} kVA.` };
+  }
   const { kva, impedancia, perdasVazio, perdasTotais, citacao } = abaixo ?? doTipo[0];
   if (kva === potencia) return { impedancia, perdasVazio, perdasTotais, citacao };
   return {
@@ -80,7 +103,7 @@ function daTabela(tipo: Tipo, potencia: number): Omit<TrafoDeTabela, 'tipo' | 'k
 
 const MARCAS = ['alimenta', 'tipo', 'automatica', 'deTabela'] as const;
 
-// `demandaKva`: a da `demandaNaOrigem`. As faltas saem todas de uma vez.
+// `demandaKva`: o `kva` da `demandaNaOrigem`. As faltas saem todas de uma vez.
 export function adotarPlaca(fonte: FonteTransformador, demandaKva: number | null): PlacaAdotada | { faltas: string[] } {
   const faltas: string[] = [];
   const daRua = fonte.alimenta === 'rua';
@@ -93,9 +116,11 @@ export function adotarPlaca(fonte: FonteTransformador, demandaKva: number | null
     potencia = typeof dela === 'number' ? dela : null;
     if (typeof dela !== 'number') faltas.push(dela.falta);
   }
-  const semPotencia = !Number.isFinite(potencia);
-  const { impedancia, perdasVazio, perdasTotais, citacao } = !deTabela ? { ...fonte, citacao: null }
-    : daTabela(tipo, semPotencia ? 0 : potencia!);
+  const semPotencia = errosDaPlaca({ potencia, impedancia: 0, perdasVazio: 0, perdasTotais: 0 }).length > 0;
+  // Sem a potência, só ela se pede: qualquer linha serve.
+  const tabelada = deTabela ? daTabela(tipo, semPotencia ? Infinity : potencia!, daRua) : { ...fonte, citacao: null };
+  if ('falta' in tabelada) return { faltas: [...faltas, tabelada.falta] };
+  const { impedancia, perdasVazio, perdasTotais, citacao } = tabelada;
 
   // Uma fonte da 0.7.1, sem nenhuma das marcas, continua a pedir as perdas.
   const opcionais = MARCAS.some((x) => fonte[x] !== undefined);

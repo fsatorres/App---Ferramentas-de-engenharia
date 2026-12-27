@@ -63,7 +63,16 @@ test('rede da rua: 150 kVA ou o próximo acima da demanda, até 300, sempre a ó
   expect(adotar(escolhida(500, { alimenta: 'rua' }), 400)).toMatchObject({ potencia: 500, estimada: false });
 });
 
-test('potência fora da tabela: a impedância da potência abaixo, sem perdas; abaixo da menor, a da menor', () => {
+test('abaixo da menor da tabela, a impedância é pedida: a real pode ser menor que a da menor; na rua, vale a da menor', () => {
+  expect(faltaEm(escolhida(30, { tipo: 'seco' }))).toBe('Digite a impedância do transformador: a tabela a seco começa em 75 kVA.');
+  expect(faltaEm(escolhida(10))).toBe('Digite a impedância do transformador: a tabela a óleo começa em 15 kVA.');
+  expect(adotar(escolhida(30, { tipo: 'seco', deTabela: undefined, impedancia: 4 }))).toMatchObject({ potencia: 30, impedancia: 4 });
+  expect(adotar(escolhida(10, { alimenta: 'rua' }))).toMatchObject({ potencia: 10, impedancia: 3.5, perdasVazio: null });
+  // Sem a potência, ou com uma que não serve, só ela se pede.
+  for (const potencia of [null, 0]) expect(faltaEm(escolhida(potencia))).toBe('Informe a potência do transformador, em kVA, a partir de 0,1.');
+});
+
+test('potência fora da tabela: a impedância da potência abaixo, sem perdas', () => {
   const de = (kva: number, tipo: DoTrafo['tipo'] = 'oleo') => {
     const { impedancia, perdasVazio, perdasTotais, citacao } = adotar(escolhida(kva, { tipo }));
     expect([perdasVazio, perdasTotais]).toEqual([null, null]);
@@ -73,9 +82,6 @@ test('potência fora da tabela: a impedância da potência abaixo, sem perdas; a
   expect(de(400)[0]).toBe(4.5);
   expect(de(2000)).toEqual([5, 'estimativa: impedância de 750 kVA, a favor da segurança']);
   expect(de(700, 'seco')[0]).toBe(5.5);
-  // Abaixo da menor, a impedância real pode ser menor: a citação não diz que é a favor da segurança.
-  expect(de(10)).toEqual([3.5, 'estimativa: impedância de 15 kVA (ETU-109.6 da Energisa, v2.0 (12/2023), Tabela 9, nível A)']);
-  expect(de(30, 'seco')[0]).toBe(4.5);
 });
 
 test('valores digitados: perdas opcionais, mas as duas ou nenhuma; o que não serve é dito', () => {
@@ -98,7 +104,8 @@ test('fonte da 0.7.1, sem nenhuma das marcas: as perdas continuam pedidas, e os 
 });
 
 describe('demanda na origem', () => {
-  const na = (p: Projeto) => demandaNaOrigem(p, calcularProjeto(p));
+  const deOnde = (p: Projeto) => demandaNaOrigem(p, calcularProjeto(p));
+  const na = (p: Projeto) => deOnde(p)?.kva ?? null;
   const comReserva = (reservaPct: number) => projeto({
     quadros: [quadro('Q', { reservaPct })], circuitos: [circuito('c', 'Q', 'ABC', [carga({ potencia: 46000, fp: 1 })])],
   });
@@ -113,7 +120,7 @@ describe('demanda na origem', () => {
   test('com transformador abaixo, ou no próprio quadro da origem, entram as perdas', () => {
     const p = projetoComTrafo();
     const r = calcularProjeto(p);
-    expect(demandaNaOrigem(p, r)).toBeCloseTo(r.quadros.QDG.demanda!.demandaKva + Math.hypot(r.quadros.QD2.trafo!.perdas.kw, r.quadros.QD2.trafo!.perdas.kvar), 9);
+    expect(na(p)).toBeCloseTo(r.quadros.QDG.demanda!.demandaKva + Math.hypot(r.quadros.QD2.trafo!.perdas.kw, r.quadros.QD2.trafo!.perdas.kvar), 9);
     const direto = projetoComTrafo({ quadros: [quadro('QD2', { alimentador: { comprimento: 5 }, transformador: transformador({ secundario: { comprimento: 5 } }) })] });
     const { demanda, trafo } = calcularProjeto(direto).quadros.QD2;
     expect(na(direto)).toBeCloseTo(demanda!.demandaKva + Math.hypot(trafo!.perdas.kw, trafo!.perdas.kvar), 9);
@@ -127,10 +134,67 @@ describe('demanda na origem', () => {
       circuitos: ['A', 'B'].map((q) => circuito(`c${q}`, q, 'ABC', [carga({ id: `k${q}`, tipo: 'ar-unitario', quantidade: 12, potencia: 2000 })])),
     });
     const r = calcularProjeto(p);
-    expect(na(p)).toBeCloseTo(r.demanda!.demandaKva + r.quadros.A.demanda!.demandaKva * 0.1, 9);
+    const total = r.demanda!.demandaKva + r.quadros.A.demanda!.demandaKva * 0.1;
+    // Com FP 1, as correntes dos dois, somadas sem a diversidade entre eles, ainda podem dar mais.
+    expect(na(p)).toBeCloseTo(Math.max(total, (Math.sqrt(3) * p.tensaoLinha * (r.quadros.A.ib + r.quadros.B.ib)) / 1000), 9);
     p.ajustes = Object.fromEntries(r.demanda!.parcelas.map((x) => [x.id, { fator: 0.01, motivo: 'teste', daTabela: null }]));
-    const maior = r.quadros.A.demanda!.demandaKva;
-    expect(na(p)).toBeCloseTo(maior * 1.1, 9);
+    expect(na(p)).toBeGreaterThanOrEqual(r.quadros.A.demanda!.demandaKva * 1.1);
+  });
+
+  test('um quadro só, com fator alterado para menos: vale a total da instalação', () => {
+    const p = comReserva(20);
+    const cheia = calcularProjeto(p).demanda!.demandaKva;
+    p.quadros[0].ajuste = { fator: 0.5, motivo: 'teste', daTabela: null };
+    const r = calcularProjeto(p);
+    expect(r.quadros.Q.demanda!.demandaKva).toBeCloseTo(cheia / 2, 9);
+    expect(na(p)).toBeCloseTo(cheia + (cheia / 2) * 0.2, 9);
+  });
+
+  describe('pela corrente da fase mais carregada', () => {
+    const cargas = (fases: string[], potencia: number, fp: number, unidade: 'W' | 'VA' = 'W', reservaPct = 0) => projeto({
+      tensaoLinha: 380, tensaoFase: 220, quadros: [quadro('Q', { reservaPct })],
+      circuitos: fases.map((f, i) => circuito(`c${i}`, 'Q', f, [carga({ potencia, unidade, fp })])),
+    });
+    const kvaDaCorrente = (p: Projeto) => (Math.sqrt(3) * 380 * calcularProjeto(p).quadros.Q.ib) / 1000;
+    const placaDe = (p: Projeto, dados: Partial<DoTrafo> = {}) => adotar(fonte(dados), na(p)).potencia;
+
+    test.each([0.8, 0.6])('quatro cargas de 20 kVA, FP %s: 80 kVA, e não a demanda com FP 0,92', (fp) => {
+      const p = cargas(['ABC', 'ABC', 'ABC', 'ABC'], 20000, fp, 'VA');
+      expect(deOnde(p)).toEqual({ kva: expect.closeTo(80, 6), de: 'corrente' });
+      expect(placaDe(p)).toBe(112.5);
+    });
+
+    test('três cargas monofásicas de 20 kW na mesma fase: conta a fase, também na rede da rua', () => {
+      const p = cargas(['A', 'A', 'A'], 20000, 1);
+      expect(deOnde(p)).toEqual({ kva: expect.closeTo((Math.sqrt(3) * 380 * 60) / 220, 6), de: 'corrente' });
+      expect([placaDe(p), placaDe(p, { alimenta: 'rua', tipo: undefined })]).toEqual([225, 225]);
+    });
+
+    test('equilibrada com FP 0,92: a demanda, como antes', () => {
+      const p = cargas(['ABC'], 69000, 0.92);
+      expect(deOnde(p)).toEqual({ kva: expect.closeTo(75, 9), de: 'demanda' });
+      expect(placaDe(p)).toBe(75);
+    });
+
+    test('a reserva e as perdas entram uma vez só', () => {
+      expect(na(cargas(['ABC'], 20000, 0.8, 'VA', 20))).toBeCloseTo(24, 6);
+      const p = projetoComTrafo();
+      p.circuitos[0].cargas[0].fp = 0.7;
+      expect(deOnde(p)).toEqual({ kva: expect.closeTo((Math.sqrt(3) * 380 * calcularProjeto(p).quadros.QDG.ib) / 1000, 9), de: 'corrente' });
+    });
+
+    test('dois quadros na origem, em fases diferentes: soma por fase, e não as maiores', () => {
+      const p = cargas(['A', 'B'], 20000, 1);
+      p.quadros.push(quadro('R'));
+      p.circuitos[1].quadroId = 'R';
+      expect(na(p)).toBeCloseTo(kvaDaCorrente(p), 9);
+    });
+
+    test('sem as fases de um circuito, a corrente não se conhece, nem a potência', () => {
+      const p = cargas(['ABC', 'A'], 20000, 1);
+      p.circuitos[1].fases = [];
+      expect(na(p)).toBeNull();
+    });
   });
 
   test('sem carga, ou só com reserva: zero. Com o que falta em carga ou na reserva, não se conhece', () => {
@@ -142,7 +206,7 @@ describe('demanda na origem', () => {
     expect(com((p) => { p.quadros[0].reservaPct = -1; })).toBeNull();
     const p = { ...comReserva(0), curto: { ligado: true, fonte: { ...FONTE_AUTOMATICA }, disjuntores: [], particulares: {} } };
     const r = calcularComRascunhos(p, { [p.circuitos[0].cargas[0].id]: { potencia: '4x' } });
-    expect(r.curto).toMatchObject({ demandaKva: null, origem: { maxima: null } });
+    expect(r.curto).toMatchObject({ demandaKva: null, demandaDe: null, origem: { maxima: null } });
     expect(r.curto).not.toHaveProperty('fonte');
   });
 });

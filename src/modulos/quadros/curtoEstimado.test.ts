@@ -15,6 +15,7 @@ const fonte = (dados: Partial<DoTrafo> = {}): DoTrafo => ({ ...FONTE_AUTOMATICA,
 const escolhida = (potencia: number, dados: Partial<DoTrafo> = {}) => fonte({ automatica: undefined, potencia, ...dados });
 const DIGITADA: DoTrafo = escolhida(150, { deTabela: undefined, impedancia: 3.5 });
 const SEM_MARCAS: DoTrafo = { modo: 'transformador', potencia: null, impedancia: null, perdasVazio: null, perdasTotais: null, potenciaDeCurto: null, cabo: null };
+const SEM_PERDAS = 'Sem as perdas do transformador, o curto real pode ser até cerca de 5% maior que o calculado.';
 const ESTIMADA = 'Potência do transformador estimada. Se a real for maior, o curto é maior: confirme com a placa ou com a concessionária.';
 
 // Um quadro com `kw` de carga específica, FP 1: a demanda em kVA é kw / 0,92.
@@ -37,6 +38,7 @@ test.each<[number, 'oleo' | 'seco', number, number]>([
 test('ligar basta: a corrente sai em cada ponto, a placa vem no resultado e o aviso diz que é estimativa', () => {
   const curto = calcular(fonte());
   expect(curto.demandaKva).toBeCloseTo(60, 9);
+  expect(curto.demandaDe).toBe('demanda');
   expect(curto.fonte).toMatchObject({ potencia: 75, impedancia: 3.5, perdasVazio: 150, perdasTotais: 895, estimada: true, deTabela: true });
   expect(curto.origem.maxima).toBeGreaterThan(curto.quadros.QDG.maxima!);
   expect(daFonte(curto)).toEqual([]);
@@ -66,13 +68,14 @@ test.each([[0.001, 150], [100, 150], [200, 225], [400, null]])('rede da rua, dem
 });
 
 describe('avisos', () => {
-  const avisos = (f: DoTrafo) => calcular(f).avisos.filter((x) => x === ESTIMADA || x.includes('valores de tabela'));
+  const avisos = (f: DoTrafo) => calcular(f).avisos.filter((x) => x === ESTIMADA || x === SEM_PERDAS || x.includes('valores de tabela'));
   test('estimada, de tabela ou digitada', () => {
     expect(avisos(fonte())).toEqual([ESTIMADA]);
     expect(avisos(fonte({ alimenta: 'rua' }))).toEqual([ESTIMADA]);
     expect(avisos(escolhida(150))).toEqual(['Fonte do curto-circuito: impedância e perdas do transformador com valores de tabela, a confirmar com a placa.']);
-    expect(avisos(escolhida(1000))).toEqual(['Fonte do curto-circuito: impedância do transformador com valores de tabela, a confirmar com a placa.']);
-    expect(avisos(DIGITADA)).toEqual([]);
+    expect(avisos(escolhida(1000))).toEqual(['Fonte do curto-circuito: impedância do transformador com valores de tabela, a confirmar com a placa.', SEM_PERDAS]);
+    expect(avisos(DIGITADA)).toEqual([SEM_PERDAS]);
+    expect(avisos({ ...DIGITADA, perdasVazio: 245, perdasTotais: 1500 })).toEqual([]);
   });
 
   test('com origem em transformador ou gerador, não chama de informado o que é estimado', () => {
@@ -91,6 +94,7 @@ describe('avisos', () => {
 
 describe('perdas', () => {
   const PERDAS = 'Fonte do curto-circuito: informe as perdas em vazio e totais do transformador. Sem elas, o disparo dos disjuntores fica pendente.';
+  const PROPRIO = 'Fonte do curto-circuito: informe a potência do transformador. Sem ela, o disparo dos disjuntores fica pendente.';
   const RUA = 'Fonte do curto-circuito: informe a potência do transformador da rua. Sem ela, o disparo dos disjuntores fica pendente.';
   const ANALISAR = { particulares: { c: { analisar: true as const } } };
 
@@ -114,12 +118,15 @@ describe('perdas', () => {
     }
   });
 
-  test('com o disparo: as de tabela servem; a potência suposta para a rua, não; a de 1000 kVA não tem perdas', () => {
+  test('com o disparo: a potência estimada, própria ou da rua, não serve, e a máxima continua; a escolhida com as perdas de tabela, sim; a de 1000 kVA não as tem', () => {
     const disparo = (f: DoTrafo) => {
       const curto = calcular(f, { ...ANALISAR, verificarDisparo: true });
+      expect(curto.origem.maxima).toBeGreaterThan(0);
+      expect(curto.linhas.c.kaMinimo).toBeGreaterThan(0);
       return [daFonte(curto), curto.linhas.c.minimaNoFim === null];
     };
-    expect(disparo(fonte())).toEqual([[], false]);
+    expect(disparo(fonte())).toEqual([[PROPRIO], true]);
+    expect(disparo(escolhida(75))).toEqual([[], false]);
     expect(disparo(fonte({ alimenta: 'rua' }))).toEqual([[RUA], true]);
     expect(disparo(escolhida(225, { alimenta: 'rua' }))).toEqual([[], false]);
     expect(disparo(escolhida(1000))).toEqual([[PERDAS], true]);
