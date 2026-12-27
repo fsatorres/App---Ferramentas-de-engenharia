@@ -1,6 +1,6 @@
 # Planejamento: app de ferramentas de engenharia elétrica
 
-Atualizado em 25/12/2026. Etapa 0 e, da etapa 1, as entregas 1 e 2 e o unifilar estão construídos (versão 0.4.2, publicada no GitHub Pages e em teste pelo usuário). Falta a validação com dados reais.
+Atualizado em 27/12/2026. A versão 0.7.2 está publicada, em teste pelo usuário, e no `main`: etapa 0 e, da etapa 1, ampacidade, quadros e demanda, unifilar, transformadores e curto-circuito básico. Falta a validação com dados reais.
 
 ## Objetivo
 Reunir cálculos, análises e verificações de norma em um app de uso pessoal, com possibilidade de abrir para outras pessoas depois.
@@ -15,18 +15,21 @@ Reunir cálculos, análises e verificações de norma em um app de uso pessoal, 
 | Etapa | Módulo | Entregas |
 |---|---|---|
 | 0 | Base | Telas para celular e notebook, unidades, catálogo de cabos, salvar estudos, gerador de relatório Word. Layout validado com a queda de tensão em BT |
-| 1 | Condutores e carga | Queda de tensão com **trechos em série** (origem → QG → QT → carga: queda por trecho e total, comparados ao limite do circuito terminal e ao total), CC e CA (BT, depois MT), ampacidade, **curto-circuito básico**, proteção, demanda provável, transformadores |
+| 1 | Condutores e carga | Queda de tensão com **trechos em série** (origem → QG → QT → carga: queda por trecho e total, comparados ao limite do circuito terminal e ao total), CC e CA (BT, depois MT), ampacidade, **curto-circuito básico**, proteção, demanda provável, transformadores, **geração solar e quadro CC**, **curto-circuito completo e seletividade** (os dois últimos a pedido de 27/12/2026) |
 | 2 | Fator de potência | Banco de capacitores e ressonância harmônica |
 | 3 | Faturas e solar | BT e GD; MT (verde x azul, demanda ótima, sazonalidade, reativos); ACL; dimensionamento e retorno fotovoltaico |
-| 4 | Curto-circuito completo | Estudo por barra e seletividade |
+| 4 | Curto-circuito completo | Passou para a etapa 1 (27/12/2026) |
 | 5 | Energia incidente | Arco elétrico |
 | 6 | Aterramento | NBR 7117, 15749, 16527, 15751 |
 | 7 | SPDA | NBR 5419:2026 |
+| Final | Diagrama de blocos | Passou da etapa 1 para o fim (27/12/2026) |
 | Final | Lista de materiais | Última entrega do projeto, a pedido do usuário (26/12/2026): disjuntores com a mesma especificação da aba de curto-circuito (polos, corrente, curva, kA mínimo e I²t máximo), cabos e demais itens |
 
 A etapa 1 começa em três entregas (as duas primeiras aprovadas em 24/12/2026): **1)** ampacidade com método de instalação e agrupamento, cabos já carregados e botão do Word ([projeto](projeto-etapa-1a.md)); **2)** módulo de quadros e demanda: relação de carga, demanda, quadros, circuitos, proteção, queda acumulada e balanceamento de fases, com base na planilha Relação de Carga ([projeto](projeto-etapa-1b.md)); **3)** diagrama de blocos e unifilar (pedido de 24/12/2026, abaixo; [projeto](projeto-etapa-1c.md); unifilar na 0.4.1, em teste pelo usuário; blocos e transformador entre quadros não começados). Os demais itens da etapa 1 vêm depois.
 
-**Ordem do que falta na etapa 1 (pedido de 25/12/2026):** 1) versão 0.4.2, abaixo; 2) transformador entre quadros ([projeto](projeto-etapa-1d.md), entre quadros na versão 0.5.0; de carga específica na versão 0.6.0); 3) curto-circuito básico; 4) queda em média tensão; 5) diagrama de blocos, por último, com a geração solar e o quadro CC.
+**Ordem do que falta na etapa 1 (27/12/2026; a ordem entre os três é proposta, a confirmar):** 1) geração solar e quadro CC (string box), dentro do app, sem depender do diagrama de blocos; 2) curto-circuito completo e seletividade; 3) queda em média tensão, se o usuário a usar.
+
+**Recursos (27/12/2026):** até 60% da cota semanal do usuário para este projeto; o resto é do dia a dia dele. Conferir a cota ao começar e ao terminar cada entrega e parar ao chegar ao teto. Retomar a construção na renovação de 01/01/2027.
 
 **Versão 0.4.2:** disjuntor geral na entrada dos quadros a jusante (vem por padrão e pode ser retirado); cargas do circuito em tabela; dica na seção com a ampacidade nos métodos B1, B2 e D; cabos unipolares por padrão (Corfio Corfitox Flexível 750 V); ajustes para o iPhone. Construída, revisada e publicada em 25/12/2026.
 

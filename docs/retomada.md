@@ -1,6 +1,6 @@
 # Ponto de retomada
 
-Atualizado em 26/12/2026. Ramo atual: `etapa-1h`, que contém os anteriores. O `main` vai até a 0.4.1; juntar versões novas depois que o usuário testar e aprovar.
+Atualizado em 27/12/2026. Ramo atual: `etapa-1h`, que contém os anteriores. O `main` está na 0.7.2 desde 27/12/2026, com autorização do usuário; juntar versões novas depois que o usuário testar e aprovar.
 
 **Site publicado:** https://fsatorres.github.io/App---Ferramentas-de-engenharia/, versão 0.7.2, ramo `gh-pages` (só o `dist` e `.nojekyll`). O repositório é público: conferir o conteúdo antes de cada envio. Publicar versão nova só com a confirmação do usuário. Em http://localhost:4173 ainda está a 0.4.1.
 
@@ -16,7 +16,7 @@ Atualizado em 26/12/2026. Ramo atual: `etapa-1h`, que contém os anteriores. O `
 
 **Versão 0.7.0 (962e9c6), publicada em 26/12/2026 com autorização do usuário (gh-pages a656d49), substituída pela 0.7.1 no mesmo dia.** Curto-circuito básico ([projeto](projeto-etapa-1f.md), [plano](plano-etapa-1f.md)): interrupção, disparo e aquecimento do cabo. 2.872 testes e 47 no Chrome; revisão final "pronta para publicar". Compilada em `app-nova-versao-0.7.0`, ao lado do repositório. Exemplos `exemplo-i-*`.
 
-**Depois:** queda em média tensão e, por último, o diagrama de blocos com a geração solar e o quadro CC.
+**Depois:** a ordem e o teto de recursos estão no [planejamento](planejamento.md).
 
 ## Etapa 1, entrega 6c: fonte do curto preenchida sozinha (0.7.2)
 - Pedido do usuário: ele não costuma saber os dados do transformador. O app estima a potência e usa impedância e perdas de tabela, tudo editável.
