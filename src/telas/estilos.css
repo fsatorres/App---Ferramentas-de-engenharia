@@ -437,6 +437,7 @@ html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
 .curto .rolagem { border: 1px solid var(--borda); border-radius: 6px; }
 .curto .aviso ul { margin: 0; padding-left: 18px; }
 .curto p { margin: 0; }
+.curto .resumo-da-fonte { font-weight: 600; overflow-wrap: anywhere; }
 /* A corrente em cada quadro: o nome, a Ik grande e, abaixo, um disjuntor por faixa. */
 .ponto { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--cartao); border: 1px solid var(--borda); border-radius: 8px; }
 .ponto h4 { display: flex; flex-wrap: wrap; align-items: last baseline; gap: 2px 14px; font-size: 1rem; }

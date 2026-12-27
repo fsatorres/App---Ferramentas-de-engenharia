@@ -20,7 +20,7 @@ import {
   situacaoDoProjeto, situacaoDoQuadro, situacaoDoTransformador, situacaoDoTrecho, situacaoNoAlimentador, tensaoDaEntrada, tensaoDoBarramento,
   tensoesAoLado, textoDoRendimento, ladoNaLista, situacaoDoCircuito, tensoesDoCircuito, trechoPorAcabar, limiteDoConjunto,
 } from './resumo';
-import { escopoDoCurto, verificacoesDe, type CurtoNaLinha } from './curto';
+import { escopoDoCurto, ESTIMADA, verificacoesDe, type CurtoNaLinha } from './curto';
 import { perdasDoSozinho, textoDasPerdas } from './sozinho';
 import { ROTULOS_DE_CARGA } from './tiposDeCarga';
 
@@ -184,6 +184,8 @@ function resumoDoCurto(c: Contexto): string {
   const quais = (rotulo: string, lista: typeof linhas) => lista.length > 0 && `${rotulo} no curto-circuito: ${enumerar(lista.map((x) => x.local))}.`;
   return [
     escopoDoCurto(c.p.curto!.verificarDisparo === true),
+    // Na conclusão, para quem assina não deixar passar.
+    curto.fonte?.estimada && ESTIMADA,
     linhas.length ? `${quantos}: ${comoEstao}.` : 'Nenhum disjuntor foi analisado.',
     quais('NÃO ATENDE', naoAtendem),
     quais('PENDENTE', pendentes),
@@ -1066,7 +1068,7 @@ function premissas(c: Contexto): string[] {
     ...(temTrafo(c) ? [...PREMISSAS_DO_TRAFO, FORA_DO_TRAFO(r.curto !== undefined)] : []),
     // Sem transformador entre quadros, vão também as duas que servem aos de circuito.
     ...(comTrafoNoCircuito(c).length ? [...PREMISSAS_DO_TRAFO_NO_CIRCUITO, ...(temTrafo(c) ? [] : [...PREMISSAS_DO_TRAFO.slice(2), FORA_DO_TRAFO(r.curto !== undefined)])] : []),
-    ...(r.curto ? premissasDoCurto(p, cabosUsados(c)) : []),
+    ...(r.curto ? premissasDoCurto(c, cabosUsados(c)) : []),
   ];
 }
 

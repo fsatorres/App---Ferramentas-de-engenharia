@@ -75,7 +75,7 @@ test('ligar pela primeira vez, ou voltar ao transformador, começa na fonte auto
   delete e.projeto.curto;
   const novo = ligarCurto(true)(e);
   expect(novo.projeto.curto!.fonte).toEqual(FONTE_AUTOMATICA);
-  expect(trocarFonte('transformador')(trocarFonte('corrente')(novo)).projeto.curto!.fonte).toEqual(FONTE_AUTOMATICA);
+  expect(trocarFonte('proprio')(trocarFonte('corrente')(novo)).projeto.curto!.fonte).toEqual(FONTE_AUTOMATICA);
   const fonte = (campo: CampoDaFonte, texto: string) => escreverNaFonte(campo, texto)(novo).projeto.curto!.fonte;
   expect(fonte('potencia', '150')).toEqual({ ...FONTE_AUTOMATICA, automatica: undefined, potencia: 150 });
   expect(fonte('impedancia', '4')).toEqual({ ...FONTE_AUTOMATICA, deTabela: undefined, impedancia: 4 });

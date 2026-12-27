@@ -55,10 +55,12 @@ async function montar(page: Page) {
 async function ligar(page: Page) {
   await aba(page, 'Curto-circuito');
   await page.getByRole('checkbox', { name: 'Verificar curto-circuito' }).check();
-  await page.getByLabel('Potência', { exact: true }).fill('150');
+  await campo(page, 'Potência').selectOption('150');
+  await page.getByText('Ajustar dados do transformador').click();
   await campo(page, 'Impedância').fill('3,5');
   await campo(page, 'Perdas em vazio').fill('0');
   await campo(page, 'Perdas totais').fill('1850');
+  await page.getByText('Ajustar dados do transformador').click();
 }
 
 test('curto-circuito no notebook: a corrente, o kA até atender, outro circuito e o disjuntor na tabela', async ({ page }) => {
@@ -185,4 +187,57 @@ test('a 390 px, janela estreita que edita e, depois, a consulta do celular', asy
   await celular.getByRole('region', { name: 'Curto-circuito no quadro' }).evaluate((x) => x.scrollIntoView({ block: 'start' }));
   await capturar(celular, '390-3-consulta-quadro');
   await contexto.close();
+});
+
+// Ligar basta: a corrente sem digitar nada, outro kVA, a impedância digitada e de volta à tabela, e a rede da rua.
+test('a fonte preenchida sozinha, no notebook e a 390 px', async ({ page }) => {
+  await page.setViewportSize(NOTEBOOK);
+  await montar(page);
+  await aba(page, 'Curto-circuito');
+  await page.getByRole('checkbox', { name: 'Verificar curto-circuito' }).check();
+  const titulo = quadro(page, 'QDG').getByRole('heading').locator('strong');
+  const resumo = page.locator('.resumo-da-fonte');
+  await expect(titulo).toHaveText(/^\d+,\d+ kA$/);
+  const automatica = await titulo.textContent();
+  await expect(resumo).toContainText('estimado pela');
+  await capturar(page, '1366-f1-automatica');
+
+  await campo(page, 'Potência').selectOption('300');
+  await expect(titulo).not.toHaveText(automatica!);
+  await expect(resumo).toContainText('a confirmar com a placa');
+  await capturar(page, '1366-f2-outro-kva');
+  await campo(page, 'Potência').selectOption('automatica');
+
+  await page.getByText('Ajustar dados do transformador').click();
+  await campo(page, 'Impedância').fill('6');
+  await expect(resumo).toContainText('6% (digitado)');
+  await expect(titulo).not.toHaveText(automatica!);
+  await capturar(page, '1366-f3-digitado');
+  await page.getByRole('button', { name: 'Voltar aos valores de tabela' }).click();
+  await expect(titulo).toHaveText(automatica!);
+  await capturar(page, '1366-f4-tabela');
+  await page.getByText('Ajustar dados do transformador').click();
+
+  await page.getByText('Verificar o disparo no fim da linha').click();
+  await page.getByRole('checkbox', { name: 'Verificar o disparo' }).check();
+  await page.getByRole('group', { name: 'Fonte, na origem da instalação' }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  await capturar(page, '1366-f5-disparo-estimada');
+  await page.getByRole('checkbox', { name: 'Verificar o disparo' }).uncheck();
+
+  await campo(page, 'Quem alimenta a instalação').selectOption('rua');
+  await expect(resumo).toContainText('suposição para o transformador da rua');
+  await page.getByText('Ajustar dados do transformador').click();
+  await page.getByRole('checkbox', { name: 'Ramal, do transformador até a entrada' }).check();
+  await page.getByRole('group', { name: 'Fonte, na origem da instalação' }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  await capturar(page, '1366-f6-rua');
+  await page.getByRole('checkbox', { name: 'Ramal, do transformador até a entrada' }).uncheck();
+  await page.getByText('Ajustar dados do transformador').click();
+  await campo(page, 'Quem alimenta a instalação').selectOption('proprio');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('group', { name: 'Fonte, na origem da instalação' }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  await capturar(page, '390-f1-fonte');
+  await page.getByText('Ajustar dados do transformador').click();
+  await page.getByText('Ajustar dados do transformador').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  await capturar(page, '390-f2-ajustar');
 });

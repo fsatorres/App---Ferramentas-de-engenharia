@@ -4,13 +4,14 @@ import { paraCampo } from '../../nucleo/numeros';
 import type { Cabo, Passo } from '../../nucleo/tipos';
 import type { Bloco, Tabela } from '../../relatorio/modelo';
 import {
-  alvosDoQuadro, capacidadeEm, casasNoPonto, escopoDoCurto, kaMinimo, nomeDoPrincipal, serve, textoDoConferido, textoDoCurto, verificacoesDe,
-  type CurtoNaLinha, type ResultadoCurto, type Verificacao,
+  alvosDoQuadro, capacidadeEm, casasNoPonto, escopoDoCurto, kaMinimo, nomeDoPrincipal, SEM_PERDAS, serve, textoDoConferido, textoDoCurto,
+  verificacoesDe, type CurtoNaLinha, type ResultadoCurto, type Verificacao,
 } from './curto';
+import { comOsCamposNovos, deOndeAPotencia, placaAdotada, type PlacaAdotada } from './tabelaDeTrafos';
 import { ALFA } from '../queda-tensao/calculo';
 import { classeDaIsolacao } from '../ampacidade/calculo';
 import { limitesDeCurto } from './impedancia';
-import { circuitoAnalisado, circuitosAbaixo, nomeDoQuadro, type LinhaDeDisjuntor, type Projeto, type Quadro } from './projeto';
+import { circuitoAnalisado, circuitosAbaixo, nomeDoQuadro, type FonteDeCurto, type LinhaDeDisjuntor, type Projeto, type Quadro } from './projeto';
 import { DO_CURTO, doCurto, sugerirSecoes, type ResultadoNaTela } from './rascunhos';
 
 export type DoCurto = { e: EstudoQuadros; p: Projeto; r: ResultadoNaTela; quadros: Quadro[] };
@@ -49,8 +50,48 @@ function dosCabos(cabos: Cabo[]): string[] {
     + `Resistência corrigida com α, por °C a partir de 20 °C, de ${alfas.join(' e ')}.`];
 }
 
+// ---- A fonte preenchida sozinha ----
+
+type Transformadora = Extract<FonteDeCurto, { modo: 'transformador' }>;
+// Só a fonte com os campos novos: a digitada na 0.7.1 sai como saía.
+const fonteNova = (p: Projeto): Transformadora | null => {
+  const f = p.curto!.fonte;
+  return f.modo === 'transformador' && comOsCamposNovos(f) ? f : null;
+};
+// O transformador adotado, com a potência dita como estimada quando é. null: falta dado, ou há campo por terminar.
+function adotadaDe({ e, p, r }: DoCurto): { placa: PlacaAdotada; comoSaiu: string | null } | null {
+  const f = fonteNova(p);
+  if (!f || Object.keys(e.rascunhos[DO_CURTO] ?? {}).some((c) => c.startsWith('fonte.'))) return null;
+  const { demandaKva, demandaDe } = r.curto!;
+  const placa = placaAdotada(f, demandaKva);
+  if ('falta' in placa) return null;
+  const comoSaiu = !placa.estimada ? null : f.alimenta === 'rua' ? 'suposição para o transformador da rua'
+    : deOndeAPotencia({ kva: demandaKva!, de: demandaDe! });
+  return { placa, comoSaiu };
+}
+
+const semPerdas = (x: PlacaAdotada) => x.perdasVazio === null || x.perdasTotais === null;
+
+function premissasDaFonte(c: DoCurto): string[] {
+  const f = fonteNova(c.p);
+  const adotada = adotadaDe(c);
+  if (!f || !adotada) return [];
+  const { placa, comoSaiu } = adotada;
+  const daRua = f.alimenta === 'rua';
+  return [
+    ...(comoSaiu === null ? [] : [daRua
+      ? `Rede da rua: a demanda da instalação não diz qual transformador a atende. Supõe-se um a óleo de ${paraCampo(placa.potencia)} kVA, `
+        + 'de 150 kVA para cima conforme a potência pedida na origem.'
+      : `Potência do transformador estimada ${comoSaiu}: ${paraCampo(placa.potencia)} kVA, o menor da tabela que a atende.`]),
+    ...(placa.citacao === null ? [] : [`${semPerdas(placa) ? 'Impedância' : 'Impedância e perdas'} do transformador por tabela, classe 15 kV: ${placa.citacao}.`]),
+    ...(semPerdas(placa) ? [SEM_PERDAS] : []),
+    ...(daRua && !f.cabo ? ['Sem o ramal, do transformador até a entrada, a origem é nos bornes do transformador, e o curto sai maior.'] : []),
+  ];
+}
+
 // `cabos`: os usados no projeto. A Ik mínima só existe para o disparo.
-export function premissasDoCurto(p: Projeto, cabos: Cabo[]): string[] {
+export function premissasDoCurto(c: DoCurto, cabos: Cabo[]): string[] {
+  const { p } = c;
   const fonte = p.curto!.fonte;
   const disparo = comDisparo(p);
   const daRede = fonte.modo === 'corrente'
@@ -73,7 +114,9 @@ export function premissasDoCurto(p: Projeto, cabos: Cabo[]): string[] {
       : 'Ik máxima com os cabos a 20 °C.',
     ...dosCabos(cabos),
     daRede,
-    ...(fonte.modo === 'transformador' && fonte.cabo ? ['O cabo do transformador da fonte até a origem entra na impedância.'] : []),
+    ...premissasDaFonte(c),
+    ...(fonte.modo === 'transformador' && fonte.cabo
+      ? [`${fonte.alimenta === 'rua' ? 'O ramal, do transformador até a entrada,' : 'O cabo do transformador da fonte até a origem'} entra na impedância.`] : []),
     `Interrupção: capacidade do disjuntor igual ou maior que a Ik máxima no ponto dele.${disparo
       ? ' Disparo: Ik mínima no fim da linha igual ou maior que a corrente que garante o instantâneo; sem o valor do fabricante, '
         + '5, 10 ou 20 × In (curvas B, C e D), só até 125 A.' : ''}`,
@@ -82,7 +125,8 @@ export function premissasDoCurto(p: Projeto, cabos: Cabo[]): string[] {
 
 // ---- Fonte e correntes ----
 
-function fonte({ e, p }: DoCurto): Bloco {
+function fonte(c: DoCurto): Bloco {
+  const { e, p } = c;
   const f = p.curto!.fonte;
   const digitando = (campo: string) => Object.keys(e.rascunhos[DO_CURTO] ?? {}).some((c) => c === campo || c.startsWith(`${campo}.`));
   const valor = (campo: string, v: number | null, nada = '–') => (digitando(`fonte.${campo}`) ? '–' : v === null ? nada : paraCampo(v));
@@ -94,20 +138,39 @@ function fonte({ e, p }: DoCurto): Bloco {
     return `${origemCabo.trim() || '–'}, ${arranjo ? arranjo : 'arranjo automático'}: ${condutoresPorFase > 1 ? `${condutoresPorFase} por fase, ` : ''}`
       + `${dito(secao)} mm², neutro ${dito(neutro)} mm², ${dito(comprimento)} m`;
   };
+  // As linhas do transformador que a fonte nova muda: quem alimenta, o que é estimado e de onde vieram os números.
+  const nova = fonteNova(p);
+  const adotada = adotadaDe(c);
+  const placa = adotada?.placa;
+  const dado = (campo: 'impedancia' | 'perdasVazio' | 'perdasTotais') => {
+    if (!nova) return valor(campo, (f as Transformadora)[campo]);
+    const v = placa ? placa[campo] : (f as Transformadora)[campo];
+    return placa || !nova.deTabela ? valor(campo, v, 'não informadas') : '–';
+  };
+  const potencia = () => (!placa ? valor('potencia', (f as Transformadora).potencia)
+    : `${paraCampo(placa.potencia)}${adotada!.comoSaiu === null ? '' : `, estimada${nova!.alimenta === 'rua' ? ':' : ''} ${adotada!.comoSaiu}`}`);
+  const deOnde = (x: PlacaAdotada): string[] => [
+    semPerdas(x) ? 'Origem da impedância' : 'Origem da impedância e das perdas',
+    x.citacao === null ? 'valores informados' : `${x.citacao}${x.estimada ? '' : '; valores de tabela, a confirmar com a placa'}`,
+  ];
   const linhas = f.modo === 'corrente' ? [
     ['Modo', 'Corrente de curto conhecida'],
     ['Ik máxima na origem (kA)', valor('maxima', f.maxima, 'não informada')],
     ...(comDisparo(p) ? [['Ik mínima na origem (kA)', valor('minima', f.minima, 'não informada')]] : []), // só o disparo a usa
   ] : [
-    ['Modo', 'Transformador'],
+    ...(nova ? [
+      ['Alimentação', nova.alimenta === 'rua' ? 'Rede da rua (baixa tensão)' : 'Transformador próprio'],
+      ['Tipo', nova.tipo === 'seco' ? 'A seco' : 'A óleo'],
+    ] : [['Modo', 'Transformador']]),
     ['Ligação', 'Triângulo-estrela'],
-    ['Potência (kVA)', valor('potencia', f.potencia)],
-    ['Impedância (%)', valor('impedancia', f.impedancia)],
-    ['Perdas em vazio (W)', valor('perdasVazio', f.perdasVazio)],
-    ['Perdas totais (W)', valor('perdasTotais', f.perdasTotais)],
+    ['Potência (kVA)', potencia()],
+    ['Impedância (%)', dado('impedancia')],
+    ['Perdas em vazio (W)', dado('perdasVazio')],
+    ['Perdas totais (W)', dado('perdasTotais')],
+    ...(placa ? [deOnde(placa)] : []),
     ['Secundário (V)', `${paraCampo(p.tensaoLinha)}/${paraCampo(p.tensaoFase)}`],
     ['Potência de curto-circuito da média tensão (MVA)', valor('potenciaDeCurto', f.potenciaDeCurto, 'não informada: rede considerada infinita')],
-    ['Cabo até a origem', doCabo()],
+    [nova?.alimenta === 'rua' ? 'Ramal, do transformador até a entrada' : 'Cabo até a origem', doCabo()],
   ];
   return { tabela: { titulo: 'Fonte do curto-circuito', colunas: ['Item', 'Fonte do curto-circuito'], proporcoes: [2, 3], linhas } };
 }

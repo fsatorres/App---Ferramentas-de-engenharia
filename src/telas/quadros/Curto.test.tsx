@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { banco } from '../../estudos/banco';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { LINHAS_PRONTAS } from '../../modulos/quadros/linhasProntas';
-import type { Curto, Projeto } from '../../modulos/quadros/projeto';
+import { FONTE_AUTOMATICA, type Curto, type Projeto } from '../../modulos/quadros/projeto';
 import { corfio, estudoQuadros, projetoComCurto, transformador } from '../../testes/quadros';
 import { limparBanco, simularCelular } from '../../testes/tela';
 import { App } from '../App';
@@ -52,6 +52,10 @@ const recolhido = (titulo: string) => screen.getByText(titulo, { selector: 'summ
 const abrirRecolhido = (usuario: ReturnType<typeof userEvent.setup>, titulo: string) => usuario.click(screen.getByText(titulo, { selector: 'summary' }));
 const DISPARO = 'Verificar o disparo no fim da linha';
 const CATALOGOS = 'Catálogos de disjuntores';
+const AJUSTAR = 'Ajustar dados do transformador';
+const VOLTAR = 'Voltar aos valores de tabela';
+const QUEM = 'Quem alimenta a instalação';
+const TROCAR = 'Trocar quem alimenta';
 const pontos = () => screen.findByRole('heading', { name: 'Corrente em cada ponto' });
 const fonte = () => screen.getByRole('group', { name: 'Fonte, na origem da instalação' });
 const disjuntores = () => recolhido(CATALOGOS);
@@ -67,7 +71,7 @@ test('a aba fica entre Quadros e Unifilar; a caixa vem desligada; desligar guard
   expect(marca()).not.toBeChecked();
   expect(screen.queryByRole('group', { name: /^Fonte/ })).not.toBeInTheDocument();
   await usuario.click(marca());
-  await usuario.type(within(fonte()).getByLabelText('Potência'), '150');
+  await usuario.selectOptions(campo('Potência'), '150');
   await usuario.click(marca());
   expect(screen.queryByRole('group', { name: /^Fonte/ })).not.toBeInTheDocument();
   await gravado((e) => expect(e.projeto.curto).toMatchObject({ ligado: false, fonte: { modo: 'transformador', potencia: 150 } }));
@@ -80,6 +84,7 @@ test('a fonte nos dois modos, com a potência de curto em branco explicada e o c
     k.fonte = { modo: 'transformador', potencia: 150, impedancia: 3.5, perdasVazio: 0, perdasTotais: 1850, potenciaDeCurto: null, cabo: null };
   }));
   await screen.findByRole('checkbox', { name: 'Verificar curto-circuito' });
+  await abrirRecolhido(usuario, AJUSTAR);
   expect(fonte()).toHaveTextContent('Em branco, o app supõe uma rede muito forte: vale para a capacidade de interrupção, mas não para o disparo.');
   await usuario.click(within(fonte()).getByRole('checkbox', { name: 'Há um cabo do transformador até a origem' }));
   await usuario.selectOptions(campo('Seção do cabo'), '70');
@@ -94,22 +99,22 @@ test('a fonte nos dois modos, com a potência de curto em branco explicada e o c
   await gravado((e) => expect(e.rascunhos.curto).toEqual({ 'fonte.cabo.comprimento': '15x' }));
   expect(within(quadroDe('QDG')).queryByText(/Disjuntores neste quadro/)).not.toBeInTheDocument();
 
-  await usuario.selectOptions(campo('Fonte informada por'), 'corrente');
-  await confirmar(usuario, 'Trocar o modo da fonte', 'Trocar');
+  await usuario.selectOptions(campo(QUEM), 'corrente');
+  await confirmar(usuario, TROCAR, 'Trocar');
   await gravado((e) => expect(e.rascunhos.curto).toBeUndefined());
   await usuario.type(campo('Ik máxima na origem'), '10');
-  expect(screen.getByText(/informe a Ik mínima na origem/)).toBeInTheDocument();
+  expect(screen.getByText(/^Informe a Ik mínima na origem/)).toBeInTheDocument();
   await usuario.type(campo('Ik mínima na origem'), '6');
   await gravado((e) => expect(e.projeto.curto!.fonte).toEqual({ modo: 'corrente', maxima: 10, minima: 6 }));
   // Trocar apaga os dados do modo atual: quem desiste fica com eles.
-  await usuario.selectOptions(campo('Fonte informada por'), 'transformador');
-  await confirmar(usuario, 'Trocar o modo da fonte', 'Cancelar');
+  await usuario.selectOptions(campo(QUEM), 'proprio');
+  await confirmar(usuario, TROCAR, 'Cancelar');
   expect(campo('Ik máxima na origem')).toHaveValue('10');
-  await usuario.selectOptions(campo('Fonte informada por'), 'transformador');
-  await confirmar(usuario, 'Trocar o modo da fonte', 'Trocar');
-  expect(campo('Potência')).toHaveValue('');
+  await usuario.selectOptions(campo(QUEM), 'proprio');
+  await confirmar(usuario, TROCAR, 'Trocar');
+  expect(campo('Potência')).toHaveValue('automatica');
   // Sem nada digitado, troca direto.
-  await usuario.selectOptions(campo('Fonte informada por'), 'corrente');
+  await usuario.selectOptions(campo(QUEM), 'corrente');
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
@@ -201,6 +206,7 @@ test('confirmações: excluir a linha e tirar o cabo da fonte preenchido', async
   await clicar(usuario, 'Excluir Easy9 6 kA');
   await confirmar(usuario, 'Excluir a linha de disjuntores', 'Cancelar');
   expect(screen.getByRole('button', { name: 'Excluir Easy9 6 kA' })).toBeInTheDocument();
+  await abrirRecolhido(usuario, AJUSTAR);
   await marcar(usuario, 'Há um cabo do transformador até a origem');
   await confirmar(usuario, 'Retirar o cabo da fonte', 'Retirar');
   await gravado((e) => expect(e.projeto.curto!.fonte).toMatchObject({ cabo: null }));
@@ -582,4 +588,94 @@ test('linha sem curva: o disjuntor não mostra a letra, e a ajuda diz que ela n�
   await usuario.click(within(item(TOMADAS)).getByRole('button', { name: TOMADAS }));
   const detalhe = await screen.findByRole('region', { name: /^Detalhe: Circuito 1/ });
   expect(detalhe).toHaveTextContent('A letra não entra na conta: a linha de disjuntores usada não tem curva.');
+});
+
+// ---- Fonte preenchida sozinha ----
+
+const resumo = () => fonte().querySelector('.resumo-da-fonte')?.textContent ?? null;
+const origem = () => within(quadroDe('QDG')).getByRole('heading').querySelector('strong')!.textContent;
+const automatica = (mudar: (k: Curto) => void = () => {}) => estudo((_, k) => {
+  k.fonte = { ...FONTE_AUTOMATICA };
+  mudar(k);
+});
+
+test('ligar basta: a corrente no quadro sem digitar nada, e uma linha dizendo o que foi suposto', async () => {
+  const usuario = await abrir(estudo((p) => { delete p.curto; }));
+  await usuario.click(await screen.findByRole('checkbox', { name: 'Verificar curto-circuito' }));
+  expect(origem()).toMatch(/^\d+,\d+ kA$/);
+  expect(campo(QUEM)).toHaveValue('proprio');
+  expect(campo('Tipo')).toHaveValue('oleo');
+  expect(screen.getByLabelText<HTMLSelectElement>('Potência').selectedOptions[0]).toHaveTextContent(/^Automático \([\d,]+ kVA\)$/);
+  expect(resumo()).toMatch(/^[\d,]+ kVA, estimado pela (demanda de|corrente do alimentador, que equivale a) [\d,]+ kVA · [\d,]+% \(ETU-109\.6\)$/);
+  expect(within(fonte()).queryByLabelText('Impedância')).not.toBeInTheDocument();
+  expect(within(fonte()).queryByRole('textbox')).not.toBeInTheDocument();
+  expect(screen.getByRole('list', { name: 'Avisos do curto-circuito' })).toHaveTextContent('Potência do transformador estimada.');
+});
+
+test('escolher outro kVA muda a corrente; "Outra…" abre o campo, que não some enquanto se digita', async () => {
+  const usuario = await abrir(automatica());
+  await pontos();
+  const antes = origem();
+  await usuario.selectOptions(campo('Potência'), '300');
+  expect(origem()).not.toBe(antes);
+  expect(resumo()).toBe('300 kVA · 4,5% (ETU-109.6), valores de tabela, a confirmar com a placa');
+  await usuario.selectOptions(campo('Potência'), 'outra');
+  await usuario.clear(campo('Potência em kVA'));
+  await usuario.type(campo('Potência em kVA'), '150');
+  expect(campo('Potência em kVA')).toHaveValue('150');
+  await gravado((e) => expect(e.projeto.curto!.fonte).toMatchObject({ potencia: 150, deTabela: true }));
+  await usuario.selectOptions(campo('Potência'), 'automatica');
+  await gravado((e) => expect(e.projeto.curto!.fonte).toEqual({ ...FONTE_AUTOMATICA }));
+  expect(screen.queryByLabelText('Potência em kVA')).not.toBeInTheDocument();
+});
+
+test('digitar a impedância tira as perdas da tabela; apagar não prende, e o botão volta à tabela', async () => {
+  const usuario = await abrir(automatica());
+  await pontos();
+  const antes = origem();
+  await abrirRecolhido(usuario, AJUSTAR);
+  expect(fonte()).toHaveTextContent('Da tabela: 3,5%.');
+  expect(within(fonte()).queryByRole('button', { name: VOLTAR })).not.toBeInTheDocument();
+  await usuario.type(campo('Impedância'), '6');
+  expect(origem()).not.toBe(antes);
+  expect(resumo()).toMatch(/6% \(digitado\)$/);
+  expect(fonte()).toHaveTextContent('As da tabela deixaram de valer.');
+  await usuario.clear(campo('Impedância'));
+  expect(fonte()).toHaveTextContent('Informe a impedância do transformador');
+  await clicar(usuario, VOLTAR);
+  expect(origem()).toBe(antes);
+  await gravado((e) => expect(e.projeto.curto!.fonte).toEqual({ ...FONTE_AUTOMATICA }));
+});
+
+test('rede da rua: 150 kVA sem nada digitado, a NDU à vista e o ramal opcional; só pergunta se houver o que perder', async () => {
+  const usuario = await abrir(automatica());
+  await pontos();
+  await usuario.selectOptions(campo(QUEM), 'rua');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(origem()).toMatch(/ kA$/);
+  expect(screen.queryByLabelText('Tipo')).not.toBeInTheDocument();
+  expect(resumo()).toBe('150 kVA, estimado: suposição para o transformador da rua · 3,5% (ETU-109.6)');
+  expect(fonte()).toHaveTextContent('A NDU 001 da Energisa pede disjuntor de entrada de no mínimo 5 kA.');
+  await abrirRecolhido(usuario, AJUSTAR);
+  await marcar(usuario, 'Ramal, do transformador até a entrada');
+  expect(fonte()).toHaveTextContent('Sem ele, o curto sai maior.');
+  expect(screen.getByLabelText('Comprimento do ramal')).toBeInTheDocument();
+  await usuario.selectOptions(campo(QUEM), 'proprio');
+  await confirmar(usuario, TROCAR, 'Trocar');
+  await gravado((e) => expect(e.projeto.curto!.fonte).toEqual({ ...FONTE_AUTOMATICA }));
+});
+
+test('com o disparo ligado, a potência estimada é pendência junto da lista, sem abrir o recolhido', async () => {
+  await abrir(automatica((k) => { k.verificarDisparo = true; }));
+  await pontos();
+  expect(fonte()).toHaveTextContent('Informe a potência do transformador. Sem ela, o disparo dos disjuntores fica pendente.');
+  expect(recolhido(AJUSTAR)).not.toHaveAttribute('open');
+});
+
+test('no celular, o mesmo resumo, sem escolhas', async () => {
+  simularCelular();
+  await abrir(automatica());
+  await pontos();
+  expect(screen.getByText(/^Transformador próprio: [\d,]+ kVA, estimado/)).toBeInTheDocument();
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
 });

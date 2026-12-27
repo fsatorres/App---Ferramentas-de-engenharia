@@ -43,7 +43,7 @@ test.each(TRAFOS_DE_TABELA)('$tipo de $kva kVA: a placa adotada é a linha, e se
   expect(adotar(fonte({ tipo: x.tipo }), x.kva)).toEqual({ ...placa, estimada: true });
   const seguinte = TRAFOS_DE_TABELA.find((y) => y.tipo === x.tipo && y.kva > x.kva);
   if (seguinte) expect(adotar(fonte({ tipo: x.tipo }), x.kva + 0.01).potencia).toBe(seguinte.kva);
-  else expect(faltaEm(fonte({ tipo: x.tipo }), x.kva + 0.01)).toBe('A demanda de 1.500,01 kVA passa do maior transformador da tabela, de 1500 kVA: informe a potência do transformador.');
+  else expect(faltaEm(fonte({ tipo: x.tipo }), x.kva + 0.01)).toBe('A potência pedida na origem, 1.500,01 kVA, passa do maior transformador da tabela, de 1500 kVA: informe a potência do transformador.');
 });
 
 test('potência automática: sem carga, a menor; um resto de arredondamento não sobe de potência; sem a demanda, falta', () => {
@@ -59,7 +59,7 @@ test('rede da rua: 150 kVA ou o próximo acima da demanda, até 300, sempre a ó
   const rua = (kva: number) => adotar(fonte({ alimenta: 'rua', tipo: undefined }), kva);
   expect([0, 100, 150, 200, 225.1, 300].map((kva) => rua(kva).potencia)).toEqual([150, 150, 150, 225, 300, 300]);
   expect(rua(0)).toMatchObject({ impedancia: 3.5, estimada: true, deTabela: true });
-  expect(faltaEm(fonte({ alimenta: 'rua' }), 400)).toBe('A demanda de 400,00 kVA passa do maior transformador da rua que o app supõe, de 300 kVA: informe a potência do transformador da rua.');
+  expect(faltaEm(fonte({ alimenta: 'rua' }), 400)).toBe('A potência pedida na origem, 400,00 kVA, passa do maior transformador da rua que o app supõe, de 300 kVA: informe a potência do transformador da rua.');
   expect(adotar(escolhida(500, { alimenta: 'rua' }), 400)).toMatchObject({ potencia: 500, estimada: false });
 });
 
@@ -172,6 +172,14 @@ describe('demanda na origem', () => {
 
     test('equilibrada com FP 0,92: a demanda, como antes', () => {
       const p = cargas(['ABC'], 69000, 0.92);
+      expect(deOnde(p)).toEqual({ kva: expect.closeTo(75, 9), de: 'demanda' });
+      expect(placaDe(p)).toBe(75);
+    });
+
+    // √3 · 127 = 219,97: a corrente sobraria 0,01% numa instalação equilibrada.
+    test.each([[220, 127], [440, 254]])('equilibrada em fase-neutro, %s/%s V: o arredondamento da tensão de fase não conta', (linha, fase) => {
+      const p = cargas(['A', 'B', 'C'], 23000, 0.92);
+      Object.assign(p, { tensaoLinha: linha, tensaoFase: fase });
       expect(deOnde(p)).toEqual({ kva: expect.closeTo(75, 9), de: 'demanda' });
       expect(placaDe(p)).toBe(75);
     });

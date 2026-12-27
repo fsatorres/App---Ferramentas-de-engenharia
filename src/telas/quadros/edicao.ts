@@ -722,18 +722,45 @@ const semCampos = (e: EstudoQuadros, alvoId: string, prefixo: string): EstudoQua
   Object.keys(e.rascunhos[alvoId] ?? {}).filter((campo) => campo.startsWith(prefixo))
     .reduce((x, campo) => comRascunho(x, alvoId, campo, null), e);
 
-// Trocar o modo apaga os dados do outro: a tela pergunta antes, quando há o que perder.
-export const trocarFonte = (modo: FonteDeCurto['modo']): Mudanca => (e) =>
-  semCampos(mudarCurto((c) => ({ ...c, fonte: FONTE_VAZIA[modo] }))(e), DO_CURTO, 'fonte.');
+// Quem alimenta a instalação: o transformador próprio, a rede da rua ou só a corrente conhecida.
+export type Alimentacao = 'proprio' | 'rua' | 'corrente';
+// Trocar apaga os dados do outro: a tela pergunta antes, quando há o que perder.
+export const trocarFonte = (quem: Alimentacao): Mudanca => (e) => {
+  const fonte: FonteDeCurto = quem === 'corrente' ? FONTE_VAZIA.corrente : { ...FONTE_AUTOMATICA, alimenta: quem };
+  return semCampos(mudarCurto((c) => ({ ...c, fonte }))(e), DO_CURTO, 'fonte.');
+};
 
 const mudarFonte = (parte: Record<string, unknown>): Mudanca => mudarCurto((c) => ({ ...c, fonte: { ...c.fonte, ...parte } as FonteDeCurto }));
 
 export type CampoDaFonte = 'potencia' | 'impedancia' | 'perdasVazio' | 'perdasTotais' | 'potenciaDeCurto' | 'maxima' | 'minima';
+type Transformadora = Extract<FonteDeCurto, { modo: 'transformador' }>;
+// Mexer no transformador grava quem alimenta: a fonte que veio da 0.7.1 passa a ter as perdas opcionais.
+const noTransformador = (mudar: (f: Transformadora) => Partial<Transformadora>): Mudanca => mudarCurto((c) => (c.fonte.modo !== 'transformador' ? c
+  : { ...c, fonte: { ...c.fonte, alimenta: c.fonte.alimenta ?? 'proprio', ...mudar(c.fonte) } }));
+const DA_TABELA = ['impedancia', 'perdasVazio', 'perdasTotais'] as const;
+
 // O valor digitado passa a valer no lugar do estimado ou do de tabela.
-const semMarca = (campo: CampoDaFonte) => (campo === 'potencia' ? { automatica: undefined }
-  : campo === 'impedancia' || campo === 'perdasVazio' || campo === 'perdasTotais' ? { deTabela: undefined } : {});
 export const escreverNaFonte = (campo: CampoDaFonte, texto: string): Mudanca => (e) =>
-  escreverNumero(DO_CURTO, `fonte.${campo}`, texto, (p, v) => mudarFonte({ [campo]: v, ...(v !== null && semMarca(campo)) })({ ...e, projeto: p }).projeto, true)(e);
+  escreverNumero(DO_CURTO, `fonte.${campo}`, texto, (p, v) => {
+    const comOValor = { ...e, projeto: p };
+    if (campo === 'potencia') return noTransformador(() => ({ potencia: v, ...(v !== null && { automatica: undefined }) }))(comOValor).projeto;
+    if (DA_TABELA.some((x) => x === campo)) return noTransformador(() => ({ [campo]: v, ...(v !== null && { deTabela: undefined }) }))(comOValor).projeto;
+    return mudarFonte({ [campo]: v })(comOValor).projeto;
+  }, true)(e);
+
+// Da lista: a estimada ou uma da tabela. Sem impedância nem perdas digitadas, as da tabela passam a valer.
+export const escolherPotencia = (potencia: number | 'automatica'): Mudanca => (e) => {
+  const semTexto = !DA_TABELA.some((x) => e.rascunhos[DO_CURTO]?.[`fonte.${x}`] !== undefined);
+  return comRascunho(noTransformador((f) => ({
+    ...(potencia === 'automatica' ? { automatica: true, potencia: null } : { automatica: undefined, potencia }),
+    ...(semTexto && DA_TABELA.every((x) => f[x] === null) && { deTabela: true }),
+  }))(e), DO_CURTO, 'fonte.potencia', null);
+};
+
+export const escolherTipo = (tipo: 'oleo' | 'seco'): Mudanca => noTransformador(() => ({ tipo }));
+
+export const voltarATabela: Mudanca = (e) => DA_TABELA.reduce((x, campo) => comRascunho(x, DO_CURTO, `fonte.${campo}`, null),
+  noTransformador(() => ({ deTabela: true, impedancia: null, perdasVazio: null, perdasTotais: null }))(e));
 
 type CaboDaFonte = NonNullable<Extract<FonteDeCurto, { modo: 'transformador' }>['cabo']>;
 const caboDaFonte = (p: Projeto) => (p.curto?.fonte.modo === 'transformador' ? p.curto.fonte.cabo : null);

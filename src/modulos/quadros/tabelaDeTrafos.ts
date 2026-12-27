@@ -31,6 +31,8 @@ export const TRAFOS_DE_TABELA: TrafoDeTabela[] = [
 
 // O transformador da rua é uma hipótese: a demanda de uma instalação não diz o tamanho dele.
 const DA_RUA = { de: 150, ate: 300 }; // kVA
+// A corrente só manda quando sobra mais que isto: √3 · 127 passa de 220 V em 0,01%.
+const SOBRA_DA_CORRENTE = 0.001;
 
 export type DemandaNaOrigem = { kva: number; de: 'demanda' | 'corrente' };
 
@@ -62,7 +64,7 @@ export function demandaNaOrigem(p: Projeto, r: Pick<ResultadoProjeto, 'demanda' 
   const demanda = Math.max(r.demanda?.demandaKva ?? NaN, ...daOrigem.map((x) => x.kva)) + reserva + (r.perdas ? Math.hypot(r.perdas.kw, r.perdas.kvar) : 0);
   const corrente = kvaPelaCorrente(p, daOrigem);
   if (!Number.isFinite(demanda) || !Number.isFinite(corrente)) return null;
-  return corrente > demanda * (1 + TOLERANCIA) ? { kva: corrente, de: 'corrente' } : { kva: demanda, de: 'demanda' };
+  return corrente > demanda * (1 + SOBRA_DA_CORRENTE) ? { kva: corrente, de: 'corrente' } : { kva: demanda, de: 'demanda' };
 }
 
 export type PlacaAdotada = {
@@ -81,7 +83,7 @@ function potenciaEstimada(tipo: Tipo, daRua: boolean, demandaKva: number | null)
   if (serve) return serve.kva;
   const maior = lista.at(-1)!.kva;
   const [qual, dele] = daRua ? ['da rua que o app supõe', 'do transformador da rua'] : ['da tabela', 'do transformador'];
-  return { falta: `A demanda de ${parComparado(demandaKva, maior, TOLERANCIA).a} kVA passa do maior transformador ${qual}, de ${paraCampo(maior)} kVA: informe a potência ${dele}.` };
+  return { falta: `A potência pedida na origem, ${parComparado(demandaKva, maior, TOLERANCIA).a} kVA, passa do maior transformador ${qual}, de ${paraCampo(maior)} kVA: informe a potência ${dele}.` };
 }
 
 // Fora da tabela, a impedância da potência logo abaixo, que não passa da real, e sem perdas. Abaixo da menor, a real pode ser menor que
@@ -102,6 +104,8 @@ function daTabela(tipo: Tipo, potencia: number, daRua: boolean): Omit<TrafoDeTab
 }
 
 const MARCAS = ['alimenta', 'tipo', 'automatica', 'deTabela'] as const;
+// Sem nenhuma delas, a fonte é como a 0.7.1 a gravou: pede as perdas e sai no relatório como saía.
+export const comOsCamposNovos = (fonte: FonteTransformador): boolean => MARCAS.some((x) => fonte[x] !== undefined);
 
 // `demandaKva`: o `kva` da `demandaNaOrigem`. As faltas saem todas de uma vez.
 export function adotarPlaca(fonte: FonteTransformador, demandaKva: number | null): PlacaAdotada | { faltas: string[] } {
@@ -123,8 +127,7 @@ export function adotarPlaca(fonte: FonteTransformador, demandaKva: number | null
   const { impedancia, perdasVazio, perdasTotais, citacao } = tabelada;
 
   // Uma fonte da 0.7.1, sem nenhuma das marcas, continua a pedir as perdas.
-  const opcionais = MARCAS.some((x) => fonte[x] !== undefined);
-  const semPerdas = opcionais && (perdasVazio === null || perdasTotais === null);
+  const semPerdas = comOsCamposNovos(fonte) && (perdasVazio === null || perdasTotais === null);
   faltas.push(...errosDaPlaca({ potencia, impedancia, ...(semPerdas ? { perdasVazio: 0, perdasTotais: 0 } : { perdasVazio, perdasTotais }) })
     .filter((e) => !(estimada && semPotencia && e.campo === 'potencia')).map((e) => e.mensagem));
   if (semPerdas && perdasVazio !== perdasTotais) faltas.push('Informe as duas perdas do transformador, em vazio e totais, em W, ou deixe as duas em branco.');
@@ -137,4 +140,29 @@ export function adotarPlaca(fonte: FonteTransformador, demandaKva: number | null
 export function placaAdotada(fonte: FonteTransformador, demandaKva: number | null): PlacaAdotada | { falta: string } {
   const placa = adotarPlaca(fonte, demandaKva);
   return 'faltas' in placa ? { falta: placa.faltas.join(' ') } : placa;
+}
+
+// ---- O que a tela e o Word dizem ----
+
+// Os kVA da tabela para a lista de potências. Na rua, só a óleo até 300.
+export const potenciasDaTabela = (tipo: Tipo, daRua: boolean): number[] => TRAFOS_DE_TABELA
+  .filter((x) => (daRua ? x.tipo === 'oleo' && x.kva <= DA_RUA.ate : x.tipo === tipo)).map((x) => x.kva);
+
+// O documento em poucas palavras; a citação inteira vai no relatório.
+const citacaoCurta = (citacao: string) => (citacao.startsWith('estimativa: ')
+  ? citacao.slice('estimativa: '.length).split(/ \(|, /)[0] : citacao.split(', ')[0].replace(' da Energisa', ''));
+
+// Arredondada para cima, para não parecer caber num transformador menor que o escolhido.
+const kvaDito = (kva: number) => paraCampo(Math.ceil(kva * 10 - 1e-6) / 10);
+
+export const deOndeAPotencia = ({ kva, de }: DemandaNaOrigem) => (de === 'demanda' ? `pela demanda de ${kvaDito(kva)} kVA`
+  : `pela corrente do alimentador, que equivale a ${kvaDito(kva)} kVA`);
+
+// A linha que resume o transformador adotado.
+export function resumoDaPlaca(placa: PlacaAdotada, daRua: boolean, demanda: DemandaNaOrigem | null): string {
+  const potencia = `${paraCampo(placa.potencia)} kVA`;
+  const comoSaiu = !placa.estimada || !demanda ? potencia
+    : `${potencia}, estimado${daRua ? ': suposição para o transformador da rua' : ` ${deOndeAPotencia(demanda)}`}`;
+  const impedancia = `${paraCampo(placa.impedancia)}% (${placa.citacao === null ? 'digitado' : citacaoCurta(placa.citacao)})`;
+  return `${comoSaiu} · ${impedancia}${placa.deTabela && !placa.estimada ? ', valores de tabela, a confirmar com a placa' : ''}`;
 }

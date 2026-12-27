@@ -5,7 +5,7 @@ import { computado, formatar, paraCampo } from '../../../nucleo/numeros';
 import { classeDaIsolacao } from '../../ampacidade/calculo';
 import { TOLERANCIA } from '../../queda-tensao/calculo';
 import { METODOS } from '../../ampacidade/metodos';
-import { casasNoPonto, escopoDoCurto, textoDoCurto } from '../curto';
+import { casasNoPonto, escopoDoCurto, ESTIMADA, textoDoCurto } from '../curto';
 import { fasesValidas, type CausaDoIb, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrecho } from '../calculo';
 import {
   alimentadorComNeutro, contaDesde, motivoDoRecomeco, alvoDoSecundario, alvoDoTrafo, alvoDoGeral, donoDaTensao, polosDepoisDoTrafo, tensaoDaCarga, nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto,
@@ -403,8 +403,10 @@ function notasDo(c: Contexto, q: Quadro): Nota[] {
   const doIb = [[nomes.antes, q.transformador ? doIbNoPrimario(c, q) : null], [nomes.noBarramento, doIbDoBarramento(c, q)]] as const;
   const inteiras = doIb.flatMap(([nome, porque]) => (porque?.inteira ? [{ texto: `${nome}: ${porque.inteira}`, alerta: false, linhas: 8 }] : []));
   const semDizer = `“${NADA}”: não calculado ou não informado.`;
+  // A folha vai sozinha: a potência estimada se diz nela.
+  const estimada = r.curto?.fonte?.estimada ? ` ${ESTIMADA}` : '';
   const doFim = r.curto
-    ? [{ texto: `${escopoDoCurto(p.curto!.verificarDisparo === true)} ${COM_CURTO} ${semDizer}`, alerta: false, linhas: 6 }]
+    ? [{ texto: `${escopoDoCurto(p.curto!.verificarDisparo === true)} ${COM_CURTO}${estimada} ${semDizer}`, alerta: false, linhas: estimada ? 8 : 6 }]
     : [{ texto: `${NAO_VERIFICA} ${semDizer}`, alerta: false }];
   return [...alertas, ...daLinha, ...inteiras, ...recomeco, ...doFim];
 }

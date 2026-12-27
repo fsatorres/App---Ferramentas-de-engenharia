@@ -59,7 +59,7 @@ test('demanda acima da maior: pendência que pede a potência; com ela escolhida
   const curto = calcular(fonte(), { kva: 1600 });
   expect(curto.origem.maxima).toBeNull();
   expect(curto).not.toHaveProperty('fonte');
-  expect(daFonte(curto)).toEqual(['Fonte do curto-circuito: a demanda de 1.600,00 kVA passa do maior transformador da tabela, de 1500 kVA: informe a potência do transformador.']);
+  expect(daFonte(curto)).toEqual(['Fonte do curto-circuito: a potência pedida na origem, 1.600,00 kVA, passa do maior transformador da tabela, de 1500 kVA: informe a potência do transformador.']);
   expect(calcular(escolhida(2000), { kva: 1600 }).origem.maxima).toBeGreaterThan(0);
 });
 

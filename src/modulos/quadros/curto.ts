@@ -339,8 +339,8 @@ type Fonte = { ponto: Ponto; pendencias: string[]; avisos: string[]; placa?: Pla
 const ESPERA_A_FONTE = 'Espera os dados da fonte do curto-circuito.';
 const SEM_FONTE: Ponto = { maxima: { falta: ESPERA_A_FONTE }, minima: { falta: ESPERA_A_FONTE } };
 
-const SEM_PERDAS = 'Sem as perdas do transformador, o curto real pode ser até cerca de 5% maior que o calculado.';
-const ESTIMADA = 'Potência do transformador estimada. Se a real for maior, o curto é maior: confirme com a placa ou com a concessionária.';
+export const SEM_PERDAS = 'Sem as perdas do transformador, o curto real pode ser até cerca de 5% maior que o calculado.';
+export const ESTIMADA = 'Potência do transformador estimada. Se a real for maior, o curto é maior: confirme com a placa ou com a concessionária.';
 
 // `comDisparo`: a mínima só interessa a ele.
 function calcularFonte(p: Projeto, fonte: FonteDeCurto, demandaKva: number | null, indice: ReturnType<typeof indexarCabos>, comDisparo: boolean): Fonte {
@@ -379,7 +379,8 @@ function calcularFonte(p: Projeto, fonte: FonteDeCurto, demandaKva: number | nul
     }
     if (!inteiro(condutoresPorFase)) doCabo.push('informe os condutores por fase, um inteiro a partir de 1.');
     if (!positivo(comprimento)) doCabo.push('informe o comprimento, maior que zero.');
-    faltas.push(...doCabo.map((m) => `Cabo até a origem: ${m[0].toLowerCase()}${m.slice(1)}`));
+    const oCabo = fonte.alimenta === 'rua' ? 'Ramal, do transformador até a entrada' : 'Cabo até a origem';
+    faltas.push(...doCabo.map((m) => `${oCabo}: ${m[0].toLowerCase()}${m.slice(1)}`));
     if (!doCabo.length) condutores = comSecao(familia as Cabo[], secao!, neutro, { porFase: condutoresPorFase!, servico: servico! });
   }
   const daFonte = (m: string) => `Fonte do curto-circuito: ${m[0].toLowerCase()}${m.slice(1)}`;
