@@ -360,14 +360,30 @@ export function marcarOsComDados(p: Projeto, rascunhos: Record<string, Record<st
   return { ...p, curto: { ...p.curto, particulares: { ...particulares, ...marcados } } };
 }
 
+// Há texto por terminar em algum campo da fonte.
+const temFonteDigitada = (rascunhos: Record<string, Record<string, string>>) => Object.keys(rascunhos[DO_CURTO] ?? {})
+  .some((campo) => campo.startsWith('fonte.'));
+
+// Quem alimenta, pela origem do projeto: no ponto de entrega em baixa tensão, a rede da rua.
+export const alimentacaoDaOrigem = (origem: Projeto['origem']): 'rua' | 'proprio' => (origem === 'entrega-bt' ? 'rua' : 'proprio');
+export const fonteAutomatica = (origem: Projeto['origem']) => ({ ...FONTE_AUTOMATICA, alimenta: alimentacaoDaOrigem(origem) });
+
+// Mudar a origem leva junto a fonte em que nada foi digitado nem escolhido; a mexida fica como está.
+export function comOrigem(p: Projeto, origem: Projeto['origem'], rascunhos: Record<string, Record<string, string>>): Projeto {
+  const fonte = p.curto?.fonte;
+  const intacta = fonte?.modo === 'transformador' && fonte.automatica === true && fonte.deTabela === true && fonte.tipo !== 'seco'
+    && fonte.potenciaDeCurto === null && fonte.cabo === null && !temFonteDigitada(rascunhos);
+  return { ...p, origem, ...(intacta && { curto: { ...p.curto!, fonte: { ...fonte, alimenta: alimentacaoDaOrigem(origem) } } }) };
+}
+
 // Até a 0.7.1, a fonte começava vazia: a que ainda está assim, sem texto por terminar, passa à automática.
 function preencherFonteVazia(p: Projeto, rascunhos: Record<string, Record<string, string>>): Projeto {
   const fonte = p.curto?.fonte;
   if (p.curto?.ligado !== true || fonte?.modo !== 'transformador') return p;
   // Com qualquer das marcas novas, a escolha já é do usuário.
   const vazia = Object.entries(fonte).every(([campo, v]) => campo === 'modo' || v === null || v === undefined)
-    && !Object.keys(rascunhos[DO_CURTO] ?? {}).some((campo) => campo.startsWith('fonte.'));
-  return vazia ? { ...p, curto: { ...p.curto, fonte: { ...FONTE_AUTOMATICA } } } : p;
+    && !temFonteDigitada(rascunhos);
+  return vazia ? { ...p, curto: { ...p.curto, fonte: fonteAutomatica(p.origem) } } : p;
 }
 
 // O curto-circuito de uma versão anterior, como esta o abre ou o liga. Desligado, ou sem o que mudar, devolve o mesmo projeto.

@@ -16,7 +16,7 @@ import { Dialogo } from '../Dialogo';
 import { CelulasDoAjuste } from './Ajuste';
 import { TabelaDeCargas } from './Cargas';
 import {
-  ajusteDe, chaveDoRascunho, distribuirCarga, escolherRecomeco, escreverDisjuntores, escreverNumero, noProjeto, voltarTodosOsFatores,
+  ajusteDe, chaveDoRascunho, distribuirCarga, escolherRecomeco, escreverDisjuntores, escreverNumero, mudarOrigem, noProjeto, voltarTodosOsFatores,
 } from './edicao';
 import { CampoNumero, Marca } from './Entradas';
 import { ATIVIDADES, nomeDoAlvo, nomeDoQuadro, ORIGENS, TIPOS_DE_CARGA } from './rotulos';
@@ -78,7 +78,7 @@ function Instalacao({ estudo, editar }: { estudo: EstudoQuadros; editar: Editar 
           }} />
         <Selecao rotulo="Origem da instalação" valor={p.origem}
           ajuda={`Queda total admitida: ${QUEDA_TOTAL[p.origem]}%.`}
-          opcoes={Object.entries(ORIGENS)} aoMudar={(origem) => mudar({ origem: origem as Projeto['origem'] })} />
+          opcoes={Object.entries(ORIGENS)} aoMudar={(origem) => editar(mudarOrigem(origem as Projeto['origem']))} />
         <Selecao rotulo="Atividade" valor={p.atividade} opcoes={Object.entries(ATIVIDADES)}
           ajuda="Define os fatores de iluminação, tomadas e ar-condicionado."
           aoMudar={(atividade) => mudar({ atividade: atividade as Atividade })} />

@@ -484,10 +484,10 @@ describe('fonte estimada ou de tabela', () => {
     await salvarEstudo(e);
     const guardado = await banco.estudos.get(e.id) as EstudoQuadros;
     const aberto = (await abrirEstudo(e.id)) as EstudoQuadros;
-    expect(curto(aberto).fonte).toEqual(FONTE_AUTOMATICA);
+    expect(curto(aberto).fonte).toEqual({ ...FONTE_AUTOMATICA, alimenta: 'rua' }); // a origem é o ponto de entrega
     expect(aberto.emissoes).toEqual(guardado.emissoes);
     expect(await banco.estudos.get(e.id)).toEqual(guardado);
-    expect(ditos(aberto, null)[0]).toBe('fonte do curto-circuito (potência estimada pela demanda e impedância e perdas de tabela)');
+    expect(ditos(aberto, null)[0]).toBe('fonte do curto-circuito (quem alimenta a instalação, potência estimada pela demanda e impedância e perdas de tabela)');
     await expect(salvarEstudo({ ...aberto, cliente: 'x' }, [marcaDe(aberto)])).resolves.toBeTruthy();
     const digitado = semEmissao();
     await banco.estudos.put(digitado);

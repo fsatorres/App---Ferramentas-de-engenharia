@@ -175,8 +175,10 @@ describe('perdas', () => {
 describe('projetos de antes', () => {
   test('a fonte vazia passa à automática; com texto por terminar, um valor ou uma das marcas, fica', () => {
     const vazio = com(SEM_MARCAS);
-    expect(atualizarCurto(vazio, {}).curto!.fonte).toEqual(FONTE_AUTOMATICA);
-    expect(atualizarCurto(vazio, { curto: { 'disjuntores.l1.ka': '1,' } }).curto!.fonte).toEqual(FONTE_AUTOMATICA);
+    // Pela origem do projeto: no ponto de entrega, a rede da rua.
+    expect(atualizarCurto(vazio, {}).curto!.fonte).toEqual({ ...FONTE_AUTOMATICA, alimenta: 'rua' });
+    expect(atualizarCurto({ ...vazio, origem: 'trafo-ou-gerador' }, {}).curto!.fonte).toEqual(FONTE_AUTOMATICA);
+    expect(atualizarCurto(vazio, { curto: { 'disjuntores.l1.ka': '1,' } }).curto!.fonte).toEqual({ ...FONTE_AUTOMATICA, alimenta: 'rua' });
     expect(atualizarCurto(vazio, { curto: { 'fonte.potencia': '15,' } })).toBe(vazio);
     const cabo = { origemCabo: '', arranjo: null, secao: null, neutro: null, condutoresPorFase: 1, comprimento: null };
     const outras: FonteDeCurto[] = [

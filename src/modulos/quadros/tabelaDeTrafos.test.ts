@@ -218,3 +218,32 @@ describe('demanda na origem', () => {
     expect(r.curto).not.toHaveProperty('fonte');
   });
 });
+
+describe('disjuntor principal fixado na origem', () => {
+  const com = (disjuntor: number | null, potencia = 10000) => projeto({
+    tensaoLinha: 380, tensaoFase: 220, quadros: [quadro('Q', { alimentador: { disjuntor } })],
+    circuitos: [circuito('c', 'Q', 'ABC', [carga({ potencia })])],
+  });
+  const deOnde = (p: Projeto) => demandaNaOrigem(p, calcularProjeto(p));
+  const doDisjuntor = (In: number) => (Math.sqrt(3) * 380 * In) / 1000;
+
+  test('a potência não fica abaixo da dele; automático, ou menor que a demanda, não muda', () => {
+    expect(deOnde(com(125))).toEqual({ kva: expect.closeTo(doDisjuntor(125), 9), de: 'disjuntor', in: 125 });
+    expect(adotar(fonte(), deOnde(com(125))!.kva).potencia).toBe(112.5);
+    expect(deOnde(com(null))).toMatchObject({ de: 'demanda' });
+    expect(deOnde(com(63, 92000))).toMatchObject({ de: 'demanda' });
+  });
+
+  test('vários quadros na origem: o maior disjuntor, e não a soma', () => {
+    const p = com(125);
+    p.quadros.push(quadro('R', { alimentador: { disjuntor: 100 } }));
+    expect(deOnde(p)).toEqual({ kva: expect.closeTo(doDisjuntor(125), 9), de: 'disjuntor', in: 125 });
+  });
+
+  test('o de um quadro abaixo não conta; com carga por terminar, a potência continua sem se conhecer', () => {
+    const p = com(null);
+    p.quadros.push(quadro('B', { paiId: 'Q', alimentador: { disjuntor: 250 } }));
+    expect(deOnde(p)).toMatchObject({ de: 'demanda' });
+    expect(deOnde(com(125, NaN))).toBeNull();
+  });
+});

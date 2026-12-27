@@ -36,11 +36,11 @@ test('automática: a tabela da fonte diz estimada e a origem dos números; o avi
   const r = calcularComRascunhos(e.projeto, e.rascunhos).curto!;
   expect(fonte.Alimentação).toBe('Transformador próprio');
   expect(fonte.Tipo).toBe('A óleo');
-  expect(fonte['Potência (kVA)']).toMatch(/^[\d,]+, estimada pela (demanda de|corrente do alimentador, que equivale a) [\d,]+ kVA$/);
+  expect(fonte['Potência (kVA)']).toMatch(/^[\d,]+, estimada pelo disjuntor principal de 125 A, que equivale a [\d,]+ kVA$/);
   expect(fonte['Impedância (%)']).toBe(String(r.fonte!.impedancia).replace('.', ','));
   expect(fonte['Origem da impedância e das perdas']).toBe(r.fonte!.citacao);
   expect(fonte).not.toHaveProperty('Modo');
-  expect(texto).toContain('Potência do transformador estimada pela');
+  expect(texto).toContain('Potência do transformador estimada pelo disjuntor principal de 125 A');
   expect(texto).toContain(`Impedância e perdas do transformador por tabela, classe 15 kV: ${r.fonte!.citacao}.`);
   expect(conclusaoSugerida(e)).toContain(ESTIMADA);
   expect(notas(e)).toContain(ESTIMADA);

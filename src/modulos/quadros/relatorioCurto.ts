@@ -62,11 +62,11 @@ const fonteNova = (p: Projeto): Transformadora | null => {
 function adotadaDe({ e, p, r }: DoCurto): { placa: PlacaAdotada; comoSaiu: string | null } | null {
   const f = fonteNova(p);
   if (!f || Object.keys(e.rascunhos[DO_CURTO] ?? {}).some((c) => c.startsWith('fonte.'))) return null;
-  const { demandaKva, demandaDe } = r.curto!;
+  const { demandaKva, demandaDe, demandaIn } = r.curto!;
   const placa = placaAdotada(f, demandaKva);
   if ('falta' in placa) return null;
   const comoSaiu = !placa.estimada ? null : f.alimenta === 'rua' ? 'suposição para o transformador da rua'
-    : deOndeAPotencia({ kva: demandaKva!, de: demandaDe! });
+    : deOndeAPotencia({ kva: demandaKva!, de: demandaDe!, in: demandaIn });
   return { placa, comoSaiu };
 }
 

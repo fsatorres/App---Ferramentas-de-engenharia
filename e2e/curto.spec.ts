@@ -197,9 +197,18 @@ test('a fonte preenchida sozinha, no notebook e a 390 px', async ({ page }) => {
   await page.getByRole('checkbox', { name: 'Verificar curto-circuito' }).check();
   const titulo = quadro(page, 'QDG').getByRole('heading').locator('strong');
   const resumo = page.locator('.resumo-da-fonte');
+  // O projeto novo é atendido no ponto de entrega: já vem a rede da rua.
+  await expect(campo(page, 'Quem alimenta a instalação')).toHaveValue('rua');
   await expect(titulo).toHaveText(/^\d+,\d+ kA$/);
+  await capturar(page, '1366-f0-origem-na-rua');
+  await aba(page, 'Cargas e demanda');
+  await campo(page, 'Origem da instalação').selectOption('trafo-ou-gerador');
+  await aba(page, 'Curto-circuito');
+  await expect(campo(page, 'Quem alimenta a instalação')).toHaveValue('proprio');
+  await expect(resumo).toContainText('pelo disjuntor principal de 125 A');
+  await expect(page.getByText('Se o transformador real for maior, o curto é maior.')).toBeVisible();
   const automatica = await titulo.textContent();
-  await expect(resumo).toContainText('estimado pela');
+  await expect(resumo).toContainText('estimado pelo disjuntor');
   await capturar(page, '1366-f1-automatica');
 
   await campo(page, 'Potência').selectOption('300');
@@ -226,6 +235,7 @@ test('a fonte preenchida sozinha, no notebook e a 390 px', async ({ page }) => {
 
   await campo(page, 'Quem alimenta a instalação').selectOption('rua');
   await expect(resumo).toContainText('suposição para o transformador da rua');
+  await expect(page.getByText('A origem do projeto é transformador ou gerador próprio, e aqui há rede da rua. Confira.')).toBeVisible();
   await page.getByText('Ajustar dados do transformador').click();
   await page.getByRole('checkbox', { name: 'Ramal, do transformador até a entrada' }).check();
   await page.getByRole('group', { name: 'Fonte, na origem da instalação' }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
@@ -237,6 +247,10 @@ test('a fonte preenchida sozinha, no notebook e a 390 px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('group', { name: 'Fonte, na origem da instalação' }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
   await capturar(page, '390-f1-fonte');
+  await campo(page, 'Quem alimenta a instalação').selectOption('rua');
+  await page.getByRole('group', { name: 'Fonte, na origem da instalação' }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  await capturar(page, '390-f3-aviso');
+  await campo(page, 'Quem alimenta a instalação').selectOption('proprio');
   await page.getByText('Ajustar dados do transformador').click();
   await page.getByText('Ajustar dados do transformador').evaluate((e) => e.scrollIntoView({ block: 'start' }));
   await capturar(page, '390-f2-ajustar');

@@ -7,11 +7,12 @@ import { alvosDoQuadro, casasNoPonto, curvaDita, kaMinimo, nomeDoPrincipal, text
 import { familiaDoTrecho, indexarCabos } from '../../modulos/quadros/familias';
 import { LINHAS_PRONTAS } from '../../modulos/quadros/linhasProntas';
 import {
-  alvoDoGeral, alvoDoSecundario, chaveDeTexto, circuitoAnalisado, nomeDoAlvo, ordemDosQuadros, type FonteDeCurto,
+  alimentacaoDaOrigem, alvoDoGeral, alvoDoSecundario, chaveDeTexto, circuitoAnalisado, nomeDoAlvo, ordemDosQuadros, type FonteDeCurto,
   type LinhaDeDisjuntor, type Quadro,
 } from '../../modulos/quadros/projeto';
 import { DO_CURTO, prendeOCurto } from '../../modulos/quadros/rascunhos';
-import { placaAdotada, potenciasDaTabela, resumoDaPlaca, type DemandaNaOrigem } from '../../modulos/quadros/tabelaDeTrafos';
+import { ORIGENS } from '../../modulos/quadros/resumo';
+import { comOsCamposNovos, placaAdotada, potenciasDaTabela, resumoDaPlaca, type DemandaNaOrigem } from '../../modulos/quadros/tabelaDeTrafos';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
@@ -118,24 +119,38 @@ function CaboDaFonte({ estudo, editar, catalogo }: Edicao & { catalogo: Cabo[] }
 const DA_FONTE = 'Fonte do curto-circuito: ';
 const daFonte = (curto: ResultadoCurto) => curto.pendencias.filter((x) => x.alvoId === null && x.mensagem.startsWith(DA_FONTE));
 
-const demandaDoCurto = ({ demandaKva, demandaDe }: ResultadoCurto): DemandaNaOrigem | null =>
-  (demandaKva === null || demandaDe === null ? null : { kva: demandaKva, de: demandaDe });
+const demandaDoCurto = ({ demandaKva, demandaDe, demandaIn }: ResultadoCurto): DemandaNaOrigem | null =>
+  (demandaKva === null || demandaDe === null ? null : { kva: demandaKva, de: demandaDe, in: demandaIn });
+
+const SE_FOR_MAIOR = 'Se o transformador real for maior, o curto é maior. Confirme com a placa ou com a concessionária.';
 
 // O transformador adotado numa linha e o que falta na fonte, à vista. `comNome`: na consulta, sem as escolhas ao lado.
 function ResumoDaFonte({ estudo, curto, comNome }: { estudo: EstudoQuadros; curto: ResultadoCurto; comNome?: boolean }) {
   const { fonte } = estudo.projeto.curto!;
   const faltas = daFonte(curto).map(({ mensagem }) => mensagem.slice(DA_FONTE.length)).map((m) => m[0].toUpperCase() + m.slice(1));
   let resumo: string | null = null;
+  let estimada = false;
+  // A fonte escolhida à mão pode contrariar a origem do projeto; a digitada na 0.7.1 fica como era.
+  const { origem } = estudo.projeto;
+  const alimenta = fonte.modo === 'transformador' && comOsCamposNovos(fonte) ? fonte.alimenta ?? 'proprio' : null;
+  const contraria = alimenta !== null && alimenta !== alimentacaoDaOrigem(origem);
   if (fonte.modo === 'transformador' && !porTerminar(estudo, 'fonte.')) {
     const daRua = fonte.alimenta === 'rua';
     const placa = placaAdotada(fonte, curto.demandaKva);
     if (!('falta' in placa)) {
+      estimada = placa.estimada;
       resumo = `${comNome ? `${daRua ? 'Rede da rua' : 'Transformador próprio'}: ` : ''}${resumoDaPlaca(placa, daRua, demandaDoCurto(curto))}`;
     }
   }
   return (
     <>
       {resumo && <p className="resumo-da-fonte">{resumo}</p>}
+      {estimada && <p className="ajuda">{SE_FOR_MAIOR}</p>}
+      {contraria && (
+        <p className="aviso">
+          {`A origem do projeto é ${ORIGENS[origem].toLowerCase()}, e aqui há ${alimenta === 'rua' ? 'rede da rua' : 'transformador próprio'}. Confira.`}
+        </p>
+      )}
       {faltas.length > 0 && <div className="alerta" role="status"><ul>{faltas.map((m) => <li key={m}>{m}</li>)}</ul></div>}
     </>
   );

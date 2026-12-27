@@ -5,7 +5,7 @@ import { classeDaIsolacao, sugerirTipo, type Instalacao } from '../../modulos/am
 import { METODOS } from '../../modulos/ampacidade/metodos';
 import {
   motivoDoRecomeco,
-  alvoDoGeral, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, copiarParticulares, atualizarCurto, FONTE_AUTOMATICA, semParticularesSoltos, novoCircuito, tensoesDaEntrada, trechosDoProjeto,
+  alvoDoGeral, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, cabosEmUso, chaveDeTexto, copiarParticulares, atualizarCurto, comOrigem, FONTE_AUTOMATICA, fonteAutomatica, semParticularesSoltos, novoCircuito, tensoesDaEntrada, trechosDoProjeto,
   type Circuito, type Curto, type DadosDoUnifilar, type DisjuntorParticular, type Dps, type FonteDeCurto, type LinhaDeDisjuntor, type Fase, type LigacaoDaCarga, type Projeto, type Quadro, type TrafoDaCarga, type Transformador,
   type Trecho, alvosDoTrafo, donoDoTrafo,
 } from '../../modulos/quadros/projeto';
@@ -714,8 +714,11 @@ const mudarCurto = (mudar: (c: Curto) => Curto): Mudanca => noProjeto((p) => {
 // Desligar guarda os dados.
 export const ligarCurto = (ligado: boolean): Mudanca => (e) => noProjeto((p) => {
   if (p.curto) return atualizarCurto({ ...p, curto: { ...p.curto, ligado } }, e.rascunhos);
-  return ligado ? { ...p, curto: { ligado, fonte: FONTE_VAZIA.transformador, disjuntores: [], particulares: {} } } : p;
+  return ligado ? { ...p, curto: { ligado, fonte: fonteAutomatica(p.origem), disjuntores: [], particulares: {} } } : p;
 })(e);
+
+// A fonte que ninguém mexeu acompanha a origem.
+export const mudarOrigem = (origem: Projeto['origem']): Mudanca => (e) => noProjeto((p) => comOrigem(p, origem, e.rascunhos))(e);
 
 // Tira o texto por terminar dos campos que deixaram de existir.
 const semCampos = (e: EstudoQuadros, alvoId: string, prefixo: string): EstudoQuadros =>

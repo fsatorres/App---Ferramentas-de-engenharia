@@ -34,7 +34,8 @@ const DA_RUA = { de: 150, ate: 300 }; // kVA
 // A corrente só manda quando sobra mais que isto: √3 · 127 passa de 220 V em 0,01%.
 const SOBRA_DA_CORRENTE = 0.001;
 
-export type DemandaNaOrigem = { kva: number; de: 'demanda' | 'corrente' };
+// `in`: só com `de: 'disjuntor'`, a corrente nominal dele.
+export type DemandaNaOrigem = { kva: number; de: 'demanda' | 'corrente' | 'disjuntor'; in?: number };
 
 // √3 · U · I dos quadros da origem, em kVA, com I a da fase mais carregada, que dimensiona o alimentador: já traz a reserva e as perdas.
 // Vários quadros se somam fase a fase, sem diversidade entre eles; o que o Ib tem acima das correntes por fase, como um circuito ligado
@@ -53,8 +54,8 @@ function kvaPelaCorrente(p: Projeto, daOrigem: { transformador?: unknown; r: Res
 }
 
 // A potência que a instalação pede na origem: a maior entre a demanda, com a reserva para crescimento e as perdas dos transformadores,
-// e a que sai da corrente. A demanda é a total da instalação, nunca abaixo da maior entre os quadros da origem. null: falta dado, e
-// sairia menor que a real.
+// a que sai da corrente e a do maior disjuntor principal fixado à mão. A demanda é a total da instalação, nunca abaixo da maior entre
+// os quadros da origem. null: falta dado, e sairia menor que a real.
 export function demandaNaOrigem(p: Projeto, r: Pick<ResultadoProjeto, 'demanda' | 'quadros' | 'perdas'>): DemandaNaOrigem | null {
   const daOrigem = p.quadros.filter((q) => q.paiId === null).map((q) => ({ ...q, r: r.quadros[q.id], kva: r.quadros[q.id]?.demanda?.demandaKva ?? NaN }));
   if (!daOrigem.length || !daOrigem.every((x) => x.reservaPct >= 0)) return null;
@@ -64,7 +65,11 @@ export function demandaNaOrigem(p: Projeto, r: Pick<ResultadoProjeto, 'demanda' 
   const demanda = Math.max(r.demanda?.demandaKva ?? NaN, ...daOrigem.map((x) => x.kva)) + reserva + (r.perdas ? Math.hypot(r.perdas.kw, r.perdas.kvar) : 0);
   const corrente = kvaPelaCorrente(p, daOrigem);
   if (!Number.isFinite(demanda) || !Number.isFinite(corrente)) return null;
-  return corrente > demanda * (1 + SOBRA_DA_CORRENTE) ? { kva: corrente, de: 'corrente' } : { kva: demanda, de: 'demanda' };
+  const pedida: DemandaNaOrigem = corrente > demanda * (1 + SOBRA_DA_CORRENTE) ? { kva: corrente, de: 'corrente' } : { kva: demanda, de: 'demanda' };
+  // Quem fixou o disjuntor conta com aquela corrente: o transformador não é menor. Vários não se somam.
+  const fixado = Math.max(0, ...daOrigem.map((x) => x.alimentador.disjuntor ?? 0));
+  const doDisjuntor = (Math.sqrt(3) * p.tensaoLinha * fixado) / 1000;
+  return doDisjuntor > pedida.kva * (1 + TOLERANCIA) ? { kva: doDisjuntor, de: 'disjuntor', in: fixado } : pedida;
 }
 
 export type PlacaAdotada = {
@@ -155,8 +160,11 @@ const citacaoCurta = (citacao: string) => (citacao.startsWith('estimativa: ')
 // Arredondada para cima, para não parecer caber num transformador menor que o escolhido.
 const kvaDito = (kva: number) => paraCampo(Math.ceil(kva * 10 - 1e-6) / 10);
 
-export const deOndeAPotencia = ({ kva, de }: DemandaNaOrigem) => (de === 'demanda' ? `pela demanda de ${kvaDito(kva)} kVA`
-  : `pela corrente do alimentador, que equivale a ${kvaDito(kva)} kVA`);
+export function deOndeAPotencia({ kva, de, in: corrente }: DemandaNaOrigem): string {
+  if (de === 'demanda') return `pela demanda de ${kvaDito(kva)} kVA`;
+  const qual = de === 'corrente' ? 'pela corrente do alimentador' : `pelo disjuntor principal de ${paraCampo(corrente!)} A`;
+  return `${qual}, que equivale a ${kvaDito(kva)} kVA`;
+}
 
 // A linha que resume o transformador adotado.
 export function resumoDaPlaca(placa: PlacaAdotada, daRua: boolean, demanda: DemandaNaOrigem | null): string {

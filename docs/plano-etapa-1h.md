@@ -4,7 +4,7 @@
 **Base:** etapa-1g (0.7.1 publicada). **Não publicar sem o "sim" dele.**
 
 ## Regras
-1. **Quem alimenta a instalação:** "Transformador próprio" (padrão), "Rede da rua (baixa tensão)" ou "Corrente de curto conhecida" (como hoje).
+1. **Quem alimenta a instalação:** "Transformador próprio" "Rede da rua (baixa tensão)" ou "Corrente de curto conhecida" (como hoje). A fonte segue a origem do projeto: no ponto de entrega em baixa tensão, a rede da rua; com transformador ou gerador próprio, o transformador próprio. Mudar a origem muda a fonte em que nada foi digitado nem escolhido; a que contraria a origem (só com os campos novos) ganha um aviso na tela. Potência estimada: nunca abaixo de √3 · U · In do maior disjuntor principal fixado à mão nos quadros da origem, e sob o resumo vai "Se o transformador real for maior, o curto é maior. Confirme com a placa ou com a concessionária."
 2. **Potência:** lista "Automático (112,5 kVA)", os kVA da tabela e "Outra…" (digitada).
    - Próprio, automático: o menor kVA da tabela do tipo escolhido que seja maior ou igual ao que a instalação pede na origem: o maior entre a demanda, em kVA, e √3 · U · I, com I a corrente da fase mais carregada, a que dimensiona o alimentador. A reserva e as perdas entram uma vez só. A demanda é a total da instalação, nunca abaixo da maior entre os quadros da origem. Acompanha as cargas. Demanda acima do maior: pendência pedindo a potência. Sem carga: o menor da lista.
    - Rua, automático: 150 kVA, ou o próximo acima do mesmo valor, até 300. Só a óleo até 300. É hipótese: a demanda da casa não diz o transformador da rua.

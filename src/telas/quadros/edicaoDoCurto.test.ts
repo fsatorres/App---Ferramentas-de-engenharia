@@ -2,7 +2,7 @@ import { estudoQuadros, projetoComCurto } from '../../testes/quadros';
 import { calcularComRascunhos } from '../../modulos/quadros/rascunhos';
 import { FONTE_AUTOMATICA, marcarOsComDados } from '../../modulos/quadros/projeto';
 import {
-  analisar, escolherKa, escreverDisparo, escreverNaFonte, excluirLinha, ligarCurto, retirarDaAnalise, retirarDaLinha, trocarFonte, verificarDisparo, type CampoDaFonte,
+  analisar, escolherKa, escreverDisparo, escolherPotencia, escolherTipo, escreverNaFonte, mudarOrigem, excluirLinha, ligarCurto, retirarDaAnalise, retirarDaLinha, trocarFonte, verificarDisparo, type CampoDaFonte,
 } from './edicao';
 
 const estudo = () => estudoQuadros({ rascunhos: {}, projeto: projetoComCurto() });
@@ -73,6 +73,7 @@ test('ligar de novo um projeto da 0.7.0 marca os circuitos com dados próprios; 
 test('ligar pela primeira vez, ou voltar ao transformador, começa na fonte automática; digitar um valor tira a marca dele', () => {
   const e = estudo();
   delete e.projeto.curto;
+  e.projeto.origem = 'trafo-ou-gerador';
   const novo = ligarCurto(true)(e);
   expect(novo.projeto.curto!.fonte).toEqual(FONTE_AUTOMATICA);
   expect(trocarFonte('proprio')(trocarFonte('corrente')(novo)).projeto.curto!.fonte).toEqual(FONTE_AUTOMATICA);
@@ -89,5 +90,25 @@ test('ligar de novo um curto de antes, com a fonte vazia, a preenche', () => {
   Object.assign(e.projeto.curto!, {
     ligado: false, fonte: { modo: 'transformador', potencia: null, impedancia: null, perdasVazio: null, perdasTotais: null, potenciaDeCurto: null, cabo: null },
   });
-  expect(ligarCurto(true)(e).projeto.curto!.fonte).toEqual(FONTE_AUTOMATICA);
+  expect(ligarCurto(true)(e).projeto.curto!.fonte).toEqual({ ...FONTE_AUTOMATICA, alimenta: 'rua' });
+});
+
+test('a fonte segue a origem do projeto enquanto nada foi digitado nem escolhido nela', () => {
+  const e = estudo();
+  delete e.projeto.curto;
+  e.projeto.origem = 'entrega-bt';
+  const rua = ligarCurto(true)(e);
+  expect(rua.projeto.curto!.fonte).toEqual({ ...FONTE_AUTOMATICA, alimenta: 'rua' });
+  const proprio = mudarOrigem('trafo-ou-gerador')(rua);
+  expect(proprio.projeto.origem).toBe('trafo-ou-gerador');
+  expect(proprio.projeto.curto!.fonte).toEqual(FONTE_AUTOMATICA);
+  // Desligado também.
+  expect(mudarOrigem('entrega-bt')(ligarCurto(false)(proprio)).projeto.curto!.fonte).toMatchObject({ alimenta: 'rua' });
+  for (const mexer of [escolherPotencia(300), escolherTipo('seco'), escreverNaFonte('potenciaDeCurto', '100'), escreverNaFonte('impedancia', '4,'), trocarFonte('corrente')]) {
+    const mexida = mexer(proprio);
+    expect(mudarOrigem('entrega-bt')(mexida).projeto.curto!.fonte).toEqual(mexida.projeto.curto!.fonte);
+  }
+  // Sem curto, só a origem.
+  delete e.projeto.curto;
+  expect(mudarOrigem('trafo-ou-gerador')(e).projeto).toEqual({ ...e.projeto, origem: 'trafo-ou-gerador' });
 });

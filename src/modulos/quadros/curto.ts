@@ -46,8 +46,8 @@ export type CurtoNaLinha = {
 };
 export type ResultadoCurto = {
   fonte?: PlacaAdotada; // só quando é um transformador e nada falta
-  // A que estima a potência da fonte, em kVA, e se saiu da demanda ou da corrente da fase mais carregada; null: não se conhece.
-  demandaKva: number | null; demandaDe: DemandaNaOrigem['de'] | null;
+  // A que estima a potência da fonte, em kVA, e de onde saiu: demanda, corrente do alimentador ou disjuntor principal fixado; null: não se conhece.
+  demandaKva: number | null; demandaDe: DemandaNaOrigem['de'] | null; demandaIn?: number;
   origem: CurtoNoPonto; quadros: Record<string, CurtoNoPonto>;
   linhas: Record<string, CurtoNaLinha>; // pelo alvo, como em `particulares`
   pendencias: { alvoId: string | null; mensagem: string }[]; // as reprovações e o que falta, uma vez cada; quem só espera por outro não entra
@@ -458,7 +458,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
   const curto = p.curto!;
   const naOrigem = demandaNaOrigem(p, r);
   const demandaKva = naOrigem?.kva ?? null;
-  const saida: ResultadoCurto = { demandaKva, demandaDe: naOrigem?.de ?? null, origem: { maxima: null, tipo: null }, quadros: {}, linhas: {}, pendencias: [], avisos: [], foraDoRelatorio: [], avisosDosQuadros: {}, semProtecao: {} };
+  const saida: ResultadoCurto = { demandaKva, demandaDe: naOrigem?.de ?? null, ...(naOrigem?.in !== undefined && { demandaIn: naOrigem.in }), origem: { maxima: null, tipo: null }, quadros: {}, linhas: {}, pendencias: [], avisos: [], foraDoRelatorio: [], avisosDosQuadros: {}, semProtecao: {} };
   const listar = (alvoId: string | null, mensagem: string) => {
     if (!saida.pendencias.some((x) => x.alvoId === alvoId && x.mensagem === mensagem)) saida.pendencias.push({ alvoId, mensagem });
   };

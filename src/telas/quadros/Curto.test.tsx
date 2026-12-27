@@ -594,19 +594,20 @@ test('linha sem curva: o disjuntor não mostra a letra, e a ajuda diz que ela n�
 
 const resumo = () => fonte().querySelector('.resumo-da-fonte')?.textContent ?? null;
 const origem = () => within(quadroDe('QDG')).getByRole('heading').querySelector('strong')!.textContent;
-const automatica = (mudar: (k: Curto) => void = () => {}) => estudo((_, k) => {
+const automatica = (mudar: (k: Curto) => void = () => {}) => estudo((p, k) => {
+  p.origem = 'trafo-ou-gerador';
   k.fonte = { ...FONTE_AUTOMATICA };
   mudar(k);
 });
 
 test('ligar basta: a corrente no quadro sem digitar nada, e uma linha dizendo o que foi suposto', async () => {
-  const usuario = await abrir(estudo((p) => { delete p.curto; }));
+  const usuario = await abrir(estudo((p) => { delete p.curto; p.origem = 'trafo-ou-gerador'; }));
   await usuario.click(await screen.findByRole('checkbox', { name: 'Verificar curto-circuito' }));
   expect(origem()).toMatch(/^\d+,\d+ kA$/);
   expect(campo(QUEM)).toHaveValue('proprio');
   expect(campo('Tipo')).toHaveValue('oleo');
   expect(screen.getByLabelText<HTMLSelectElement>('Potência').selectedOptions[0]).toHaveTextContent(/^Automático \([\d,]+ kVA\)$/);
-  expect(resumo()).toMatch(/^[\d,]+ kVA, estimado pela (demanda de|corrente do alimentador, que equivale a) [\d,]+ kVA · [\d,]+% \(ETU-109\.6\)$/);
+  expect(resumo()).toMatch(/^[\d,]+ kVA, estimado (pela demanda de|pela corrente do alimentador, que equivale a|pelo disjuntor principal de 125 A, que equivale a) [\d,]+ kVA · [\d,]+% \(ETU-109\.6\)$/);
   expect(within(fonte()).queryByLabelText('Impedância')).not.toBeInTheDocument();
   expect(within(fonte()).queryByRole('textbox')).not.toBeInTheDocument();
   expect(screen.getByRole('list', { name: 'Avisos do curto-circuito' })).toHaveTextContent('Potência do transformador estimada.');
@@ -678,4 +679,42 @@ test('no celular, o mesmo resumo, sem escolhas', async () => {
   await pontos();
   expect(screen.getByText(/^Transformador próprio: [\d,]+ kVA, estimado/)).toBeInTheDocument();
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+});
+
+const MAIOR = 'Se o transformador real for maior, o curto é maior. Confirme com a placa ou com a concessionária.';
+
+test('origem na rua: ligar já supõe a rede; escolher o contrário avisa; a frase da estimativa fica sob o resumo', async () => {
+  const usuario = await abrir(estudo((p) => { delete p.curto; p.origem = 'entrega-bt'; }));
+  await usuario.click(await screen.findByRole('checkbox', { name: 'Verificar curto-circuito' }));
+  expect(campo(QUEM)).toHaveValue('rua');
+  expect(fonte().querySelector('.resumo-da-fonte')!.nextElementSibling).toHaveTextContent(MAIOR);
+  expect(fonte()).not.toHaveTextContent('A origem do projeto é');
+  await usuario.selectOptions(campo(QUEM), 'proprio');
+  expect(fonte()).toHaveTextContent('A origem do projeto é ponto de entrega em baixa tensão, e aqui há transformador próprio. Confira.');
+  await usuario.selectOptions(campo('Potência'), '300');
+  expect(fonte()).not.toHaveTextContent(MAIOR);
+});
+
+test('o contrário também avisa; a fonte digitada na 0.7.1, não', async () => {
+  await abrir(automatica((k) => { k.fonte = { ...FONTE_AUTOMATICA, alimenta: 'rua' }; }));
+  await pontos();
+  expect(fonte()).toHaveTextContent('A origem do projeto é transformador ou gerador próprio, e aqui há rede da rua. Confira.');
+});
+
+test('fonte digitada na 0.7.1 com a origem na rua: sem aviso', async () => {
+  await abrir(estudo((p) => { p.origem = 'entrega-bt'; }));
+  await pontos();
+  expect(fonte()).not.toHaveTextContent('A origem do projeto é');
+});
+
+test('mudar a origem leva a fonte automática junto', async () => {
+  const usuario = await abrir(automatica(), 'Cargas e demanda');
+  await usuario.selectOptions(campo('Origem da instalação'), 'entrega-bt');
+  await gravado((e) => expect(e.projeto.curto!.fonte).toEqual({ ...FONTE_AUTOMATICA, alimenta: 'rua' }));
+});
+
+test('disjuntor principal fixado: o resumo diz que a potência veio dele', async () => {
+  await abrir(automatica((k) => { delete k.verificarDisparo; }));
+  await pontos();
+  expect(resumo()).toBe('112,5 kVA, estimado pelo disjuntor principal de 125 A, que equivale a 82,3 kVA · 3,5% (ETU-109.6)');
 });
