@@ -3,7 +3,7 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import type { ResultadoProjeto } from '../../modulos/quadros/calculo';
-import { alvosDoQuadro, casasNoPonto, kaMinimo, textoDaCorrente, type CurtoNaLinha, type ResultadoCurto } from '../../modulos/quadros/curto';
+import { alvosDoQuadro, casasNoPonto, kaMinimo, nomeDoPrincipal, textoDaCorrente, textoDoCurto, type CurtoNaLinha, type ResultadoCurto } from '../../modulos/quadros/curto';
 import { familiaDoTrecho, indexarCabos } from '../../modulos/quadros/familias';
 import { LINHAS_PRONTAS } from '../../modulos/quadros/linhasProntas';
 import {
@@ -16,7 +16,7 @@ import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
 import { SeletorFamilia } from '../SeletorCabo';
 import {
-  AJUDA_DO_I2T, classeDoCurto, Confirmar, DisparoProprio, EscolhaDaLinha, Especificacao, ListaDeKa, nomeDoPrincipal, textoDoCurto, useRetirada,
+  AJUDA_DO_I2T, classeDoCurto, Confirmar, DisparoProprio, EscolhaDaLinha, Especificacao, ListaDeKa, useRetirada,
   useSecoes, Veredito,
 } from './CurtoDaLinha';
 import {

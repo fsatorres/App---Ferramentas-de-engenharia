@@ -5,7 +5,7 @@ import type { EstudoQuadros } from '../../estudos/tipos';
 import { carga, circuito, estudoQuadros, HEPR, projetoComCurto, quadro, transformador } from '../../testes/quadros';
 import { abrirDocx } from '../../testes/word';
 import { formatar } from '../../nucleo/numeros';
-import { casasNoPonto, textoDaCorrente } from './curto';
+import { casasNoPonto, textoDaCorrente, textoDoCurto } from './curto';
 import { LINHAS_PRONTAS } from './linhasProntas';
 import type { Projeto } from './projeto';
 import { calcularComRascunhos, sugerirSecoes } from './rascunhos';
@@ -22,7 +22,7 @@ const calculo = (e: EstudoQuadros) => calcularComRascunhos(e.projeto, e.rascunho
 const tudo = (d: Doc) => d.paragrafos.map((p) => p.texto).join('\n');
 const tabelaCom = (d: Doc, ...colunas: string[]) => d.tabelas.filter((t) => colunas.every((c) => t[0].includes(c)));
 const titulos = (d: Doc) => d.paragrafos.filter((p) => p.estilo === 'Heading1').map((p) => p.texto);
-const RESULTADO = ['Linha', 'Disjuntor', 'Ik máx.', 'Ik mín.', 'Interrupção', 'Disparo'];
+const RESULTADO = ['Local', 'Disjuntor', 'Curto no ponto', 'kA do disjuntor', 'Situação'];
 
 // c1 não interrompe; o resto atende.
 function comProblemas(): Projeto {
@@ -42,9 +42,7 @@ test('a seção do curto diz a fonte, o que se verifica e o que se deixa de fora
   expect(fonte.map((l) => l[1]).join(' ')).toContain('95 mm²');
   const texto = tudo(d);
   for (const dito of [
-    'da IEC 60909', '1,05', '0,95', 'fontes secundárias', '20 °C', 'KT', 'motores', 'polo neutro',
-    'entre um transformador e o disjuntor do secundário', 'Barramento e DPS precisam suportar a Ik de cada quadro: o app não verifica.',
-    'seletividade', 'coordenação de retaguarda', 'proteção contra choques',
+    'da IEC 60909', '1,05', '0,95', 'fontes secundárias', '20 °C', 'KT',
   ]) expect(texto).toContain(dito);
   expect(texto).not.toContain('Não verifica curto-circuito');
   expect(texto).not.toContain('nem o curto-circuito');
@@ -63,7 +61,7 @@ test('rede infinita e fonte só em kA entram nas premissas', async () => {
   ]));
 });
 
-test('correntes por quadro e uma tabela de vereditos por quadro, com os números das telas', async () => {
+test('correntes por quadro e os disjuntores analisados, com os números das telas', async () => {
   const e = estudoCom(comProblemas());
   const r = calculo(e);
   const d = await gerar(e);
@@ -72,17 +70,12 @@ test('correntes por quadro e uma tabela de vereditos por quadro, com os números
     const { maxima } = r.curto!.quadros[id];
     expect(pontos[i + 2][1]).toBe(textoDaCorrente(maxima, casasNoPonto(r.curto!, maxima)));
   }
-  const [qdg, qd1] = tabelaCom(d, ...RESULTADO);
-  expect(qdg.map((l) => l[0])).toEqual([
-    'Linha', 'Alimentador de QDG', 'Circuito 1 “Tomadas”', 'Circuito 3 “Torno”', 'Circuito 3 “Torno”, depois do transformador',
-  ]);
-  expect(qd1.map((l) => l[0])).toEqual(['Linha', 'Alimentador de QD1', 'QD1, disjuntor geral', 'Circuito 2 “Forno”']);
+  const [analisados] = tabelaCom(d, ...RESULTADO);
   const l = r.curto!.linhas.c1;
-  expect(qdg[2].slice(1)).toEqual([
-    '16 A C · Linha A', textoDaCorrente(l.noInicio.maxima, l.casas?.maxima), textoDaCorrente(l.minimaNoFim, l.casas?.minima),
-    'NÃO ATENDE', 'ATENDE',
+  expect(analisados[2]).toEqual([
+    'QDG, Circuito 1 “Tomadas”', '16 A C · Linha A', textoDaCorrente(l.noInicio.maxima, l.casas?.maxima), '1 kA', 'NÃO ATENDE', 'ATENDE',
   ]);
-  expect(qd1[2].slice(3)).toEqual(['–', 'ATENDE', '–']);
+  expect(analisados.find((x) => x[0] === 'QD1, disjuntor geral')!.slice(3)).toEqual(['15 kA', 'ATENDE', '–']);
 });
 
 test('motivos e sugestões só do que não atende ou está pendente', async () => {
@@ -90,23 +83,25 @@ test('motivos e sugestões só do que não atende ou está pendente', async () =
   const r = calculo(e);
   const d = await gerar(e);
   const topicos = d.paragrafos.map((p) => p.texto);
-  const doC1 = topicos.find((t) => t.startsWith('Circuito 1 “Tomadas”:'))!;
+  const doC1 = topicos.find((t) => t.startsWith('NÃO ATENDE – QDG, Circuito 1 “Tomadas”:'))!;
   expect(doC1).toContain(r.curto!.linhas.c1.interrupcao.texto);
   for (const s of [...r.curto!.linhas.c1.sugestoes, ...sugerirSecoes(e.projeto, e.rascunhos, 'c1')]) expect(doC1).toContain(s);
-  expect(topicos.filter((t) => t.startsWith('Circuito 3 “Torno”:'))).toEqual([]);
+  expect(topicos.filter((t) => t.includes('– QDG, Circuito 3 “Torno”'))).toEqual([]);
 });
 
 test('os disjuntores saem uma vez, com a fonte; no texto de cada linha, só o nome', async () => {
   const d = await gerar(estudoCom(projetoComCurto()));
-  const [linhas] = tabelaCom(d, 'Linha de disjuntores', 'Fonte', 'Fonte do I²t');
+  const [linhas] = tabelaCom(d, 'Linha de disjuntores', 'Fonte');
+  expect(linhas[0]).toEqual(['Linha de disjuntores', 'Capacidade de interrupção', 'Disparo instantâneo', 'Fonte']);
   expect(linhas.map((l) => l[0])).toEqual(['Linha de disjuntores', 'Linha A', 'Linha B']);
-  expect(linhas[1]).toEqual(['Linha A', '30 kA em 220 V; 20 kA em 380 V', expect.stringContaining('da curva'), 'não informado', 'Catálogo fictício, p. 1', '–']);
+  expect(linhas[1]).toEqual(['Linha A', '30 kA em 220 V; 20 kA em 380 V', expect.stringContaining('da curva'), 'Catálogo fictício, p. 1']);
   expect(linhas[2][1]).toBe('20 kA em 380 V');
-  expect(linhas[2][5]).toBe('fonte do I²t não informada');
-  const [proprios] = tabelaCom(d, 'Linha', 'Capacidade própria', 'Disparo próprio', 'I²t próprio');
+  const [proprios] = tabelaCom(d, 'Disjuntor', 'Capacidade própria', 'Disparo próprio');
   expect(proprios.map((l) => l.join(' | '))).toEqual(expect.arrayContaining([
     expect.stringContaining('15 kA até 380 V'), expect.stringContaining('200 A'),
   ]));
+  // O I²t informado em linhas da 0.7.0 não sai.
+  expect(d.tabelas.flat().flat().join(' ')).not.toContain('Fonte do I²t');
 });
 
 test('a conferência da 0.7.0 não sai: nada do cabo é verificado', async () => {
@@ -182,7 +177,7 @@ test('a citação do catálogo sai uma vez, na tabela: na memória, só o nome d
   const memoria = d.paragrafos.slice(d.paragrafos.findIndex((x) => x.estilo === 'Heading1' && x.texto.includes('Memória de cálculo'))).map((x) => x.texto).join('\n');
   expect(memoria).not.toContain('Catálogo fictício, p. 1');
   expect(memoria).toContain('Linha B, ver a tabela de disjuntores');
-  expect(tabelaCom(d, 'Linha de disjuntores', 'Fonte', 'Fonte do I²t')[0][2].slice(4)).toEqual(['Catálogo fictício, p. 1', 'a mesma']);
+  expect(tabelaCom(d, 'Linha de disjuntores', 'Fonte')[0][2][3]).toBe('Catálogo fictício, p. 1');
 });
 
 test('na memória, a situação não repete o que o curto já disse acima dela', async () => {
@@ -223,15 +218,13 @@ test('as premissas dizem as temperaturas, o α e o k de cada isolação usada, e
   expect(texto.match(/fontes secundárias/g)).toHaveLength(1);
 });
 
-test('as premissas do KT, da tensão, da Z0, dos geradores, do condutor de proteção e do cabo até a origem', async () => {
+test('as premissas do KT, da tensão, da Z0 e do cabo até a origem', async () => {
   const p = projetoComCurto();
   const premissas = montarConteudo(estudoCom(p)).premissas.join('\n');
   expect(premissas).toContain('KT = 0,95 · 1,05 / (1 + 0,6 · xT)');
   expect(premissas).not.toMatch(/Não entram na conta:[^\n]*KT/);
   expect(premissas).toMatch(/abaixo de 95% da nominal, a Ik mínima cai na mesma proporção/);
-  expect(premissas).toMatch(/Geradores, geração solar e baterias não entram na conta/);
-  expect(premissas).toMatch(/condutor de proteção.*Tabela 58/);
-  expect(premissas).toMatch(/cabo do transformador da fonte até a origem.*não é verificad/i);
+  expect(premissas).toContain('O cabo do transformador da fonte até a origem entra na impedância.');
   p.curto!.fonte = { modo: 'corrente', maxima: 10, minima: 6 };
   const emKa = montarConteudo(estudoCom(p)).premissas.join('\n');
   expect(emKa).toContain('Z0 = Z1');
@@ -270,8 +263,11 @@ test('só reserva aparece como tal, e nunca ATENDE', async () => {
   p.circuitos.push(circuito('r1', 'QDG', 'A', [carga({ reserva: true })], { numero: '9', nome: 'Reserva' }));
   p.curto!.particulares.r1 = { analisar: true };
   const d = await gerar(estudoCom(p));
-  const linha = tabelaCom(d, ...RESULTADO)[0].find((l) => l[0] === 'Circuito 9 “Reserva”')!;
+  const linha = tabelaCom(d, ...RESULTADO)[0].find((l) => l[0] === 'QDG, Circuito 9 “Reserva”')!;
   expect(linha.slice(1)).toEqual(['só reserva', '–', '–', '–', '–']);
+  // Sem marca, a reserva não entra na tabela.
+  delete p.curto!.particulares.r1;
+  expect(tabelaCom(await gerar(estudoCom(p)), ...RESULTADO)[0].map((l) => l[0]).join(' ')).not.toContain('Reserva');
   expect(tudo(d)).toContain('só há cargas de reserva, e o trecho não tem o que verificar no curto-circuito');
 });
 
@@ -285,19 +281,19 @@ test('sem curva, sem letra; e os avisos do curto', async () => {
   const protecao = tabelaCom(d, 'Nº', 'Disjuntor (In, curva, polos)')[0];
   expect(protecao[1][2]).toBe('16, 1P (fixado)');
   const texto = tudo(d) + d.tabelas.flat().flat().join(' ');
-  for (const aviso of ['contribuição deles para o curto-circuito', 'polo neutro', 'abaixo de 10 mm²']) expect(texto).toContain(aviso);
+  for (const aviso of ['contribuição deles para o curto-circuito', 'abaixo de 10 mm²']) expect(texto).toContain(aviso);
+  expect(texto).not.toContain('polo neutro');
 });
 
 test('a conclusão e a situação consideram o curto', () => {
   const ok = conclusaoSugerida(estudoCom(projetoComCurto()));
   expect(ok).toContain('Situação do projeto: ATENDE.');
-  expect(ok).toContain('Curto-circuito (interrupção e disparo instantâneo), em 7 linhas: 7 atendem');
+  expect(ok).toContain('Curto-circuito: capacidade de interrupção dos disjuntores analisados e disparo no fim da linha. 7 disjuntores analisados: todos atendem.');
   expect(ok).not.toContain('Não verifica curto-circuito');
-  expect(ok).toContain('coordenação de retaguarda');
+  expect(ok).not.toContain('coordenação de retaguarda');
   const ruim = conclusaoSugerida(estudoCom(comProblemas()));
   expect(ruim).toContain('NÃO ATENDE');
-  expect(ruim).toContain('Curto-circuito (interrupção');
-  expect(ruim).toMatch(/1 não atende/);
+  expect(ruim).toContain('NÃO ATENDE no curto-circuito: QDG, Circuito 1 “Tomadas”.');
   // Um texto sobre o projeto pede conferência quando o curto muda.
   const p = projetoComCurto();
   const antes = resumoDosResultados(estudoCom(p));
@@ -314,8 +310,9 @@ test('o Word da revisão emitida concorda com o que foi emitido', async () => {
   expect(linhas).toHaveLength(emitido.linhas.length);
   const dito = { atende: 'ATENDE', 'nao-atende': 'NÃO ATENDE', pendente: 'PENDENTE' };
   const vereditos = (x: (string | null)[]) => x.join('|');
+  const pior = (a: keyof typeof dito, b: keyof typeof dito | null) => (['nao-atende', 'pendente'] as const).find((x) => x === a || x === b) ?? 'atende';
   expect(linhas.map((l) => vereditos([l[2], l[4], l[5]])).sort()).toEqual(emitido.linhas.map((l) => vereditos([
-    textoDaCorrente(l.maxima), dito[l.interrompe], l.dispara ? dito[l.dispara] : '–',
+    textoDoCurto(l.maxima), dito[pior(l.interrompe, l.dispara)], l.dispara ? dito[l.dispara] : '–',
   ])).sort());
   expect(detalharDivergenciasQuadros({ ...e, emissoes: [emissao] })).toEqual([]);
 });

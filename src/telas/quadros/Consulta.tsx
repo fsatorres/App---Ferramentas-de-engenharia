@@ -8,8 +8,8 @@ import { alvoDoGeral, alvoDoSecundario, desdeOSecundario } from '../../modulos/q
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { EstudoAberto } from '../useEstudoAberto';
 import { DadosDoTransformador } from './AbasSobDemanda';
-import { verificacoesDe } from '../../modulos/quadros/curto';
-import { nomeDoPrincipal, ResumoDoCurto, textoDoCurto } from './CurtoDaLinha';
+import { nomeDoPrincipal, textoDoCurto, verificacoesDe } from '../../modulos/quadros/curto';
+import { ResumoDoCurto } from './CurtoDaLinha';
 import { DemandaPorQuadro, Parcelas, RelacaoDeCarga, ResumoDaDemanda } from './Demanda';
 import { ArvoreDeQuadros, FatoresDoQuadro, NumerosDoQuadro } from './Quadros';
 import { nomeDoCircuito, nomeDoQuadro, textoDasFases } from './rotulos';

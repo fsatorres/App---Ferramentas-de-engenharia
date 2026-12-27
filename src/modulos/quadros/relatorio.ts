@@ -6,8 +6,8 @@ import type { Passo } from '../../nucleo/tipos';
 import type { Bloco, ConteudoEmSecoes, Memoria, Tabela } from '../../relatorio/modelo';
 import { doGuia, NORMA } from '../ampacidade/calculo';
 import { carregadosDe, demandaNoTrafo, fatorDaTabela, QUEDA_TERMINAL, QUEDA_TOTAL, type ResultadoCircuito, type ResultadoTrecho } from './calculo';
-import { avisoDoDimensionamento, type Criterio } from './dimensionamento';
-import { memoriaDaLinha, normasDoCurto, premissasDoCurto, secaoDoCurto } from './relatorioCurto';
+import { AVISO_DIMENSIONAMENTO, DA_PROTECAO, type Criterio } from './dimensionamento';
+import { locaisDoCurto, memoriaDaLinha, normasDoCurto, premissasDoCurto, secaoDoCurto } from './relatorioCurto';
 import {
   alimentadorComNeutro, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, chaveDeTexto, motivoDoRecomeco, nomeDoTrafo, ordemDosQuadros, tensaoDaCarga, tensoesDaEntrada,
   polosDepoisDoTrafo, tensoesDoQuadro, type Circuito, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
@@ -20,7 +20,7 @@ import {
   situacaoDoProjeto, situacaoDoQuadro, situacaoDoTransformador, situacaoDoTrecho, situacaoNoAlimentador, tensaoDaEntrada, tensaoDoBarramento,
   tensoesAoLado, textoDoRendimento, ladoNaLista, situacaoDoCircuito, tensoesDoCircuito, trechoPorAcabar, limiteDoConjunto,
 } from './resumo';
-import { verificacoesDe, type CurtoNaLinha } from './curto';
+import { escopoDoCurto, verificacoesDe, type CurtoNaLinha } from './curto';
 import { perdasDoSozinho, textoDasPerdas } from './sozinho';
 import { ROTULOS_DE_CARGA } from './tiposDeCarga';
 
@@ -31,7 +31,8 @@ export const OBJETIVO_SUGERIDO =
   + 'baixa tensão: seção dos condutores, proteção contra sobrecarga e queda de tensão.';
 
 export const objetivoSugerido = ({ curto }: Projeto) => (curto?.ligado !== true ? OBJETIVO_SUGERIDO
-  : `${OBJETIVO_SUGERIDO} Verificar o curto-circuito: correntes e capacidade de interrupção${curto.verificarDisparo ? ' e disparo' : ''} dos disjuntores.`);
+  : `${OBJETIVO_SUGERIDO} Calcular as correntes de curto-circuito e verificar a capacidade de interrupção dos disjuntores analisados`
+    + `${curto.verificarDisparo ? ' e o disparo no fim da linha' : ''}.`);
 
 const NAO_VERIFICADO =
   'Também não foram verificados: partida de motores, dimensionamento do eletroduto, harmônicas e categoria de '
@@ -170,15 +171,30 @@ function recomecoDaQueda(c: Contexto): string {
     + `a queda até o transformador é suposta compensada pelo tap. ${dentro ? `${NAO_NO_CIRCUITO} ` : ''}Motivo: ${motivo}`;
 }
 
-// Quantas linhas o curto verificou, pela pior verificação de cada uma.
+// Os disjuntores analisados, com o nome de quem não atende ou está pendente.
 function resumoDoCurto(c: Contexto): string {
-  const classes = Object.values(c.r.curto!.linhas).map((x) => verificacoesDe(x).map((v) => v.classe));
-  const naoAtendem = classes.filter((x) => x.includes('nao-atende')).length;
-  const pendentes = classes.filter((x) => !x.includes('nao-atende') && x.includes('pendente')).length;
-  const atendem = classes.length - naoAtendem - pendentes;
-  return `Curto-circuito (interrupção${c.p.curto!.verificarDisparo ? ' e disparo instantâneo' : ''}), em ${contar(classes.length, 'linha', 'linhas')}: `
-    + `${contar(atendem, 'atende', 'atendem')}, ${contar(naoAtendem, 'não atende', 'não atendem')} e ${contar(pendentes, 'está pendente', 'estão pendentes')}.`;
+  const curto = c.r.curto!;
+  const linhas = locaisDoCurto(c).flatMap(([alvo, local]) => (curto.linhas[alvo]
+    ? [{ local, classes: verificacoesDe(curto.linhas[alvo]).map((v) => v.classe) }] : []));
+  const naoAtendem = linhas.filter((x) => x.classes.includes('nao-atende'));
+  const pendentes = linhas.filter((x) => !x.classes.includes('nao-atende') && x.classes.includes('pendente'));
+  const atendem = linhas.length - naoAtendem.length - pendentes.length;
+  const quantos = contar(linhas.length, 'disjuntor analisado', 'disjuntores analisados');
+  const comoEstao = atendem === linhas.length ? (atendem === 1 ? 'atende' : 'todos atendem') : contar(atendem, 'atende', 'atendem');
+  const quais = (rotulo: string, lista: typeof linhas) => lista.length > 0 && `${rotulo} no curto-circuito: ${enumerar(lista.map((x) => x.local))}.`;
+  return [
+    escopoDoCurto(c.p.curto!.verificarDisparo === true),
+    linhas.length ? `${quantos}: ${comoEstao}.` : 'Nenhum disjuntor foi analisado.',
+    quais('NÃO ATENDE', naoAtendem),
+    quais('PENDENTE', pendentes),
+  ].filter(Boolean).join(' ');
 }
+
+// Os avisos do projeto que o relatório leva: os do curto que só dizem o que não se verifica ficam na tela.
+const avisosDoRelatorio = ({ p, r, e }: Contexto) => avisosDo(p, r, e.rascunhos).filter((x) => !r.curto?.foraDoRelatorio.includes(x.mensagem));
+
+// Com o curto, o que ele não verifica não se lista: fica a hipótese do condutor de proteção, que é do dimensionamento.
+const doDimensionamento = ({ r }: Contexto) => (r.curto ? DA_PROTECAO : AVISO_DIMENSIONAMENTO);
 
 // As linhas que o app só aceita se a montagem cumprir o que ele não vê.
 const ressalvas = ({ r }: Contexto) => Object.values(r.curto?.semProtecao ?? {}).map((x) => `Ressalva: ${x[0].toLowerCase()}${x.slice(1)}`);
@@ -187,7 +203,7 @@ function rascunho(c: Contexto): string {
   const { p, r } = c;
   const { texto, naoAtendem } = situacaoDoProjeto(p, r);
   const soReserva = c.circuitos.filter((x) => x.cargas.length && x.cargas.every((carga) => carga.reserva));
-  const avisos = avisosDo(p, r, c.e.rascunhos).length;
+  const avisos = avisosDoRelatorio(c).length;
   return [
     `Situação do projeto: ${texto}.`,
     demandaEmTexto(c),
@@ -198,7 +214,7 @@ function rascunho(c: Contexto): string {
         'circuito', 'circuitos')}.`,
     texto === 'ATENDE' && `${ressalvas(c).length ? 'Com a ressalva abaixo, os' : 'Todos os'} trechos dimensionados atendem aos critérios verificados: seção mínima, capacidade de condução, `
       + 'coordenação entre corrente de projeto, disjuntor e capacidade do cabo, e queda de tensão'
-      + `${temAlgumTrafo(c) ? ', além da capacidade de cada transformador' : ''}${r.curto ? ', e às verificações de curto-circuito' : ''}. Não cumprir a meta de queda `
+      + `${temAlgumTrafo(c) ? ', além da capacidade de cada transformador' : ''}${r.curto ? `, e, nos disjuntores analisados, à capacidade de interrupção${p.curto!.verificarDisparo ? ' e ao disparo no fim da linha' : ''}` : ''}. Não cumprir a meta de queda `
       + 'dos alimentadores só gera aviso; o que se exige é o limite de cada circuito e o total.',
     naoAtendem.length > 0 && `Não atendem aos critérios: ${enumerar(naoAtendem.map((id) => nomeDoAlvo(p, id)))}.`,
     r.pendencias.length > 0 && `Há ${contar(r.pendencias.length, 'pendência', 'pendências')}, listadas em Pendências e avisos.`
@@ -209,7 +225,7 @@ function rascunho(c: Contexto): string {
     recomecoDaQueda(c),
     r.curto && resumoDoCurto(c),
     ...ressalvas(c),
-    avisoDoDimensionamento(r.curto !== undefined),
+    doDimensionamento(c),
     NAO_VERIFICADO,
   ].filter(Boolean).join('\n');
 }
@@ -223,7 +239,7 @@ function conclusaoDe(c: Contexto): string {
   return [
     `Situação calculada: ${situacaoDoProjeto(c.p, c.r).texto}.`,
     escrita,
-    ...[recomecoDaQueda(c), c.r.curto ? resumoDoCurto(c) : '', ...ressalvas(c), avisoDoDimensionamento(c.r.curto !== undefined), NAO_VERIFICADO].filter((t) => t && !escrita.includes(t)),
+    ...[recomecoDaQueda(c), c.r.curto ? resumoDoCurto(c) : '', ...ressalvas(c), doDimensionamento(c), NAO_VERIFICADO].filter((t) => t && !escrita.includes(t)),
   ].join('\n');
 }
 
@@ -755,7 +771,7 @@ function pendenciasEAvisos(c: Contexto): Bloco[] {
   ];
   return [
     ...lista('Pendências', 'Pendência', r.pendencias, 'Nenhuma pendência.'),
-    ...lista('Avisos', 'Aviso', avisosDo(p, r, c.e.rascunhos), 'Nenhum aviso.'),
+    ...lista('Avisos', 'Aviso', avisosDoRelatorio(c), 'Nenhum aviso.'),
   ];
 }
 
@@ -998,7 +1014,7 @@ function normas(c: Contexto): string[] {
     'NDU 001, versão 7.0 (novembro de 2024): fatores de demanda',
     ...[...new Set(usados.filter((f) => doGuia(f.tabela)).map((f) => f.tabela))].map((t) =>
       `${t}, que cita a IEC 60364-5-52:2009: usado em ${enumerar(usados.filter((f) => f.tabela === t).map((f) => nomeDoAlvo(c.p, f.id)))}`),
-    ...(c.r.curto ? normasDoCurto : []),
+    ...(c.r.curto ? normasDoCurto(c.p) : []),
   ];
 }
 
@@ -1042,8 +1058,8 @@ function premissas(c: Contexto): string[] {
       + '(NBR 5410, 6.2.5.5.5).',
     'Cabos de 70 °C e de 90 °C no mesmo eletroduto são calculados a 70 °C.',
     'Condutor de proteção pela Tabela 58, na seção comercial igual ou maior que a calculada.',
-    r.curto ? 'O disjuntor tem um polo por fase do trecho; a curva só entra no disparo do curto-circuito.'
-      : 'O disjuntor tem um polo por fase do trecho; a curva é registrada, não verificada.',
+    `O disjuntor tem um polo por fase do trecho; ${!r.curto ? 'a curva é registrada, não verificada'
+      : p.curto!.verificarDisparo ? 'a curva só entra no disparo do curto-circuito' : 'a curva é a escolhida no projeto'}.`,
     'Queda de tensão pela fórmula aproximada com R e X do cabo, a resistência corrigida para a temperatura do condutor.',
     ...(p.desprezarLeves ? ['Circuitos com corrente de até 30% da própria capacidade não contam no agrupamento dos demais '
       + `(NBR 5410, 6.2.5.5.2). Desconsiderados: ${desprezados.length ? enumerar(desprezados) : 'nenhum'}.`] : []),

@@ -54,7 +54,7 @@ export type Dimensionado = {
 };
 
 // Vale para todo resultado: a tela e o relatório o dizem uma vez, fora de `avisos`.
-const DA_PROTECAO = 'Supõe o condutor de proteção no mesmo cabo ou eletroduto das fases; fora dele, a NBR 5410 (6.4.3.1.4) pede no mínimo, '
+export const DA_PROTECAO = 'Supõe o condutor de proteção no mesmo cabo ou eletroduto das fases; fora dele, a NBR 5410 (6.4.3.1.4) pede no mínimo, '
   + 'em cobre, 2,5 mm² com proteção mecânica ou 4 mm² sem ela, e 16 mm² em alumínio.';
 export const AVISO_DIMENSIONAMENTO =
   `Não verifica curto-circuito, capacidade de interrupção, seletividade nem proteção contra choques. ${DA_PROTECAO}`;

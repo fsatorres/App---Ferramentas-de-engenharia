@@ -48,6 +48,7 @@ export type ResultadoCurto = {
   linhas: Record<string, CurtoNaLinha>; // pelo alvo, como em `particulares`
   pendencias: { alvoId: string | null; mensagem: string }[]; // as reprovações e o que falta, uma vez cada; quem só espera por outro não entra
   avisos: string[];
+  foraDoRelatorio: string[]; // os avisos que dizem o que não se verifica: só na tela
   avisosDosQuadros: Record<string, string>; // só para a tela: a Ik que os disjuntores dos circuitos não analisados precisam suportar
   semProtecao: Record<string, string>; // a linha de um transformador ao quadro, pelo alvo: o aviso de que depende da montagem
 };
@@ -69,6 +70,17 @@ export function casasNoPonto(curto: ResultadoCurto, maxima: number | null): numb
   const pedidas = Object.values(curto.linhas).flatMap((x) => (x.noInicio.maxima === maxima && x.casas?.maxima !== undefined ? [x.casas.maxima] : []));
   return pedidas.length ? Math.max(...pedidas) : undefined;
 }
+
+// Em kA, sem o arredondamento fazer um kA insuficiente parecer suficiente; `casas`: as que um motivo precisou a mais.
+export const textoDoCurto = (ik: number | null, casas?: number) => (ik === null ? '–' : casas === undefined ? emKa(ik).texto : textoDaCorrente(ik, casas));
+
+// Como o Word e a folha dizem o que o curto verificou.
+export const escopoDoCurto = (comDisparo: boolean) =>
+  `Curto-circuito: capacidade de interrupção dos disjuntores analisados${comDisparo ? ' e disparo no fim da linha' : ''}.`;
+
+// Sem geral no quadro, o alimentador da origem é o disjuntor principal. Nas pendências, o nome não muda.
+export const nomeDoPrincipal = (q: Quadro): string | null =>
+  (q.paiId === null && !q.transformador ? `Disjuntor principal (alimentador de ${nomeDoQuadro(q)})` : null);
 
 // As linhas que se veem em cada quadro, na ordem: o que chega a ele e os circuitos dele, com o nome de cada uma.
 export function alvosDoQuadro(p: Projeto, q: Quadro): [alvo: string, titulo: string][] {
@@ -416,9 +428,13 @@ export const calcularCurto = (p: Projeto, r: ResultadoProjeto, porTerminar: PorT
 
 function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pedido?: Pedido): ResultadoCurto {
   const curto = p.curto!;
-  const saida: ResultadoCurto = { origem: { maxima: null, tipo: null }, quadros: {}, linhas: {}, pendencias: [], avisos: [], avisosDosQuadros: {}, semProtecao: {} };
+  const saida: ResultadoCurto = { origem: { maxima: null, tipo: null }, quadros: {}, linhas: {}, pendencias: [], avisos: [], foraDoRelatorio: [], avisosDosQuadros: {}, semProtecao: {} };
   const listar = (alvoId: string | null, mensagem: string) => {
     if (!saida.pendencias.some((x) => x.alvoId === alvoId && x.mensagem === mensagem)) saida.pendencias.push({ alvoId, mensagem });
+  };
+  const soNaTela = (aviso: string) => {
+    saida.foraDoRelatorio.push(aviso);
+    return aviso;
   };
   const digitando = (alvo: string) => estaDigitando(porTerminar, alvo);
   // Com erro nos dados gerais, o projeto já tem a pendência, e nenhum trecho tem resultado.
@@ -799,7 +815,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
     verificar({
       alvo: segundo, trecho: trafo.secundario, resultado: doCircuito?.secundario, condutor, polos: polosDepoisDoTrafo(trafo), noPonto: condutor,
       carregados: monofasico ? 2 : carregadosDe(3, trafo.comNeutro, trafo.secundario.neutroCarregado), tensao: tensoes?.linha,
-      avisos: [`Um curto entre o ${nomeDoTrafo(c)} e o disjuntor do trecho depois dele não é verificado.`], onde: `na saída do ${nomeDoTrafo(c)}`,
+      avisos: [soNaTela(`Um curto entre o ${nomeDoTrafo(c)} e o disjuntor do trecho depois dele não é verificado.`)], onde: `na saída do ${nomeDoTrafo(c)}`,
       inicio: semDados ? semTrafo(c) : semRetorno ? nosDois(() => ({ falta: SEM_RETORNO })) : seguir(fimDe(primeiro), (rede, x) => {
         const depois = passarPeloTrafo(rede, trafo.ligacao, trafo as Placa, tensoes!.linha, n, x);
         return depois ? { rede: depois, kts: ktDe(trafo as Placa, nomeDoTrafo(c), x) } : { falta: SEM_RETORNO };
@@ -810,12 +826,12 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
   const motores = p.circuitos.some((c) => ativas(c.cargas).some((x) => x.tipo === 'motor-tri' || x.tipo === 'motor-mono'));
   saida.avisos = [
     ...fonte.avisos,
-    ...(curto.fonte?.modo === 'transformador' && curto.fonte.cabo ? ['O cabo do transformador da fonte até a origem não é verificado em capacidade, queda nem curto-circuito.'] : []),
+    ...(curto.fonte?.modo === 'transformador' && curto.fonte.cabo ? [soNaTela('O cabo do transformador da fonte até a origem não é verificado em capacidade, queda nem curto-circuito.')] : []),
     ...(p.origem === 'trafo-ou-gerador' ? [`O curto-circuito foi calculado para ${curto.fonte?.modo === 'corrente' ? 'a corrente informada' : 'o transformador informado'}. `
       + `Com gerador, a corrente é bem menor${comDisparo ? ': verifique à parte o disparo dos disjuntores' : ''}.`] : []),
     ...deReserva.map((id) => `${nomeDoAlvo(p, id)}: só há cargas de reserva, e o trecho não tem o que verificar no curto-circuito.`),
     ...(motores ? ['Há motores no projeto: a contribuição deles para o curto-circuito não entra na conta e aumenta a Ik máxima.'] : []),
-    ...(comNeutro ? ['A capacidade de interrupção do polo neutro, nos disjuntores que seccionam o neutro, não é verificada.'] : []),
+    ...(comNeutro ? [soNaTela('A capacidade de interrupção do polo neutro, nos disjuntores que seccionam o neutro, não é verificada.')] : []),
     ...(comLshf ? ['Isolação LSHF/A: não está na Tabela 30 da NBR 5410; o k e a temperatura final são os do PVC, como no guia da Prysmian.'] : []),
     ...(kNaoNormalizado ? ['Cabos abaixo de 10 mm²: o k da NBR 5410 ainda não está normalizado para essas seções.'] : []),
   ];

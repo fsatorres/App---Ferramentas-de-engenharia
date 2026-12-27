@@ -5,7 +5,7 @@ import { computado, formatar, paraCampo } from '../../../nucleo/numeros';
 import { classeDaIsolacao } from '../../ampacidade/calculo';
 import { TOLERANCIA } from '../../queda-tensao/calculo';
 import { METODOS } from '../../ampacidade/metodos';
-import { casasNoPonto, textoDaCorrente } from '../curto';
+import { casasNoPonto, escopoDoCurto, textoDoCurto } from '../curto';
 import { fasesValidas, type CausaDoIb, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrecho } from '../calculo';
 import {
   alimentadorComNeutro, contaDesde, motivoDoRecomeco, alvoDoSecundario, alvoDoTrafo, alvoDoGeral, donoDaTensao, polosDepoisDoTrafo, tensaoDaCarga, nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto,
@@ -106,8 +106,7 @@ const DA_LINHA_DAS_PERDAS = 9;
 const FASES: Fase[] = ['A', 'B', 'C'];
 const NADA = '–';
 const NAO_VERIFICA = 'Não verifica curto-circuito, capacidade de interrupção, seletividade nem proteção contra choques.';
-const COM_CURTO = 'Int.: capacidade de interrupção. Não verifica seletividade, coordenação de retaguarda nem proteção contra choques.';
-const DO_BARRAMENTO = 'Barramento e DPS precisam suportar a Ik do quadro: o app não verifica.';
+const COM_CURTO = 'Int.: capacidade de interrupção.';
 const escrito = (texto: string | undefined) => texto?.trim() || NADA;
 const numero = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? paraCampo(v) : NADA);
 // Inteiros a partir de 100 W; abaixo disso, sem perder o que faz diferença.
@@ -225,13 +224,16 @@ function textoDoDisjuntor({ t, r, condutores }: NoTrecho): string {
   return `${condutores.fases}P ${paraCampo(d.in)} A${r.curto?.disjuntor?.curva === null ? '' : ` ${t.curva}`}`;
 }
 
-// A capacidade de interrupção do disjuntor de um alvo, como o cálculo do curto a usou. Sem o curto, nada.
+// A capacidade de interrupção do disjuntor de um alvo, como o cálculo do curto a usou. Sem o curto, ou quem ele não analisa, nada.
 function interrupcaoDe({ r }: Contexto, alvo: string | null): string | undefined {
-  if (!r.curto) return undefined;
-  const linha = alvo === null ? undefined : r.curto.linhas[alvo];
-  return linha?.disjuntor && linha.capacidade !== null ? `Int. ${paraCampo(linha.capacidade)} kA/${paraCampo(linha.disjuntor.tensao)} V` : `Int. ${NADA}`;
+  const linha = alvo === null ? undefined : r.curto?.linhas[alvo];
+  if (!linha) return undefined;
+  return linha.disjuntor && linha.capacidade !== null ? `Int. ${paraCampo(linha.capacidade)} kA/${paraCampo(linha.disjuntor.tensao)} V` : `Int. ${NADA}`;
 }
-const comInterrupcao = (c: Contexto, alvo: string) => (c.r.curto ? { interrupcao: interrupcaoDe(c, alvo)! } : {});
+function comInterrupcao(c: Contexto, alvo: string | null): { interrupcao?: string } {
+  const interrupcao = interrupcaoDe(c, alvo);
+  return interrupcao === undefined ? {} : { interrupcao };
+}
 
 const comprimentoDo = ({ porTerminar }: Contexto, id: string, t: Trecho) => (porTerminar(id, 'comprimento') ? NADA : numero(t.comprimento));
 
@@ -300,18 +302,19 @@ function entradaDo(c: Contexto, q: Quadro): Entrada {
     geral: geral && `3P ${geral.corrente === null ? NADA : `${paraCampo(geral.corrente)} A`}`,
     ...(q.transformador && { trafo: trafoDo(c, q) }),
     ...comInterrupcao(c, q.id),
-    ...(geral && c.r.curto && { geralInterrupcao: doGeral(c, q) }),
+    ...(geral && doGeral(c, q)),
   };
 }
 
-function doGeral(c: Contexto, q: Quadro): NonNullable<Entrada['geralInterrupcao']> {
+// Sem linha no curto (só cargas de reserva), o geral sai como no desenho sem ele.
+function doGeral(c: Contexto, q: Quadro): Pick<Entrada, 'geralInterrupcao'> {
   const alvo = alvoDoGeral(q.id);
-  // Sem linha no curto, só há cargas de reserva: não há o que verificar.
-  const classe = c.r.curto!.linhas[alvo]?.interrupcao.classe ?? 'atende';
-  return {
+  const classe = c.r.curto?.linhas[alvo]?.interrupcao.classe;
+  if (!classe) return {};
+  return { geralInterrupcao: {
     texto: interrupcaoDe(c, alvo)!, alerta: classe !== 'atende',
     ...(classe !== 'atende' && { marca: MARCAS[classe]! }),
-  };
+  } };
 }
 
 const doIbNoPrimario = (c: Contexto, q: Quadro) => {
@@ -401,7 +404,7 @@ function notasDo(c: Contexto, q: Quadro): Nota[] {
   const inteiras = doIb.flatMap(([nome, porque]) => (porque?.inteira ? [{ texto: `${nome}: ${porque.inteira}`, alerta: false, linhas: 8 }] : []));
   const semDizer = `“${NADA}”: não calculado ou não informado.`;
   const doFim = r.curto
-    ? [{ texto: DO_BARRAMENTO, alerta: false }, { texto: `${COM_CURTO} ${semDizer}`, alerta: false, linhas: 6 }]
+    ? [{ texto: `${escopoDoCurto(p.curto!.verificarDisparo === true)} ${COM_CURTO} ${semDizer}`, alerta: false, linhas: 6 }]
     : [{ texto: `${NAO_VERIFICA} ${semDizer}`, alerta: false }];
   return [...alertas, ...daLinha, ...inteiras, ...recomeco, ...doFim];
 }
@@ -423,7 +426,7 @@ function barramentoDo({ porTerminar }: Contexto, q: Quadro): string | null {
 function ikDo({ r }: Contexto, q: Quadro): { ik?: string } {
   if (!r.curto) return {};
   const maxima = r.curto.quadros[q.id]?.maxima ?? null;
-  return { ik: `Ik máx. ${textoDaCorrente(maxima, casasNoPonto(r.curto, maxima))}` };
+  return { ik: `Ik máx. ${textoDoCurto(maxima, casasNoPonto(r.curto, maxima))}` };
 }
 
 // ---- Saídas e tabela ----

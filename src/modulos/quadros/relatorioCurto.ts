@@ -1,31 +1,34 @@
 // A parte do curto-circuito no relatório Word. Nenhuma conta nem veredito aqui: tudo vem de `r.curto` e do projeto.
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { formatar, paraCampo } from '../../nucleo/numeros';
+import { paraCampo } from '../../nucleo/numeros';
 import type { Cabo, Passo } from '../../nucleo/tipos';
 import type { Bloco, Tabela } from '../../relatorio/modelo';
 import {
-  alvosDoQuadro, capacidadeEm, casasNoPonto, serve, textoDaCorrente, textoDoConferido, verificacoesDe, type CurtoNaLinha, type ResultadoCurto, type Verificacao,
+  alvosDoQuadro, capacidadeEm, casasNoPonto, escopoDoCurto, kaMinimo, nomeDoPrincipal, serve, textoDoConferido, textoDoCurto, verificacoesDe,
+  type CurtoNaLinha, type ResultadoCurto, type Verificacao,
 } from './curto';
 import { ALFA } from '../queda-tensao/calculo';
 import { classeDaIsolacao } from '../ampacidade/calculo';
 import { limitesDeCurto } from './impedancia';
-import { circuitosAbaixo, nomeDoAlvo, nomeDoQuadro, type LinhaDeDisjuntor, type Projeto, type Quadro } from './projeto';
+import { circuitoAnalisado, circuitosAbaixo, nomeDoQuadro, type LinhaDeDisjuntor, type Projeto, type Quadro } from './projeto';
 import { DO_CURTO, doCurto, sugerirSecoes, type ResultadoNaTela } from './rascunhos';
 
 export type DoCurto = { e: EstudoQuadros; p: Projeto; r: ResultadoNaTela; quadros: Quadro[] };
 
 const VEREDITOS = { atende: 'ATENDE', 'nao-atende': 'NÃO ATENDE', pendente: 'PENDENTE' };
 const veredito = (v: Verificacao | undefined) => (v ? VEREDITOS[v.classe] : '–');
+// A pior das verificações: o disjuntor não sai como ATENDE com o disparo reprovado.
+const classeDe = (x: CurtoNaLinha): Verificacao['classe'] =>
+  (['nao-atende', 'pendente'] as const).find((c) => verificacoesDe(x).some((v) => v.classe === c)) ?? 'atende';
 const DAS_VERIFICACOES = (x: CurtoNaLinha) => ([['interrupção', x.interrupcao], ['disparo', x.disparo]] as const)
   .flatMap(([nome, v]) => (v ? [{ nome, ...v }] : []));
-
-export const BARRAMENTO_E_DPS = 'Barramento e DPS precisam suportar a Ik de cada quadro: o app não verifica.';
+const comDisparo = (p: Projeto) => p.curto!.verificarDisparo === true;
 
 const tabela = (titulo: string, colunas: string[], linhas: string[][], proporcoes: number[]): Bloco =>
   ({ tabela: { titulo, colunas, linhas, proporcoes, compacta: true } satisfies Tabela });
 
-export const normasDoCurto = [
-  'NBR 5410:2004: 5.3.5.5 (curto-circuito: interrupção), 6.3.4.3.2 (disparo) e Tabela 30 (k dos condutores)',
+export const normasDoCurto = (p: Projeto) => [
+  `NBR 5410:2004: 5.3.5.5 (curto-circuito: interrupção)${comDisparo(p) ? ', 6.3.4.3.2 (disparo)' : ''} e Tabela 30 (k dos condutores)`,
   'IEC 60909: fatores de tensão em baixa tensão e fator KT dos transformadores',
 ];
 
@@ -46,32 +49,34 @@ function dosCabos(cabos: Cabo[]): string[] {
     + `Resistência corrigida com α, por °C a partir de 20 °C, de ${alfas.join(' e ')}.`];
 }
 
-// `cabos`: os usados no projeto.
+// `cabos`: os usados no projeto. A Ik mínima só existe para o disparo.
 export function premissasDoCurto(p: Projeto, cabos: Cabo[]): string[] {
   const fonte = p.curto!.fonte;
+  const disparo = comDisparo(p);
   const daRede = fonte.modo === 'corrente'
     ? 'Fonte informada só em kA: sem o ângulo, vale em cada verificação o caso mais desfavorável; na origem se supõe Z0 = Z1.'
     : fonte.potenciaDeCurto === null
-      ? 'Sem a potência de curto-circuito da média tensão, a rede é considerada infinita; a Ik mínima pode ser menor que a mostrada.'
+      ? `Sem a potência de curto-circuito da média tensão, a rede é considerada infinita${disparo ? '; a Ik mínima pode ser menor que a mostrada' : ''}.`
       : 'Rede de média tensão pela potência de curto-circuito informada, com R = 0,1 X.';
   const comTrafo = fonte.modo === 'transformador' || [...p.quadros, ...p.circuitos].some((x) => x.transformador);
   return [
-    'Curto-circuito: impedâncias somadas em R e X da fonte até cada ponto. Fatores de tensão da IEC 60909: 1,05 na Ik máxima e '
-      + '0,95 na mínima. Com a tensão abaixo de 95% da nominal, a Ik mínima cai na mesma proporção.',
-    ...(comTrafo ? ['Só na Ik máxima, a impedância de cada transformador é multiplicada por KT = 0,95 · 1,05 / (1 + 0,6 · xT), da IEC 60909, '
+    `Curto-circuito: impedâncias somadas em R e X da fonte até cada ponto. ${disparo
+      ? 'Fatores de tensão da IEC 60909: 1,05 na Ik máxima e 0,95 na mínima. Com a tensão abaixo de 95% da nominal, a Ik mínima cai na mesma proporção.'
+      : 'Fator de tensão da IEC 60909: 1,05 na Ik máxima.'}`,
+    ...(comTrafo ? [`${disparo ? 'Só na Ik máxima, a' : 'A'} impedância de cada transformador é multiplicada por KT = 0,95 · 1,05 / (1 + 0,6 · xT), da IEC 60909, `
       + 'com xT a reatância dele em pu.'] : []),
-    `${comTrafo ? 'O KT e os fatores de tensão foram conferidos' : 'Os fatores de tensão foram conferidos'} em fontes secundárias, não no texto da norma.`,
-    'Ik máxima com os cabos a 20 °C. Ik mínima no fim da linha com o cabo dela na temperatura final de curto-circuito da isolação '
-      + 'e os de cima na de serviço.',
+    `${comTrafo ? 'O KT e ' : ''}${disparo ? `${comTrafo ? 'os' : 'Os'} fatores de tensão foram conferidos` : `${comTrafo ? 'o' : 'O'} fator de tensão ${comTrafo ? 'foram conferidos' : 'foi conferido'}`} `
+      + 'em fontes secundárias, não no texto da norma.',
+    disparo
+      ? 'Ik máxima com os cabos a 20 °C. Ik mínima no fim da linha com o cabo dela na temperatura final de curto-circuito da isolação '
+        + 'e os de cima na de serviço.'
+      : 'Ik máxima com os cabos a 20 °C.',
     ...dosCabos(cabos),
     daRede,
-    ...(fonte.modo === 'transformador' && fonte.cabo ? ['O cabo do transformador da fonte até a origem só entra na impedância: não é verificado em capacidade, queda nem curto-circuito.'] : []),
-    'Interrupção: capacidade do disjuntor igual ou maior que a Ik máxima no ponto dele. Disparo: Ik mínima no fim da linha igual ou '
-      + 'maior que a corrente que garante o instantâneo; sem o valor do fabricante, 5, 10 ou 20 × In (curvas B, C e D), só até 125 A.',
-    'Geradores, geração solar e baterias não entram na conta, nem a contribuição dos motores. Não se verificam a capacidade de '
-      + 'interrupção do polo neutro e as faltas entre um transformador e o disjuntor do secundário dele.',
-    'O aquecimento do condutor de proteção no curto-circuito não é verificado: a seção dele vem da Tabela 58 da NBR 5410.',
-    `${BARRAMENTO_E_DPS} Também ficam fora a seletividade, a coordenação de retaguarda e a proteção contra choques.`,
+    ...(fonte.modo === 'transformador' && fonte.cabo ? ['O cabo do transformador da fonte até a origem entra na impedância.'] : []),
+    `Interrupção: capacidade do disjuntor igual ou maior que a Ik máxima no ponto dele.${disparo
+      ? ' Disparo: Ik mínima no fim da linha igual ou maior que a corrente que garante o instantâneo; sem o valor do fabricante, '
+        + '5, 10 ou 20 × In (curvas B, C e D), só até 125 A.' : ''}`,
   ];
 }
 
@@ -107,10 +112,35 @@ function fonte({ e, p }: DoCurto): Bloco {
   return { tabela: { titulo: 'Fonte do curto-circuito', colunas: ['Item', 'Fonte do curto-circuito'], proporcoes: [2, 3], linhas } };
 }
 
+const emKaMinimo = (ik: number | null) => (ik === null ? '–' : `${paraCampo(kaMinimo(ik))} kA`);
+
 function pontos({ quadros }: DoCurto, curto: ResultadoCurto): Bloco {
   const linhas = [{ nome: 'Origem', ik: curto.origem }, ...quadros.map((q) => ({ nome: nomeDoQuadro(q), ik: curto.quadros[q.id] }))];
-  return tabela('Corrente de curto-circuito máxima nos quadros', ['Ponto', 'Ik máxima', 'Falta que dá a máxima'],
-    linhas.map(({ nome, ik }) => [nome, textoDaCorrente(ik?.maxima ?? null, casasNoPonto(curto, ik?.maxima ?? null)), ik?.tipo ?? '–']), [3, 2, 3]);
+  return tabela('Corrente de curto-circuito em cada ponto', ['Ponto', 'Ik máxima', 'kA mínimo do disjuntor'],
+    linhas.map(({ nome, ik }) => {
+      const maxima = ik?.maxima ?? null;
+      return [nome, textoDoCurto(maxima, casasNoPonto(curto, maxima)), emKaMinimo(maxima)];
+    }), [3, 2, 3]);
+}
+
+// Sem linha no curto e só com cargas de reserva: o trecho não é dimensionado.
+function soDeReserva({ p, quadros }: DoCurto, id: string): boolean {
+  const circuito = p.circuitos.find((c) => c.id === id);
+  // O circuito só de reserva que não foi marcado não é analisado: não entra.
+  if (circuito && !circuitoAnalisado(p, circuito)) return false;
+  const circuitos = circuito ? [circuito] : circuitosAbaixo(p, quadros, id);
+  return circuitos.length > 0 && circuitos.every((c) => c.cargas.length > 0 && c.cargas.every((x) => x.reserva));
+}
+
+// Os disjuntores analisados, na ordem dos quadros, com o nome de cada um. O circuito leva o quadro: o número se repete.
+export function locaisDoCurto(c: DoCurto): [alvo: string, local: string][] {
+  const { p, quadros } = c;
+  return quadros.flatMap((q) => alvosDoQuadro(p, q)
+    .filter(([alvo]) => c.r.curto!.linhas[alvo] || (!alvo.includes(':') && soDeReserva(c, alvo)))
+    .map(([alvo, titulo]): [string, string] => {
+      const doCircuito = p.circuitos.some((x) => x.id === alvo.split(':')[0]);
+      return [alvo, doCircuito ? `${nomeDoQuadro(q)}, ${titulo}` : (alvo === q.id && nomeDoPrincipal(q)) || titulo];
+    }));
 }
 
 // ---- Disjuntores ----
@@ -126,86 +156,88 @@ function linhasUsadas({ p }: DoCurto, curto: ResultadoCurto): Bloco[] {
     const capacidades = unicos([...usos].sort((a, b) => a.tensao - b.tensao)
       .map((u) => `${paraCampo(capacidadeEm(linha, u.tensao)?.ka ?? NaN)} kA em ${paraCampo(u.tensao)} V`));
     const disparos = unicos(faixas.map((x) => (x.faixa?.disparo == null ? 'da curva (5, 10 ou 20 × In)' : `${paraCampo(x.in)} A: ${paraCampo(x.faixa.disparo)} A`)));
-    const energias = faixas.flatMap((x) => (x.faixa?.energia ? [x.faixa.energia] : []));
-    const comI2t = !energias.length ? 'não informado' : energias.length === faixas.length ? 'informado' : 'em parte';
     return [[
-      linha.nome.trim() || 'linha sem nome', capacidades.join('; '), disparos.join('; '), comI2t, linha.fonte.trim() || 'não informada',
-      unicos(energias.map(({ fonte }) => (!fonte?.trim() ? 'fonte do I²t não informada' : fonte.trim() === linha.fonte.trim() ? 'a mesma' : fonte.trim()))).join('; ') || '–',
+      linha.nome.trim() || 'linha sem nome', capacidades.join('; '), ...(comDisparo(p) ? [disparos.join('; ')] : []), linha.fonte.trim() || 'não informada',
     ]];
   });
   return linhas.length ? [tabela('Linhas de disjuntores usadas',
-    ['Linha de disjuntores', 'Capacidade de interrupção', 'Disparo instantâneo', 'I²t', 'Fonte', 'Fonte do I²t'], linhas, [16, 17, 20, 11, 18, 18])] : [];
+    ['Linha de disjuntores', 'Capacidade de interrupção', ...(comDisparo(p) ? ['Disparo instantâneo'] : []), 'Fonte'], linhas,
+    comDisparo(p) ? [22, 30, 24, 24] : [28, 36, 36])] : [];
 }
 
-// Os valores informados para um disjuntor, que passam na frente dos da linha.
-function proprios({ e, p }: DoCurto, curto: ResultadoCurto): Bloco[] {
+// Os valores informados que passam na frente dos da linha de catálogo. O kA escolhido sem linha já está na tabela dos analisados.
+function proprios(c: DoCurto, curto: ResultadoCurto): Bloco[] {
+  const { e, p } = c;
   const { particulares, disjuntores } = p.curto!;
-  const linhas = Object.keys(curto.linhas).flatMap((alvo) => {
-    const { linhaId, capacidade, disparo, energia } = particulares[alvo] ?? {};
-    if (linhaId === undefined && capacidade === undefined && disparo === undefined && energia === undefined) return [];
+  const linhas = locaisDoCurto(c).flatMap(([alvo, local]) => {
+    const { linhaId, capacidade, disparo } = particulares[alvo] ?? {};
+    const doDisparo = comDisparo(p) ? disparo : undefined;
+    if (linhaId === undefined && doDisparo === undefined && (capacidade === undefined || !curto.linhas[alvo]?.linha)) return [];
     const digitando = Object.keys(e.rascunhos[alvo] ?? {}).some((campo) => doCurto(alvo, campo));
     const dito = (v: unknown, texto: () => string) => (digitando || v === undefined ? '–' : texto());
     return [[
-      nomeDoAlvo(p, alvo),
+      local,
       linhaId === undefined ? '–' : disjuntores.find((x) => x.id === linhaId)?.nome.trim() || 'linha sem nome',
       dito(capacidade, () => `${paraCampo(capacidade!.ka)} kA até ${paraCampo(capacidade!.tensao)} V`),
-      dito(disparo, () => `${paraCampo(disparo!)} A`),
-      dito(energia, () => `${formatar(energia!.i2t, 0)} A²s, até ${paraCampo(energia!.ik)} kA e ${paraCampo(energia!.tensao)} V`),
+      ...(comDisparo(p) ? [dito(disparo, () => `${paraCampo(disparo!)} A`)] : []),
     ]];
   });
   return linhas.length ? [tabela('Valores informados para um disjuntor',
-    ['Linha', 'Linha escolhida', 'Capacidade própria', 'Disparo próprio', 'I²t próprio'], linhas, [30, 17, 17, 12, 24])] : [];
+    ['Disjuntor', 'Linha escolhida', 'Capacidade própria', ...(comDisparo(p) ? ['Disparo próprio'] : [])], linhas,
+    comDisparo(p) ? [40, 22, 22, 16] : [44, 28, 28])] : [];
 }
 
-// ---- Resultado por quadro ----
+// ---- Disjuntores analisados ----
 
-// Sem linha no curto e só com cargas de reserva: o trecho não é dimensionado.
-function soDeReserva({ p, quadros }: DoCurto, id: string): boolean {
-  const circuitos = p.circuitos.some((c) => c.id === id) ? p.circuitos.filter((c) => c.id === id) : circuitosAbaixo(p, quadros, id);
-  return circuitos.length > 0 && circuitos.every((c) => c.cargas.length > 0 && c.cargas.every((x) => x.reserva));
-}
-
-function doQuadro(c: DoCurto, curto: ResultadoCurto, q: Quadro): Bloco[] {
+// A tabela, os motivos de quem não passa e a especificação para a compra.
+function analisados(c: DoCurto, curto: ResultadoCurto): Bloco[] {
   const { p, e } = c;
-  const alvos = alvosDoQuadro(p, q).filter(([alvo]) => curto.linhas[alvo] || (!alvo.includes(':') && soDeReserva(c, alvo)));
-  if (!alvos.length) return [];
-  const linhas = alvos.map(([alvo, titulo]) => {
+  const locais = locaisDoCurto(c);
+  if (!locais.length) return [];
+  const disparo = comDisparo(p);
+  const linhas = locais.map(([alvo, local]) => {
     const x = curto.linhas[alvo];
-    if (!x) return [titulo, 'só reserva', '–', '–', '–', '–'];
+    if (!x) return [local, 'só reserva', '–', '–', '–', ...(disparo ? ['–'] : [])];
     return [
-      titulo, textoDoConferido(x), textoDaCorrente(x.noInicio.maxima, x.casas?.maxima),
-      textoDaCorrente(x.disparo ? x.minimaNoFim : null, x.casas?.minima), veredito(x.interrupcao), veredito(x.disparo),
+      local, textoDoConferido(x), textoDoCurto(x.noInicio.maxima, x.casas?.maxima), x.capacidade === null ? '–' : `${paraCampo(x.capacidade)} kA`,
+      VEREDITOS[classeDe(x)], ...(disparo ? [veredito(x.disparo)] : []),
     ];
   });
-  // Os motivos e o que resolve, só do que não atende ou está pendente; o mesmo texto em várias linhas sai uma vez.
+  // Os motivos e o que resolve, só do que não atende ou está pendente; o mesmo texto em vários sai uma vez.
   const motivos = new Map<string, string[]>();
-  for (const [alvo, titulo] of alvos) {
+  for (const [alvo, local] of locais) {
     const x = curto.linhas[alvo];
     const falhas = verificacoesDe(x).filter((v) => v.classe !== 'atende');
     if (!falhas.length) continue;
     const secoes = x.secaoASugerir ? sugerirSecoes(p, e.rascunhos, alvo) : [];
     const texto = [...new Set([...falhas.map((v) => v.texto), ...x.sugestoes, ...secoes])].join(' ');
-    motivos.set(texto, [...(motivos.get(texto) ?? []), titulo]);
+    const chave = `${VEREDITOS[classeDe(x)]}\n${texto}`;
+    motivos.set(chave, [...(motivos.get(chave) ?? []), local]);
   }
+  const especificados = locais.flatMap(([alvo, local]) => (curto.linhas[alvo] ? [[local, curto.linhas[alvo].especificacao ?? '–']] : []));
+  const comI2t = locais.some(([alvo]) => curto.linhas[alvo]?.especificacao?.includes('I²t'));
   return [
-    tabela(`${nomeDoQuadro(q)}: curto-circuito`, ['Linha', 'Disjuntor', 'Ik máx.', 'Ik mín.', 'Interrupção', 'Disparo'], linhas,
-      [28, 23, 11, 11, 14, 13]),
-    ...(motivos.size ? [{ topicos: [...motivos].map(([texto, titulos]) => `${titulos.join(', ')}: ${texto}`) }] : []),
+    tabela('Disjuntores analisados', ['Local', 'Disjuntor', 'Curto no ponto', 'kA do disjuntor', 'Situação', ...(disparo ? ['Disparo'] : [])],
+      linhas, disparo ? [30, 20, 13, 12, 13, 12] : [34, 24, 14, 13, 15]),
+    ...(motivos.size ? [{ topicos: [...motivos].map(([chave, quais]) => {
+      const [classe, texto] = chave.split('\n');
+      return `${classe} – ${quais.join(', ')}: ${texto}`;
+    }) }] : []),
+    ...(especificados.length ? [tabela('Especificação dos disjuntores analisados', ['Local', 'Especificação para compra'], especificados, [30, 70])] : []),
+    ...(comI2t ? [{ texto: 'I²t máximo: o que o cabo suporta (k²·S², NBR 5410, Tabela 30). Compare com o catálogo do disjuntor na compra.' }] : []),
   ];
 }
 
 export function secaoDoCurto(c: DoCurto): Bloco[] {
   const curto = c.r.curto!;
   return [
-    { texto: `Nos disjuntores dos quadros e nos dos circuitos marcados se verifica a interrupção${c.p.curto!.verificarDisparo ? ' e, no fim de cada linha, o disparo instantâneo' : ''}. `
+    { texto: `${escopoDoCurto(comDisparo(c.p))} São analisados os disjuntores dos quadros e os dos circuitos marcados. `
       + 'Os fatores e as hipóteses estão nas premissas.' },
     fonte(c),
     pontos(c, curto),
-    { texto: BARRAMENTO_E_DPS },
+    ...analisados(c, curto),
     ...linhasUsadas(c, curto),
     ...proprios(c, curto),
-    { texto: 'Ik máx.: no ponto do disjuntor. Ik mín.: no fim da linha. “–”: não se aplica ou não calculado.' },
-    ...c.quadros.flatMap((q) => doQuadro(c, curto, q)),
   ];
 }
 

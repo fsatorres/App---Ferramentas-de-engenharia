@@ -62,16 +62,17 @@ test.each<[string, string, boolean, TrafoDaCarga, [string, string]]>([
   ['t', 't:secundario'].forEach((alvo, i) => expect(linhas[alvo].especificacao).toContain(`Disjuntor ${esperados[i].replace(' C', ', curva C')}, mínimo`));
 });
 
-test('o que o app não verifica: muda só com o curto, com o lembrete do barramento e do DPS', () => {
+test('as notas dizem o que o curto verificou, sem lista do que não; desligado, o de sempre', () => {
   const p = projetoComCurto();
   const [ligado] = folhasDe(estudoCom(p));
-  expect(notas(ligado)).not.toContain('Não verifica curto-circuito');
-  expect(notas(ligado)).toContain('Não verifica seletividade, coordenação de retaguarda nem proteção contra choques.');
-  expect(notas(ligado)).toContain('Barramento e DPS precisam suportar a Ik do quadro: o app não verifica.');
+  expect(notas(ligado)).toContain('Curto-circuito: capacidade de interrupção dos disjuntores analisados e disparo no fim da linha. Int.: capacidade de interrupção.');
+  expect(notas(ligado)).not.toMatch(/não verifica|seletividade|choques|Barramento e DPS/i);
+  delete p.curto!.verificarDisparo;
+  expect(notas(folhasDe(estudoCom(p))[0])).not.toContain('disparo');
   p.curto!.ligado = false;
   const [desligado] = folhasDe(estudoCom(p));
   expect(notas(desligado)).toContain('Não verifica curto-circuito, capacidade de interrupção, seletividade nem proteção contra choques.');
-  expect(notas(desligado)).not.toContain('Barramento e DPS');
+  expect(notas(desligado)).not.toContain('Int.');
 });
 
 test('com o curto desligado ou ausente, o desenho é o mesmo', () => {
@@ -112,14 +113,14 @@ test('a linha do transformador ao quadro sai nas notas da folha dele', () => {
   expect(notas(qdg)).not.toContain('5.3.5.3');
 });
 
-test('quadro só de reserva com o geral fixo: “Int. –”, sem marca nem alerta', () => {
+test('quadro só de reserva com o geral fixo: como sem o curto, sem marca nem alerta', () => {
   const p = projetoComCurto();
   p.quadros.push({ ...quadro('QR', { paiId: 'QDG', geral: { corrente: 63 } }), alimentador: structuredClone(p.quadros[1].alimentador) });
   p.circuitos.push(circuito('r', 'QR', 'A', [carga({ reserva: true })], { trecho: structuredClone(p.circuitos[0].trecho) }));
   const e = estudoCom(p);
   const folha = folhasDe(e).find((f) => f.entrada?.geral === '3P 63 A')!;
   expect(calcularComRascunhos(p, {}).curto!.linhas).not.toHaveProperty('QR:geral');
-  expect(folha.entrada!.geralInterrupcao).toEqual({ texto: 'Int. –', alerta: false });
+  expect(folha.entrada!.geralInterrupcao).toBeUndefined();
   expect(textos(desenharFolha(folha))).not.toContain('PENDENTE');
 });
 
@@ -131,7 +132,8 @@ test('sem capacidade ou sem Ik: “–”, nunca ATENDE', () => {
   for (const f of folhasDe(estudoCom(p))) {
     expect(f.ik).toBe('Ik máx. –');
     expect(f.situacao.texto).not.toBe('ATENDE');
-    for (const s of f.saidas.filter((x) => x.alvoId !== null)) expect(s.interrupcao).toBe('Int. –');
+    // Só os alimentadores são analisados aqui: os circuitos não têm marca.
+    for (const s of f.saidas.filter((x) => x.alvoId !== null)) expect(s.interrupcao).toBe(s.tipo === 'quadro' ? 'Int. –' : undefined);
   }
 });
 

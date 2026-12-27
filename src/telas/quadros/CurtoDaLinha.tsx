@@ -2,8 +2,8 @@
 // catálogo e o disparo próprio. Servem à aba do curto, ao detalhe do trecho e à consulta. Nenhuma conta aqui: tudo vem de `curto.ts`.
 import { useMemo, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
-import { emKa, SERIE_DE_KA, textoDaCorrente, verificacoesDe, type CurtoNaLinha, type Verificacao } from '../../modulos/quadros/curto';
-import { nomeDoAlvo, tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Projeto, type Quadro } from '../../modulos/quadros/projeto';
+import { SERIE_DE_KA, textoDaCorrente, textoDoCurto, verificacoesDe, type CurtoNaLinha, type Verificacao } from '../../modulos/quadros/curto';
+import { nomeDoAlvo, tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Projeto } from '../../modulos/quadros/projeto';
 import { sugerirSecoes, type Rascunhos } from '../../modulos/quadros/rascunhos';
 import { paraCampo } from '../../nucleo/numeros';
 import { Selecao } from '../Campo';
@@ -11,7 +11,7 @@ import { Dialogo } from '../Dialogo';
 import { Memoria } from '../ResultadoQueda';
 import { escolherKa, escolherLinha, escreverDisparo, retirarDaAnalise, temDadosDigitados } from './edicao';
 import { CampoNumero } from './Entradas';
-import { nomeDoCircuito, nomeDoQuadro } from './rotulos';
+import { nomeDoCircuito } from './rotulos';
 import type { Editar } from './useProjeto';
 
 const VEREDITOS = { atende: 'ATENDE', 'nao-atende': 'NÃO ATENDE', pendente: 'PENDENTE' };
@@ -20,9 +20,6 @@ export const Veredito = ({ classe }: { classe: Verificacao['classe'] }) => <span
 export const classeDoCurto = (x: CurtoNaLinha): Verificacao['classe'] =>
   (['nao-atende', 'pendente'] as const).find((c) => verificacoesDe(x).some((v) => v.classe === c)) ?? 'atende';
 
-// Em kA, sem o arredondamento fazer um kA insuficiente parecer suficiente; `casas`: as que um motivo precisou a mais.
-export const textoDoCurto = (ik: number | null, casas?: number) => (ik === null ? '–' : casas === undefined ? emKa(ik).texto : textoDaCorrente(ik, casas));
-
 // A tensão entre fases onde está o disjuntor deste alvo, como o cálculo a toma.
 function tensaoDoAlvo(p: Projeto, alvo: string): number | undefined {
   const [id, lado] = alvo.split(/:(secundario|geral)$/);
@@ -30,10 +27,6 @@ function tensaoDoAlvo(p: Projeto, alvo: string): number | undefined {
   if (circuito) return (lado ? tensaoDaCarga(p, circuito) : tensoesDoQuadro(p, circuito.quadroId))?.linha;
   return (lado ? tensoesDoQuadro(p, id) : tensoesDaEntrada(p, id))?.linha;
 }
-
-// Sem geral no quadro, o alimentador da origem é o disjuntor principal. Só na tela: o Word e as pendências não mudam.
-export const nomeDoPrincipal = (q: Quadro): string | null =>
-  (q.paiId === null && !q.transformador ? `Disjuntor principal (alimentador de ${nomeDoQuadro(q)})` : null);
 
 // A pergunta antes de apagar o que foi digitado.
 export function Confirmar({ titulo, acao, aoConfirmar, aoCancelar, children }: {
