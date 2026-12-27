@@ -157,6 +157,13 @@ describe('estudo da 0.7.0', () => {
     expect(JSON.parse(await textoDoBackup())).toMatchObject({ versao: 9, estudos: [JSON.parse(JSON.stringify(e))] });
   });
 
+  test('só com texto por terminar no disjuntor de um circuito: abre analisado', async () => {
+    const e = comoNa070((p) => { p.curto!.particulares = {}; });
+    e.rascunhos = { c2: { 'curto:ka': '1,' } };
+    await banco.estudos.put(structuredClone(e));
+    expect(analisados(await abrir(e.id))).toEqual(['c2']);
+  });
+
   test('importado, também; e desligado, fica como estava', async () => {
     const e = comoNa070();
     await importar(ler(arquivo(e, 9)), 'substituir');

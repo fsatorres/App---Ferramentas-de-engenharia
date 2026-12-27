@@ -1,9 +1,9 @@
 import type { EstudoQuadros } from '../../../estudos/tipos';
-import { carga, circuito, estudoQuadros, projetoComCurto, quadro, trafoDaCarga, transformador } from '../../../testes/quadros';
+import { carga, circuito, estudoQuadros, monofasico, projetoComCurto, quadro, trafoDaCarga, transformador } from '../../../testes/quadros';
 import { ler, sobreposicoes } from '../../../testes/desenho';
 import { LINHAS_PRONTAS } from '../linhasProntas';
 import { casasNoPonto, textoDaCorrente } from '../curto';
-import type { Projeto } from '../projeto';
+import type { Projeto, TrafoDaCarga } from '../projeto';
 import { calcularComRascunhos } from '../rascunhos';
 import { desenharDiagrama, desenharFolha } from './desenho';
 import { montarFolhas, type Folha } from './folhas';
@@ -43,6 +43,23 @@ test('capacidade de interrupção, com a tensão, junto de cada disjuntor', () =
     expect(textos(desenhar(qdg)).filter((t) => t === 'Int. 20 kA/380 V').length).toBeGreaterThanOrEqual(4);
     expect(textos(desenhar(qd1))).toEqual(expect.arrayContaining(['Int. 20 kA/380 V', 'Int. 15 kA/380 V']));
   }
+});
+
+// Os polos da especificação são os que a folha desenha, nos dois trechos.
+test.each<[string, string, boolean, TrafoDaCarga, [string, string]]>([
+  ['uma fase; depois, fase e neutro', 'A', true, monofasico({ tensaoLinha: 220, comNeutro: true, secundario: { disjuntor: 20, secao: 4 } }), ['1P 16 A C', '1P 20 A C']],
+  ['duas fases; depois, dois condutores', 'AB', false, monofasico({ tensaoLinha: 220, secundario: { disjuntor: 20, secao: 4 } }), ['2P 16 A C', '2P 20 A C']],
+  ['três fases nos dois', 'ABC', false, trafoDaCarga({ secundario: { disjuntor: 20, secao: 4 } }), ['3P 16 A C', '3P 20 A C']],
+])('especificação com os polos da folha: %s', (_, fases, comNeutro, transformador, esperados) => {
+  const p = projetoComCurto();
+  p.circuitos.push(circuito('t', 'QDG', fases, [carga({ potencia: 1000 })], { comNeutro, transformador, trecho: { ...p.circuitos[0].trecho } }));
+  p.curto!.particulares.t = { analisar: true };
+  const e = estudoCom(p);
+  const { linhas } = calculo(e).curto!;
+  const saida = daSaida(folhasDe(e)[0], 't');
+  const naFolha = [saida.disjuntor, saida.trafo!.depois.map((x) => x.texto).find((x) => /^\dP /.test(x))];
+  expect(naFolha).toEqual(esperados);
+  ['t', 't:secundario'].forEach((alvo, i) => expect(linhas[alvo].especificacao).toContain(`Disjuntor ${esperados[i].replace(' C', ', curva C')}, mínimo`));
 });
 
 test('o que o app não verifica: muda só com o curto, com o lembrete do barramento e do DPS', () => {

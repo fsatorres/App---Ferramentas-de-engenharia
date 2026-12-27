@@ -38,7 +38,7 @@ test('I²t próprio: com a tensão do quadro mudada, editar um campo apaga o out
   expect(meu(escreverProprio('c2', 'i2t', '20000', 380)(com(guardada)))).toEqual({ energia: { ik: 10, i2t: 20000, tensao: 380 } });
   // E, incompleto, não deixa nada pendente: o I²t não se verifica.
   const depois = escreverProprio('c2', 'i2t', '20000', 380)(com({ ...guardada, tensao: 220 }));
-  expect(calcularComRascunhos(marcarOsComDados(depois.projeto), {}).curto!.linhas.c2.interrupcao.classe).toBe('atende');
+  expect(calcularComRascunhos(marcarOsComDados(depois.projeto, {}), {}).curto!.linhas.c2.interrupcao.classe).toBe('atende');
 });
 
 test('capacidade própria: só a própria edição a passa para a tensão nova', () => {
@@ -80,4 +80,6 @@ test('ligar de novo um projeto da 0.7.0 marca os circuitos com dados próprios; 
   const ligado = ligarCurto(true)(e);
   expect(ligado.projeto.curto!.particulares).toEqual({ ...curto.particulares, c1: { disparo: 100, analisar: true } });
   expect(ligarCurto(false)(e).projeto.curto).toEqual(curto);
+  e.rascunhos = { c2: { 'curto:ka': '1,' } };
+  expect(ligarCurto(true)(e).projeto.curto!.particulares.c2).toEqual({ analisar: true });
 });

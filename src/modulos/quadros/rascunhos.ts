@@ -5,16 +5,12 @@ import { sugerirSecoesNoCurto } from './curto';
 import { dependencias } from './dependencias';
 import {
   alvoDoSecundario, alvoDoTrafo, alvosAnalisados, donoDoTrafo, nomeDaChegada, nomeDoAlvo, nomeDoQuadro, type Projeto, type TrafoDaCarga, type Transformador, type Trecho,
-  DO_UNIFILAR, doUnifilar,
+  DO_CURTO, DO_UNIFILAR, doCurto, doUnifilar,
 } from './projeto';
 import type { Ajuste, Carga } from './tiposDeCarga';
 
 export type Rascunhos = Record<string, Record<string, string>>; // alvoId → campo → texto
 export const DO_PROJETO = 'projeto'; // alvo dos dados gerais e dos fatores das parcelas
-// Alvo dos dados do curto-circuito, com os campos `fonte.<campo>` e `disjuntores.<...>`; os de um disjuntor vão no alvo dele, com
-// o prefixo `curto:`. Por terminar, só prendem o que o curto verifica.
-export const DO_CURTO = 'curto';
-export const doCurto = (alvo: string, campo: string) => alvo === DO_CURTO || campo.startsWith(`${DO_CURTO}:`);
 // O que o curto-circuito verifica e, com o campo por terminar, espera: não o de quem não é analisado, nem o do disparo sem ele, nem
 // o do I²t, que não se verifica.
 export function prendeOCurto(p: Projeto): (alvo: string, campo: string) => boolean {
@@ -27,7 +23,7 @@ export function prendeOCurto(p: Projeto): (alvo: string, campo: string) => boole
 }
 export const ESPECIFICO = 'especifico-'; // o id da parcela de uma carga específica é este mais o da carga
 
-export { DO_UNIFILAR, doUnifilar };
+export { DO_CURTO, DO_UNIFILAR, doCurto, doUnifilar };
 
 export const NOMES_DO_UNIFILAR = {
   barramento: 'Corrente do barramento', reservas: 'Espaços de reserva', quantidade: 'Quantidade de DPS', tensao: 'Tensão do DPS',

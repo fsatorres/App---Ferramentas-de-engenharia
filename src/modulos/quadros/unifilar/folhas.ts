@@ -8,7 +8,7 @@ import { METODOS } from '../../ampacidade/metodos';
 import { casasNoPonto, textoDaCorrente } from '../curto';
 import { fasesValidas, type CausaDoIb, type ResultadoProjeto, type ResultadoQuadro, type ResultadoTrecho } from '../calculo';
 import {
-  alimentadorComNeutro, contaDesde, motivoDoRecomeco, alvoDoSecundario, alvoDoTrafo, alvoDoGeral, donoDaTensao, tensaoDaCarga, nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto,
+  alimentadorComNeutro, contaDesde, motivoDoRecomeco, alvoDoSecundario, alvoDoTrafo, alvoDoGeral, donoDaTensao, polosDepoisDoTrafo, tensaoDaCarga, nomeDoAlvo, nomeDoQuadro, ordemDosQuadros, type Circuito, type Fase, type Projeto,
   type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from '../projeto';
 import { DO_PROJETO, DO_UNIFILAR } from '../rascunhos';
@@ -518,11 +518,8 @@ function itemComTrafo(c: Contexto, x: Circuito): Item {
   const t = x.transformador!;
   const r = c.r.circuitos[x.id];
   const idDepois = alvoDoSecundario(x.id);
-  const monofasico = t.ligacao === 'monofasico';
   const antes = doCircuito(c, x);
-  const depois = noTrecho(c, idDepois, t.secundario, r.secundario!, {
-    fases: monofasico ? (t.comNeutro ? 1 : 2) : 3, neutro: t.comNeutro,
-  });
+  const depois = noTrecho(c, idDepois, t.secundario, r.secundario!, { fases: polosDepoisDoTrafo(t), neutro: t.comNeutro });
   const porAcabar = trechoPorAcabar(c.e.rascunhos, x.id);
   const situacao = situacaoDoCircuito(c.p, r);
   const marca = porAcabar ? marcaPorAcabar(c, x) : marcaDe(situacao);

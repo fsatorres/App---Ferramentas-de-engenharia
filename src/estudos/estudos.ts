@@ -152,11 +152,11 @@ export async function listarEstudos(): Promise<Estudo[]> {
   return estudos.sort((a, b) => alterado(b) - alterado(a));
 }
 
-// O estudo guardado como este app o abre: num projeto da 0.7.0, os circuitos com dados próprios do curto-circuito já marcados. O
-// banco e os arquivos ficam como estão até a próxima gravação.
-function comoSeAbre(guardado: Estudo): Estudo {
+// O estudo guardado, ou a edição por gravar, como este app o abre: num projeto da 0.7.0, os circuitos com dados próprios do
+// curto-circuito já marcados. O banco e os arquivos ficam como estão até a próxima gravação.
+export function comoSeAbre(guardado: Estudo): Estudo {
   if (guardado.modulo !== 'quadros') return guardado;
-  const projeto = marcarOsComDados(guardado.projeto);
+  const projeto = marcarOsComDados(guardado.projeto, guardado.rascunhos);
   return projeto === guardado.projeto ? guardado : { ...guardado, projeto };
 }
 

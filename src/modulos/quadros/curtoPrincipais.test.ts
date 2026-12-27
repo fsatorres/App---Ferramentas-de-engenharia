@@ -143,6 +143,15 @@ describe('disparo, só quando ligado', () => {
     expect(JSON.stringify(k.avisos)).not.toMatch(/disparo|Ik mínima/);
   });
 
+  test.each([['acima da máxima', 99], ['negativa', -1], ['zero', 0]])('desligado, a mínima da fonte %s não conta; ligado, conta', (_, minima) => {
+    const p = longo();
+    const com = (valor: number | null, ligado: Partial<Curto> = {}) =>
+      calcularProjeto({ ...p, curto: { ...p.curto!, fonte: { modo: 'corrente', maxima: 6, minima: valor }, ...ligado } });
+    expect(com(minima)).toEqual(com(null));
+    expect(com(minima)).toMatchObject({ atende: true, pendencias: [], curto: { origem: { maxima: expect.closeTo(6000, 6) } } });
+    expect(com(minima, { verificarDisparo: true }).curto!.pendencias[0].mensagem).toMatch(/Ik mínima/);
+  });
+
   test('ligado: só nas linhas analisadas, e a mínima da fonte volta a ser pedida', () => {
     const k = curtoDe(longo({ verificarDisparo: true }));
     expect(k.linhas.t.disparo!.classe).toBe('nao-atende');
@@ -235,19 +244,27 @@ describe('projetos da 0.7.0', () => {
     ['conferido', { conferido: { referencia: 'x', ik: 1, secao: 1, neutro: null, origemCabo: '', in: 1, curva: 'C', tensao: 1, linhaId: null, dadosDaLinha: null, proprios: null } }],
   ])('circuito com %s próprio passa a analisado, e nada se perde', (_, meu) => {
     const p = referencia({ QDG: DEZ, t: meu });
-    expect(marcarOsComDados(p).curto!.particulares).toEqual({ QDG: DEZ, t: { ...meu, analisar: true } });
+    expect(marcarOsComDados(p, {}).curto!.particulares).toEqual({ QDG: DEZ, t: { ...meu, analisar: true } });
   });
 
   test('pelo trecho depois do transformador, também', () => {
     const p = referencia({ 'm:secundario': { disparo: 100 } });
-    expect(marcarOsComDados(p)).toBe(p); // sem transformador, não vale
+    expect(marcarOsComDados(p, {})).toBe(p); // sem transformador, não vale
     p.circuitos[1].transformador = trafoDaCarga();
-    expect(marcarOsComDados(p).curto!.particulares).toEqual({ 'm:secundario': { disparo: 100 }, m: ANALISAR });
+    expect(marcarOsComDados(p, {}).curto!.particulares).toEqual({ 'm:secundario': { disparo: 100 }, m: ANALISAR });
+  });
+
+  test('só com texto por terminar, no trecho ou no de depois do transformador, também', () => {
+    const p = referencia();
+    p.circuitos[1].transformador = trafoDaCarga();
+    expect(marcarOsComDados(p, { t: { 'curto:ka': '1,' } }).curto!.particulares).toEqual({ t: ANALISAR });
+    expect(marcarOsComDados(p, { 'm:secundario': { 'curto:disparo': '1,' } }).curto!.particulares).toEqual({ m: ANALISAR });
+    for (const x of [{ t: { comprimento: '1,' } }, { t: {} }, { QDG: { 'curto:ka': '1,' } }, { curto: { 'fonte.potencia': '1,' } }] as Rascunhos[]) expect(marcarOsComDados(p, x)).toBe(p);
   });
 
   test('o que não muda é o mesmo projeto: desligado, sem curto, sem dados ou já marcado', () => {
     const ps = [referencia({ t: DEZ }, { ligado: false }), { ...referencia(), curto: undefined }, referencia({ QDG: DEZ }), referencia({ t: { ...DEZ, ...ANALISAR } })];
-    for (const p of ps) expect(marcarOsComDados(p)).toBe(p);
+    for (const p of ps) expect(marcarOsComDados(p, {})).toBe(p);
   });
 });
 

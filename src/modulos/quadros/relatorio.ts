@@ -10,7 +10,7 @@ import { avisoDoDimensionamento, type Criterio } from './dimensionamento';
 import { memoriaDaLinha, normasDoCurto, premissasDoCurto, secaoDoCurto } from './relatorioCurto';
 import {
   alimentadorComNeutro, alvoDoSecundario, alvoDoTrafo, ARRANJO_AUTOMATICO, chaveDeTexto, motivoDoRecomeco, nomeDoTrafo, ordemDosQuadros, tensaoDaCarga, tensoesDaEntrada,
-  tensoesDoQuadro, type Circuito, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
+  polosDepoisDoTrafo, tensoesDoQuadro, type Circuito, type Projeto, type Quadro, type TrafoDaCarga, type Transformador, type Trecho,
 } from './projeto';
 import type { ParcelaDemanda } from './demanda';
 import { calcularComRascunhos, DO_PROJETO, doUnifilar, ESPECIFICO, unifilarPorTerminar, type ResultadoNaTela, doCurto, prendeOCurto } from './rascunhos';
@@ -119,7 +119,7 @@ function partesDe(c: Contexto, x: Circuito): [Parte, Parte] {
     }),
     de('depois', {
       alvoId: alvoDoSecundario(x.id), trecho: t.secundario, r: doCircuito.secundario!,
-      polos: monofasico ? (t.comNeutro ? 1 : 2) : 3, fases: monofasico ? (t.comNeutro ? 'F+N' : '2 cond.') : 'ABC',
+      polos: polosDepoisDoTrafo(t), fases: monofasico ? (t.comNeutro ? 'F+N' : '2 cond.') : 'ABC',
       carregados: monofasico ? 2 : carregadosDe(3, t.comNeutro, t.secundario.neutroCarregado),
     }),
   ];

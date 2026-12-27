@@ -60,6 +60,9 @@ export type TrafoDaCarga = Omit<Transformador, 'ligacao'> & {
   comNeutro: boolean; // do trecho 2
 };
 
+// Os polos do disjuntor do trecho 2.
+export const polosDepoisDoTrafo = ({ ligacao, comNeutro }: TrafoDaCarga): 1 | 2 | 3 => (ligacao !== 'monofasico' ? 3 : comNeutro ? 1 : 2);
+
 export type Quadro = {
   id: string;
   nome: string;
@@ -333,13 +336,13 @@ export function alvosAnalisados(p: Projeto): Set<string> {
 }
 
 // A 0.7.0 verificava todos os circuitos: o que tem algum dado próprio, no trecho ou no de depois do transformador, continua
-// analisado. Só com o curto-circuito ligado; sem o que marcar, devolve o mesmo projeto.
-export function marcarOsComDados(p: Projeto): Projeto {
+// analisado, ainda que o dado seja só um texto por terminar. Só com o curto-circuito ligado; sem o que marcar, devolve o mesmo projeto.
+export function marcarOsComDados(p: Projeto, rascunhos: Record<string, Record<string, string>>): Projeto {
   if (p.curto?.ligado !== true) return p;
   const { particulares } = p.curto;
   const temDados = (alvo: string) => {
     const { analisar: _, ...proprios } = particulares[alvo] ?? {};
-    return Object.keys(proprios).length > 0;
+    return Object.keys(proprios).length > 0 || Object.keys(rascunhos[alvo] ?? {}).some((campo) => doCurto(alvo, campo));
   };
   const marcar = p.circuitos.filter((c) => !circuitoAnalisado(p, c) && (temDados(c.id) || (c.transformador && temDados(alvoDoSecundario(c.id)))));
   if (!marcar.length) return p;
@@ -407,3 +410,7 @@ export const POR_TERMINAR = 'por terminar'; // o campo do desenho cujo texto ain
 // Os campos do desenho levam este prefixo. Nenhum entra no cálculo: por terminar, não são pendência nem prendem resultado.
 export const DO_UNIFILAR = 'unifilar:';
 export const doUnifilar = (campo: string) => campo.startsWith(DO_UNIFILAR);
+// Alvo dos dados do curto-circuito, com os campos `fonte.<campo>` e `disjuntores.<...>`; os de um disjuntor vão no alvo dele, com
+// o prefixo `curto:`. Por terminar, só prendem o que o curto verifica.
+export const DO_CURTO = 'curto';
+export const doCurto = (alvo: string, campo: string) => alvo === DO_CURTO || campo.startsWith(`${DO_CURTO}:`);

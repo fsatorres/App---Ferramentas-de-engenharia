@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 
 // Cada caso segura ou derruba o carregamento do detalhe à vontade.
 const rolados: (string | null)[] = [];
@@ -47,7 +47,8 @@ test('quem passou para outro campo enquanto carregava não perde o foco', async 
 test('a mensagem de falha também vem à vista', async () => {
   const botao = await abrir(Promise.reject(new Error('sem rede')));
   expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível carregar o detalhe.');
-  expect(rolados.at(-1)).toContain('Não foi possível carregar o detalhe.');
+  // A rolagem é de um efeito, que pode vir depois de a mensagem estar na tela.
+  await waitFor(() => expect(rolados.at(-1)).toContain('Não foi possível carregar o detalhe.'));
   botao.remove();
 });
 

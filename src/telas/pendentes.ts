@@ -1,4 +1,4 @@
-import { canonico, nomeGravado, semSobras } from '../estudos/estudos';
+import { canonico, comoSeAbre, nomeGravado, semSobras } from '../estudos/estudos';
 import { estudo as leitor, explicarEdicao } from '../estudos/modulos';
 import type { Estudo } from '../estudos/tipos';
 import { ValorInvalido } from '../estudos/validacao';
@@ -105,7 +105,7 @@ function interpretar(chave: string, texto: string): Pendente | null {
   };
   try {
     const estudo = leitor(guardado, '');
-    if (canonico(estudo) === canonico(guardado)) return { ...comum, estudo, problema: '' };
+    if (canonico(estudo) === canonico(guardado)) return { ...comum, estudo: comoSeAbre(estudo), problema: '' };
     return { ...comum, estudo: null, problema: 'tem dados que só uma versão mais nova conhece' };
   } catch (erro) {
     if (!(erro instanceof ValorInvalido)) throw erro;

@@ -3,9 +3,10 @@ import { banco } from '../estudos/banco';
 import * as estudos from '../estudos/estudos';
 import { MODULOS } from '../estudos/modulos';
 import type { Estudo } from '../estudos/tipos';
+import { calcularComRascunhos } from '../modulos/quadros/rascunhos';
 import { ValorInvalido } from '../estudos/validacao';
 import { estudo } from '../testes/dados';
-import { estudoQuadros } from '../testes/quadros';
+import { estudoQuadros, projetoComCurto } from '../testes/quadros';
 import { anotarPendente, lerPendentes, reterPendente } from './pendentes';
 import { useSalvamento } from './useSalvamento';
 
@@ -175,5 +176,53 @@ describe('estudo que se danificou durante a edição', () => {
     expect(s.current.falhas).toHaveLength(1);
     expect(s.current.falhas[0].acao).toBeUndefined();
     expect(s.current.falhas[0].mensagem).not.toMatch(/continua guardada/);
+  });
+});
+
+describe('edição que a 0.7.0 deixou por gravar', () => {
+  // c1 com 3 kA próprios, num quadro de 6,6 kA: a 0.7.0 o reprovava, e não marcava quem é analisado.
+  const da070 = (nome = 'Editado') => {
+    const projeto = projetoComCurto();
+    delete projeto.curto!.verificarDisparo;
+    projeto.curto!.particulares = { c1: { capacidade: { ka: 3, tensao: 380 } } };
+    return estudoQuadros({ nome, rascunhos: {}, emissoes: [], projeto });
+  };
+  beforeEach(async () => {
+    localStorage.clear();
+    await Promise.all(banco.tables.map((t) => t.clear()));
+  });
+
+  test('a gravação falha: o que se abre vem analisado, e não ATENDE', async () => {
+    await banco.estudos.put(da070('No banco'));
+    anotarPendente(da070());
+    vi.spyOn(banco.estudos, 'put').mockRejectedValue(new Error('disco cheio'));
+    const s = montar();
+    await act(async () => s.current.recuperar());
+    expect(s.current.falhas).toMatchObject([{ mensagem: 'disco cheio' }]);
+    const aberto = await s.current.abrir('quadros-1') as ReturnType<typeof da070>;
+    expect(aberto.nome).toBe('Editado');
+    expect(aberto.projeto.curto!.particulares.c1).toEqual({ analisar: true, capacidade: { ka: 3, tensao: 380 } });
+    const r = calcularComRascunhos(aberto.projeto, aberto.rascunhos);
+    expect(r.curto!.linhas.c1.interrupcao.classe).toBe('nao-atende');
+    expect(r.atende).toBe(false);
+  });
+
+  test('igual à do banco: não é gravada de novo nem vira cópia, sozinha ou com outra mais nova em conflito', async () => {
+    const e = da070();
+    await banco.estudos.put(structuredClone(e));
+    const guardar = (chave: string, quando: string, estudoGuardado: Estudo, vistas: string[] = []) =>
+      localStorage.setItem(`ferramentas-eng:pendente:quadros-1:${chave}`, JSON.stringify({ quando, estudo: estudoGuardado, vistas }));
+    guardar('a', '2026-01-12T10:00:00.000Z', e);
+    const gravar = vi.spyOn(estudos, 'salvarEstudo');
+    const a = montar();
+    await act(async () => a.current.recuperar());
+    expect([gravar.mock.calls.length, lerPendentes(), await banco.estudos.toArray()]).toEqual([0, [], [e]]);
+
+    guardar('a', '2026-01-12T10:00:00.000Z', e);
+    guardar('b', '2026-01-12T11:00:00.000Z', { ...e, cliente: 'outro' }, ['de antes de outra janela gravar']);
+    const b = montar();
+    await act(async () => b.current.recuperar());
+    expect((await banco.estudos.toArray()).map((x) => x.id)).toEqual(['quadros-1']);
+    expect(lerPendentes().filter((x) => x.chave.endsWith(':a'))).toEqual([]);
   });
 });

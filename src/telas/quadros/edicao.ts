@@ -714,10 +714,10 @@ const mudarCurto = (mudar: (c: Curto) => Curto): Mudanca => noProjeto((p) => {
 });
 
 // Desligar guarda os dados.
-export const ligarCurto = (ligado: boolean): Mudanca => noProjeto((p) => {
-  if (p.curto) return marcarOsComDados({ ...p, curto: { ...p.curto, ligado } });
+export const ligarCurto = (ligado: boolean): Mudanca => (e) => noProjeto((p) => {
+  if (p.curto) return marcarOsComDados({ ...p, curto: { ...p.curto, ligado } }, e.rascunhos);
   return ligado ? { ...p, curto: { ligado, fonte: FONTE_VAZIA.transformador, disjuntores: [], particulares: {} } } : p;
-});
+})(e);
 
 // Tira o texto por terminar dos campos que deixaram de existir.
 const semCampos = (e: EstudoQuadros, alvoId: string, prefixo: string): EstudoQuadros =>

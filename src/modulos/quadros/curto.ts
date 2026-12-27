@@ -15,7 +15,7 @@ import {
   type Alcance, type Condutor, type Condutores, type Extremo, type Falta, type FaltaDupla, type Rede, type TipoDeCurto,
 } from './impedancia';
 import {
-  alimentadorComNeutro, alvoDoGeral, alvoDoSecundario, alvoDoTrafo, circuitoAnalisado, circuitosAbaixo, geralDoQuadro, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, nomeDoTrafo, ordemDosQuadros,
+  alimentadorComNeutro, alvoDoGeral, alvoDoSecundario, alvoDoTrafo, circuitoAnalisado, circuitosAbaixo, geralDoQuadro, nomeDoAlvo, nomeDoCircuito, nomeDoQuadro, nomeDoTrafo, ordemDosQuadros, polosDepoisDoTrafo,
   tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Circuito, type Curto, type FaixaDeCorrente, type FonteDeCurto,
   type LinhaDeDisjuntor, type Projeto, type Quadro, type Trecho,
 } from './projeto';
@@ -320,7 +320,8 @@ const SEM_FONTE: Ponto = { maxima: { falta: ESPERA_A_FONTE }, minima: { falta: E
 function calcularFonte(p: Projeto, fonte: FonteDeCurto, indice: ReturnType<typeof indexarCabos>, comDisparo: boolean): Fonte {
   const u = p.tensaoLinha;
   if (fonte?.modo === 'corrente') {
-    const { maxima, minima } = fonte;
+    const { maxima } = fonte;
+    const minima = comDisparo ? fonte.minima : null; // só o disparo a usa
     if (positivo(maxima) && positivo(minima) && !cabe(minima, maxima)) {
       return { ponto: SEM_FONTE, avisos: [], pendencias: ['Fonte do curto-circuito: a Ik mínima não pode ser maior que a máxima.'] };
     }
@@ -375,7 +376,7 @@ function calcularFonte(p: Projeto, fonte: FonteDeCurto, indice: ReturnType<typeo
 
 // Uma linha: um trecho de cabo com o disjuntor dele.
 type Linha = {
-  alvo: string; trecho: Trecho; resultado: ResultadoTrecho | undefined; condutor: Condutor; carregados: number;
+  alvo: string; trecho: Trecho; resultado: ResultadoTrecho | undefined; condutor: Condutor; polos: number; carregados: number;
   tensao: number | undefined; // entre fases
   avisos: string[];
   inicio: Ponto; onde: string; // onde o cabo começa
@@ -708,7 +709,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
       interrupcao: interrupcao.v, ...(disparo && { disparo: disparo.v }), ...(disparo?.comprimentoMaximo !== undefined && { comprimentoMaximo: disparo.comprimentoMaximo }),
       sugestoes: [...interrupcao.sugestoes, ...(disparo?.sugestoes ?? [])], ...(disparo?.secao && { secaoASugerir: true as const }), avisos, linha: usada(achada),
       capacidade: interrupcao.capacidade, kaMinimo: falta(ik) ? null : kaMinimo(ik.ik), i2tMaximo: suporta,
-      especificacao: falta(ik) ? null : especificar(d, semCurva(achada), l.condutor.fases, ik.ik, suporta === null ? null : { i2t: suporta, corrente: correnteNoCabo(l, ik) }),
+      especificacao: falta(ik) ? null : especificar(d, semCurva(achada), l.polos, ik.ik, suporta === null ? null : { i2t: suporta, corrente: correnteNoCabo(l, ik) }),
       disjuntor: conferido(d, achada), ...(Object.keys(casas).length > 0 && { casas }),
     }, daEspera);
   }
@@ -730,7 +731,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
     const pai = p.quadros.find((x) => x.id === paiId);
     const inicio = paiId === null ? fonte.ponto : chegadas.get(paiId) ?? NENHUM;
     const primeiro: Linha = {
-      alvo: q.id, trecho: q.alimentador, resultado: doQuadro, condutor: { fases: 3, neutro: alimentadorComNeutro(q) },
+      alvo: q.id, trecho: q.alimentador, resultado: doQuadro, condutor: { fases: 3, neutro: alimentadorComNeutro(q) }, polos: 3,
       carregados: alimentadorComNeutro(q) ? carregadosDe(3, true, q.alimentador.neutroCarregado) : 3, avisos: [],
       tensao: tensoesDaEntrada(p, q.id)?.linha, inicio, noPonto: DO_QUADRO, onde: pai ? `no quadro ${nomeDoQuadro(pai)}` : 'na origem',
     };
@@ -743,7 +744,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
       });
       const segundo = alvoDoSecundario(q.id);
       chegada = fimDe({
-        alvo: segundo, trecho: trafo.secundario, resultado: doQuadro?.secundario, condutor: DO_QUADRO, avisos: [],
+        alvo: segundo, trecho: trafo.secundario, resultado: doQuadro?.secundario, condutor: DO_QUADRO, polos: 3, avisos: [],
         carregados: carregadosDe(3, true, trafo.secundario.neutroCarregado), tensao: tensoes?.linha,
         inicio: saiu, noPonto: DO_QUADRO, onde: `na saída do ${nomeDoTrafo(q)}`,
       });
@@ -771,7 +772,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
     const quadro = p.quadros.find((q) => q.id === c.quadroId);
     const n = c.fases.length;
     const primeiro: Linha = {
-      alvo: c.id, trecho: c.trecho, resultado: doCircuito, condutor: { fases: n, neutro: c.comNeutro }, avisos: [],
+      alvo: c.id, trecho: c.trecho, resultado: doCircuito, condutor: { fases: n, neutro: c.comNeutro }, polos: n, avisos: [],
       carregados: trafo?.ligacao === 'triangulo-estrela' ? 3 : carregadosDe(n, c.comNeutro, c.trecho.neutroCarregado),
       tensao: tensoesDoQuadro(p, c.quadroId)?.linha, inicio: chegadas.get(c.quadroId) ?? NENHUM, noPonto: DO_QUADRO, onde: `no quadro ${quadro ? nomeDoQuadro(quadro) : 'sem nome'}`,
     };
@@ -786,7 +787,7 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
     if (semRetorno) listar(segundo, SEM_RETORNO);
     const condutor: Condutor = { fases: monofasico ? 2 : 3, neutro: trafo.comNeutro };
     verificar({
-      alvo: segundo, trecho: trafo.secundario, resultado: doCircuito?.secundario, condutor, noPonto: condutor,
+      alvo: segundo, trecho: trafo.secundario, resultado: doCircuito?.secundario, condutor, polos: polosDepoisDoTrafo(trafo), noPonto: condutor,
       carregados: monofasico ? 2 : carregadosDe(3, trafo.comNeutro, trafo.secundario.neutroCarregado), tensao: tensoes?.linha,
       avisos: [`Um curto entre o ${nomeDoTrafo(c)} e o disjuntor do trecho depois dele não é verificado.`], onde: `na saída do ${nomeDoTrafo(c)}`,
       inicio: semDados ? semTrafo(c) : semRetorno ? nosDois(() => ({ falta: SEM_RETORNO })) : seguir(fimDe(primeiro), (rede, x) => {
