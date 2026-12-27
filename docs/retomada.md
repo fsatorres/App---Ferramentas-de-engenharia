@@ -2,7 +2,7 @@
 
 Atualizado em 26/12/2026. Ramo atual: `etapa-1h`, que contém os anteriores. O `main` vai até a 0.4.1; juntar versões novas depois que o usuário testar e aprovar.
 
-**Site publicado:** https://fsatorres.github.io/App---Ferramentas-de-engenharia/, versão 0.7.1, ramo `gh-pages` (só o `dist` e `.nojekyll`). O repositório é público: conferir o conteúdo antes de cada envio. Publicar versão nova só com a confirmação do usuário. Em http://localhost:4173 ainda está a 0.4.1.
+**Site publicado:** https://fsatorres.github.io/App---Ferramentas-de-engenharia/, versão 0.7.2, ramo `gh-pages` (só o `dist` e `.nojekyll`). O repositório é público: conferir o conteúdo antes de cada envio. Publicar versão nova só com a confirmação do usuário. Em http://localhost:4173 ainda está a 0.4.1.
 
 **Versão 0.4.3 (82d1ea8), publicada em 25/12/2026:** corrige a queda dos alimentadores com cargas entre duas fases e na terceira, que saía menor que a real até a 0.4.2.
 
@@ -10,9 +10,9 @@ Atualizado em 26/12/2026. Ramo atual: `etapa-1h`, que contém os anteriores. O `
 
 **Versão 0.6.0 (48201a9), publicada em 26/12/2026 com autorização do usuário (gh-pages 89078f9), substituída pela 0.7.0 no mesmo dia.** Transformador para carga específica, dentro de um circuito ([plano](plano-etapa-1e.md)), e correção da queda própria dos circuitos de duas fases com neutro e cargas de fatores de potência diferentes, que até a 0.5.0 podia sair até uns 6% (relativo) menor que a real. 2.478 testes e 44 no Chrome; revisões finais sem achado crítico ou importante. Compilada em `app-nova-versao-0.6.0`, ao lado do repositório.
 
-**Versão 0.7.2 (439caa5), pronta em 26/12/2026, NÃO publicada: espera a confirmação do usuário.** A fonte do curto se preenche sozinha ([plano](plano-etapa-1h.md)). 3.028 testes e 48 no Chrome; revisão final "pronta para publicar". Compilada em `app-nova-versao-0.7.2`, ao lado do repositório. Exemplos `exemplo-k-*`.
+**Versão 0.7.2 (439caa5), publicada em 26/12/2026 com autorização do usuário (gh-pages bcc4e83), em teste por ele.** A fonte do curto se preenche sozinha ([plano](plano-etapa-1h.md)). 3.028 testes e 48 no Chrome; revisão final "pronta para publicar". Compilada em `app-nova-versao-0.7.2`, ao lado do repositório. Exemplos `exemplo-k-*`.
 
-**Versão 0.7.1 (d8b58af), publicada em 26/12/2026 com autorização do usuário (gh-pages 71f4533), em teste por ele.** Curto-circuito simplificado a pedido dele ([plano](plano-etapa-1g.md)) e disjuntor em lista na tabela de circuitos. 2.912 testes e 47 no Chrome; revisão final "pronta para publicar". Compilada em `app-nova-versao-0.7.1`, ao lado do repositório. Exemplos `exemplo-j-*`.
+**Versão 0.7.1 (d8b58af), publicada em 26/12/2026 com autorização do usuário (gh-pages 71f4533), substituída pela 0.7.2 no mesmo dia.** Curto-circuito simplificado a pedido dele ([plano](plano-etapa-1g.md)) e disjuntor em lista na tabela de circuitos. 2.912 testes e 47 no Chrome; revisão final "pronta para publicar". Compilada em `app-nova-versao-0.7.1`, ao lado do repositório. Exemplos `exemplo-j-*`.
 
 **Versão 0.7.0 (962e9c6), publicada em 26/12/2026 com autorização do usuário (gh-pages a656d49), substituída pela 0.7.1 no mesmo dia.** Curto-circuito básico ([projeto](projeto-etapa-1f.md), [plano](plano-etapa-1f.md)): interrupção, disparo e aquecimento do cabo. 2.872 testes e 47 no Chrome; revisão final "pronta para publicar". Compilada em `app-nova-versao-0.7.0`, ao lado do repositório. Exemplos `exemplo-i-*`.
 
