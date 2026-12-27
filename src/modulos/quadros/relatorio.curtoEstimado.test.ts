@@ -107,8 +107,8 @@ test('sem cargas e sem disjuntor fixado: o Word diz que é o menor da tabela', a
   e.projeto.quadros = [{ ...e.projeto.quadros[0], alimentador: { ...e.projeto.quadros[0].alimentador, disjuntor: null } }];
   e.projeto.curto!.particulares = {};
   const { texto, fonte } = await gerar(e);
-  expect(fonte['Potência (kVA)']).toBe('15, o menor da tabela: o projeto ainda não tem cargas');
-  expect(texto).toContain('Potência do transformador estimada em 15 kVA, o menor da tabela: o projeto ainda não tem cargas.');
+  expect(fonte['Potência (kVA)']).toBe('15, o menor da tabela: ainda não há demanda');
+  expect(texto).toContain('Potência do transformador estimada em 15 kVA, o menor da tabela: ainda não há demanda.');
   expect(texto).not.toContain('demanda de 0 kVA');
 });
 

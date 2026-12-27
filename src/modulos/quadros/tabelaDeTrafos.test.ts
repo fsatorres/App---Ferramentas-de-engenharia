@@ -263,6 +263,6 @@ test('o disjuntor fixado depois do transformador do quadro da origem também seg
 
 test('sem carga, o resumo não fala em demanda de 0 kVA; na rua, segue a suposição', () => {
   const semCargas = { kva: 0, de: 'demanda' } as const;
-  expect(resumoDaPlaca(adotar(fonte()), false, semCargas)).toBe('15 kVA, o menor da tabela: o projeto ainda não tem cargas · 3,5% (ETU-109.6)');
+  expect(resumoDaPlaca(adotar(fonte()), false, semCargas)).toBe('15 kVA, o menor da tabela: ainda não há demanda · 3,5% (ETU-109.6)');
   expect(resumoDaPlaca(adotar(fonte({ alimenta: 'rua' })), true, semCargas)).toContain('suposição para o transformador da rua');
 });

@@ -174,7 +174,7 @@ export function deOndeAPotencia({ kva, de, in: corrente }: DemandaNaOrigem): str
 
 // Sem carga nem disjuntor fixado não há demanda a citar: diz-se de onde saiu a potência.
 export const semCargas = ({ kva, de }: DemandaNaOrigem) => de === 'demanda' && kva === 0;
-export const MENOR_DA_TABELA = 'o menor da tabela: o projeto ainda não tem cargas';
+export const MENOR_DA_TABELA = 'o menor da tabela: ainda não há demanda';
 
 // A linha que resume o transformador adotado.
 export function resumoDaPlaca(placa: PlacaAdotada, daRua: boolean, demanda: DemandaNaOrigem | null): string {
