@@ -1,6 +1,6 @@
 # Ponto de retomada
 
-Atualizado em 26/12/2026. Ramo atual: `etapa-1g`, que contém os anteriores. O `main` vai até a 0.4.1; juntar versões novas depois que o usuário testar e aprovar.
+Atualizado em 26/12/2026. Ramo atual: `etapa-1h`, que contém os anteriores. O `main` vai até a 0.4.1; juntar versões novas depois que o usuário testar e aprovar.
 
 **Site publicado:** https://fsatorres.github.io/App---Ferramentas-de-engenharia/, versão 0.7.1, ramo `gh-pages` (só o `dist` e `.nojekyll`). O repositório é público: conferir o conteúdo antes de cada envio. Publicar versão nova só com a confirmação do usuário. Em http://localhost:4173 ainda está a 0.4.1.
 
@@ -10,11 +10,23 @@ Atualizado em 26/12/2026. Ramo atual: `etapa-1g`, que contém os anteriores. O `
 
 **Versão 0.6.0 (48201a9), publicada em 26/12/2026 com autorização do usuário (gh-pages 89078f9), substituída pela 0.7.0 no mesmo dia.** Transformador para carga específica, dentro de um circuito ([plano](plano-etapa-1e.md)), e correção da queda própria dos circuitos de duas fases com neutro e cargas de fatores de potência diferentes, que até a 0.5.0 podia sair até uns 6% (relativo) menor que a real. 2.478 testes e 44 no Chrome; revisões finais sem achado crítico ou importante. Compilada em `app-nova-versao-0.6.0`, ao lado do repositório.
 
+**Versão 0.7.2 (439caa5), pronta em 26/12/2026, NÃO publicada: espera a confirmação do usuário.** A fonte do curto se preenche sozinha ([plano](plano-etapa-1h.md)). 3.028 testes e 48 no Chrome; revisão final "pronta para publicar". Compilada em `app-nova-versao-0.7.2`, ao lado do repositório. Exemplos `exemplo-k-*`.
+
 **Versão 0.7.1 (d8b58af), publicada em 26/12/2026 com autorização do usuário (gh-pages 71f4533), em teste por ele.** Curto-circuito simplificado a pedido dele ([plano](plano-etapa-1g.md)) e disjuntor em lista na tabela de circuitos. 2.912 testes e 47 no Chrome; revisão final "pronta para publicar". Compilada em `app-nova-versao-0.7.1`, ao lado do repositório. Exemplos `exemplo-j-*`.
 
 **Versão 0.7.0 (962e9c6), publicada em 26/12/2026 com autorização do usuário (gh-pages a656d49), substituída pela 0.7.1 no mesmo dia.** Curto-circuito básico ([projeto](projeto-etapa-1f.md), [plano](plano-etapa-1f.md)): interrupção, disparo e aquecimento do cabo. 2.872 testes e 47 no Chrome; revisão final "pronta para publicar". Compilada em `app-nova-versao-0.7.0`, ao lado do repositório. Exemplos `exemplo-i-*`.
 
 **Depois:** queda em média tensão e, por último, o diagrama de blocos com a geração solar e o quadro CC.
+
+## Etapa 1, entrega 6c: fonte do curto preenchida sozinha (0.7.2)
+- Pedido do usuário: ele não costuma saber os dados do transformador. O app estima a potência e usa impedância e perdas de tabela, tudo editável.
+- Potência estimada: o maior entre a demanda, a corrente do alimentador e o disjuntor principal fixado. Rede da rua: 150 kVA, suposição.
+- Quem alimenta segue a origem do projeto.
+- Tabelas: Energisa ETU-109.6, EDP ES.DT.PDN.01.05.015, Enel nº 88. A óleo de 1000 e 1500 kVA: 5,0%, estimativa.
+- Estimativa sempre dita na tela, no Word e na folha. Não impede ATENDE.
+- Arquivo na versão 11 com os campos novos; a 0.7.1 o recusa sem alterar nada.
+- Limites aceitos: cargas entre fases ou vários quadros na origem podem estimar um tamanho acima; sem as perdas, o curto pode ser até cerca de 5% maior que o calculado.
+- Fora: transformador monofásico na rua; tabela nos transformadores entre quadros e dentro de circuito.
 
 ## Etapa 1, entrega 6b: curto-circuito simplificado (0.7.1)
 **Vale o que está aqui; o que a entrega 6 diz de conferência no catálogo, I²t por faixa e pendência por I²t deixou de valer.**
