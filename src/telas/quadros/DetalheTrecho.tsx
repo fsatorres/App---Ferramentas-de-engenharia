@@ -25,13 +25,13 @@ import { Memoria } from '../ResultadoQueda';
 import { SeletorFamilia } from '../SeletorCabo';
 import { useConsulta } from '../useConsulta';
 import { TabelaDeCargas } from './Cargas';
-import { BlocoDoCurto } from './CurtoDaLinha';
+import { BlocoDoCurto, useRetirada } from './CurtoDaLinha';
 import { escolhaDeDisjuntor, opcoesDeDisjuntor } from './ListaDeDisjuntor';
 import { DadosDoTransformador } from './DadosDoTransformador';
 import {
   atualizarFamilia, caboDesatualizado, escolherFamilia, escolherGeral, escreverNoTrecho, escreverObservacao,
   marcarTrafo, mudarCircuito,
-  AVISO_DO_MOTIVO, levaOMotivo, mudarInstalacao, mudarTrafo, mudarTrecho, retirarTrafo, temAutomatico, trafoAlterado, analisar, retirarDaAnalise,
+  AVISO_DO_MOTIVO, levaOMotivo, mudarInstalacao, mudarTrafo, mudarTrecho, retirarTrafo, temAutomatico, trafoAlterado, analisar,
 } from './edicao';
 import { AvisoDoCircuito, useAvisos } from './avisos';
 import { CampoNumero, Marca } from './Entradas';
@@ -363,6 +363,7 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
   alvoId: string; estudo: EstudoQuadros; resultado: ResultadoProjeto; catalogo: Cabo[]; editar: Editar; aoFechar: () => void; focar?: boolean;
 }) {
   const avisos = useAvisos();
+  const retirada = useRetirada(estudo, editar);
   const { projeto } = estudo;
   const circuito: Circuito | undefined = projeto.circuitos.find((c) => c.id === alvoId);
   const quadro = projeto.quadros.find((q) => q.id === alvoId);
@@ -447,8 +448,9 @@ export function DetalheTrecho({ alvoId, estudo, resultado, catalogo, editar, aoF
             aoMudar={(t) => editar(escreverObservacao(alvoId, t))} />
           {projeto.curto?.ligado && (
             <Marca rotulo="Analisar curto-circuito" marcada={circuitoAnalisado(projeto, circuito)}
-              aoMudar={(sim) => editar(sim ? analisar(alvoId) : retirarDaAnalise(alvoId))} />
+              aoMudar={(sim) => (sim ? editar(analisar(alvoId)) : retirada.retirar(alvoId))} />
           )}
+          {retirada.dialogo}
           <TabelaDeCargas key={alvoId} nome="Cargas do circuito" alvo={alvoId} cargas={circuito.cargas} rascunhos={estudo.rascunhos}
             editar={editar} adicionar="Adicionar carga" />
           <TemTransformador key={`marca ${alvoId}`} dono={circuito} estudo={estudo} editar={editar} />

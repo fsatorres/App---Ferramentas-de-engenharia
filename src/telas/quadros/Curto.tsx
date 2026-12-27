@@ -14,14 +14,14 @@ import { DO_CURTO, prendeOCurto } from '../../modulos/quadros/rascunhos';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { Cabo } from '../../nucleo/tipos';
 import { Campo, Selecao } from '../Campo';
-import { Dialogo } from '../Dialogo';
 import { SeletorFamilia } from '../SeletorCabo';
 import {
-  AJUDA_DO_I2T, classeDoCurto, DisparoProprio, EscolhaDaLinha, Especificacao, ListaDeKa, textoDoCurto, useSecoes, Veredito,
+  AJUDA_DO_I2T, classeDoCurto, Confirmar, DisparoProprio, EscolhaDaLinha, Especificacao, ListaDeKa, nomeDoPrincipal, textoDoCurto, useRetirada,
+  useSecoes, Veredito,
 } from './CurtoDaLinha';
 import {
   acrescentarLinha, acrescentarNaLinha, analisar, escolherCaboDaFonte, escreverNaFonte, escreverNaLinha, escreverNoCaboDaFonte, excluirLinha, inDaFaixa, ligarCurto,
-  marcarCaboDaFonte, moverLinha, mudarCaboDaFonte, mudarLinha, retirarDaAnalise, retirarDaLinha, temAutomatico, trocarFonte, verificarDisparo, type CampoDaFonte,
+  marcarCaboDaFonte, moverLinha, mudarCaboDaFonte, mudarLinha, retirarDaLinha, temAutomatico, trocarFonte, verificarDisparo, type CampoDaFonte,
 } from './edicao';
 import { CampoNumero, Marca } from './Entradas';
 import { nomeDoQuadro } from './rotulos';
@@ -32,18 +32,6 @@ type Edicao = { estudo: EstudoQuadros; editar: Editar };
 const MEDIA_TENSAO = 'Dada pela concessionária. Em branco, o app supõe uma rede muito forte';
 
 // ---- Fonte ----
-
-// A pergunta antes de apagar o que foi digitado.
-function Confirmar({ titulo, acao, aoConfirmar, aoCancelar, children }: {
-  titulo: string; acao: string; aoConfirmar: () => void; aoCancelar: () => void; children: string;
-}) {
-  return (
-    <Dialogo titulo={titulo} aoCancelar={aoCancelar}
-      acoes={[{ texto: acao, perigo: true, aoEscolher: () => { aoCancelar(); aoConfirmar(); } }]}>
-      <p>{children} Não há como desfazer.</p>
-    </Dialogo>
-  );
-}
 
 // Há texto por terminar em algum campo do curto que comece assim. O do I²t não conta: não há onde o terminar, nem prende nada.
 const porTerminar = (estudo: EstudoQuadros, prefixo: string) => Object.keys(estudo.rascunhos[DO_CURTO] ?? {})
@@ -340,7 +328,7 @@ function itensDe({ projeto }: EstudoQuadros, curto: ResultadoCurto, q: Quadro): 
     if (!circuito) {
       if (!linha) return [];
       const de = alvo === q.id ? (pai ? `sai do ${nomeDoQuadro(pai)}` : 'na origem') : alvo === alvoDoGeral(q.id) ? 'na entrada' : undefined;
-      return [{ alvo, titulo, linha, de }];
+      return [{ alvo, titulo: (alvo === q.id && nomeDoPrincipal(q)) || titulo, linha, de }];
     }
     // O trecho depois do transformador só aparece se existe.
     if (!circuitoAnalisado(projeto, circuito) || (alvo !== circuito.id && !circuito.transformador)) return [];
@@ -352,8 +340,7 @@ function itensDe({ projeto }: EstudoQuadros, curto: ResultadoCurto, q: Quadro): 
 
 const FRASE = { 'nao-atende': 'não atende', pendente: 'está pendente' };
 
-function Disjuntor({ alvo, titulo, linha, de, retirar, estudo, curto, editar, aoIr }: Item & DaAba) {
-  const interrompe = linha?.interrupcao.classe === 'atende';
+function Disjuntor({ alvo, titulo, linha, de, retirar, estudo, curto, editar, aoIr, aoRetirar }: Item & DaAba & { aoRetirar: (circuitoId: string) => void }) {
   const disparo = linha?.disparo && linha.disparo.classe !== 'atende' ? linha.disparo.classe : undefined;
   // O aviso da linha sem proteção já está na caixa do fim.
   const avisos = linha?.avisos.filter((m) => !Object.values(curto.semProtecao).includes(m)) ?? [];
@@ -368,19 +355,18 @@ function Disjuntor({ alvo, titulo, linha, de, retirar, estudo, curto, editar, ao
         <>
           <div className="campo"><span className="rotulo">Disjuntor</span><span>{d ? [`${paraCampo(d.in)} A`, d.curva && `curva ${d.curva}`].filter(Boolean).join(', ') : '–'}</span></div>
           <div className="campo"><span className="rotulo">Curto no ponto</span><strong>{textoDoCurto(linha.noInicio.maxima, linha.casas?.maxima)}</strong></div>
-          <ListaDeKa alvo={alvo} linha={linha} estudo={estudo} editar={editar} />
+          <ListaDeKa alvo={alvo} linha={linha} estudo={estudo} editar={editar} de={titulo} />
           <Veredito classe={classeDoCurto(linha)} />
         </>
       ) : <span className="ajuda resto">Sem carga: nada a verificar.</span>}
       <div className="resto">
-        {linha && !interrompe && <p>{linha.interrupcao.texto}</p>}
-        {linha?.interrupcao.classe === 'nao-atende' && <p>{linha.sugestoes[0]}</p>}
+        {linha && linha.interrupcao.classe !== 'atende' && <p>{linha.interrupcao.naTela ?? linha.interrupcao.texto}</p>}
         {disparo && <p>O disparo no fim da linha {FRASE[disparo]}: veja abaixo.</p>}
         {avisos.map((m) => <p className="ajuda" key={m}>{m}</p>)}
         {linha?.especificacao && <Especificacao texto={linha.especificacao} de={titulo} />}
         {editar && linha && <EscolhaDaLinha alvo={alvo} estudo={estudo} editar={editar} />}
         {editar && retirar && (
-          <button type="button" aria-label={`Retirar da análise: ${titulo}`} onClick={() => editar(retirarDaAnalise(retirar))}>Retirar da análise</button>
+          <button type="button" aria-label={`Retirar da análise: ${titulo}`} onClick={() => aoRetirar(retirar)}>Retirar da análise</button>
         )}
       </div>
     </div>
@@ -394,6 +380,10 @@ function Pontos(props: DaAba) {
   const quadros = quadrosEmOrdem(estudo);
   const outros = quadros.flatMap((q) => projeto.circuitos.filter((c) => c.quadroId === q.id && !circuitoAnalisado(projeto, c)));
   const comI2t = Object.values(curto.linhas).some((x) => x.especificacao?.includes('I²t'));
+  const retirada = useRetirada(estudo, editar);
+  // A lista só escolhe: no Windows, as setas na lista fechada já a mudariam.
+  const [escolhido, escolher] = useState('');
+  const aAnalisar = outros.some((c) => c.id === escolhido) ? escolhido : '';
   return (
     <>
       <h3>Corrente em cada ponto</h3>
@@ -406,19 +396,23 @@ function Pontos(props: DaAba) {
           <section key={q.id} className="ponto" aria-label={`Quadro ${nome}`}>
             <h4>
               <span>Quadro {nome}</span>
-              <strong>{textoDoCurto(maxima, casasNoPonto(curto, maxima))}</strong>
-              {maxima !== null && <span className="minimo">Disjuntor de {paraCampo(kaMinimo(maxima))} kA ou mais</span>}
+              <span className="valor"><small>Curto no quadro</small><strong>{textoDoCurto(maxima, casasNoPonto(curto, maxima))}</strong></span>
+              {maxima !== null && <span className="minimo">Disjuntores neste quadro: {paraCampo(kaMinimo(maxima))} kA ou mais</span>}
             </h4>
-            {itens.map((i) => <Disjuntor key={i.alvo} {...i} {...props} />)}
+            {itens.map((i) => <Disjuntor key={i.alvo} {...i} {...props} aoRetirar={retirada.retirar} />)}
             {curto.avisosDosQuadros[q.id] && <p className="aviso">{curto.avisosDosQuadros[q.id]}</p>}
           </section>
         );
       })}
       {comI2t && <p className="ajuda">{AJUDA_DO_I2T}</p>}
       {editar && outros.length > 0 && (
-        <Selecao rotulo="Analisar outro circuito" valor="" aoMudar={(id) => id && editar(analisar(id))}
-          opcoes={[['', 'Escolha…'], ...outros.map((c): [string, string] => [c.id, nomeDoAlvo(projeto, c.id)])]} />
+        <div className="analisar-outro">
+          <Selecao rotulo="Analisar outro circuito" valor={aAnalisar} aoMudar={escolher}
+            opcoes={[['', 'Escolha…'], ...outros.map((c): [string, string] => [c.id, nomeDoAlvo(projeto, c.id)])]} />
+          <button type="button" disabled={!aAnalisar} onClick={() => { editar(analisar(aAnalisar)); escolher(''); }}>Analisar</button>
+        </div>
       )}
+      {retirada.dialogo}
     </>
   );
 }

@@ -3,13 +3,15 @@
 import { useMemo, useState } from 'react';
 import type { EstudoQuadros } from '../../estudos/tipos';
 import { emKa, SERIE_DE_KA, textoDaCorrente, verificacoesDe, type CurtoNaLinha, type Verificacao } from '../../modulos/quadros/curto';
-import { tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Projeto } from '../../modulos/quadros/projeto';
+import { nomeDoAlvo, tensaoDaCarga, tensoesDaEntrada, tensoesDoQuadro, type Projeto, type Quadro } from '../../modulos/quadros/projeto';
 import { sugerirSecoes, type Rascunhos } from '../../modulos/quadros/rascunhos';
 import { paraCampo } from '../../nucleo/numeros';
 import { Selecao } from '../Campo';
+import { Dialogo } from '../Dialogo';
 import { Memoria } from '../ResultadoQueda';
-import { escolherKa, escolherLinha, escreverDisparo } from './edicao';
+import { escolherKa, escolherLinha, escreverDisparo, retirarDaAnalise, temDadosDigitados } from './edicao';
 import { CampoNumero } from './Entradas';
+import { nomeDoCircuito, nomeDoQuadro } from './rotulos';
 import type { Editar } from './useProjeto';
 
 const VEREDITOS = { atende: 'ATENDE', 'nao-atende': 'NÃO ATENDE', pendente: 'PENDENTE' };
@@ -29,22 +31,59 @@ function tensaoDoAlvo(p: Projeto, alvo: string): number | undefined {
   return (lado ? tensoesDoQuadro(p, id) : tensoesDaEntrada(p, id))?.linha;
 }
 
+// Sem geral no quadro, o alimentador da origem é o disjuntor principal. Só na tela: o Word e as pendências não mudam.
+export const nomeDoPrincipal = (q: Quadro): string | null =>
+  (q.paiId === null && !q.transformador ? `Disjuntor principal (alimentador de ${nomeDoQuadro(q)})` : null);
+
+// A pergunta antes de apagar o que foi digitado.
+export function Confirmar({ titulo, acao, aoConfirmar, aoCancelar, children }: {
+  titulo: string; acao: string; aoConfirmar: () => void; aoCancelar: () => void; children: string;
+}) {
+  return (
+    <Dialogo titulo={titulo} aoCancelar={aoCancelar}
+      acoes={[{ texto: acao, perigo: true, aoEscolher: () => { aoCancelar(); aoConfirmar(); } }]}>
+      <p>{children} Não há como desfazer.</p>
+    </Dialogo>
+  );
+}
+
+// Retirar um circuito da análise: pergunta antes só quando há o que perder. `dialogo` vai onde não saia com a linha.
+export function useRetirada(estudo: EstudoQuadros, editar: Editar | undefined) {
+  const [id, perguntar] = useState<string | null>(null);
+  const circuito = estudo.projeto.circuitos.find((c) => c.id === id);
+  return {
+    retirar: (circuitoId: string) => (temDadosDigitados(estudo, circuitoId) ? perguntar(circuitoId) : editar?.(retirarDaAnalise(circuitoId))),
+    dialogo: circuito && (
+      <Confirmar titulo="Retirar da análise" acao="Retirar" aoCancelar={() => perguntar(null)} aoConfirmar={() => editar?.(retirarDaAnalise(circuito.id))}>
+        {`Os dados do ${nomeDoCircuito(circuito).replace('Circuito', 'circuito')} no curto-circuito serão apagados.`}
+      </Confirmar>
+    ),
+  };
+}
+
 type DoAlvo = { alvo: string; linha: CurtoNaLinha; estudo: EstudoQuadros; editar?: Editar };
 const kA = (v: number) => `${paraCampo(v)} kA`;
 
-// O kA do disjuntor: a lista ou, na consulta, só o que vale.
-export function ListaDeKa({ alvo, linha, estudo, editar }: DoAlvo) {
+// O kA que vale e, se não foi escolhido para este disjuntor, a linha de catálogo de onde veio.
+function kaQueVale(linha: CurtoNaLinha, estudo: EstudoQuadros, alvo: string): string {
+  if (linha.capacidade === null) return '–';
+  const doCatalogo = !estudo.projeto.curto!.particulares[alvo]?.capacidade && linha.linha;
+  return `${kA(linha.capacidade)}${doCatalogo ? `, do catálogo (${linha.linha!.nome.trim() || 'linha sem nome'})` : ''}`;
+}
+
+// O kA do disjuntor: a lista ou, na consulta, só o que vale. `de`: o disjuntor, no nome acessível da lista.
+export function ListaDeKa({ alvo, linha, estudo, editar, de }: DoAlvo & { de?: string }) {
   const { capacidade } = estudo.projeto.curto!.particulares[alvo] ?? {};
   const tensao = tensaoDoAlvo(estudo.projeto, alvo);
   if (!editar || tensao === undefined) {
-    return <div className="campo"><span className="rotulo">kA do disjuntor</span><span>{linha.capacidade === null ? '–' : kA(linha.capacidade)}</span></div>;
+    return <div className="campo"><span className="rotulo">kA do disjuntor</span><span>{kaQueVale(linha, estudo, alvo)}</span></div>;
   }
   // O escolhido para uma tensão menor, ou com o texto antigo por terminar, não vale: a lista volta a pedir.
   const vale = capacidade && tensao <= capacidade.tensao && estudo.rascunhos[alvo]?.['curto:ka'] === undefined ? capacidade.ka : null;
   const serie = [...new Set([...SERIE_DE_KA, ...[linha.kaMinimo, vale].filter((x): x is number => x !== null)])].sort((a, b) => a - b);
   const vazio = !capacidade && linha.capacidade !== null ? `Do catálogo: ${kA(linha.capacidade)}` : 'Escolha…';
   return (
-    <Selecao rotulo="kA do disjuntor" valor={vale === null ? '' : String(vale)}
+    <Selecao rotulo="kA do disjuntor" nome={`kA do disjuntor, ${de ?? nomeDoAlvo(estudo.projeto, alvo)}`} valor={vale === null ? '' : String(vale)}
       aoMudar={(v) => editar(escolherKa(alvo, v ? Number(v) : null, tensao))}
       opcoes={[['', vazio], ...serie.map((x): [string, string] => [String(x), `${kA(x)}${x === linha.kaMinimo ? ' (mínimo)' : ''}`])]} />
   );
@@ -101,28 +140,33 @@ function Numero({ rotulo, valor, tipo }: { rotulo: string; valor: string; tipo?:
 
 const citacao = ({ nome, fonte }: NonNullable<CurtoNaLinha['linha']>) => `${nome.trim() || 'sem nome'}${fonte.trim() && ` (${fonte.trim()})`}`;
 
-// Só o que o cálculo diz; `secoes`: as sugestões de seção, que só a linha aberta calcula.
-export function ResumoDoCurto({ linha, secoes = [] }: { linha: CurtoNaLinha; secoes?: string[] }) {
-  const sugestoes = [...linha.sugestoes, ...secoes];
-  const verificacoes = ([['Interrupção', linha.interrupcao], ['Disparo', linha.disparo]] as const)
-    .flatMap(([nome, v]) => (v ? [{ nome, ...v }] : []));
+// Só o que o cálculo diz; `secoes`: as sugestões de seção, que só a linha aberta calcula. `consulta`: a do celular, curta.
+export function ResumoDoCurto({ linha, secoes = [], consulta }: {
+  linha: CurtoNaLinha; secoes?: string[]; consulta?: { alvo: string; estudo: EstudoQuadros };
+}) {
+  const { interrupcao, disparo } = linha;
+  // A primeira sugestão da interrupção reprovada já é o texto curto dela.
+  const sugestoes = [...linha.sugestoes.slice(consulta && interrupcao.classe === 'nao-atende' ? 1 : 0), ...secoes];
+  const verificacoes = ([['Interrupção', interrupcao], ['Disparo', disparo]] as const)
+    .flatMap(([nome, v]) => (v ? [{ nome, ...v, dito: !consulta ? v.texto : v.classe !== 'atende' ? v.naTela ?? v.texto : null }] : []));
   return (
     <>
       <dl className="numeros">
-        <Numero rotulo="Ik máxima no disjuntor" valor={textoDoCurto(linha.noInicio.maxima, linha.casas?.maxima)} tipo={linha.noInicio.tipo} />
-        {linha.disparo && <Numero rotulo="Ik mínima no fim" valor={textoDaCorrente(linha.minimaNoFim, linha.casas?.minima)} tipo={linha.tipoDaMinima} />}
+        <Numero rotulo={consulta ? 'Curto no ponto' : 'Ik máxima no disjuntor'} valor={textoDoCurto(linha.noInicio.maxima, linha.casas?.maxima)} tipo={linha.noInicio.tipo} />
+        {disparo && <Numero rotulo="Ik mínima no fim" valor={textoDaCorrente(linha.minimaNoFim, linha.casas?.minima)} tipo={linha.tipoDaMinima} />}
       </dl>
+      {consulta && <p>kA do disjuntor: {kaQueVale(linha, consulta.estudo, consulta.alvo)}</p>}
       <ul className="verificacoes-do-curto">
         {verificacoes.map((v) => (
           <li key={v.nome}>
             <span><strong>{v.nome}</strong> <Veredito classe={v.classe} /></span>
-            <span>{v.texto}</span>
+            {v.dito && <span>{v.dito}</span>}
           </li>
         ))}
       </ul>
       {sugestoes.length > 0 && <ul className="sugestoes" aria-label="O que resolve">{sugestoes.map((s) => <li key={s}>{s}</li>)}</ul>}
       {linha.especificacao && <Especificacao texto={linha.especificacao} />}
-      {linha.linha && <p className="ajuda">Linha de disjuntores: {citacao(linha.linha)}</p>}
+      {!consulta && linha.linha && <p className="ajuda">Linha de disjuntores: {citacao(linha.linha)}</p>}
       {linha.avisos.map((m) => <p className="aviso" key={m}>{m}</p>)}
     </>
   );

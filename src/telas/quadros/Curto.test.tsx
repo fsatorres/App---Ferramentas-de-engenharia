@@ -41,11 +41,12 @@ const gravado = async (conferir: (e: EstudoQuadros) => void) =>
 const campo = (rotulo: string) => screen.getByLabelText<HTMLInputElement>(rotulo, { exact: true });
 // Cada quadro é uma região; cada disjuntor analisado, um grupo com o nome dele.
 const TOMADAS = 'Circuito 1 “Tomadas”';
+const PRINCIPAL = 'Disjuntor principal (alimentador de QDG)';
 const FRACO = { analisar: true, capacidade: { ka: 1, tensao: 380 } } as const;
 const quadroDe = (nome: string) => screen.getByRole('region', { name: `Quadro ${nome}` });
 const item = (nome: string) => screen.getByRole('group', { name: nome });
 const itemQueHa = (nome: string) => screen.queryByRole('group', { name: nome });
-const kaDe = (nome: string) => within(item(nome)).getByRole<HTMLSelectElement>('combobox', { name: 'kA do disjuntor' });
+const kaDe = (nome: string) => within(item(nome)).getByRole<HTMLSelectElement>('combobox', { name: `kA do disjuntor, ${nome}` });
 const opcoesDe = (lista: HTMLElement) => within(lista).getAllByRole('option').map((o) => o.textContent);
 const recolhido = (titulo: string) => screen.getByText(titulo, { selector: 'summary' }).closest('details')!;
 const abrirRecolhido = (usuario: ReturnType<typeof userEvent.setup>, titulo: string) => usuario.click(screen.getByText(titulo, { selector: 'summary' }));
@@ -91,7 +92,7 @@ test('a fonte nos dois modos, com a potência de curto em branco explicada e o c
   // Por terminar, prende o que o curto verifica.
   await usuario.type(campo('Comprimento do cabo'), 'x');
   await gravado((e) => expect(e.rascunhos.curto).toEqual({ 'fonte.cabo.comprimento': '15x' }));
-  expect(within(quadroDe('QDG')).queryByText(/Disjuntor de .* kA ou mais/)).not.toBeInTheDocument();
+  expect(within(quadroDe('QDG')).queryByText(/Disjuntores neste quadro/)).not.toBeInTheDocument();
 
   await usuario.selectOptions(campo('Fonte informada por'), 'corrente');
   await confirmar(usuario, 'Trocar o modo da fonte', 'Trocar');
@@ -214,12 +215,13 @@ test('corrente em cada ponto: um bloco por quadro, com a Ik e o kA mínimo, e os
   await pontos();
   const ik = calcularProjeto(estudo().projeto).curto!.quadros;
   for (const nome of ['QDG', 'QD1']) {
-    expect(quadroDe(nome)).toHaveTextContent(`Disjuntor de ${String(kaMinimo(ik[nome].maxima!)).replace('.', ',')} kA ou mais`);
+    expect(quadroDe(nome)).toHaveTextContent(`Curto no quadro`);
+    expect(quadroDe(nome)).toHaveTextContent(`Disjuntores neste quadro: ${String(kaMinimo(ik[nome].maxima!)).replace('.', ',')} kA ou mais`);
     expect(within(quadroDe(nome)).getByRole('heading').querySelector('strong')).toHaveTextContent(/^\d+,\d+ kA$/);
   }
   expect(quadroDe('QDG').compareDocumentPosition(quadroDe('QD1')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(within(quadroDe('QDG')).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual([
-    'Alimentador de QDG', TOMADAS, 'Circuito 3 “Torno”', 'Circuito 3 “Torno”, depois do transformador',
+    PRINCIPAL, TOMADAS, 'Circuito 3 “Torno”', 'Circuito 3 “Torno”, depois do transformador',
   ]);
   const c1 = item(TOMADAS);
   expect(c1).toHaveTextContent('16 A, curva C');
@@ -257,10 +259,13 @@ test('lista de kA: a série com o mínimo marcado; escolher grava o kA com a ten
   expect(kaDe(TOMADAS)).toHaveValue('');
   expect(opcoesDe(kaDe(TOMADAS))).toEqual(['Escolha…', ...SERIE_DE_KA.map((x) => `${String(x).replace('.', ',')} kA${x === minimo ? ' (mínimo)' : ''}`)]);
   expect(item(TOMADAS)).toHaveTextContent('PENDENTE');
-  expect(item(TOMADAS)).toHaveTextContent('Escolha o kA do disjuntor');
+  const dito = `${String(minimo).replace('.', ',')} kA ou mais`;
+  expect(item(TOMADAS)).toHaveTextContent(`Escolha um disjuntor de ${dito}.`);
+  expect(item(TOMADAS)).not.toHaveTextContent('o curto aqui é de');
   await usuario.selectOptions(kaDe(TOMADAS), '3');
   expect(item(TOMADAS)).toHaveTextContent('NÃO ATENDE');
-  expect(item(TOMADAS)).toHaveTextContent('Use um disjuntor de');
+  expect(item(TOMADAS)).toHaveTextContent(`Use um disjuntor de ${dito} em 380 V.`);
+  expect(item(TOMADAS)).not.toHaveTextContent('Capacidade de interrupção');
   await usuario.selectOptions(kaDe(TOMADAS), String(minimo));
   expect(item(TOMADAS)).toHaveTextContent('ATENDE');
   expect(item(TOMADAS)).not.toHaveTextContent('NÃO ATENDE');
@@ -280,7 +285,7 @@ test('lista de kA: o do catálogo, o valor fora da série, o texto antigo por te
   expect(kaDe('Circuito 2 “Forno”')).toHaveValue('22');
   // Escolhido para 220 V e agora em 380 V: volta a pedir.
   expect(kaDe('Circuito 3 “Torno”')).toHaveValue('');
-  expect(item('Circuito 3 “Torno”')).toHaveTextContent('escolhido para até 220 V');
+  expect(item('Circuito 3 “Torno”')).toHaveTextContent(/escolhido para até 220 V, e ele está em 380 V\. Escolha um disjuntor de [\d,]+ kA ou mais\./);
   await usuario.selectOptions(kaDe(TOMADAS), '25');
   await gravado((x) => {
     expect(x.rascunhos.c1).toBeUndefined();
@@ -290,7 +295,7 @@ test('lista de kA: o do catálogo, o valor fora da série, o texto antigo por te
   expect(within(kaDe(TOMADAS)).getByRole('option', { name: 'Do catálogo: 20 kA' })).toBeInTheDocument();
 });
 
-test('analisar outro circuito acrescenta a linha; retirar apaga os dados do curto dele, nos dois trechos', async () => {
+test('analisar outro circuito: a lista só escolhe e o botão acrescenta; retirar apaga os dados do curto nos dois trechos', async () => {
   const e = estudo((_, k) => { k.particulares.c1.disparo = 100; });
   e.rascunhos = { 'c3:secundario': { 'curto:disparo': '2x' }, c3: { 'curto:ka': '1x' } };
   const usuario = await abrir(e);
@@ -299,6 +304,10 @@ test('analisar outro circuito acrescenta a linha; retirar apaga os dados do curt
   expect(within(quadroDe('QDG')).queryByText(/Os disjuntores dos circuitos também/)).not.toBeInTheDocument();
   expect(screen.getAllByRole('button', { name: /^Retirar da análise/ })).toHaveLength(3); // um por circuito
   await usuario.click(screen.getByRole('button', { name: 'Retirar da análise: Circuito 3 “Torno”' }));
+  await confirmar(usuario, 'Retirar da análise', 'Cancelar');
+  expect(item('Circuito 3 “Torno”')).toBeInTheDocument();
+  await usuario.click(screen.getByRole('button', { name: 'Retirar da análise: Circuito 3 “Torno”' }));
+  await confirmar(usuario, 'Retirar da análise', 'Retirar');
   expect(itemQueHa('Circuito 3 “Torno”')).not.toBeInTheDocument();
   expect(itemQueHa('Circuito 3 “Torno”, depois do transformador')).not.toBeInTheDocument();
   expect(quadroDe('QDG')).toHaveTextContent(/Curto neste quadro: [\d,]+ kA\. Os disjuntores dos circuitos também precisam suportar/);
@@ -307,12 +316,34 @@ test('analisar outro circuito acrescenta a linha; retirar apaga os dados do curt
     expect(x.rascunhos).toEqual({});
   });
   await usuario.selectOptions(screen.getByRole('combobox', { name: 'Analisar outro circuito' }), 'c3');
+  expect(itemQueHa('Circuito 3 “Torno”')).not.toBeInTheDocument();
+  await usuario.click(screen.getByRole('button', { name: 'Analisar' }));
   expect(item('Circuito 3 “Torno”, depois do transformador')).toBeInTheDocument();
   await gravado((x) => expect(x.projeto.curto!.particulares.c3).toEqual({ analisar: true }));
+  // Só com o kA escolhido, não há o que perguntar.
+  await usuario.selectOptions(kaDe('Circuito 3 “Torno”'), '25');
+  await usuario.click(screen.getByRole('button', { name: 'Retirar da análise: Circuito 3 “Torno”' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(itemQueHa('Circuito 3 “Torno”')).not.toBeInTheDocument();
+});
+
+test.each<[string, Curto['particulares'], Record<string, Record<string, string>>?]>([
+  ['disparo', { c1: { analisar: true, disparo: 100 } }],
+  ['linha escolhida', { c1: { analisar: true, linhaId: 'l1' } }],
+  ['I²t antigo', { c1: { analisar: true, energia: { ik: 5, i2t: 1000, tensao: 380 } } }],
+  ['disparo por terminar', { c1: { analisar: true } }, { c1: { 'curto:disparo': '2x' } }],
+])('retirar pergunta antes quando há %s digitado', async (_, particulares, rascunhos = {}) => {
+  const e = estudo((_p, k) => { k.particulares = particulares; });
+  e.rascunhos = rascunhos;
+  const usuario = await abrir(e);
+  await pontos();
+  await usuario.click(screen.getByRole('button', { name: `Retirar da análise: ${TOMADAS}` }));
+  await confirmar(usuario, 'Retirar da análise', 'Retirar');
+  expect(itemQueHa(TOMADAS)).not.toBeInTheDocument();
 });
 
 test('circuito marcado e sem carga continua na tela, para poder ser retirado', async () => {
-  const usuario = await abrir(estudo((p) => { p.circuitos[0].cargas[0].reserva = true; }));
+  const usuario = await abrir(estudo((p, k) => { p.circuitos[0].cargas[0].reserva = true; k.particulares.c1 = { analisar: true }; }));
   await pontos();
   expect(item(TOMADAS)).toHaveTextContent('Sem carga: nada a verificar.');
   await usuario.click(screen.getByRole('button', { name: `Retirar da análise: ${TOMADAS}` }));
@@ -331,6 +362,15 @@ test('no detalhe do circuito, a marca "Analisar curto-circuito"', async () => {
   await gravado((e) => expect(e.projeto.curto!.particulares.c1).toEqual({ analisar: true }));
   await usuario.click(marcaDoCircuito);
   await gravado((e) => expect(e.projeto.curto!.particulares.c1).toBeUndefined());
+  // Com o disparo digitado, desmarcar pergunta antes.
+  await usuario.click(marcaDoCircuito);
+  await usuario.selectOptions(within(detalhe).getByRole('combobox', { name: /^Linha de disjuntores/ }), 'l1');
+  await usuario.click(marcaDoCircuito);
+  await confirmar(usuario, 'Retirar da análise', 'Cancelar');
+  expect(marcaDoCircuito).toBeChecked();
+  await usuario.click(marcaDoCircuito);
+  await confirmar(usuario, 'Retirar da análise', 'Retirar');
+  expect(marcaDoCircuito).not.toBeChecked();
 });
 
 test('o disparo vem recolhido e desligado, sem a Ik mínima da fonte; ligado, mostra a mínima e a situação por linha', async () => {
@@ -366,6 +406,27 @@ test('com o disparo reprovado, o bloco abre sozinho, com as sugestões; o dispar
   expect(disparo()).toHaveTextContent('o comprimento máximo é de');
   await usuario.type(within(disparo()).getByLabelText('Disparo instantâneo próprio'), '50');
   await gravado((e) => expect(e.projeto.curto!.particulares.c1.disparo).toBe(50));
+});
+
+test('não atende por pouco: o disparo mostra a Ik mínima com as casas do motivo', async () => {
+  const usuario = await abrir(estudo());
+  await pontos();
+  await abrirRecolhido(usuario, DISPARO);
+  const disparo = () => item(`Disparo de ${TOMADAS}`);
+  const minima = calcularProjeto(estudo().projeto).curto!.linhas.c1.minimaNoFim!;
+  await usuario.type(within(disparo()).getByLabelText('Disparo instantâneo próprio'), (minima + 0.2).toFixed(2).replace('.', ','));
+  const dita = /Ik mínima de ([\d.]+,\d+) A/.exec(disparo().textContent!)![1];
+  expect(disparo()).toHaveTextContent(new RegExp(`Ik mínima no fim ${dita.replace('.', '\\.')} A`));
+});
+
+test('cada faixa diz a que In serve; no limite entre duas, vale a do menor', async () => {
+  const faixa = (de: number, ate: number) => ({ de, ate, disparo: null, energia: null });
+  const usuario = await abrir(soEasy9((k) => { k.disjuntores[0].correntes = [faixa(6, 10), faixa(10, 16), faixa(16, 63)]; }));
+  await pontos();
+  await abrirRecolhido(usuario, CATALOGOS);
+  await clicar(usuario, 'Editar Easy9 6 kA');
+  expect(screen.getAllByText(/^Para (o disjuntor|os disjuntores) de/).map((x) => x.textContent))
+    .toEqual(['Para os disjuntores de 6 e 10 A.', 'Para o disjuntor de 16 A.', 'Para os disjuntores de 20 a 63 A.']);
 });
 
 test('os avisos do projeto ficam numa caixa só, no fim', async () => {
@@ -441,7 +502,7 @@ test('no celular, a consulta mostra a corrente, os disjuntores e a especificaç�
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   expect(screen.queryByText(CATALOGOS)).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /^Retirar da análise/ })).not.toBeInTheDocument();
-  expect(item('Alimentador de QDG')).toHaveTextContent(/kA do disjuntor\s*20 kA/);
+  expect(item(PRINCIPAL)).toHaveTextContent(/kA do disjuntor\s*20 kA, do catálogo \(Linha A\)/);
   expect(item(TOMADAS)).toHaveTextContent('Disjuntor 1P 16 A, curva C');
   await abrirRecolhido(usuario, DISPARO);
   expect(item(`Disparo de ${TOMADAS}`)).toHaveTextContent('Ik mínima no fim');
@@ -449,6 +510,21 @@ test('no celular, a consulta mostra a corrente, os disjuntores e a especificaç�
   const cartao = screen.getAllByRole('listitem').find((li) => within(li).queryByText(/Tomadas/, { selector: 'strong' }))!;
   expect(cartao).toHaveTextContent('Ik mínima no fim');
   expect(cartao).toHaveTextContent('Interrupção');
+  expect(cartao).toHaveTextContent(/Curto no ponto\s*\d+,\d+ kA/);
+  expect(cartao).toHaveTextContent(/kA do disjuntor: 20 kA, do catálogo \(Linha A\)/);
+  const consulta = screen.getByRole('region', { name: 'Curto-circuito no quadro' });
+  expect(consulta).toHaveTextContent(/Curto no quadro: \d+,\d+ kA/);
+  expect(within(consulta).getByText(PRINCIPAL)).toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent('Ik máxima');
+});
+
+test('no celular, a frase do que falta aparece uma vez, curta', async () => {
+  simularCelular();
+  await abrir(estudo((_, k) => { k.disjuntores = []; k.particulares = { c1: { analisar: true } }; }), 'Quadros');
+  const cartao = screen.getAllByRole('listitem').find((li) => within(li).queryByText(/Tomadas/, { selector: 'strong' }))!;
+  expect(within(cartao).getAllByText(/Escolha um disjuntor de/)).toHaveLength(1);
+  expect(cartao).not.toHaveTextContent('Escolha o kA do disjuntor');
+  expect(cartao).toHaveTextContent('kA do disjuntor: –');
 });
 
 // ---- Editor de disjuntores ----

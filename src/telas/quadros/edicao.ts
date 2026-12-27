@@ -837,6 +837,12 @@ export const verificarDisparo = (verificar: boolean): Mudanca => mudarCurto(({ v
 // Só o alvo do circuito leva a marca, que vale pelos dois trechos dele.
 export const analisar = (circuitoId: string): Mudanca => mudarParticular(circuitoId, (d) => ({ ...d, analisar: true }));
 
+// Há no curto-circuito dele algo digitado que dá trabalho refazer: aí se pergunta antes de retirar. O kA só se escolhe.
+const DIGITADOS = ['disparo', 'linhaId', 'energia', 'conferido'] as const;
+export const temDadosDigitados = ({ projeto, rascunhos }: EstudoQuadros, circuitoId: string): boolean =>
+  [circuitoId, alvoDoSecundario(circuitoId)].some((alvo) => DIGITADOS.some((c) => projeto.curto?.particulares[alvo]?.[c] !== undefined)
+    || rascunhos[alvo]?.[`${DO_CURTO}:disparo`] !== undefined);
+
 // Sai tudo o que era do curto-circuito dele, nos dois trechos, com o texto por terminar: senão voltaria marcado ao abrir.
 export const retirarDaAnalise = (circuitoId: string): Mudanca => (e) => {
   const alvos = [circuitoId, alvoDoSecundario(circuitoId)];

@@ -72,13 +72,14 @@ type Lista = Base & {
   disabled?: boolean;
 };
 
-export function Selecao({ rotulo, unidade, erro, ajuda, aviso, valor, aoMudar, opcoes, disabled, title }: Lista & { title?: string }) {
+// `nome`: o nome acessível, quando o rótulo visível se repete em várias listas.
+export function Selecao({ rotulo, unidade, erro, ajuda, aviso, valor, aoMudar, opcoes, disabled, title, nome }: Lista & { title?: string; nome?: string }) {
   const id = useId();
   const base = { rotulo, unidade, erro, ajuda, aviso };
   return (
     <Moldura {...base} id={id}>
       <select
-        id={id} value={valor} disabled={disabled} title={title} onChange={(e) => aoMudar(e.target.value)}
+        id={id} value={valor} disabled={disabled} title={title} aria-label={nome} onChange={(e) => aoMudar(e.target.value)}
         aria-invalid={erro ? true : undefined} aria-describedby={descricao(id, base)}
       >
         {listaDeOpcoes(opcoes)}

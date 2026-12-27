@@ -23,7 +23,10 @@ import { ativas, errosDoTrafo } from './rede';
 import { errosDoTrafoDaCarga } from './trafoDoCircuito';
 import { erroDasTensoes, errosDaPlaca, type Placa } from './transformador';
 
-export type Verificacao = { classe: 'atende' | 'nao-atende' | 'pendente'; texto: string; passos: Passo[] };
+export type Verificacao = {
+  classe: 'atende' | 'nao-atende' | 'pendente'; texto: string; passos: Passo[];
+  naTela?: string; // como a linha da tela o diz, sem repetir a corrente e o kA que ela já mostra
+};
 export type CurtoNoPonto = { maxima: number | null; tipo: TipoDeCurto | null }; // A
 export type CurtoNaLinha = {
   noInicio: CurtoNoPonto; // onde o disjuntor está: no trecho 2 de um quadro e no geral, o barramento do quadro
@@ -501,7 +504,11 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
     } else if (falta(capacidade)) {
       const { texto, casas } = emKa(ik.ik);
       if (casas > 2) aMais = casas;
-      v = pendente(`${capacidade.falta && `${capacidade.falta} `}Escolha o kA do disjuntor: o curto aqui é de ${texto}; use ${paraCampo(kaMinimo(ik.ik))} kA ou mais.`, passos);
+      const antes = capacidade.falta && `${capacidade.falta} `;
+      v = {
+        ...pendente(`${antes}Escolha o kA do disjuntor: o curto aqui é de ${texto}; use ${paraCampo(kaMinimo(ik.ik))} kA ou mais.`, passos),
+        naTela: `${antes}Escolha um disjuntor de ${paraCampo(kaMinimo(ik.ik))} kA ou mais.`,
+      };
     } else {
       const atende = cabe(ik.ik / 1000, capacidade.ka);
       const par = parComparado(capacidade.ka, ik.ik / 1000, TOLERANCIA);
@@ -510,7 +517,10 @@ function percorrer(p: Projeto, r: ResultadoProjeto, porTerminar: PorTerminar, pe
       if (par.casas > 2) aMais = par.casas;
       const referencia = `${passos[0].referencia}. Capacidade de interrupção: ${capacidade.fonte}`;
       v = { classe: atende ? 'atende' : 'nao-atende', texto, passos: [{ ...passos[0], referencia, casas, limite: capacidade.ka * 1000, comparacao: texto }] };
-      if (!atende) sugestoes.push(`Use um disjuntor de ${paraCampo(kaMinimo(ik.ik))} kA ou mais em ${paraCampo(d.tensao)} V.`);
+      if (!atende) {
+        v.naTela = `Use um disjuntor de ${paraCampo(kaMinimo(ik.ik))} kA ou mais em ${paraCampo(d.tensao)} V.`;
+        sugestoes.push(v.naTela);
+      }
     }
     return { v, sugestoes, capacidade: falta(capacidade) ? null : capacidade.ka, casas: aMais };
   }

@@ -4,12 +4,12 @@ import type { ResultadoNaTela } from '../../modulos/quadros/rascunhos';
 import {
   cargasPorTerminar, correnteDe, linhasDosQuadrosAbaixo, potenciaDoCircuito, situacaoDoCircuito, viaDoTrafo,
 } from '../../modulos/quadros/resumo';
-import { desdeOSecundario } from '../../modulos/quadros/projeto';
+import { alvoDoGeral, alvoDoSecundario, desdeOSecundario } from '../../modulos/quadros/projeto';
 import { formatar, paraCampo } from '../../nucleo/numeros';
 import type { EstudoAberto } from '../useEstudoAberto';
 import { DadosDoTransformador } from './AbasSobDemanda';
-import { textoDaCorrente } from '../../modulos/quadros/curto';
-import { ResumoDoCurto } from './CurtoDaLinha';
+import { verificacoesDe } from '../../modulos/quadros/curto';
+import { nomeDoPrincipal, ResumoDoCurto, textoDoCurto } from './CurtoDaLinha';
 import { DemandaPorQuadro, Parcelas, RelacaoDeCarga, ResumoDaDemanda } from './Demanda';
 import { ArvoreDeQuadros, FatoresDoQuadro, NumerosDoQuadro } from './Quadros';
 import { nomeDoCircuito, nomeDoQuadro, textoDasFases } from './rotulos';
@@ -30,20 +30,22 @@ export function ConsultaDaDemanda({ estudo, resultado, aoIr, aoAbrir }: {
 }
 
 // A Ik no barramento e as verificações do que chega ao quadro.
-function CurtoDoQuadro({ resultado, quadroId }: { resultado: ResultadoNaTela; quadroId: string }) {
+function CurtoDoQuadro({ estudo, resultado, quadroId }: { estudo: EstudoQuadros; resultado: ResultadoNaTela; quadroId: string }) {
+  const quadro = estudo.projeto.quadros.find((q) => q.id === quadroId)!;
   const r = resultado.quadros[quadroId];
   const ik = resultado.curto!.quadros[quadroId];
   const linhas = ([
-    ['Alimentador', r.curto], ['Depois do transformador', r.secundario?.curto], ['Disjuntor geral', r.curtoDoGeral],
-  ] as const).flatMap(([titulo, linha]) => (linha ? [{ titulo, linha }] : []));
+    [nomeDoPrincipal(quadro) ?? 'Alimentador', quadroId, r.curto], ['Depois do transformador', alvoDoSecundario(quadroId), r.secundario?.curto],
+    ['Disjuntor geral', alvoDoGeral(quadroId), r.curtoDoGeral],
+  ] as const).flatMap(([titulo, alvo, linha]) => (linha ? [{ titulo, alvo, linha }] : []));
   return (
     <section className="curto-do-trecho" aria-label="Curto-circuito no quadro">
       <h3>Curto-circuito no quadro</h3>
-      <p>Ik máxima no barramento: <strong>{textoDaCorrente(ik?.maxima ?? null)}</strong>{ik?.tipo && ` (${ik.tipo})`}</p>
-      {linhas.map(({ titulo, linha }) => (
+      <p>Curto no quadro: <strong>{textoDoCurto(ik?.maxima ?? null)}</strong>{ik?.tipo && ` (${ik.tipo})`}</p>
+      {linhas.map(({ titulo, alvo, linha }) => (
         <div key={titulo} className="cartao">
           <strong>{titulo}</strong>
-          <ResumoDoCurto linha={linha} />
+          <ResumoDoCurto linha={linha} consulta={{ alvo, estudo }} />
         </div>
       ))}
     </section>
@@ -67,7 +69,7 @@ export function ConsultaDosQuadros({ salvamento, estudo, resultado, quadroId, ao
       {quadro.transformador && (
         <DadosDoTransformador key={`trafo ${quadroId}`} salvamento={salvamento} dono={quadro} estudo={estudo} resultado={resultado} />
       )}
-      {resultado.curto && <CurtoDoQuadro resultado={resultado} quadroId={quadroId} />}
+      {resultado.curto && <CurtoDoQuadro estudo={estudo} resultado={resultado} quadroId={quadroId} />}
       <FatoresDoQuadro key={quadroId} quadro={quadro} estudo={estudo} resultado={resultado} />
       <h3>Circuitos</h3>
       {circuitos.length === 0 && abaixo.length === 0 && <p className="ajuda">Nenhum circuito neste quadro.</p>}
@@ -81,6 +83,8 @@ export function ConsultaDosQuadros({ salvamento, estudo, resultado, quadroId, ao
           const potencia = potenciaDoCircuito(c, cargasPorTerminar(estudo.rascunhos));
           const { comprimento, eletroduto } = c.trecho;
           const porTerminar = estudo.rascunhos[c.id]?.comprimento !== undefined;
+          // O que o resumo do curto já diz, mais curto, não se repete.
+          const doCurto = new Set([r.curto, r.secundario?.curto].flatMap((x) => verificacoesDe(x).map((v) => v.texto)));
           return (
             <li key={c.id} className="cartao" data-alvo={c.id}>
               <div className="cabecalho">
@@ -109,12 +113,12 @@ export function ConsultaDosQuadros({ salvamento, estudo, resultado, quadroId, ao
                   {formatar(r.quedaPct, 2)}%{r.quedaAcumuladaPct ? `, acumulada ${formatar(r.quedaAcumuladaPct, 2)}%${desdeOSecundario(projeto, c.quadroId)}` : ''}
                 </span>
               )}
-              {!comTrafo && r.pendencias.map((m) => <span key={m} className="erro">{m}</span>)}
-              {r.curto && <ResumoDoCurto linha={r.curto} />}
+              {!comTrafo && r.pendencias.filter((m) => !doCurto.has(m)).map((m) => <span key={m} className="erro">{m}</span>)}
+              {r.curto && <ResumoDoCurto linha={r.curto} consulta={{ alvo: c.id, estudo }} />}
               {r.secundario?.curto && (
                 <>
                   <strong>Depois do transformador</strong>
-                  <ResumoDoCurto linha={r.secundario.curto} />
+                  <ResumoDoCurto linha={r.secundario.curto} consulta={{ alvo: alvoDoSecundario(c.id), estudo }} />
                 </>
               )}
             </li>

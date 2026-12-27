@@ -8,9 +8,10 @@ const capturar = async (page: Page, nome: string) => {
   if (PASTA) await page.screenshot({ path: `${PASTA}/${nome}.png` });
 };
 const TOMADAS = 'Circuito 1 “Tomadas”';
+const PRINCIPAL = 'Disjuntor principal (alimentador de QDG)';
 const item = (page: Page, nome: string) => page.getByRole('group', { name: nome, exact: true });
 const quadro = (page: Page, nome: string) => page.getByRole('region', { name: `Quadro ${nome}`, exact: true });
-const kaDe = (page: Page, nome: string) => item(page, nome).getByRole('combobox', { name: 'kA do disjuntor' });
+const kaDe = (page: Page, nome: string) => item(page, nome).getByRole('combobox', { name: `kA do disjuntor, ${nome}` });
 const noAlto = (seletor: ReturnType<typeof item>) => seletor.evaluate((e) => e.scrollIntoView({ block: 'start' }));
 const aba = (page: Page, nome: string) => page.getByRole('button', { name: nome, exact: true }).click();
 
@@ -65,22 +66,25 @@ test('curto-circuito no notebook: a corrente, o kA até atender, outro circuito 
   await montar(page);
   await ligar(page);
   await expect(quadro(page, 'QDG').getByRole('heading')).toContainText('6,55 kA');
-  await expect(quadro(page, 'QDG').getByRole('heading')).toContainText('Disjuntor de 10 kA ou mais');
+  await expect(quadro(page, 'QDG').getByRole('heading')).toContainText('Disjuntores neste quadro: 10 kA ou mais');
   await expect(item(page, TOMADAS)).toHaveCount(0);
   await capturar(page, '1366-1-fonte');
 
   // Cada disjuntor analisado, até atender.
-  await kaDe(page, 'Alimentador de QDG').selectOption('6');
-  await expect(item(page, 'Alimentador de QDG')).toContainText('NÃO ATENDE');
+  await kaDe(page, PRINCIPAL).selectOption('6');
+  await expect(item(page, PRINCIPAL)).toContainText('NÃO ATENDE');
   await noAlto(quadro(page, 'QDG'));
   await capturar(page, '1366-2-nao-atende');
-  for (const nome of ['Alimentador de QDG', 'Alimentador de QD1', 'QD1, disjuntor geral']) {
+  for (const nome of [PRINCIPAL, 'Alimentador de QD1', 'QD1, disjuntor geral']) {
     await kaDe(page, nome).selectOption('10');
     await expect(item(page, nome).getByText('ATENDE', { exact: true })).toBeVisible();
   }
-  await expect(item(page, 'Alimentador de QDG')).toContainText('I²t máximo de');
+  await expect(item(page, PRINCIPAL)).toContainText('I²t máximo de');
 
   await page.getByRole('combobox', { name: 'Analisar outro circuito' }).selectOption({ label: `QDG, ${TOMADAS}` });
+  await page.getByRole('button', { name: 'Analisar', exact: true }).scrollIntoViewIfNeeded();
+  await capturar(page, '1366-10-analisar');
+  await page.getByRole('button', { name: 'Analisar', exact: true }).click();
   await kaDe(page, TOMADAS).selectOption('10');
   await expect(item(page, TOMADAS)).toContainText('Disjuntor 1P 16 A, curva C, mínimo 10 kA em 380 V');
   await noAlto(quadro(page, 'QDG'));
@@ -158,7 +162,8 @@ test('a 390 px, janela estreita que edita e, depois, a consulta do celular', asy
   await montar(page);
   await ligar(page);
   await page.getByRole('combobox', { name: 'Analisar outro circuito' }).selectOption({ label: `QDG, ${TOMADAS}` });
-  await kaDe(page, 'Alimentador de QDG').selectOption('10');
+  await page.getByRole('button', { name: 'Analisar', exact: true }).click();
+  await kaDe(page, PRINCIPAL).selectOption('10');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('heading', { name: 'Corrente em cada ponto' }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
   await capturar(page, '390-1-edicao');
@@ -172,7 +177,7 @@ test('a 390 px, janela estreita que edita e, depois, a consulta do celular', asy
   await celular.getByRole('button', { name: /Edificação de teste/ }).first().click();
   await aba(celular, 'Curto-circuito');
   await expect(celular.getByRole('checkbox')).toHaveCount(0);
-  await expect(celular.getByRole('combobox', { name: 'kA do disjuntor' })).toHaveCount(0);
+  await expect(celular.getByRole('combobox', { name: /^kA do disjuntor/ })).toHaveCount(0);
   await expect(item(celular, TOMADAS)).toContainText('Disjuntor 1P 16 A, curva C');
   await noAlto(quadro(celular, 'QDG'));
   await capturar(celular, '390-2-consulta');

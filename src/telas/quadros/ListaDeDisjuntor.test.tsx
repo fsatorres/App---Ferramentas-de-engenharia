@@ -62,7 +62,12 @@ test('na tabela e no detalhe: uma lista só, que muda corrente e curva e guarda 
   await usuario.selectOptions(lista(), 'Automático, curva D');
   expect(within(lista()).getByRole<HTMLOptionElement>('option', { name: /^Automático \(D\d/ }).selected).toBe(true);
   await waitFor(async () => expect(await trecho()).toMatchObject({ disjuntor: null, curva: 'D' }));
-  // Enter desce para a linha de baixo, como nas outras colunas.
+  // Enter desce para a linha de baixo, como nas outras colunas, e Shift+Enter volta.
+  lista().focus();
+  await usuario.keyboard('{Enter}');
+  expect(screen.getByRole('combobox', { name: 'Disjuntor, circuito 3' })).toHaveFocus();
+  await usuario.keyboard('{Shift>}{Enter}{/Shift}');
+  expect(lista()).toHaveFocus();
   await usuario.click(screen.getByRole('button', { name: /detalhar circuito 1/ }));
   const detalhe = await screen.findByRole('region', { name: /^Detalhe: Circuito 1/ });
   expect(within(detalhe).queryByRole('combobox', { name: 'Curva do disjuntor' })).not.toBeInTheDocument();

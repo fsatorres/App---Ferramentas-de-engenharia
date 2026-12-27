@@ -439,9 +439,14 @@ html:has(.barra-do-quadro) { scroll-padding-top: 64px; }
 .curto p { margin: 0; }
 /* A corrente em cada quadro: o nome, a Ik grande e, abaixo, um disjuntor por faixa. */
 .ponto { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--cartao); border: 1px solid var(--borda); border-radius: 8px; }
-.ponto h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; font-size: 1rem; }
+.ponto h4 { display: flex; flex-wrap: wrap; align-items: last baseline; gap: 2px 14px; font-size: 1rem; }
 .ponto h4 strong { font-size: 1.7rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ponto h4 .minimo { font-weight: 400; }
+.ponto h4 .valor { display: flex; flex-direction: column; }
+.ponto h4 small { font-size: 0.78rem; font-weight: 400; color: var(--suave); }
+.analisar-outro { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.analisar-outro .campo { flex: 1 1 220px; max-width: 420px; }
+.analisar-outro .campo .erro:empty { display: none; }
 .disjuntor-analisado { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.4fr) 7.5em; gap: 6px 12px; align-items: start; padding-top: 8px; border-top: 1px solid var(--borda); }
 .disjuntor-analisado > .nome { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .disjuntor-analisado > .situacao-trecho { justify-self: end; }
